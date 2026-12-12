@@ -95,6 +95,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.hits.folders.clear();
     app.hits.spaces.clear();
     app.hits.facets.clear();
+    app.hits.summary = Rect::default();
     draw_sidebar(f, cols[0], app);
     if matches!(app.mode, Mode::Search(_)) {
         draw_search(f, cols[1], app);
@@ -167,7 +168,9 @@ fn draw_sidebar(f: &mut Frame, area: Rect, app: &mut App) {
     if searching && y < bottom {
         let sel_h = if app.selection.is_empty() { 0 } else { (app.selection_dirs().len() as u16 + 2).min((bottom - y) / 3) };
         let h = bottom - y - sel_h;
-        y += draw_search_summary(f, Rect { y, height: h, ..body }, app) + 1;
+        let used = draw_search_summary(f, Rect { y, height: h, ..body }, app);
+        app.hits.summary = Rect { y, height: used, ..body };
+        y += used + 1;
     }
     if !app.selection.is_empty() && y < bottom {
         draw_selection(f, Rect { y, height: bottom - y, ..body }, app);
@@ -192,6 +195,8 @@ struct StatsView<'a> {
     all_exts: bool,
     /// Offer "show N more" / "show less".
     more: bool,
+    /// First row shown while all are listed.
+    ext_offset: usize,
 }
 
 /// The extension bar and list, and the size histogram, in at most `height` rows of
@@ -273,7 +278,9 @@ fn ext_lines(v: &StatsView, width: usize, height: usize, total: std::num::NonZer
     // the rows: the most common, or all of them; the active one always
     let room = height.saturating_sub(lines.len() + usize::from(v.more)).max(3);
     let limit = if v.all_exts { room } else { colored.min(room) };
-    let mut rows: Vec<usize> = (0..v.exts.len().min(limit)).collect();
+    // all listed: scrolled by the wheel
+    let from = if v.all_exts { v.ext_offset.min(v.exts.len().saturating_sub(limit)) } else { 0 };
+    let mut rows: Vec<usize> = (from..v.exts.len().min(from + limit)).collect();
     if let Some(k) = v.ext_active.and_then(|x| v.exts.iter().position(|e| e.0 == x))
         && !rows.contains(&k)
     {
@@ -304,7 +311,11 @@ fn ext_lines(v: &StatsView, width: usize, height: usize, total: std::num::NonZer
     }
     let hidden = v.exts.len().saturating_sub(rows.len());
     if v.more && (hidden > 0 || v.all_exts) {
-        let text = if hidden > 0 { format!("  show {hidden} more") } else { "  show less".to_string() };
+        let text = if v.all_exts {
+            if hidden > 0 { format!("  show less · {} of {} (scroll)", rows.len(), v.exts.len()) } else { "  show less".to_string() }
+        } else {
+            format!("  show {hidden} more")
+        };
         clicks.push((lines.len() as u16, None, Facet::MoreExts));
         lines.push(Line::styled(text, fg(blend(PEACH, BASE, 0.8))));
     }
@@ -370,14 +381,18 @@ fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
         size_active: s.size_filter,
         all_exts: s.all_exts,
         more: true,
+        ext_offset: s.ext_offset,
     };
     let top = lines.len() as u16;
     let (more_lines, more_clicks) = stats_lines(&view, width, (area.height as usize).saturating_sub(lines.len()));
+    // extension rows on screen (whole-row clicks), for the wheel to stop at the end
+    let ext_rows = more_clicks.iter().filter(|c| c.1.is_none() && matches!(c.2, Facet::Ext(_))).count();
     lines.extend(more_lines);
     clicks.extend(more_clicks.into_iter().map(|(r, x, f)| (r + top, x, f)));
     lines.truncate(area.height as usize);
     let h = lines.len() as u16;
     f.render_widget(Paragraph::new(lines), area);
+    app.hits.ext_rows = ext_rows;
     for (row, span, facet) in clicks {
         if row < h {
             let (x, w) = span.map(|(x, w)| (area.x + x, w)).unwrap_or((area.x, area.width));
@@ -1134,7 +1149,7 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         for (a, b) in sizes.iter_mut().zip(st.sizes) {
             *a = b as usize;
         }
-        let view = StatsView { exts: &exts, sizes, ext_active: None, size_active: None, all_exts: false, more: false };
+        let view = StatsView { exts: &exts, sizes, ext_active: None, size_active: None, all_exts: false, more: false, ext_offset: 0 };
         // the room it needs, leaving a few rows for the folder's contents
         let room = (area.height as usize).saturating_sub(lines.len() + 6);
         lines.extend(stats_lines(&view, width, room).0);

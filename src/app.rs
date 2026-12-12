@@ -89,6 +89,10 @@ pub struct Hits {
     pub spaces: Vec<(Rect, usize)>,
     /// Clickable rows of the search summary.
     pub facets: Vec<(Rect, Facet)>,
+    /// The search summary in the sidebar (the wheel there scrolls its extensions).
+    pub summary: Rect,
+    /// Extension rows shown in it.
+    pub ext_rows: usize,
 }
 
 /// A file flying from the list into a space (moved there with Shift+digit).
@@ -1595,6 +1599,12 @@ impl App {
         if let Mode::Search(s) = &mut self.mode {
             match m.kind {
                 // the wheel scrolls; the focused hit stays
+                // over the sidebar summary with every extension listed: scroll those
+                MouseEventKind::ScrollDown | MouseEventKind::ScrollUp
+                    if s.all_exts && { let r = self.hits.summary; x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height } =>
+                {
+                    s.ext_offset = if m.kind == MouseEventKind::ScrollDown { (s.ext_offset + 3).min(s.summary.exts.len().saturating_sub(self.hits.ext_rows)) } else { s.ext_offset.saturating_sub(3) };
+                }
                 MouseEventKind::ScrollDown => {
                     s.follow = false;
                     let h = self.hits.list.height as usize;
@@ -1610,7 +1620,10 @@ impl App {
                         match facet {
                             Facet::Ext(e) => s.toggle_ext(e),
                             Facet::Size(b) => s.toggle_size(*b),
-                            Facet::MoreExts => s.all_exts = !s.all_exts,
+                            Facet::MoreExts => {
+                                s.all_exts = !s.all_exts;
+                                s.ext_offset = 0;
+                            }
                         }
                         s.follow = true;
                     } else if x >= l.x && x < l.x + l.width && y >= l.y && y < l.y + l.height {
@@ -2119,12 +2132,37 @@ pub mod tests {
         let Mode::Search(s) = &app.mode else { panic!() };
         let Facet::Size(b) = facet else { unreachable!() };
         assert_eq!(s.size_filter, Some(b));
+
         // Backspace: first the filter, then out of the search, staying put
         app.on_key(key(KeyCode::Backspace));
         assert!(matches!(app.mode, Mode::Search(_)));
         app.on_key(key(KeyCode::Backspace));
         assert!(matches!(app.mode, Mode::Normal));
         assert_eq!(app.cwd, root(&d));
+    }
+
+    #[test]
+    fn wheel_over_the_sidebar_scrolls_the_extensions() {
+        let (d, mut app) = fixture();
+        for e in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"] {
+            std::fs::write(root(&d).join(format!("file.{e}")), "x").unwrap();
+        }
+        app.on_key(ch('/'));
+        wait_search(&mut app);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        // "show more", then the wheel over the sidebar scrolls the extensions, not the list
+        let (r, _) = app.hits.facets.iter().find(|(_, f)| *f == Facet::MoreExts).cloned().expect("show more drawn");
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE });
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let sum = app.hits.summary;
+        let offset_before = if let Mode::Search(s) = &app.mode { s.offset } else { 0 };
+        app.on_mouse(MouseEvent { kind: MouseEventKind::ScrollDown, column: sum.x + 1, row: sum.y + 1, modifiers: KeyModifiers::NONE });
+        let Mode::Search(s) = &app.mode else { panic!() };
+        assert!(s.all_exts);
+        assert_eq!(s.offset, offset_before, "the list didn't scroll");
+        let Mode::Search(s) = &app.mode else { panic!() };
+        assert!(s.ext_offset > 0, "the extensions scrolled");
     }
 
     #[test]

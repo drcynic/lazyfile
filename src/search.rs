@@ -122,6 +122,8 @@ pub struct Search {
     pub size_filter: Option<usize>,
     /// The sidebar lists every extension, not only the most common.
     pub all_exts: bool,
+    /// First extension row shown while all are listed (the wheel scrolls them).
+    pub ext_offset: usize,
     /// Matched character positions of the rows drawn so far.
     positions: HashMap<usize, Vec<u32>>,
     /// What the matches are made of.
@@ -159,6 +161,7 @@ impl Search {
             ext_filter: None,
             size_filter: None,
             all_exts: false,
+            ext_offset: 0,
             positions: HashMap::new(),
             summary: Summary::default(),
             cursor: 0,
