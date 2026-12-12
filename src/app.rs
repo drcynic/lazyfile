@@ -20,6 +20,8 @@ pub enum Msg {
     /// From the file operation worker.
     Ops(ops::Event),
     Preview(Arc<crate::preview::Preview>),
+    /// A folder total is known.
+    Sizes,
 }
 
 /// Where operations keep their state; tests use a temporary folder and a folder trash.
@@ -28,13 +30,14 @@ pub struct Env {
     pub journal: Option<PathBuf>,
     pub undo: Option<PathBuf>,
     pub worklist: Option<PathBuf>,
+    pub sizes: Option<PathBuf>,
     /// Watch the shown folder for changes.
     pub watch: bool,
 }
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), worklist: Worklist::default_path(), watch: true }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), worklist: Worklist::default_path(), sizes: crate::sizes::Sizes::default_cache(), watch: true }
     }
 }
 
@@ -124,6 +127,9 @@ pub struct App {
     /// The terminal's image protocol (None: no images, e.g. in tests).
     pub picker: Option<ratatui_image::picker::Picker>,
     pub image: Option<(PathBuf, ratatui_image::protocol::StatefulProtocol)>,
+    pub sizes: crate::sizes::Sizes,
+    /// Re-sort by size once new totals came in (throttled).
+    resort_due: Option<Instant>,
 }
 
 pub const FLASH: Duration = Duration::from_millis(1600);
@@ -157,6 +163,13 @@ impl App {
                     let _ = ptx.send(Msg::Preview(p));
                 })
             },
+            sizes: {
+                let stx = tx.clone();
+                crate::sizes::Sizes::start(cfg.folder_sizes, cfg.scan_network, env.sizes.clone(), move || {
+                    let _ = stx.send(Msg::Sizes);
+                })
+            },
+            resort_due: None,
             preview_asked: None,
             preview: None,
             picker: None,
@@ -261,8 +274,19 @@ impl App {
     /// Sort, apply hidden-file setting and filter; put the cursor on `focus` if given.
     pub fn rebuild(&mut self, focus: Option<&str>) {
         let focus = focus.map(|s| s.to_string()).or_else(|| self.focused().map(|e| e.name.clone()));
-        listing::sort_entries(&mut self.entries, self.sort, &|_| None);
+        let sizes = &self.sizes;
+        listing::sort_entries(&mut self.entries, self.sort, &|e: &Entry| {
+            if !e.is_dir {
+                return None;
+            }
+            match sizes.get(&e.path) {
+                crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => Some(b),
+                _ => None,
+            }
+        });
         self.view = (0..self.entries.len()).filter(|&i| self.show_hidden || !self.entries[i].hidden).collect();
+        let dirs: Vec<PathBuf> = self.view.iter().map(|&i| &self.entries[i]).filter(|e| e.is_dir && !e.is_symlink).map(|e| e.path.clone()).collect();
+        self.sizes.want(dirs);
         self.refilter();
         self.cursor = focus.and_then(|n| self.view.iter().position(|&i| self.entries[i].name == n)).unwrap_or(0);
         self.clamp_cursor();
@@ -472,6 +496,10 @@ impl App {
             self.reload();
         }
         self.flash.retain(|_, t| t.elapsed() < FLASH);
+        if self.resort_due.is_some_and(|t| t.elapsed() > Duration::from_millis(500)) {
+            self.resort_due = None;
+            self.rebuild(None);
+        }
         self.ask_preview();
     }
 
@@ -500,6 +528,11 @@ impl App {
             Msg::FsChanged(dir) => {
                 if dir == self.cwd && self.reload_due.is_none() {
                     self.reload_due = Some(Instant::now());
+                }
+            }
+            Msg::Sizes => {
+                if self.sort.key == listing::SortKey::Size && self.resort_due.is_none() {
+                    self.resort_due = Some(Instant::now());
                 }
             }
             Msg::Ops(ops::Event::Progress(p)) => self.progress = Some(p),
@@ -637,6 +670,15 @@ impl App {
         for s in &batch.steps {
             if let ops::Step::Moved { from, to } = s {
                 self.worklist.moved(from, to);
+            }
+            match s {
+                ops::Step::Moved { from, to } | ops::Step::Copied { from, to, .. } | ops::Step::Uncopied { from, to } => {
+                    self.sizes.invalidate(from);
+                    self.sizes.invalidate(to);
+                }
+                ops::Step::Trashed { path } | ops::Step::Restored { path } | ops::Step::Created { path, .. } | ops::Step::Removed { path, .. } | ops::Step::Deleted { path } => {
+                    self.sizes.invalidate(path)
+                }
             }
         }
         let now = Instant::now();
@@ -1104,6 +1146,7 @@ pub mod tests {
             journal: Some(side.join("journal.jsonl")),
             undo: Some(side.join("undo.json")),
             worklist: Some(side.join("worklist.json")),
+            sizes: Some(side.join("sizes.json")),
             watch: false,
         }
     }

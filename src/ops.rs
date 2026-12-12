@@ -159,11 +159,13 @@ impl TrashBin for SystemTrash {
 }
 
 /// A trash in a plain folder (tests).
+#[cfg_attr(not(test), allow(dead_code))]
 pub struct FolderTrash {
     pub dir: PathBuf,
     items: std::sync::Mutex<Vec<(PathBuf, PathBuf)>>,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 impl FolderTrash {
     pub fn new(dir: PathBuf) -> FolderTrash {
         std::fs::create_dir_all(&dir).ok();

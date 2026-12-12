@@ -1,0 +1,387 @@
+//! Folder sizes, computed in the background and cached.
+//!
+//! - The shown folder's subfolders are scanned in list order. Navigating elsewhere
+//!   replaces the queue and cancels the running scan; subtrees finished so far are kept.
+//! - Every folder's total is stored. A total confirmed in this session (and whose folder
+//!   mtime hasn't changed) is reused for a while instead of rescanned.
+//! - Totals loaded from disk are estimates and shown with `~`: a folder's mtime doesn't
+//!   change when a file deep inside grows, so only a rescan confirms them.
+//! - Never follows symlinks, stays on one file system, counts hard links once, and
+//!   skips network and pseudo file systems unless asked.
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+/// A confirmed total is reused (not rescanned) for this long, if the folder's mtime is unchanged.
+const REUSE: Duration = Duration::from_secs(10 * 60);
+
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub bytes: u64,
+    pub files: u64,
+    mtime: i64,
+    /// When this session's scan confirmed it; None: loaded from disk (an estimate).
+    confirmed: Option<Instant>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Size {
+    Exact(u64),
+    Estimate(u64),
+    Scanning,
+    Unknown,
+}
+
+#[derive(Default)]
+struct State {
+    nodes: HashMap<PathBuf, Node>,
+    queue: Vec<PathBuf>,
+    /// The root being scanned now.
+    scanning: Option<PathBuf>,
+    /// Folders asked for (shown in a list): these are saved.
+    asked: HashSet<PathBuf>,
+}
+
+pub struct Sizes {
+    state: Arc<(Mutex<State>, Condvar)>,
+    generation: Arc<AtomicU64>,
+    cache_file: Option<PathBuf>,
+    pub enabled: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    path: PathBuf,
+    bytes: u64,
+    files: u64,
+    mtime: i64,
+}
+
+fn dir_mtime(m: &std::fs::Metadata) -> i64 {
+    m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+impl Sizes {
+    pub fn default_cache() -> Option<PathBuf> {
+        dirs::cache_dir().map(|d| d.join("lazyfile").join("sizes.json"))
+    }
+
+    /// Start the scanner. `done` is called when a folder's total is known.
+    pub fn start(enabled: bool, scan_network: bool, cache_file: Option<PathBuf>, done: impl Fn() + Send + 'static) -> Sizes {
+        let mut st = State::default();
+        if let Some(saved) = cache_file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Vec<Saved>>(&b).ok()) {
+            for s in saved {
+                st.asked.insert(s.path.clone());
+                st.nodes.insert(s.path, Node { bytes: s.bytes, files: s.files, mtime: s.mtime, confirmed: None });
+            }
+        }
+        let state = Arc::new((Mutex::new(st), Condvar::new()));
+        let generation = Arc::new(AtomicU64::new(0));
+        if enabled {
+            let (s, g) = (state.clone(), generation.clone());
+            std::thread::Builder::new()
+                .name("sizes".into())
+                .spawn(move || scanner(s, g, scan_network, done))
+                .expect("spawn size scanner");
+        }
+        Sizes { state, generation, cache_file, enabled }
+    }
+
+    /// Scan these folders next (replaces what was queued, cancels the running scan
+    /// unless it is one of them).
+    pub fn want(&self, dirs: Vec<PathBuf>) {
+        if !self.enabled {
+            return;
+        }
+        let (m, cv) = &*self.state;
+        let mut st = m.lock().unwrap();
+        let fresh = |p: &PathBuf, st: &State| {
+            st.nodes.get(p).is_some_and(|n| n.confirmed.is_some_and(|c| c.elapsed() < REUSE) && std::fs::metadata(p).map(|m| dir_mtime(&m) == n.mtime).unwrap_or(false))
+        };
+        let queue: Vec<PathBuf> = dirs.into_iter().filter(|p| !fresh(p, &st)).collect();
+        for p in &queue {
+            st.asked.insert(p.clone());
+        }
+        let keep_running = st.scanning.as_ref().is_some_and(|s| queue.contains(s));
+        if !keep_running {
+            self.generation.fetch_add(1, Ordering::Relaxed);
+        }
+        st.queue = queue;
+        if let Some(s) = st.scanning.clone() {
+            st.queue.retain(|p| *p != s);
+        }
+        cv.notify_all();
+    }
+
+    /// Forget a folder's total (something changed inside): the next `want` rescans it.
+    pub fn invalidate(&self, p: &Path) {
+        let (m, _) = &*self.state;
+        let mut st = m.lock().unwrap();
+        for a in p.ancestors() {
+            if let Some(n) = st.nodes.get_mut(a) {
+                n.confirmed = None;
+            }
+        }
+    }
+
+    pub fn get(&self, p: &Path) -> Size {
+        let (m, _) = &*self.state;
+        let st = m.lock().unwrap();
+        match st.nodes.get(p) {
+            Some(n) if n.confirmed.is_some() => Size::Exact(n.bytes),
+            _ if st.scanning.as_deref() == Some(p) || st.queue.iter().any(|q| q == p) => match st.nodes.get(p) {
+                Some(n) => Size::Estimate(n.bytes),
+                None => Size::Scanning,
+            },
+            Some(n) => Size::Estimate(n.bytes),
+            None => Size::Unknown,
+        }
+    }
+
+    pub fn files(&self, p: &Path) -> Option<u64> {
+        let (m, _) = &*self.state;
+        m.lock().unwrap().nodes.get(p).map(|n| n.files)
+    }
+
+    pub fn busy(&self) -> bool {
+        let (m, _) = &*self.state;
+        let st = m.lock().unwrap();
+        st.scanning.is_some() || !st.queue.is_empty()
+    }
+
+    /// Save the totals of folders that were shown (at most 20 000).
+    pub fn save(&self) {
+        let Some(f) = &self.cache_file else { return };
+        let (m, _) = &*self.state;
+        let st = m.lock().unwrap();
+        let saved: Vec<Saved> = st
+            .asked
+            .iter()
+            .filter_map(|p| st.nodes.get(p).map(|n| Saved { path: p.clone(), bytes: n.bytes, files: n.files, mtime: n.mtime }))
+            .take(20_000)
+            .collect();
+        drop(st);
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if let Ok(b) = serde_json::to_vec(&saved) {
+            let tmp = f.with_extension("json.tmp");
+            if std::fs::write(&tmp, b).is_ok() {
+                let _ = std::fs::rename(tmp, f);
+            }
+        }
+    }
+}
+
+fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan_network: bool, done: impl Fn()) {
+    let mounts = Mounts::read();
+    loop {
+        let (root, my_gen) = {
+            let (m, cv) = &*state;
+            let mut st = m.lock().unwrap();
+            st.scanning = None;
+            while st.queue.is_empty() {
+                st = cv.wait(st).unwrap();
+            }
+            let root = st.queue.remove(0);
+            st.scanning = Some(root.clone());
+            (root, generation.load(Ordering::Relaxed))
+        };
+        if !scan_network && mounts.is_remote(&root) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&root) else { continue };
+        let mut seen = HashSet::new();
+        let mut ctx = Scan { state: &state, generation: &generation, my_gen, dev: dev_of(&meta), seen: &mut seen };
+        let finished = ctx.dir(&root, &meta).is_some();
+        if finished {
+            done();
+        }
+    }
+}
+
+struct Scan<'a> {
+    state: &'a (Mutex<State>, Condvar),
+    generation: &'a AtomicU64,
+    my_gen: u64,
+    dev: u64,
+    seen: &'a mut HashSet<(u64, u64)>,
+}
+
+impl Scan<'_> {
+    /// Total of one folder (bytes, files); None when cancelled.
+    fn dir(&mut self, path: &Path, meta: &std::fs::Metadata) -> Option<(u64, u64)> {
+        if self.generation.load(Ordering::Relaxed) != self.my_gen {
+            return None;
+        }
+        let mtime = dir_mtime(meta);
+        {
+            let st = self.state.0.lock().unwrap();
+            if let Some(n) = st.nodes.get(path)
+                && n.mtime == mtime
+                && n.confirmed.is_some_and(|c| c.elapsed() < REUSE)
+            {
+                return Some((n.bytes, n.files));
+            }
+        }
+        let (mut bytes, mut files) = (0u64, 0u64);
+        if let Ok(rd) = std::fs::read_dir(path) {
+            for e in rd.flatten() {
+                let Ok(m) = e.metadata() else { continue }; // lstat: links aren't followed
+                if m.file_type().is_symlink() {
+                    continue;
+                }
+                if m.is_dir() {
+                    if dev_of(&m) != self.dev {
+                        continue; // another file system
+                    }
+                    let (b, f) = self.dir(&e.path(), &m)?;
+                    bytes += b;
+                    files += f;
+                } else {
+                    if let Some(key) = hard_link_key(&m)
+                        && !self.seen.insert(key)
+                    {
+                        continue;
+                    }
+                    bytes += m.len();
+                    files += 1;
+                }
+            }
+        }
+        let mut st = self.state.0.lock().unwrap();
+        st.nodes.insert(path.to_path_buf(), Node { bytes, files, mtime, confirmed: Some(Instant::now()) });
+        Some((bytes, files))
+    }
+}
+
+#[cfg(unix)]
+fn dev_of(m: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    m.dev()
+}
+
+#[cfg(not(unix))]
+fn dev_of(_m: &std::fs::Metadata) -> u64 {
+    0
+}
+
+#[cfg(unix)]
+fn hard_link_key(m: &std::fs::Metadata) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    (m.nlink() > 1).then(|| (m.dev(), m.ino()))
+}
+
+#[cfg(not(unix))]
+fn hard_link_key(_m: &std::fs::Metadata) -> Option<(u64, u64)> {
+    None
+}
+
+/// Mount points and their file system types (Linux: /proc/mounts).
+struct Mounts(Vec<(PathBuf, String)>);
+
+impl Mounts {
+    fn read() -> Mounts {
+        let text = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+        let mut v: Vec<(PathBuf, String)> = text
+            .lines()
+            .filter_map(|l| {
+                let mut it = l.split_whitespace();
+                let _dev = it.next()?;
+                let mp = it.next()?.replace("\\040", " ");
+                let ty = it.next()?.to_string();
+                Some((PathBuf::from(mp), ty))
+            })
+            .collect();
+        // longest mount point first
+        v.sort_by_key(|(p, _)| std::cmp::Reverse(p.as_os_str().len()));
+        Mounts(v)
+    }
+
+    fn is_remote(&self, p: &Path) -> bool {
+        let Some((_, ty)) = self.0.iter().find(|(mp, _)| p.starts_with(mp)) else { return false };
+        const SKIP: [&str; 14] = ["nfs", "nfs4", "cifs", "smb3", "smbfs", "sshfs", "fuse.sshfs", "fuse.rclone", "9p", "proc", "sysfs", "devtmpfs", "afs", "davfs"];
+        SKIP.contains(&ty.as_str()) || ty.starts_with("fuse.") && ty != "fuse.portal"
+    }
+}
+
+/// "~1.2G" / "1.2G" / "…" for the size column.
+pub fn label(s: Size) -> String {
+    match s {
+        Size::Exact(b) => crate::listing::human_size(b),
+        Size::Estimate(b) => format!("~{}", crate::listing::human_size(b)),
+        Size::Scanning => "…".into(),
+        Size::Unknown => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wait(s: &Sizes, p: &Path) -> Size {
+        let t = Instant::now();
+        loop {
+            let v = s.get(p);
+            if matches!(v, Size::Exact(_)) || t.elapsed() > Duration::from_secs(5) {
+                return v;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn totals_and_cache() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("root");
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        std::fs::write(root.join("a/one"), vec![0u8; 1000]).unwrap();
+        std::fs::write(root.join("a/b/two"), vec![0u8; 500]).unwrap();
+        let cache = d.path().join("sizes.json");
+        let s = Sizes::start(true, false, Some(cache.clone()), || {});
+        s.want(vec![root.join("a")]);
+        assert_eq!(wait(&s, &root.join("a")), Size::Exact(1500));
+        // subfolders are known too
+        assert_eq!(s.get(&root.join("a/b")), Size::Exact(500));
+        assert_eq!(s.files(&root.join("a")), Some(2));
+        s.save();
+        // a new session: an estimate until rescanned
+        let s2 = Sizes::start(false, false, Some(cache), || {});
+        assert_eq!(s2.get(&root.join("a")), Size::Estimate(1500));
+        assert_eq!(label(s2.get(&root.join("a"))), "~1.5K");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_not_followed_hardlinks_once() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("r");
+        std::fs::create_dir_all(root.join("x")).unwrap();
+        std::fs::write(root.join("x/f"), vec![0u8; 100]).unwrap();
+        std::fs::hard_link(root.join("x/f"), root.join("x/g")).unwrap();
+        std::fs::create_dir(d.path().join("big")).unwrap();
+        std::fs::write(d.path().join("big/huge"), vec![0u8; 10_000]).unwrap();
+        std::os::unix::fs::symlink(d.path().join("big"), root.join("x/link")).unwrap();
+        let s = Sizes::start(true, false, None, || {});
+        s.want(vec![root.join("x")]);
+        assert_eq!(wait(&s, &root.join("x")), Size::Exact(100));
+    }
+
+    #[test]
+    fn invalidate_makes_estimate() {
+        let d = tempfile::tempdir().unwrap();
+        let a = d.path().join("a");
+        std::fs::create_dir(&a).unwrap();
+        std::fs::write(a.join("f"), "12345").unwrap();
+        let s = Sizes::start(true, false, None, || {});
+        s.want(vec![a.clone()]);
+        assert_eq!(wait(&s, &a), Size::Exact(5));
+        s.invalidate(&a.join("f"));
+        assert_eq!(s.get(&a), Size::Estimate(5));
+        s.want(vec![a.clone()]);
+        assert_eq!(wait(&s, &a), Size::Exact(5));
+    }
+}

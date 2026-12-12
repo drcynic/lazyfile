@@ -6,6 +6,7 @@ mod input;
 mod listing;
 mod ops;
 mod preview;
+mod sizes;
 mod theme;
 mod ui;
 mod worklist;
@@ -98,6 +99,7 @@ fn main() -> Result<()> {
     }));
     let res = run(&mut terminal, &mut app);
     restore_terminal();
+    app.sizes.save();
     res
 }
 

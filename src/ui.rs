@@ -287,6 +287,9 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     if app.show_hidden {
         bottom.push(("hidden shown".into(), OVERLAY0));
     }
+    if app.sizes.busy() {
+        bottom.push(("⟳ sizes".into(), OVERLAY0));
+    }
     let count = if app.filter.is_empty() { format!("{}/{}", app.cursor + 1, app.view.len()) } else { format!("{} match", app.match_count()) };
     bottom.push((if app.view.is_empty() { "empty".into() } else { count }, OVERLAY0));
     let block = panel_block(border).title(Line::from(title)).title_bottom(segs(&bottom, border));
@@ -354,7 +357,9 @@ fn list_row(app: &App, r: usize, w: usize, now: SystemTime) -> Line<'static> {
     };
     let name_color = shade(if e.hidden && !selected { blend(base_color, BASE, 0.6) } else { base_color });
 
-    let size = if e.is_dir { String::new() } else { human_size(e.size) };
+    let dsize = if e.is_dir { app.sizes.get(&e.path) } else { crate::sizes::Size::Unknown };
+    let size = if e.is_dir { crate::sizes::label(dsize) } else { human_size(e.size) };
+    let size_color = if matches!(dsize, crate::sizes::Size::Estimate(_) | crate::sizes::Size::Scanning) { OVERLAY0 } else { SUBTEXT };
     let date = e.modified.map(|t| dates::short(t, now)).unwrap_or_default();
     let fresh = e.modified.map(|t| dates::freshness(t, now)).unwrap_or(0.3);
     let right_w = 6 + 2 + 10 + 1;
@@ -399,7 +404,7 @@ fn list_row(app: &App, r: usize, w: usize, now: SystemTime) -> Line<'static> {
     let used: usize = spans.iter().map(|s| s.width()).sum();
     let pad = w.saturating_sub(used + right_w);
     spans.push(Span::raw(" ".repeat(pad)));
-    spans.push(Span::styled(format!("{size:>6}"), fg(shade(SUBTEXT))));
+    spans.push(Span::styled(format!("{size:>6}"), fg(shade(size_color))));
     spans.push(Span::raw("  "));
     spans.push(Span::styled(format!("{date:>10} "), fg(shade(blend(TEXT, BASE, fresh)))));
     Line::from(spans).style(Style::default().bg(bg))
@@ -429,6 +434,16 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     lines.push(Line::raw(""));
     if !e.is_dir {
         lines.push(kv("Size", format!("{} ({} bytes)", human_size(e.size), group_digits(e.size))));
+    } else {
+        match app.sizes.get(&e.path) {
+            crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => {
+                let files = app.sizes.files(&e.path).map(|n| format!(" in {} files", group_digits(n))).unwrap_or_default();
+                lines.push(kv("Total", format!("{}{files}", crate::sizes::label(app.sizes.get(&e.path)))));
+                let _ = b;
+            }
+            crate::sizes::Size::Scanning => lines.push(kv("Total", "counting…".into())),
+            crate::sizes::Size::Unknown => {}
+        }
     }
     if let Some(t) = e.modified {
         lines.push(kv("Modified", dates::long(t)));
@@ -701,6 +716,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("", "View"),
     ("G  ctrl-l", "Go to a path (tab completes)"),
     ("S  I", "Sort by name / date / size / type, invert"),
+    ("", "Folder sizes: counted in the background; ~ marks an older estimate"),
     ("H", "Show / hide hidden files"),
     ("O", "Open with default app"),
     ("ctrl-r", "Reload"),
