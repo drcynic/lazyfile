@@ -121,6 +121,7 @@ spaces are never replaced.
 
 A space is like a tab: it remembers where you were inside it. The space you are in is
 the active one (bar on the left, highlighted keycap); the path panel and the list title
+(keycap, space name, `▸`, the folders inside it)
 then start at the space's folder (`1 project ▸ car`).
 
 - `Shift+1…9` moves the selection into space 1…9 (`keyboard_layout` in the config says
@@ -169,10 +170,11 @@ New or changed files **flash** green for a moment, also when another program wri
 |---|---|
 | *type* | Quick filter |
 | `↑ ↓ PgUp PgDn Home End` | Move (with a filter: between matches) |
-| `→` `Enter` | Open folder / open file with its default app |
-| `←` `Backspace` | Parent folder |
+| `Enter` | Open folder / open file with its default app |
+| `Backspace` | Parent folder (with a filter: delete its last character first) |
+| `←` `→` | Back / forward through the folders you visited, like an IDE. At the start of the history `←` goes to the parent; at its end `→` enters the focused folder (it never opens a file) |
 | `~` | Home folder |
-| `/` `Ctrl+F` | Search below this folder (fuzzy) |
+| `/` `Ctrl+F` | Search below this folder |
 | `G` `Ctrl+L` | Go to a path (Tab completes) |
 | `Space` `Insert` | Select and move down |
 | `Shift+↑↓` | Extend the selection |
@@ -223,7 +225,8 @@ the list order. The whole rename is one undo step.
 `node_modules`) and matches what you type against the paths (with file sizes): as plain text by default
 (every word must appear; hits in the file name first), fuzzy after `Ctrl+F`. `Space` adds hits
 to the selection, so you can gather files from many folders and move them at once;
-`Enter` goes to the hit.
+`Enter` goes to the hit. Since the search ignores case, capitals stay commands: `Q`
+quits, and `D`, `R`, `E`, `O`, … go to the hit first and act on it.
 
 ## Mouse
 
@@ -285,7 +288,7 @@ cargo test --release
 | `src/ops.rs` | File operations, journal, undo (the trash behind a trait) |
 | `src/listing.rs` | Reading and sorting a folder |
 | `src/filter.rs` | The quick filter |
-| `src/search.rs` | Recursive fuzzy search |
+| `src/search.rs` | Recursive search |
 | `src/rename.rs` | Multi-rename rules |
 | `src/spaces.rs` | Spaces |
 | `src/sizes.rs` | Folder size scanner and cache |

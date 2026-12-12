@@ -21,7 +21,9 @@ First version.
 - Dates fade with age; new and changed files flash.
 - Calm list: gray names tinted by kind, dimmer extensions and dates, sizes in bytes with
   digit groups told apart by brightness, folder sizes at half brightness, full dates.
-- Search shows file sizes.
+- Search shows file sizes; capitals work as commands there (`Q` quits).
+- `←`/`→` go back and forward through visited folders; `Backspace` goes up, `Enter` opens.
+- The list title shows the space as a keycap, then the folders inside it, dimmed by role.
 - Search as plain text by default, fuzzy as a toggle.
 - Real images in Konsole (kitty direct placement); previews prefetched, no flashing.
 - Clipboard: paths, files (paste into other apps), paste files; drag via ripdrag or dragon-drop.

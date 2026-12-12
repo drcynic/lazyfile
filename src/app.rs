@@ -108,6 +108,9 @@ pub struct App {
     pub sort: Sort,
     /// The focused name per folder, to come back to it.
     remembered: HashMap<PathBuf, String>,
+    /// Folders visited before / after the shown one (Left / Right).
+    back: Vec<PathBuf>,
+    forward: Vec<PathBuf>,
     pub error: Option<String>,
     pub message: Option<(String, bool, Instant)>,
     pub help: bool,
@@ -227,6 +230,8 @@ impl App {
             anchor: None,
             sort: Sort::default(),
             remembered: HashMap::new(),
+            back: Vec::new(),
+            forward: Vec::new(),
             error: None,
             message: None,
             help: false,
@@ -249,6 +254,14 @@ impl App {
             self.remembered.insert(self.cwd.clone(), e.name.clone());
         }
         let changed = dir != self.cwd;
+        if changed && !self.cwd.as_os_str().is_empty() {
+            // a new place: the history forks here
+            self.back.push(self.cwd.clone());
+            if self.back.len() > 200 {
+                self.back.remove(0);
+            }
+            self.forward.clear();
+        }
         self.cwd = dir.to_path_buf();
         if changed {
             self.filter.clear();
@@ -367,6 +380,44 @@ impl App {
         if let Some(parent) = self.cwd.parent().map(|p| p.to_path_buf()) {
             let name = self.cwd.file_name().map(|n| n.to_string_lossy().into_owned());
             self.load_dir(&parent, name.as_deref());
+        }
+    }
+
+    /// Left: the folder before in the history (or the parent at its start).
+    pub fn history_back(&mut self) {
+        let Some(prev) = self.back.pop() else {
+            self.go_up();
+            return;
+        };
+        let here = self.cwd.clone();
+        if prev.is_dir() {
+            let mut ahead = std::mem::take(&mut self.forward);
+            self.load_dir(&prev, None);
+            // load_dir recorded `here` as a fork; it belongs ahead instead
+            self.back.pop();
+            ahead.push(here);
+            self.forward = ahead;
+        } else {
+            self.history_back();
+        }
+    }
+
+    /// Right: the folder after in the history; at its head into the focused folder
+    /// (never opens a file).
+    pub fn history_forward(&mut self) {
+        let Some(next) = self.forward.pop() else {
+            if self.focused().is_some_and(|e| e.is_dir) {
+                self.open_focused();
+            }
+            return;
+        };
+        let rest = std::mem::take(&mut self.forward);
+        if next.is_dir() {
+            self.load_dir(&next, None);
+            self.forward = rest;
+        } else {
+            self.forward = rest;
+            self.history_forward();
         }
     }
 
@@ -590,6 +641,17 @@ impl App {
                     self.mode = Mode::Normal;
                     self.go_to(&p);
                 }
+            }
+            // the search ignores case, so capitals are free for commands: they act on
+            // the hit as if Enter went there first (Q just quits)
+            KeyCode::Char(c) if c.is_ascii_uppercase() && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                let hit = s.focused();
+                s.cancel();
+                self.mode = Mode::Normal;
+                if let Some(p) = hit.filter(|_| c != 'Q') {
+                    self.go_to(&p);
+                }
+                self.on_list_key(k);
             }
             _ => {
                 s.input.on_key(k);
@@ -1183,8 +1245,9 @@ impl App {
             KeyCode::PageDown => self.move_cursor(page),
             KeyCode::Home => self.cursor_to_end(false),
             KeyCode::End => self.cursor_to_end(true),
-            KeyCode::Left => self.go_up(),
-            KeyCode::Right | KeyCode::Enter => self.open_focused(),
+            KeyCode::Left => self.history_back(),
+            KeyCode::Right => self.history_forward(),
+            KeyCode::Enter => self.open_focused(),
             KeyCode::Backspace => {
                 if self.filter.is_empty() {
                     self.go_up();
@@ -1573,6 +1636,23 @@ pub mod tests {
         (d, app)
     }
 
+    /// Wait until the search has listed everything and has hits.
+    pub fn wait_search(app: &mut App) {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(10) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+            app.tick();
+            if let Mode::Search(s) = &mut app.mode {
+                s.refresh();
+                if s.done && !s.hits.is_empty() {
+                    return;
+                }
+            }
+        }
+    }
+
     /// The folder the fixture's app starts in.
     pub fn root(d: &tempfile::TempDir) -> PathBuf {
         d.path().join("root")
@@ -1807,6 +1887,48 @@ pub mod tests {
     }
 
     #[test]
+    fn history_left_right() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::create_dir(r.join("docs")).unwrap();
+        app.go_to(&r.join("src"));
+        app.go_to(&r.join("docs"));
+        app.on_key(key(KeyCode::Left));
+        assert_eq!(app.cwd, r.join("src"));
+        app.on_key(key(KeyCode::Left));
+        assert_eq!(app.cwd, r);
+        app.on_key(key(KeyCode::Right));
+        assert_eq!(app.cwd, r.join("src"));
+        app.on_key(key(KeyCode::Right));
+        assert_eq!(app.cwd, r.join("docs"));
+        // at the head: Right enters a focused folder, never opens a file
+        app.on_key(key(KeyCode::Right));
+        assert_eq!(app.cwd, r.join("docs"));
+        assert!(app.message.as_ref().is_none_or(|(t, _, _)| !t.starts_with("Opened")));
+        // going somewhere new drops what was ahead
+        app.on_key(key(KeyCode::Left));
+        app.go_to(&r);
+        app.on_key(key(KeyCode::Right));
+        assert_ne!(app.cwd, r.join("docs"));
+    }
+
+    #[test]
+    fn capitals_in_search_are_commands() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.on_key(ch('/'));
+        type_text(&mut app, "beta");
+        wait_search(&mut app);
+        app.on_key(ch('D'));
+        settle(&mut app);
+        assert!(matches!(app.mode, Mode::Normal));
+        assert!(!r.join("beta.rs").exists(), "D trashed the hit");
+        app.on_key(ch('/'));
+        app.on_key(ch('Q'));
+        assert!(app.quit);
+    }
+
+    #[test]
     fn spaces_quick_move_and_tab() {
         let (d, mut app) = fixture();
         let r = root(&d);
@@ -1887,19 +2009,7 @@ pub mod tests {
         app.on_key(ch('/'));
         assert!(matches!(app.mode, Mode::Search(_)));
         type_text(&mut app, "main");
-        let t = Instant::now();
-        while t.elapsed() < Duration::from_secs(3) {
-            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
-                app.on_msg(m);
-            }
-            app.tick();
-            if let Mode::Search(s) = &app.mode
-                && s.done
-                && !s.hits.is_empty()
-            {
-                break;
-            }
-        }
+        wait_search(&mut app);
         app.on_key(ch(' '));
         assert!(app.selection.contains(&root(&d).join("src/main.rs")));
         app.on_key(key(KeyCode::Enter));

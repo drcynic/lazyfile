@@ -318,14 +318,9 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
     let border = if selecting { YELLOW } else { LAVENDER };
     let ic = icons();
-    let where_ = match app.spaces.containing(&app.cwd).and_then(|i| app.spaces.get(i).map(|s| (i, s.clone()))) {
-        Some((i, sp)) => {
-            let rel = app.cwd.strip_prefix(&sp.root).map(|r| r.display().to_string()).unwrap_or_default();
-            if rel.is_empty() { format!("{} {}", i + 1, sp.name()) } else { format!("{} {} ▸ {rel}", i + 1, sp.name()) }
-        }
-        None => tilde(&app.cwd),
-    };
-    let mut title = vec![Span::styled(" ", fg(border)), Span::styled(trunc_start(&where_, area.width as usize / 2), fg(TEXT).bold()), Span::raw(" ")];
+    let mut title = vec![Span::styled(" ", fg(border))];
+    title.extend(path_title(app, area.width as usize / 2));
+    title.push(Span::raw(" "));
     if !app.filter.is_empty() {
         let none = app.match_count() == 0;
         title.push(Span::styled(format!("{} ", ic.filter), fg(if none { RED } else { PEACH })));
@@ -400,6 +395,71 @@ struct RowCtx {
     now: SystemTime,
     /// Width of the size column.
     size_w: usize,
+}
+
+/// The list's title: where you are. In a space: its keycap and name, then the folders
+/// inside it (`3 photos ▸ 2024/raw`); elsewhere the path from `~` or `/`. Folders at
+/// 80 %, separators at 50 %, the shown folder bold.
+fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
+    let dim = |a: f32| blend(TEXT, BASE, a);
+    let mut head: Vec<Span<'static>> = Vec::new();
+    let (parts, last_is_head): (Vec<String>, bool) = match app.spaces.containing(&app.cwd).and_then(|i| app.spaces.get(i).map(|s| (i, s.clone()))) {
+        Some((i, sp)) => {
+            let rel: Vec<String> = app.cwd.strip_prefix(&sp.root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
+            head.push(Span::styled(format!(" {} ", i + 1), Style::default().fg(BASE).bg(OVERLAY0).bold()));
+            head.push(Span::raw(" "));
+            let name_style = if rel.is_empty() { fg(TEXT).bold() } else { fg(TEXT) };
+            head.push(Span::styled(sp.name(), name_style));
+            if !rel.is_empty() {
+                head.push(Span::styled(" ▸ ", fg(dim(0.8))));
+            }
+            let empty = rel.is_empty();
+            (rel, empty)
+        }
+        None => {
+            let t = tilde(&app.cwd);
+            let mut parts: Vec<String> = t.split('/').map(|p| p.to_string()).collect();
+            if t.starts_with('/') {
+                // "/" itself, or the root before the first folder
+                parts[0] = String::new();
+            }
+            (parts, false)
+        }
+    };
+    let head_w: usize = head.iter().map(|s| s.width()).sum();
+    if last_is_head {
+        return head;
+    }
+    // an absolute path starts with "" for the root
+    let absolute = parts.first().is_some_and(|p| p.is_empty());
+    let parts: Vec<String> = if absolute { parts.into_iter().skip(1).filter(|p| !p.is_empty()).collect() } else { parts };
+    // drop leading folders until it fits: "…/raw"
+    let room = max.saturating_sub(head_w);
+    let width = |ps: &[String]| ps.iter().map(|p| p.width()).sum::<usize>() + ps.len().saturating_sub(1);
+    let mut from = 0;
+    while from + 1 < parts.len() && width(&parts[from..]) + usize::from(absolute || from > 0) + if from > 0 { 1 } else { 0 } > room {
+        from += 1;
+    }
+    let sep = || Span::styled("/", fg(dim(0.5)));
+    let mut spans = head;
+    if from > 0 {
+        spans.push(Span::styled("…", fg(dim(0.5))));
+        spans.push(sep());
+    } else if absolute {
+        spans.push(if parts.is_empty() { Span::styled("/", fg(TEXT).bold()) } else { sep() });
+    }
+    let n = parts.len();
+    for (k, p) in parts[from..].iter().enumerate() {
+        if k > 0 {
+            spans.push(sep());
+        }
+        if from + k + 1 == n {
+            spans.push(Span::styled(trunc(p, room), fg(TEXT).bold()));
+        } else {
+            spans.push(Span::styled(p.clone(), fg(dim(0.8))));
+        }
+    }
+    spans
 }
 
 /// A size in bytes, right aligned in `width`, without separators: the groups of three
@@ -811,7 +871,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else if !app.selection.is_empty() {
         &[("M", "move here"), ("C", "copy here"), ("⇧1-9", "move to space"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
     } else {
-        &[("type", "filter"), ("spc", "select"), ("←→", "up/open"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
+        &[("type", "filter"), ("spc", "select"), ("←→", "back/fwd"), ("bksp", "up"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
     let room = (area.width as usize).saturating_sub(right.width() + 1);
     let mut spans = vec![Span::raw(" ")];
@@ -998,8 +1058,9 @@ pub const HELP: &[(&str, &str)] = &[
     ("type", "Quick filter: other rows fade (* joins parts, ^ anchors)"),
     ("↑↓ PgUp PgDn", "Move (with a filter: between matches)"),
     ("Home End", "First / last"),
-    ("→ enter", "Open folder / open file with its app"),
-    ("← backspace", "Parent folder (backspace: filter first)"),
+    ("enter", "Open folder / open file with its app"),
+    ("backspace", "Parent folder (with a filter: filter first)"),
+    ("← →", "Back / forward in the history of folders"),
     ("~", "Home folder"),
     ("/  ctrl-f", "Search below this folder (ctrl-f inside: text / fuzzy)"),
     ("esc", "Clear filter, then selection"),
@@ -1095,6 +1156,24 @@ mod tests {
         assert_eq!(colors, [Some(blend(TEXT, BASE, 0.9)), Some(blend(TEXT, BASE, 0.85)), Some(blend(TEXT, BASE, 0.8))]);
         // folders at half brightness
         assert_eq!(size_spans(942, false, 3, 0.5, |c| c)[1].style.fg, Some(blend(TEXT, BASE, 0.4)));
+    }
+
+    #[test]
+    fn path_title_parts() {
+        let text = |sp: Vec<Span>| sp.iter().map(|s| s.content.to_string()).collect::<String>();
+        let (d, mut app) = crate::app::tests::fixture();
+        let r = crate::app::tests::root(&d);
+        std::fs::create_dir_all(r.join("src/deep")).unwrap();
+        app.go_to(&r.join("src/deep"));
+        let t = text(path_title(&app, 500));
+        assert!(t.ends_with("/root/src/deep") && t.starts_with('/'), "{t}");
+        assert_eq!(text(path_title(&app, 12)), "…/src/deep");
+        app.spaces.touch(&r.join("src"));
+        let sp = path_title(&app, 100);
+        assert_eq!(text(sp.clone()), " 1  src ▸ deep");
+        assert!(sp.last().unwrap().style.add_modifier.contains(Modifier::BOLD));
+        app.go_to(&r.join("src"));
+        assert_eq!(text(path_title(&app, 100)), " 1  src");
     }
 
     #[test]
