@@ -15,7 +15,6 @@ pub struct Entry {
     pub modified: Option<SystemTime>,
     pub hidden: bool,
     pub kind: Kind,
-    pub executable: bool,
 }
 
 impl Entry {
@@ -32,13 +31,6 @@ impl Entry {
             (lmeta, false)
         };
         let is_dir = meta.is_dir();
-        #[cfg(unix)]
-        let executable = {
-            use std::os::unix::fs::PermissionsExt;
-            !is_dir && meta.permissions().mode() & 0o111 != 0
-        };
-        #[cfg(not(unix))]
-        let executable = false;
         Some(Entry {
             hidden: is_hidden(&name, &meta),
             kind: kind_of(&name, is_dir),
@@ -49,7 +41,6 @@ impl Entry {
             broken,
             size: if is_dir { 0 } else { meta.len() },
             modified: meta.modified().ok(),
-            executable,
         })
     }
 }

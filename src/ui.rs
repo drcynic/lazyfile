@@ -323,16 +323,41 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     app.offset = app.offset.min(app.view.len().saturating_sub(h));
     app.hits.list_offset = app.offset;
 
-    let now = SystemTime::now();
+    // sizes in bytes, shaded by size relative to the biggest item in this folder
+    let size_of = |e: &crate::listing::Entry| -> Option<u64> {
+        if !e.is_dir {
+            return Some(e.size);
+        }
+        match app.sizes.get(&e.path) {
+            crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => Some(b),
+            _ => None,
+        }
+    };
+    let max_size = app.view.iter().filter_map(|&i| size_of(&app.entries[i])).max().unwrap_or(0);
+    let ctx = RowCtx { now: SystemTime::now(), max_size, size_w: group_digits(max_size).width().max(4) + 1 };
     let w = list.width as usize;
     let mut lines = Vec::with_capacity(h);
     for r in app.offset..(app.offset + h).min(app.view.len()) {
-        lines.push(list_row(app, r, w, now));
+        lines.push(list_row(app, r, w, &ctx));
     }
     f.render_widget(Paragraph::new(lines), list);
 }
 
-fn list_row(app: &App, r: usize, w: usize, now: SystemTime) -> Line<'static> {
+struct RowCtx {
+    now: SystemTime,
+    /// The biggest size in the folder (files and counted folders).
+    max_size: u64,
+    /// Width of the size column.
+    size_w: usize,
+}
+
+/// How bright a size is: the biggest in the folder 100 %, nothing 30 %.
+fn size_brightness(size: u64, max: u64) -> f32 {
+    if max == 0 { 0.3 } else { 0.3 + 0.7 * (size as f64 / max as f64) as f32 }
+}
+
+fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
+    let now = ctx.now;
     let e = app.row(r).expect("row in view");
     let matched = app.is_match(r);
     let dim = !app.filter.is_empty() && !matched;
@@ -351,28 +376,35 @@ fn list_row(app: &App, r: usize, w: usize, now: SystemTime) -> Line<'static> {
     }
     // the filter shades non-matching rows to about 20 %
     let shade = |c: Color| if dim { blend(c, BASE, 0.22) } else { c };
-    let base_color = if e.broken {
+    // names in gray (folders bold); only the icon carries the file kind's color
+    let icon_color = if e.broken { RED } else { kind_color(e.kind) };
+    let name_base = if e.broken {
         RED
     } else if selected {
         YELLOW
-    } else if e.executable && e.kind == Kind::Other {
-        GREEN
     } else {
-        kind_color(e.kind)
+        TEXT
     };
-    let name_color = shade(if e.hidden && !selected { blend(base_color, BASE, 0.6) } else { base_color });
+    let name_color = shade(if e.hidden && !selected { blend(name_base, BASE, 0.55) } else { name_base });
 
     let dsize = if e.is_dir { app.sizes.get(&e.path) } else { crate::sizes::Size::Unknown };
-    let size = if e.is_dir { crate::sizes::label(dsize) } else { human_size(e.size) };
-    let size_color = if matches!(dsize, crate::sizes::Size::Estimate(_) | crate::sizes::Size::Scanning) { OVERLAY0 } else { SUBTEXT };
-    let date = e.modified.map(|t| dates::short(t, now)).unwrap_or_default();
+    let (size, bytes) = match dsize {
+        _ if !e.is_dir => (group_digits(e.size), Some(e.size)),
+        crate::sizes::Size::Exact(b) => (group_digits(b), Some(b)),
+        crate::sizes::Size::Estimate(b) => (format!("~{}", group_digits(b)), Some(b)),
+        crate::sizes::Size::Scanning => ("…".into(), None),
+        crate::sizes::Size::Unknown => (String::new(), None),
+    };
+    let size_color = blend(TEXT, BASE, bytes.map(|b| size_brightness(b, ctx.max_size)).unwrap_or(0.3));
+    let date = e.modified.map(|t| dates::list(t, now)).unwrap_or_default();
     let fresh = e.modified.map(|t| dates::freshness(t, now)).unwrap_or(0.3);
-    let right_w = 6 + 2 + 10 + 1;
+    let size_w = ctx.size_w;
+    let right_w = size_w + 2 + 16 + 1;
 
     let icon = file_icon(&e.name, e.kind);
     let mut spans = vec![
         Span::styled(if selected { "▌" } else { " " }, fg(YELLOW)),
-        Span::styled(format!("{icon} "), fg(shade(base_color))),
+        Span::styled(format!("{icon} "), fg(shade(icon_color))),
     ];
     let mut name = e.name.clone();
     if e.is_dir {
@@ -409,9 +441,9 @@ fn list_row(app: &App, r: usize, w: usize, now: SystemTime) -> Line<'static> {
     let used: usize = spans.iter().map(|s| s.width()).sum();
     let pad = w.saturating_sub(used + right_w);
     spans.push(Span::raw(" ".repeat(pad)));
-    spans.push(Span::styled(format!("{size:>6}"), fg(shade(size_color))));
+    spans.push(Span::styled(format!("{size:>size_w$}"), fg(shade(size_color))));
     spans.push(Span::raw("  "));
-    spans.push(Span::styled(format!("{date:>10} "), fg(shade(blend(TEXT, BASE, fresh)))));
+    spans.push(Span::styled(format!("{date:>16} "), fg(shade(blend(TEXT, BASE, fresh)))));
     Line::from(spans).style(Style::default().bg(bg))
 }
 
