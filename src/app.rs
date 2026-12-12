@@ -137,6 +137,8 @@ pub struct App {
     pub progress: Option<ops::Progress>,
     /// Paths that appeared or changed, and since when (they flash).
     pub flash: HashMap<PathBuf, Instant>,
+    /// The folder `entries` were read from (None before the first listing).
+    listed: Option<PathBuf>,
     watcher: Option<notify::RecommendedWatcher>,
     watch: bool,
     reload_due: Option<Instant>,
@@ -189,6 +191,7 @@ impl App {
             pending: 0,
             progress: None,
             flash: HashMap::new(),
+            listed: None,
             watcher: None,
             watch: env.watch,
             reload_due: None,
@@ -280,8 +283,8 @@ impl App {
         }
         match listing::read_dir(dir) {
             Ok(entries) => {
-                if !changed {
-                    // new or changed entries flash
+                // new or changed entries flash; not on the first look at a folder
+                if self.listed.as_deref() == Some(dir) {
                     let old: HashMap<&Path, Option<std::time::SystemTime>> = self.entries.iter().map(|e| (e.path.as_path(), e.modified)).collect();
                     let now = Instant::now();
                     for e in &entries {
@@ -291,10 +294,12 @@ impl App {
                     }
                 }
                 self.entries = entries;
+                self.listed = Some(dir.to_path_buf());
                 self.view.clear();
                 self.error = None;
             }
             Err(e) => {
+                self.listed = None;
                 self.entries.clear();
                 self.view.clear();
                 self.error = Some(e.to_string());
@@ -1954,6 +1959,18 @@ pub mod tests {
         app.on_key(key(KeyCode::Down));
         assert!(app.follow);
         assert_eq!(app.cursor, 1);
+    }
+
+    #[test]
+    fn no_flash_on_first_look() {
+        let (d, mut app) = fixture();
+        assert!(app.flash.is_empty(), "starting doesn't flash");
+        std::fs::write(root(&d).join("new.txt"), "x").unwrap();
+        app.reload();
+        assert!(app.flash.contains_key(&root(&d).join("new.txt")));
+        assert_eq!(app.flash.len(), 1);
+        app.go_to(&root(&d).join("src"));
+        assert!(!app.flash.contains_key(&root(&d).join("src/main.rs")), "entering a folder doesn't flash");
     }
 
     #[test]
