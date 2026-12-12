@@ -869,7 +869,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("", "View"),
     ("G  ctrl-l", "Go to a path (tab completes)"),
     ("S  I", "Sort by name / date / size / type, invert"),
-    ("", "Folder sizes: counted in the background; ~ marks an older estimate"),
+    ("~1.2G", "Folder size from an earlier run, being recounted"),
     ("H", "Show / hide hidden files"),
     ("O", "Open with default app"),
     ("ctrl-r", "Reload"),
@@ -881,29 +881,42 @@ pub const HELP: &[(&str, &str)] = &[
 ];
 
 fn draw_help(f: &mut Frame, area: Rect) {
-    let keys = HELP;
-    let lines: Vec<Line> = keys
-        .iter()
-        .map(|(k, d)| {
-            if k.is_empty() {
-                Line::styled(format!(" {d}"), fg(BLUE).bold())
-            } else {
-                Line::from(vec![Span::styled(format!("   {k:<17}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))])
-            }
-        })
-        .collect();
-    let w = keys.iter().map(|(k, d)| if k.is_empty() { d.width() + 1 } else { 3 + 17 + d.width() }).max().unwrap_or(70) + 3;
-    let r = centered(area, w as u16, lines.len() as u16 + 2);
+    const KEY_W: usize = 16;
+    let line = |k: &str, d: &str| -> Line<'static> {
+        if k.is_empty() {
+            Line::styled(format!(" {d}"), fg(BLUE).bold())
+        } else {
+            Line::from(vec![Span::styled(format!("   {k:<KEY_W$}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))])
+        }
+    };
+    let width_of = |k: &str, d: &str| if k.is_empty() { d.width() + 1 } else { 3 + KEY_W + d.width() };
+    // two columns when one would be too tall: split at the section nearest the middle
+    let total = HELP.len();
+    let two = total + 2 > area.height as usize;
+    let split = if two {
+        let starts: Vec<usize> = HELP.iter().enumerate().filter(|(_, (k, _))| k.is_empty()).map(|(i, _)| i).collect();
+        starts.into_iter().min_by_key(|&i| (i as isize - total as isize / 2).abs()).unwrap_or(total)
+    } else {
+        total
+    };
+    let (c1, c2) = HELP.split_at(split);
+    let w1 = c1.iter().map(|(k, d)| width_of(k, d)).max().unwrap_or(0) + 2;
+    let w2 = c2.iter().map(|(k, d)| width_of(k, d)).max().unwrap_or(0) + 2;
+    let h = c1.len().max(c2.len()) as u16 + 2;
+    let r = centered(area, (w1 + w2 + 2) as u16, h);
     f.render_widget(Clear, r);
-    f.render_widget(
-        Paragraph::new(lines).block(
-            panel_block(LAVENDER)
-                .style(Style::default().bg(BASE))
-                .title(Line::from(vec![Span::styled(" Keys ", fg(BLUE).bold()), Span::styled(format!("· lazyfile {} ", crate::VERSION), fg(OVERLAY0))]))
-                .title_bottom(segs(&[("any key to close".into(), OVERLAY0)], LAVENDER)),
-        ),
-        r,
-    );
+    let block = panel_block(LAVENDER)
+        .style(Style::default().bg(BASE))
+        .title(Line::from(vec![Span::styled(" Keys ", fg(BLUE).bold()), Span::styled(format!("· lazyfile {} ", crate::VERSION), fg(OVERLAY0))]))
+        .title_bottom(segs(&[("any key to close".into(), OVERLAY0)], LAVENDER));
+    let inner = block.inner(r);
+    f.render_widget(block, r);
+    let l1: Vec<Line> = c1.iter().map(|(k, d)| line(k, d)).collect();
+    let l2: Vec<Line> = c2.iter().map(|(k, d)| line(k, d)).collect();
+    f.render_widget(Paragraph::new(l1), Rect { width: (w1 as u16).min(inner.width), ..inner });
+    if !c2.is_empty() && inner.width > w1 as u16 {
+        f.render_widget(Paragraph::new(l2), Rect { x: inner.x + w1 as u16, width: inner.width - w1 as u16, ..inner });
+    }
 }
 
 #[cfg(test)]
