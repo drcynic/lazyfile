@@ -232,7 +232,8 @@ While searching, the sidebar sums up the matches (everything listed, before you 
 number of files and folders, total size, a bar of the file extensions (like GitHub's
 language bar) with the most common ones ("show N more" lists all), and a histogram of
 file sizes, one row per factor of ten. **Click an extension or a size row to filter the
-list** to it; click again, or `Backspace` with nothing typed, to drop the filter. The two
+list** to it; click again, or `Backspace` with nothing typed, to drop the filter. `Backspace` with
+nothing typed and no filter leaves the search, staying where you started. The two
 combine; each part keeps counting as if its own filter weren't set (the sizes of the
 `.png` files, the extensions between 10k and 100k).
 

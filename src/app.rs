@@ -672,11 +672,17 @@ impl App {
                     }
                 }
             }
-            // Backspace with nothing typed: drop the sidebar filters
-            KeyCode::Backspace if s.input.text().is_empty() && (s.ext_filter.is_some() || s.size_filter.is_some()) => {
-                s.ext_filter = None;
-                s.size_filter = None;
-                s.refresh_filters();
+            // Backspace with nothing typed: drop the sidebar filters, then leave the
+            // search where it started (like stepping back out)
+            KeyCode::Backspace if s.input.text().is_empty() => {
+                if s.ext_filter.is_some() || s.size_filter.is_some() {
+                    s.ext_filter = None;
+                    s.size_filter = None;
+                    s.refresh_filters();
+                } else {
+                    s.cancel();
+                    self.mode = Mode::Normal;
+                }
             }
             // Enter: open a file with its app (the search stays), enter a folder
             KeyCode::Enter => {
@@ -2045,7 +2051,12 @@ pub mod tests {
         let Mode::Search(s) = &app.mode else { panic!() };
         let Facet::Size(b) = facet else { unreachable!() };
         assert_eq!(s.size_filter, Some(b));
-        let _ = d;
+        // Backspace: first the filter, then out of the search, staying put
+        app.on_key(key(KeyCode::Backspace));
+        assert!(matches!(app.mode, Mode::Search(_)));
+        app.on_key(key(KeyCode::Backspace));
+        assert!(matches!(app.mode, Mode::Normal));
+        assert_eq!(app.cwd, root(&d));
     }
 
     #[test]

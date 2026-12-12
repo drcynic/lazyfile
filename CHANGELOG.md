@@ -29,7 +29,7 @@ First version.
 - While searching, the sidebar sums up the matches: counts, total size, extensions as a
   bar, a log-scale histogram of file sizes. Click an extension or a size to filter by it.
 - Search shows file sizes; capitals work as commands there (`Q` quits). `Enter` opens
-  the hit, `Esc` goes to its folder.
+  the hit, `Esc` goes to its folder, `Backspace` on an empty query leaves.
 - `←`/`→` go back and forward through visited folders; `Backspace` goes up, `Enter` opens.
 - The list title shows the space as a keycap, then the folders inside it, dimmed by role.
 - Search as plain text by default, fuzzy as a toggle.
