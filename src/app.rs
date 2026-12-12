@@ -91,6 +91,20 @@ pub struct Hits {
     pub facets: Vec<(Rect, Facet)>,
 }
 
+/// A file flying from the list into a space (moved there with Shift+digit).
+pub struct Flight {
+    pub label: String,
+    /// Where it starts: the focused row.
+    pub from: (u16, u16),
+    /// The space it lands in.
+    pub slot: usize,
+    pub start: Instant,
+}
+
+/// How long the flight takes, and the landing glow after it.
+pub const FLIGHT: Duration = Duration::from_millis(420);
+pub const LANDING: Duration = Duration::from_millis(500);
+
 /// A click in the search summary.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Facet {
@@ -148,6 +162,8 @@ pub struct App {
     pub progress: Option<ops::Progress>,
     /// Paths that appeared or changed, and since when (they flash).
     pub flash: HashMap<PathBuf, Instant>,
+    /// Files flying into spaces.
+    pub flights: Vec<Flight>,
     /// The folder `entries` were read from (None before the first listing).
     listed: Option<PathBuf>,
     watcher: Option<notify::RecommendedWatcher>,
@@ -204,6 +220,7 @@ impl App {
             pending: 0,
             progress: None,
             flash: HashMap::new(),
+            flights: Vec::new(),
             listed: None,
             watcher: None,
             watch: env.watch,
@@ -613,6 +630,7 @@ impl App {
 
     /// Called every frame.
     pub fn tick(&mut self) {
+        self.flights.retain(|f| f.start.elapsed() < FLIGHT + LANDING);
         if let Some((_, err, t)) = &self.message
             && t.elapsed() > Duration::from_secs(if *err { 8 } else { 3 })
         {
@@ -771,7 +789,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        !self.flash.is_empty() || self.pending > 0
+        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty()
     }
 
     pub fn on_msg(&mut self, m: Msg) {
@@ -1445,7 +1463,22 @@ impl App {
             self.fail(format!("{} is gone", crate::ui::tilde(&dest)));
             return;
         }
-        self.transfer(dest, moving);
+        // the selection, or else the focused item
+        let sources = self.targets();
+        let label = match sources.as_slice() {
+            [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            many => format!("{} items", many.len()),
+        };
+        // it flies from the focused row (when visible) into the space
+        let row = self.cursor.checked_sub(self.hits.list_offset).filter(|&r| r < self.hits.list.height as usize);
+        let from = row.map(|r| (self.hits.list.x + 2, self.hits.list.y + r as u16));
+        let before = self.pending;
+        self.transfer_paths(sources, dest, moving);
+        if let Some(from) = from
+            && self.pending > before
+        {
+            self.flights.push(Flight { label, from, slot, start: Instant::now() });
+        }
     }
 
     /// Go to space `slot`, where you were last in it.
@@ -2158,6 +2191,22 @@ pub mod tests {
         assert_eq!(app.spaces.slot_of(&r.join("src")), None);
         app.on_key(ch('u'));
         assert_eq!(app.spaces.slot_of(&r.join("src")), Some(0));
+    }
+
+    #[test]
+    fn shift_digit_moves_the_focused_file_and_flies() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.spaces.touch(&r.join("src"));
+        app.hits.list = Rect::new(20, 1, 40, 20);
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.selection.is_empty());
+        app.on_key(ch('!'));
+        assert_eq!(app.flights.len(), 1);
+        assert_eq!(app.flights[0].label, "alpha.txt");
+        settle(&mut app);
+        assert!(r.join("src/alpha.txt").exists(), "moved without a selection");
     }
 
     #[test]

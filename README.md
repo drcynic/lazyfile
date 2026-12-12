@@ -121,8 +121,9 @@ A space is like a tab: it remembers where you were inside it. The space you are 
 the active one (bar on the left, highlighted keycap); the list title then starts at the
 space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸ car/`).
 
-- `Shift+1…9` moves the selection into space 1…9 (`keyboard_layout` in the config says
-  which characters Shift+digit makes on your keyboard).
+- `Shift+1…9` moves the selection (or, without one, the focused item) into space 1…9;
+  it flies there. (`keyboard_layout` in the config says which characters Shift+digit
+  makes on your keyboard.)
 - `Tab` opens the spaces picker:
   - `1…9` goes to that space, back to where you were in it;
   - `m` or `c` then a digit moves or copies the selection into that space;
@@ -188,7 +189,7 @@ New or changed files **flash** green for a moment, also when another program wri
 | `Esc` | Clear the filter, then the selection |
 | `M` `F6` | Move the selection here |
 | `C` `F5` | Copy the selection here |
-| `Shift+1…9` | Move the selection into space 1…9 |
+| `Shift+1…9` | Move the selection (or the focused item) into space 1…9 |
 | `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
 | `W` | Make this folder a space; on a space: pin / unpin |
 | `R` `F2` | Rename (several items: the rename dialog) |

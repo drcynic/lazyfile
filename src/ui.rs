@@ -112,12 +112,36 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         _ => {}
     }
     draw_toast(f, main, app);
+    draw_flights(f, app);
     if app.help {
         draw_help(f, area);
     }
     // a directly placed image would cover popups
     if app.help || !matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         app.image_slot = None;
+    }
+}
+
+/// Files flying from the list into a space: a yellow label easing out along the way.
+fn draw_flights(f: &mut Frame, app: &App) {
+    let area = f.area();
+    for fl in &app.flights {
+        let t = fl.start.elapsed().as_secs_f32() / FLIGHT.as_secs_f32();
+        if t >= 1.0 {
+            continue;
+        }
+        let Some((to, _)) = app.hits.spaces.iter().find(|(_, s)| *s == fl.slot) else { continue };
+        let e = 1.0 - (1.0 - t).powi(3); // ease out
+        let lerp = |a: u16, b: u16| (a as f32 + (b as f32 - a as f32) * e).round() as u16;
+        let (x, y) = (lerp(fl.from.0, to.x + 1), lerp(fl.from.1, to.y));
+        let label = format!(" {} ", trunc(&fl.label, 24));
+        let w = (label.width() as u16).min(area.width.saturating_sub(x));
+        if w == 0 || y >= area.height {
+            continue;
+        }
+        let r = Rect { x, y, width: w, height: 1 };
+        f.render_widget(Clear, r);
+        f.render_widget(Paragraph::new(Line::styled(label, Style::default().fg(BASE).bg(YELLOW).bold())), r);
     }
 }
 
@@ -460,6 +484,11 @@ fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
         let mut line = Line::from(spans);
         if under_cursor {
             line = line.style(Style::default().bg(SURFACE0));
+        }
+        // a file just landed here: the row glows yellow and fades
+        if let Some(fl) = app.flights.iter().filter(|fl| fl.slot == i).find(|fl| fl.start.elapsed() >= FLIGHT) {
+            let k = 1.0 - (fl.start.elapsed() - FLIGHT).as_secs_f32() / LANDING.as_secs_f32();
+            line = line.style(Style::default().bg(blend(YELLOW, BASE, 0.35 * k.max(0.0))));
         }
         lines.push(line);
         app.hits.spaces.push((Rect { x: area.x, y, width: area.width, height: 1 }, i));
@@ -1367,7 +1396,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("tab  m/c 1…9", "Move / copy the selection into space 1…9"),
     ("tab  p  x  u", "Pin / remove the space under the cursor / undo"),
     ("tab  ⇧↑↓ J K", "Move the space up / down (renumbers it)"),
-    ("shift-1…9", "Move the selection into space 1…9"),
+    ("shift-1…9", "Move the selection (or the focused item) into space 1…9"),
     ("W", "Make this folder a space; on a space: pin / unpin"),
     ("", "View"),
     ("G  ctrl-l", "Go to a path (tab completes)"),
@@ -1475,6 +1504,19 @@ mod tests {
         assert!(sp[sp.len() - 2].style.add_modifier.contains(Modifier::BOLD));
         app.go_to(&r.join("src"));
         assert_eq!(text(path_title(&app, 100)), " 1  src/");
+    }
+
+    #[test]
+    fn flight_is_drawn_between_row_and_space() {
+        let (d, mut app) = crate::app::tests::fixture();
+        app.spaces.touch(&crate::app::tests::root(&d).join("src"));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let start = std::time::Instant::now() - FLIGHT / 2;
+        app.flights.push(Flight { label: "flying.txt".into(), from: (60, 20), slot: 0, start });
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("flying.txt"), "the label is on screen mid-flight");
     }
 
     #[test]
