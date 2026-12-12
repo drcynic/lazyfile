@@ -25,7 +25,9 @@ pub struct Search {
     pub offset: usize,
     /// Identifies the running listing; a new search cancels the old one.
     pub generation: u64,
-    matched_query: Option<(String, usize)>,
+    /// Fuzzy (m.*p.*3) instead of plain text matching.
+    pub fuzzy: bool,
+    matched_query: Option<(String, usize, bool)>,
 }
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -44,6 +46,7 @@ impl Search {
             cursor: 0,
             offset: 0,
             generation,
+            fuzzy: false,
             matched_query: None,
         }
     }
@@ -60,12 +63,13 @@ impl Search {
     /// Match the query again if it or the paths changed.
     pub fn refresh(&mut self) {
         let q = self.input.text();
-        if self.matched_query.as_ref() == Some(&(q.clone(), self.paths.len())) {
+        let key = (q.clone(), self.paths.len(), self.fuzzy);
+        if self.matched_query.as_ref() == Some(&key) {
             return;
         }
-        let same_query = self.matched_query.as_ref().is_some_and(|(old, _)| *old == q);
-        self.matched_query = Some((q.clone(), self.paths.len()));
-        self.hits = rank(&self.paths, &q, 1000);
+        let same_query = self.matched_query.as_ref().is_some_and(|(old, _, f)| *old == q && *f == self.fuzzy);
+        self.matched_query = Some(key);
+        self.hits = if self.fuzzy { rank(&self.paths, &q, 1000) } else { rank_text(&self.paths, &q, 1000) };
         if !same_query {
             self.cursor = 0;
             self.offset = 0;
@@ -78,7 +82,49 @@ impl Search {
     }
 }
 
-/// The best `limit` matches of `query`; without a query the first paths (shallow first).
+/// Plain text: every word of the query appears in the path (any case). Hits in the
+/// file name come first, then shallower and shorter paths.
+pub fn rank_text(paths: &[(String, bool)], query: &str, limit: usize) -> Vec<(usize, Vec<u32>)> {
+    let words: Vec<Vec<char>> = query.split_whitespace().map(|w| w.chars().flat_map(|c| c.to_lowercase()).collect()).collect();
+    if words.is_empty() {
+        return (0..paths.len().min(limit)).map(|i| (i, Vec::new())).collect();
+    }
+    let mut hits: Vec<(usize, u32, Vec<u32>)> = Vec::new();
+    for (i, (p, _)) in paths.iter().enumerate() {
+        let lower: Vec<char> = p.chars().flat_map(|c| c.to_lowercase().next()).collect();
+        let name_start = lower.iter().rposition(|&c| c == '/').map(|i| i + 1).unwrap_or(0);
+        let mut idx = Vec::new();
+        let mut in_name = 0u32;
+        let mut ok = true;
+        for w in &words {
+            // the last occurrence: prefers the file name over folders
+            let found = (0..=lower.len().saturating_sub(w.len())).rev().find(|&s| lower.get(s..s + w.len()) == Some(&w[..]));
+            match found {
+                Some(s) => {
+                    if s >= name_start {
+                        in_name += 1;
+                    }
+                    idx.extend((s..s + w.len()).map(|x| x as u32));
+                }
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if ok {
+            idx.sort_unstable();
+            idx.dedup();
+            hits.push((i, in_name, idx));
+        }
+    }
+    let depth = |i: usize| paths[i].0.matches('/').count();
+    hits.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| depth(a.0).cmp(&depth(b.0))).then_with(|| paths[a.0].0.len().cmp(&paths[b.0].0.len())));
+    hits.truncate(limit);
+    hits.into_iter().map(|(i, _, idx)| (i, idx)).collect()
+}
+
+/// The best `limit` fuzzy matches of `query`; without a query the first paths (shallow first).
 pub fn rank(paths: &[(String, bool)], query: &str, limit: usize) -> Vec<(usize, Vec<u32>)> {
     if query.trim().is_empty() {
         return (0..paths.len().min(limit)).map(|i| (i, Vec::new())).collect();
@@ -152,6 +198,19 @@ mod tests {
         assert!(!hits[0].1.is_empty());
         assert!(rank(&paths, "zzz", 10).is_empty());
         assert_eq!(rank(&paths, "", 2).len(), 2);
+    }
+
+    #[test]
+    fn text_rank() {
+        let paths: Vec<(String, bool)> =
+            ["build/x1mp3y.o", "music/song.mp3", "mp3/readme.txt", "deep/er/other.MP3", "m/p/3.txt"].iter().map(|p| (p.to_string(), false)).collect();
+        let hits = rank_text(&paths, "mp3", 10);
+        let names: Vec<&str> = hits.iter().map(|(i, _)| paths[*i].0.as_str()).collect();
+        // contiguous only; names before folders; shallow first
+        assert_eq!(names, vec!["build/x1mp3y.o", "music/song.mp3", "deep/er/other.MP3", "mp3/readme.txt"]);
+        assert!(!names.contains(&"m/p/3.txt"));
+        assert_eq!(hits[1].1, vec![11, 12, 13]);
+        assert_eq!(rank_text(&paths, "song mp3", 10).len(), 1);
     }
 
     #[test]

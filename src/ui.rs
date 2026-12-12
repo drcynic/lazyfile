@@ -458,7 +458,11 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         bottom.insert(0, (format!("{} selected", app.selection.len()), YELLOW));
     }
     let block = panel_block(border)
-        .title(Line::from(vec![Span::styled(format!(" {} Search below ", ic.search), fg(PEACH).bold()), Span::styled(format!("{} ", trunc(&tilde(&s.root), 40)), fg(TEXT))]))
+        .title(Line::from(vec![
+            Span::styled(format!(" {} Search below ", ic.search), fg(PEACH).bold()),
+            Span::styled(format!("{} ", trunc(&tilde(&s.root), 40)), fg(TEXT)),
+            Span::styled(if s.fuzzy { "fuzzy " } else { "text " }, fg(OVERLAY0)),
+        ]))
         .title_bottom(segs(&bottom, border));
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -669,7 +673,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         Span::raw("")
     };
     let hints: &[(&str, &str)] = if let Mode::Search(_) = app.mode {
-        &[("type", "fuzzy search"), ("↑↓", "move"), ("enter", "go there"), ("spc", "select"), ("esc", "close")]
+        &[("type", "search"), ("ctrl-f", "text/fuzzy"), ("↑↓", "move"), ("enter", "go there"), ("spc", "select"), ("esc", "close")]
     } else if let Mode::MultiRename(_) = app.mode {
         &[("enter", "rename"), ("tab", "field"), ("alt-1/2/3", "name/number"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
     } else if let Mode::Input { .. } = app.mode {
@@ -871,7 +875,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("→ enter", "Open folder / open file with its app"),
     ("← backspace", "Parent folder (backspace: filter first)"),
     ("~", "Home folder"),
-    ("/  ctrl-f", "Search below this folder (fuzzy; space selects, enter goes)"),
+    ("/  ctrl-f", "Search below this folder (ctrl-f inside: text / fuzzy)"),
     ("esc", "Clear filter, then selection"),
     ("", "Selection (kept across folders)"),
     ("space ins", "Toggle select and move down"),

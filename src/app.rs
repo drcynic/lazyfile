@@ -540,6 +540,10 @@ impl App {
                 s.cancel();
                 self.mode = Mode::Normal;
             }
+            KeyCode::Char('f') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                s.fuzzy = !s.fuzzy;
+                s.refresh();
+            }
             KeyCode::Up => s.cursor = s.cursor.saturating_sub(1),
             KeyCode::Down => s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1)),
             KeyCode::PageUp => s.cursor = s.cursor.saturating_sub(page),
