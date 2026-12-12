@@ -86,7 +86,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let (main, footer) = (rows[0], rows[1]);
     let show_preview = main.width >= 100;
     let side = (main.width / 5).clamp(22, 34);
-    let cols = if show_preview {
+    let cols = if show_preview && app.reading {
+        // reading: a narrow list (names only), the rest for the file
+        let list = (main.width.saturating_sub(side) / 3).max(28);
+        Layout::horizontal([Constraint::Length(side), Constraint::Length(list), Constraint::Min(40)]).split(main)
+    } else if show_preview {
         let preview = main.width as u32 * 30 / 100 + 6;
         Layout::horizontal([Constraint::Length(side), Constraint::Min(40), Constraint::Length(preview as u16)]).split(main)
     } else {
@@ -591,7 +595,8 @@ const SELECT_TINT: f32 = 0.16;
 
 fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
-    let border = if selecting { YELLOW } else { LAVENDER };
+    // reading a file: the focus is in the preview
+    let border = if selecting { YELLOW } else if app.reading { SURFACE1 } else { LAVENDER };
     let ic = icons();
     let mut title = vec![Span::styled(" ", fg(border))];
     title.extend(path_title(app, area.width as usize / 2));
@@ -916,7 +921,8 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     let date = e.modified.map(|t| dates::list(t, now)).unwrap_or_default();
     // dates at 60 %, fading with age down to 30 %
     let fresh = e.modified.map(|t| 0.3 + (dates::freshness(t, now) - 0.3) / 0.7 * 0.3).unwrap_or(0.3);
-    let right_w = size_w + 2 + 16 + 1;
+    // reading a file: names only
+    let right_w = if app.reading { 0 } else { size_w + 2 + 16 + 1 };
 
     let icon = file_icon(&e.name, e.kind);
     let mut spans = vec![
@@ -967,6 +973,9 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     let used: usize = spans.iter().map(|s| s.width()).sum();
     let pad = w.saturating_sub(used + right_w);
     spans.push(Span::raw(" ".repeat(pad)));
+    if app.reading {
+        return Line::from(spans).style(Style::default().bg(bg));
+    }
     spans.extend(size);
     spans.push(Span::raw("  "));
     spans.push(Span::styled(format!("{date:>16} "), fg(shade(blend(TEXT, BASE, fresh)))));
@@ -1107,7 +1116,7 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     let width = area.width as usize;
     let mut lines = vec![Line::from(vec![
         Span::styled(format!("{} ", file_icon(&e.name, e.kind)), fg(kind_color(e.kind))),
-        Span::styled(trunc(&e.name, width.saturating_sub(3)), fg(TEXT).bold()),
+        Span::styled(trunc(&e.name, width.saturating_sub(3)), fg(if app.reading { LAVENDER } else { TEXT }).bold()),
     ])];
     let kv = |k: &str, v: String| {
         Line::from(vec![Span::styled(format!("{k:<10}"), fg(OVERLAY0)), Span::styled(trunc(&v, width.saturating_sub(10)), fg(SUBTEXT))])
@@ -1238,6 +1247,8 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
     } else if let Mode::Conflict { .. } = app.mode {
         &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
+    } else if app.reading {
+        &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")]
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     } else if !app.selection.is_empty() {

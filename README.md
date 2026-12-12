@@ -179,7 +179,7 @@ New or changed files **flash** green for a moment, also when another program wri
 | `↑ ↓ PgUp PgDn Home End` | Move (with a filter: between matches) |
 | `Enter` | Open folder / open file with its default app |
 | `Backspace` | Parent folder (with a filter: delete its last character first) |
-| `←` `→` | Back / forward through the folders you visited, like an IDE. At the start of the history `←` goes to the parent; at its end `→` enters the focused folder (it never opens a file) |
+| `←` `→` | Back / forward through the folders you visited, like an IDE. At the start of the history `←` goes to the parent; at its end `→` enters the focused folder, or on a file starts [reading](#reading-a-file) it (it never opens a file) |
 | `~` | Home folder |
 | `/` `Ctrl+F` | Search below this folder |
 | `G` `Ctrl+L` | Go to a path (Tab completes) |
@@ -269,6 +269,20 @@ quits, and `D`, `R`, `E`, `O`, … go to the hit first and act on it.
 - **Folders**: total size, item counts, what everything below is made of (file
   extensions as a bar, a histogram of file sizes; collected by the folder size scanner on
   the same walk), the contents.
+
+### Reading a file
+
+`→` on a file (at the end of the history) widens the preview: the list keeps only the
+names, the file gets the rest.
+
+| Key | Action |
+|---|---|
+| `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll the file |
+| `Shift+↑` `Shift+↓` | The previous / next file, still reading |
+| `←` `Esc` | Back to the list |
+
+Any other key leaves reading and does what it does in the list (typing filters, `Enter`
+opens).
 
 ## Files & configuration
 

@@ -65,6 +65,7 @@ fn main() -> Result<()> {
                     match c {
                         '\n' => event::KeyCode::Enter,
                         '<' => event::KeyCode::Left,
+                        '>' => event::KeyCode::Right,
                         'v' => event::KeyCode::Down,
                         '^' => event::KeyCode::Up,
                         '`' => event::KeyCode::Esc,

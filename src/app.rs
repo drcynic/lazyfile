@@ -191,6 +191,8 @@ pub struct App {
     pub preview: Option<Arc<crate::preview::Preview>>,
     /// How far the preview text is scrolled, for the file it was scrolled in.
     pub preview_scroll: Option<(PathBuf, usize)>,
+    /// Reading a file: the preview is wide and ↑↓ scroll it (→ on a file, ← back).
+    pub reading: bool,
     /// Asked for a preview that hasn't come yet.
     pub preview_waiting: bool,
     /// The folder whose stats were last asked of the size scanner.
@@ -231,6 +233,7 @@ impl App {
             flash: HashMap::new(),
             flights: Vec::new(),
             preview_scroll: None,
+            reading: false,
             listed: None,
             watcher: None,
             watch: env.watch,
@@ -302,6 +305,9 @@ impl App {
             self.remembered.insert(self.cwd.clone(), e.name.clone());
         }
         let changed = dir != self.cwd;
+        if changed {
+            self.reading = false;
+        }
         if changed && !self.cwd.as_os_str().is_empty() {
             // a new place: the history forks here
             self.back.push(self.cwd.clone());
@@ -457,8 +463,11 @@ impl App {
     /// (never opens a file).
     pub fn history_forward(&mut self) {
         let Some(next) = self.forward.pop() else {
-            if self.focused().is_some_and(|e| e.is_dir) {
-                self.open_focused();
+            // at the head: → opens a folder, or reads a file in a wide preview
+            match self.focused() {
+                Some(e) if e.is_dir => self.open_focused(),
+                Some(_) => self.reading = true,
+                None => {}
             }
             return;
         };
@@ -758,10 +767,40 @@ impl App {
         if !(x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) {
             return false;
         }
-        let Some(e) = self.preview_entry() else { return true };
-        let max = self.hits.preview_lines.saturating_sub(r.height as usize);
+        self.scroll_preview_by(delta);
+        true
+    }
+
+    /// Scroll the preview text by `delta` lines (clamped to its end).
+    fn scroll_preview_by(&mut self, delta: isize) {
+        let Some(e) = self.preview_entry() else { return };
+        let max = self.hits.preview_lines.saturating_sub(self.hits.preview.height as usize);
         let at = self.preview_offset(&e.path).saturating_add_signed(delta).min(max);
         self.preview_scroll = Some((e.path, at));
+    }
+
+    /// Keys while reading a file. Returns false for keys that end reading (and then
+    /// do what they do in the list).
+    fn on_reading_key(&mut self, k: KeyEvent) -> bool {
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        let page = (self.hits.preview.height as isize - 1).max(1);
+        match k.code {
+            // Shift+↑↓: the next / previous file, still reading
+            KeyCode::Up if shift => self.move_cursor(-1),
+            KeyCode::Down if shift => self.move_cursor(1),
+            KeyCode::Up => self.scroll_preview_by(-1),
+            KeyCode::Down => self.scroll_preview_by(1),
+            KeyCode::PageUp => self.scroll_preview_by(-page),
+            KeyCode::PageDown | KeyCode::Char(' ') => self.scroll_preview_by(page),
+            KeyCode::Home => self.scroll_preview_by(isize::MIN / 2),
+            KeyCode::End => self.scroll_preview_by(isize::MAX / 2),
+            KeyCode::Right => {}
+            KeyCode::Left | KeyCode::Esc => self.reading = false,
+            _ => {
+                self.reading = false;
+                return false;
+            }
+        }
         true
     }
 
@@ -1333,6 +1372,9 @@ impl App {
         }
         if !matches!(self.mode, Mode::Normal) {
             self.on_mode_key(k);
+            return;
+        }
+        if self.reading && self.on_reading_key(k) {
             return;
         }
         self.on_list_key(k);
@@ -2141,6 +2183,48 @@ pub mod tests {
         assert!(text.contains("line 6 ") && !text.contains("line 5 "), "drawn from line 6");
         app.on_mouse(wheel(MouseEventKind::ScrollUp));
         assert_eq!(app.preview_offset(&path), 3);
+    }
+
+    #[test]
+    fn right_on_a_file_reads_it() {
+        let (d, mut app) = fixture();
+        let text: String = (0..300).map(|i| format!("line {i}\n")).collect();
+        std::fs::write(root(&d).join("long.md"), text).unwrap();
+        app.reload();
+        type_text(&mut app, "long");
+        app.on_key(key(KeyCode::Esc));
+        let cursor = app.cursor;
+        app.on_key(key(KeyCode::Right));
+        assert!(app.reading);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        for _ in 0..200 {
+            app.ask_preview();
+            while let Ok(m) = app.rx.try_recv() {
+                app.on_msg(m);
+            }
+            term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            if app.hits.preview.height > 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let path = root(&d).join("long.md");
+        app.on_key(key(KeyCode::Down));
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.preview_offset(&path), 2);
+        assert_eq!(app.cursor, cursor, "↑↓ scroll, the list stays");
+        let mut up = key(KeyCode::Up);
+        up.modifiers = KeyModifiers::SHIFT;
+        app.on_key(up);
+        assert_eq!(app.cursor, cursor - 1, "Shift+↑ goes to the previous file");
+        assert!(app.reading && app.selection.is_empty());
+        app.on_key(key(KeyCode::Left));
+        assert!(!app.reading);
+        // a letter ends reading and goes into the filter
+        app.on_key(key(KeyCode::Right));
+        app.on_key(ch('a'));
+        assert!(!app.reading);
+        assert_eq!(app.filter, "a");
     }
 
     #[test]
