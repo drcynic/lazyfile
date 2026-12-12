@@ -197,109 +197,153 @@ struct StatsView<'a> {
 /// The extension bar and list, and the size histogram, in at most `height` rows of
 /// `width` columns; with the clickable rows.
 fn stats_lines(v: &StatsView, width: usize, height: usize) -> (Vec<Line<'static>>, Vec<Click>) {
-    let dim = |a: f32| fg(blend(TEXT, BASE, a));
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    let mut clicks: Vec<Click> = Vec::new();
     let ext_total: usize = v.exts.iter().map(|e| e.1).sum();
-    if let Some(total) = std::num::NonZeroUsize::new(ext_total) {
-        let color_of = |k: usize| if k < EXT_COLORS.len() { blend(EXT_COLORS[k], BASE, 0.8) } else { blend(TEXT, BASE, 0.3) };
-        let label = |e: &str| if e.is_empty() { "(none)".to_string() } else { format!(".{e}") };
-        lines.push(Line::raw(""));
-        lines.push(section_title("Extensions", width as u16, None));
-        // the bar: each extension's share of the files, like GitHub's language bar
-        let colored = v.exts.len().min(EXT_COLORS.len());
-        let mut cells: Vec<Span> = Vec::new();
-        let (mut used, mut acc) = (0usize, 0usize);
-        let bar_y = lines.len() as u16;
-        for (k, e) in v.exts.iter().take(colored).enumerate() {
-            acc += e.1;
-            let end = (acc * width + ext_total / 2) / total;
-            if end > used {
-                cells.push(Span::styled("▆".repeat(end - used), fg(color_of(k))));
-                clicks.push((bar_y, Some((used as u16, (end - used) as u16)), Facet::Ext(e.0.clone())));
-                used = end;
-            }
-        }
-        if used < width {
-            cells.push(Span::styled("▆".repeat(width - used), dim(0.3)));
-        }
-        lines.push(Line::from(cells));
-        // the rows: the most common, or all of them; the active one always
-        let buckets = match (v.sizes.iter().position(|&n| n > 0), v.sizes.iter().rposition(|&n| n > 0)) {
-            (Some(a), Some(b)) => b - a + 1,
-            _ => 0,
+    let Some(total) = std::num::NonZeroUsize::new(ext_total) else { return (Vec::new(), Vec::new()) };
+    let buckets = match (v.sizes.iter().position(|&n| n > 0), v.sizes.iter().rposition(|&n| n > 0)) {
+        (Some(a), Some(b)) => b - a + 1,
+        _ => 0,
+    };
+    // wide enough: extensions and sizes side by side
+    let two = width >= 56;
+    let (ew, sw) = if two { ((width - 2) / 2, width - 2 - (width - 2) / 2) } else { (width, width) };
+    let ext_room = if two { height.saturating_sub(1).max(buckets + 1) } else { height.saturating_sub(1 + 2 + buckets) };
+    let (elines, eclicks) = ext_lines(v, ew, ext_room, total);
+    let (slines, sclicks) = size_lines(v, sw);
+    let mut lines: Vec<Line<'static>> = vec![Line::raw("")];
+    let mut clicks: Vec<Click> = Vec::new();
+    if two {
+        // whole-row clicks become column clicks; line styles (the active row) move to the spans
+        let flat = |l: &Line<'static>, w: usize| -> Vec<Span<'static>> {
+            let mut spans: Vec<Span<'static>> = l.spans.iter().map(|sp| Span::styled(sp.content.clone(), l.style.patch(sp.style))).collect();
+            let used: usize = spans.iter().map(|sp| sp.width()).sum();
+            spans.push(Span::styled(" ".repeat(w.saturating_sub(used)), l.style));
+            spans
         };
-        let room = height.saturating_sub(lines.len() + 1 + 3 + buckets).max(3);
-        let limit = if v.all_exts { room } else { colored.min(room) };
-        let mut rows: Vec<usize> = (0..v.exts.len().min(limit)).collect();
-        if let Some(k) = v.ext_active.and_then(|x| v.exts.iter().position(|e| e.0 == x))
-            && !rows.contains(&k)
-        {
-            rows.pop();
-            rows.push(k);
-        }
-        let count_w = rows.iter().map(|&k| v.exts[k].1.to_string().width()).max().unwrap_or(1);
-        for k in rows.iter().copied() {
-            let e = &v.exts[k];
-            let active = v.ext_active == Some(e.0.as_str());
-            let pct = format!("{:>3}%", (e.1 * 100 + ext_total / 2) / total);
-            let count = format!("{:>count_w$}", e.1);
-            let room = width.saturating_sub(2 + pct.width() + 1 + count.width() + 1);
-            let name = trunc(&label(&e.0), room);
-            let pad = width.saturating_sub(2 + name.width() + pct.width() + 1 + count.width());
-            let mut line = Line::from(vec![
-                Span::styled(if active { "▌ " } else { "● " }, fg(if active { PEACH } else { color_of(k) })),
-                Span::styled(name, if active { fg(TEXT).bold() } else { fg(SUBTEXT) }),
-                Span::raw(" ".repeat(pad)),
-                Span::styled(pct, dim(0.6)),
-                Span::styled(format!(" {count}"), fg(TEXT)),
-            ]);
-            if active {
-                line = line.style(Style::default().bg(SURFACE0));
+        for i in 0..elines.len().max(slines.len()) {
+            let mut spans = elines.get(i).map(|l| flat(l, ew)).unwrap_or_else(|| vec![Span::raw(" ".repeat(ew))]);
+            spans.push(Span::raw("  "));
+            if let Some(l) = slines.get(i) {
+                spans.extend(flat(l, sw));
             }
-            clicks.push((lines.len() as u16, None, Facet::Ext(e.0.clone())));
-            lines.push(line);
+            lines.push(Line::from(spans));
         }
-        let hidden = v.exts.len().saturating_sub(rows.len());
-        if v.more && (hidden > 0 || v.all_exts) {
-            let text = if hidden > 0 { format!("  show {hidden} more") } else { "  show less".to_string() };
-            clicks.push((lines.len() as u16, None, Facet::MoreExts));
-            lines.push(Line::styled(text, fg(blend(PEACH, BASE, 0.8))));
-        }
-        // file sizes, a bar per factor of ten
+        clicks.extend(eclicks.into_iter().map(|(r, x, f)| (r + 1, Some(x.unwrap_or((0, ew as u16))), f)));
+        clicks.extend(sclicks.into_iter().map(|(r, x, f)| (r + 1, Some(x.map(|(a, w)| (a + ew as u16 + 2, w)).unwrap_or((ew as u16 + 2, sw as u16))), f)));
+    } else {
+        let top = lines.len() as u16;
+        clicks.extend(eclicks.into_iter().map(|(r, x, f)| (r + top, x, f)));
+        lines.extend(elines);
         lines.push(Line::raw(""));
-        lines.push(section_title("Sizes", width as u16, None));
-        let mut first = v.sizes.iter().position(|&n| n > 0).unwrap_or(0);
-        let mut last = v.sizes.iter().rposition(|&n| n > 0).unwrap_or(0);
-        if let Some(b) = v.size_active {
-            first = first.min(b);
-            last = last.max(b);
-        }
-        let max = v.sizes.iter().copied().max().unwrap_or(1).max(1);
-        let count_w = v.sizes.iter().map(|&n| n.to_string().width()).max().unwrap_or(1);
-        for (b, &n) in v.sizes.iter().enumerate().take(last + 1).skip(first) {
-            let active = v.size_active == Some(b);
-            let count = format!("{:>count_w$}", n);
-            let bar_w = width.saturating_sub(6 + 1 + count_w);
-            let eighths = (n * bar_w * 8).div_ceil(max);
-            let part = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"][eighths % 8];
-            let bar = format!("{}{part}", "█".repeat(eighths / 8));
-            let pad = width.saturating_sub(6 + bar.width() + count.width());
-            let mut line = Line::from(vec![
-                Span::styled(format!("{:>5} ", crate::search::SIZE_LABELS[b]), if active { fg(PEACH).bold() } else { dim(0.6) }),
-                Span::styled(bar, fg(blend(magnitude_color((b + 1) / 3), BASE, 0.85))),
-                Span::raw(" ".repeat(pad)),
-                Span::styled(count, fg(TEXT)),
-            ]);
-            if active {
-                line = line.style(Style::default().bg(SURFACE0));
-            }
-            clicks.push((lines.len() as u16, None, Facet::Size(b)));
-            lines.push(line);
-        }
+        let top = lines.len() as u16;
+        clicks.extend(sclicks.into_iter().map(|(r, x, f)| (r + top, x, f)));
+        lines.extend(slines);
     }
     lines.truncate(height);
     clicks.retain(|c| (c.0 as usize) < lines.len());
+    (lines, clicks)
+}
+
+/// The extension bar and list in `width` columns and at most `height` rows.
+fn ext_lines(v: &StatsView, width: usize, height: usize, total: std::num::NonZeroUsize) -> (Vec<Line<'static>>, Vec<Click>) {
+    let dim = |a: f32| fg(blend(TEXT, BASE, a));
+    let ext_total = total.get();
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let mut clicks: Vec<Click> = Vec::new();
+    let color_of = |k: usize| if k < EXT_COLORS.len() { blend(EXT_COLORS[k], BASE, 0.8) } else { blend(TEXT, BASE, 0.3) };
+    let label = |e: &str| if e.is_empty() { "(none)".to_string() } else { format!(".{e}") };
+    lines.push(section_title("Extensions", width as u16, None));
+    // the bar: each extension's share of the files, like GitHub's language bar
+    let colored = v.exts.len().min(EXT_COLORS.len());
+    let mut cells: Vec<Span> = Vec::new();
+    let (mut used, mut acc) = (0usize, 0usize);
+    let bar_y = lines.len() as u16;
+    for (k, e) in v.exts.iter().take(colored).enumerate() {
+        acc += e.1;
+        let end = (acc * width + ext_total / 2) / total;
+        if end > used {
+            cells.push(Span::styled("▆".repeat(end - used), fg(color_of(k))));
+            clicks.push((bar_y, Some((used as u16, (end - used) as u16)), Facet::Ext(e.0.clone())));
+            used = end;
+        }
+    }
+    if used < width {
+        cells.push(Span::styled("▆".repeat(width - used), dim(0.3)));
+    }
+    lines.push(Line::from(cells));
+    // the rows: the most common, or all of them; the active one always
+    let room = height.saturating_sub(lines.len() + usize::from(v.more)).max(3);
+    let limit = if v.all_exts { room } else { colored.min(room) };
+    let mut rows: Vec<usize> = (0..v.exts.len().min(limit)).collect();
+    if let Some(k) = v.ext_active.and_then(|x| v.exts.iter().position(|e| e.0 == x))
+        && !rows.contains(&k)
+    {
+        rows.pop();
+        rows.push(k);
+    }
+    let count_w = rows.iter().map(|&k| v.exts[k].1.to_string().width()).max().unwrap_or(1);
+    for k in rows.iter().copied() {
+        let e = &v.exts[k];
+        let active = v.ext_active == Some(e.0.as_str());
+        let pct = format!("{:>3}%", (e.1 * 100 + ext_total / 2) / total);
+        let count = format!("{:>count_w$}", e.1);
+        let room = width.saturating_sub(2 + pct.width() + 1 + count.width() + 1);
+        let name = trunc(&label(&e.0), room);
+        let pad = width.saturating_sub(2 + name.width() + pct.width() + 1 + count.width());
+        let mut line = Line::from(vec![
+            Span::styled(if active { "▌ " } else { "● " }, fg(if active { PEACH } else { color_of(k) })),
+            Span::styled(name, if active { fg(TEXT).bold() } else { fg(SUBTEXT) }),
+            Span::raw(" ".repeat(pad)),
+            Span::styled(pct, dim(0.6)),
+            Span::styled(format!(" {count}"), fg(TEXT)),
+        ]);
+        if active {
+            line = line.style(Style::default().bg(SURFACE0));
+        }
+        clicks.push((lines.len() as u16, None, Facet::Ext(e.0.clone())));
+        lines.push(line);
+    }
+    let hidden = v.exts.len().saturating_sub(rows.len());
+    if v.more && (hidden > 0 || v.all_exts) {
+        let text = if hidden > 0 { format!("  show {hidden} more") } else { "  show less".to_string() };
+        clicks.push((lines.len() as u16, None, Facet::MoreExts));
+        lines.push(Line::styled(text, fg(blend(PEACH, BASE, 0.8))));
+    }
+    (lines, clicks)
+}
+
+/// The size histogram, a bar per factor of ten, in `width` columns.
+fn size_lines(v: &StatsView, width: usize) -> (Vec<Line<'static>>, Vec<Click>) {
+    let dim = |a: f32| fg(blend(TEXT, BASE, a));
+    let mut lines: Vec<Line<'static>> = vec![section_title("Sizes", width as u16, None)];
+    let mut clicks: Vec<Click> = Vec::new();
+    let mut first = v.sizes.iter().position(|&n| n > 0).unwrap_or(0);
+    let mut last = v.sizes.iter().rposition(|&n| n > 0).unwrap_or(0);
+    if let Some(b) = v.size_active {
+        first = first.min(b);
+        last = last.max(b);
+    }
+    let max = v.sizes.iter().copied().max().unwrap_or(1).max(1);
+    let count_w = v.sizes.iter().map(|&n| n.to_string().width()).max().unwrap_or(1);
+    for (b, &n) in v.sizes.iter().enumerate().take(last + 1).skip(first) {
+        let active = v.size_active == Some(b);
+        let count = format!("{:>count_w$}", n);
+        let bar_w = width.saturating_sub(6 + 1 + count_w);
+        let eighths = (n * bar_w * 8).div_ceil(max);
+        let part = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"][eighths % 8];
+        let bar = format!("{}{part}", "█".repeat(eighths / 8));
+        let pad = width.saturating_sub(6 + bar.width() + count.width());
+        let mut line = Line::from(vec![
+            Span::styled(format!("{:>5} ", crate::search::SIZE_LABELS[b]), if active { fg(PEACH).bold() } else { dim(0.6) }),
+            Span::styled(bar, fg(blend(magnitude_color((b + 1) / 3), BASE, 0.85))),
+            Span::raw(" ".repeat(pad)),
+            Span::styled(count, fg(TEXT)),
+        ]);
+        if active {
+            line = line.style(Style::default().bg(SURFACE0));
+        }
+        clicks.push((lines.len() as u16, None, Facet::Size(b)));
+        lines.push(line);
+    }
     (lines, clicks)
 }
 
