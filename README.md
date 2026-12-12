@@ -150,8 +150,8 @@ aren't entered, hard links count once. Sort by size (`S`) re-sorts as totals arr
 ### Sizes and dates
 
 Names are gray with a faint hint of the kind's color (folders bold and plain gray);
-extensions are a little dimmer. Sizes have three significant digits and a unit
-(`942`, `12.3k`, `1.23M`, `4.38G`, powers of 1000), colored by magnitude as in eza: bytes
+extensions are a little dimmer. Sizes have one decimal and a unit (`942`,
+`12.3k`, `1.2M`, `110.0M`, `4.4G`, powers of 1000; the decimal points line up), colored by magnitude as in eza: bytes
 dim, kilobytes gray, megabytes bright, gigabytes and terabytes warm. Folder sizes are
 in parentheses, `(12.3G)`; the parentheses don't shift the numbers. Empty folders say so: `old/  (empty)`.
 

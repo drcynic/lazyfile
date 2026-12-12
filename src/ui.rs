@@ -387,7 +387,7 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         }
     };
     let max_size = app.view.iter().filter_map(|&i| size_of(&app.entries[i])).max().unwrap_or(0);
-    let size_w = if app.cfg.magnitude_sizes() { 8 } else { max_size.to_string().len().max(4) + 1 };
+    let size_w = if app.cfg.magnitude_sizes() { 9 } else { max_size.to_string().len().max(4) + 1 };
     let ctx = RowCtx { now: SystemTime::now(), size_w };
     let w = list.width as usize;
     let mut lines = Vec::with_capacity(h);
@@ -500,7 +500,8 @@ fn size_cell(cfg: &crate::config::Config, bytes: u64, estimate: bool, folder: bo
     }
 }
 
-/// A size with three significant digits and a unit (`942`, `12.3k`, `1.23M`, `456G`).
+/// A size with one decimal and a unit (`942`, `12.3k`, `1.2M`, `456.0G`): the decimal
+/// points line up, which scans better than significant digits.
 /// Returns the number and the unit index (0 bytes, 1 k, 2 M, 3 G, 4 T, 5 P).
 pub fn magnitude(bytes: u64) -> (String, usize) {
     if bytes < 1000 {
@@ -512,9 +513,9 @@ pub fn magnitude(bytes: u64) -> (String, usize) {
         v /= 1000.0;
         unit += 1;
     }
-    let fmt = |v: f64| if v < 10.0 { format!("{v:.2}") } else if v < 100.0 { format!("{v:.1}") } else { format!("{v:.0}") };
+    let fmt = |v: f64| format!("{v:.1}");
     let mut s = fmt(v);
-    // 999.7k rounds to "1000": that is 1.00M
+    // 999.97k rounds to "1000.0": that is 1.0M
     if s.parse::<f64>().is_ok_and(|x| x >= 1000.0) && unit < 5 {
         unit += 1;
         s = fmt(v / 1000.0);
@@ -533,7 +534,7 @@ fn magnitude_color(unit: usize) -> Color {
     }
 }
 
-/// A size in three significant digits, right aligned in `width`, colored by magnitude;
+/// A size with one decimal, right aligned in `width`, colored by magnitude;
 /// the unit letter dimmer. `k` scales the brightness (folders: 0.5). With `bracket` the
 /// size is put in parentheses, `(12.3G)`, which don't move the number: the last column
 /// is kept for the closing one, and bytes put it where the unit goes.
@@ -727,7 +728,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(Line::from(q)), Rect { height: 1, ..inner });
     let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
     let h = list.height as usize;
-    let size_w = if app.cfg.magnitude_sizes() { 8 } else { 13 };
+    let size_w = if app.cfg.magnitude_sizes() { 9 } else { 13 };
     if s.follow {
         if s.cursor < s.offset {
             s.offset = s.cursor;
@@ -1206,20 +1207,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn three_significant_digits() {
+    fn one_decimal() {
         assert_eq!(magnitude(0), ("0".into(), 0));
         assert_eq!(magnitude(942), ("942".into(), 0));
-        assert_eq!(magnitude(1234), ("1.23".into(), 1));
+        assert_eq!(magnitude(1234), ("1.2".into(), 1));
         assert_eq!(magnitude(12_345), ("12.3".into(), 1));
-        assert_eq!(magnitude(123_456), ("123".into(), 1));
-        assert_eq!(magnitude(999_700), ("1.00".into(), 2));
-        assert_eq!(magnitude(4_383_060_993), ("4.38".into(), 3));
+        assert_eq!(magnitude(123_456), ("123.5".into(), 1));
+        assert_eq!(magnitude(999_970), ("1.0".into(), 2));
+        assert_eq!(magnitude(4_383_060_993), ("4.4".into(), 3));
         let t = |sp: Vec<Span>| sp.iter().map(|s| s.content.to_string()).collect::<String>();
         // the numbers end in the same column, brackets or not
-        assert_eq!(t(size_magnitude(12_345, false, false, 8, 1.0, |c| c)), "  12.3k ");
-        assert_eq!(t(size_magnitude(12_345, false, true, 8, 0.5, |c| c)), " (12.3k)");
-        assert_eq!(t(size_magnitude(942, false, false, 8, 1.0, |c| c)), "   942  ");
-        assert_eq!(t(size_magnitude(942, true, true, 8, 0.5, |c| c)), " (~942) ");
+        assert_eq!(t(size_magnitude(12_345, false, false, 9, 1.0, |c| c)), "   12.3k ");
+        assert_eq!(t(size_magnitude(12_345, false, true, 9, 1.0, |c| c)), "  (12.3k)");
+        assert_eq!(t(size_magnitude(942, false, false, 9, 1.0, |c| c)), "    942  ");
+        assert_eq!(t(size_magnitude(942, true, true, 9, 1.0, |c| c)), "  (~942) ");
     }
 
     #[test]
