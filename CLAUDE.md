@@ -1,6 +1,6 @@
 # lazyfile: notes for Claude
 
-lazyfile (working title) is a keyboard-driven, single-panel file manager for the terminal
+lazyfile is a keyboard-driven, single-panel file manager for the terminal
 (Rust, ratatui), the sibling of [lazyissue](https://github.com/pixtur/lazyissue): same
 look, layout and patterns. The README is the user manual. Read it before changing
 behavior. The design and stages are in `agentic/plans/lazyfile.md`.

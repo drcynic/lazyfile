@@ -1,6 +1,6 @@
 # lazyfile
 
-*Working title.* A fast, keyboard-driven, single-panel file manager for the terminal,
+A fast, keyboard-driven, single-panel file manager for the terminal,
 in the spirit of [lazyissue](https://github.com/pixtur/lazyissue) and lazygit.
 
 For people who live in Total Commander or Double Commander and want the same speed in

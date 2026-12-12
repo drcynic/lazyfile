@@ -44,7 +44,7 @@ Written 2026-12-12 from the user's first idea notes.
 | Folder sizes | Background scanner, see [Folder sizes](#folder-sizes). Uncertain values are prefixed `~` | |
 | Live updates | Filesystem watcher (`notify`) on the shown folder; new or changing files flash briefly (same animation code as lazyissue) | |
 | Recursive search | `/` searches below the current folder by name (fuzzy, `nucleo` matcher), results stream in as relative paths; `Enter` jumps to the file's folder with it focused. Content search later | |
-| Rename | `Shift+R`. One item: inline edit, stem selected without extension. Several: Figma-style dialog: *Match* (optional, plain or regex), *Rename to* with tokens `[name]`, `[n]` ascending, `[N]` descending, *start from*, padding; live preview of every new name; clash check before running | Matches the screenshot the user liked |
+| Rename | `Shift+R`. One item: inline edit, stem selected without extension. Several: Figma-style dialog: *Match* (optional, plain or regex), *Rename to* with tokens `[name]`, `[n]` ascending, `[N]` descending, *start from*, padding; live preview of every new name; clash check before running. Tokens are inserted with buttons, so their spelling hardly matters (user, 2026-12-12) | Matches the screenshot the user liked |
 | Rename in editor | `Ctrl+E` inside the rename dialog: open the names in `$EDITOR`, vidir-style | Power users expect it; cheap |
 | Clipboard | `Shift+P`: copy paths of the selection (newline-separated). `Ctrl+C`: copy the files themselves (`text/uri-list` / `CF_HDROP`) so they paste into Figma, Claude, Finder, … | Covers most "drag into another app" use cases |
 | Drag and drop | Terminals can't start a drag. Optional helper: if `ripdrag` or `dragon-drop` is installed, `Shift+D` opens a small drag window with the selection | Real DnD without a GUI dependency in lazyfile |
@@ -105,9 +105,7 @@ The "super cool" feature, and the one with the most traps.
 - **Space in the filter.** Space toggles selection, so filenames with spaces are matched by
   typing the parts ("my fi" → "my" "fi"? or a fuzzy match). Proposal: the filter is
   fuzzy/substring per word, so spaces aren't needed.
-- **Commands that aren't Shift+letter**: `F5`/`F6`/`F7`/`F8` like a commander as aliases?
+- **Total Commander aliases** (`F5` copy, `F6` move, `F7` new folder, `F8` delete): "maybe"
+  (user, 2026-12-12). Decide after stage 3, when the Shift keys have been used for a while.
 - **Selection across folders**: the user isn't sure yet. Build it, try it, keep a config
   switch (`selection = "global" | "per-folder"`) if it feels wrong.
-- **Rename format.** `[name]`/`[n]` tokens (Figma) or `$name`/`$n`? Proposal: Figma style,
-  with buttons in the dialog that insert them.
-- Project name ("lazyfile" is a working title).
