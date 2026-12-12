@@ -295,6 +295,7 @@ size_underline = true     # bytes: underline the first digit of each group of th
 ```sh
 cargo build --release
 cargo test --release
+cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to build
 ```
 
 | File | Role |

@@ -52,13 +52,13 @@ jobs:
         run: cargo test --release --locked --target ${{ matrix.target }}
 
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: cargo build --profile dist --locked --target ${{ matrix.target }}
 
       - name: Rename binary
         shell: bash
         run: |
           mkdir dist
-          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/${{ matrix.asset }}"
+          cp "target/${{ matrix.target }}/dist/${{ matrix.bin }}" "dist/${{ matrix.asset }}"
 
       - uses: actions/upload-artifact@v4
         with:

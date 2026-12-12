@@ -11,12 +11,13 @@ arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 dirs = "7.0.0"
-image = "0.25"
+# image formats lazyfile reads (the defaults add an AVIF *encoder*, ~2 MB, never used)
+image = { version = "0.25", default-features = false, features = ["bmp", "exr", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
 kamadak-exif = "0.6.2"
 notify = "9.0.0"
 nucleo-matcher = "0.3.1"
 ratatui = "0.30.2"
-ratatui-image = { version = "12", default-features = false, features = ["crossterm", "image-defaults"] }
+ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -32,3 +33,9 @@ tempfile = "3.27.0"
 # smaller, faster release binaries
 strip = true
 lto = "thin"
+
+# published binaries (the release workflow): smaller still, slower to build
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
