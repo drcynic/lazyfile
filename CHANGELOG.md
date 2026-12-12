@@ -25,7 +25,8 @@ First version.
 - The mouse wheel only scrolls; a scrollbar shows on the list and the search.
 - Hidden files are shown by default (`H` toggles).
 - Search lists up to 2 million paths and shows every match (no cap at 1000); the
-  frame says when the listing hit its limit.
+  frame reads `12345 files`, or `123/12345 files` once narrowed, and says when the
+  listing hit its limit.
 - While searching, the sidebar sums up the matches: counts, total size, extensions as a
   bar, a log-scale histogram of file sizes. Click an extension or a size to filter by it.
 - Search shows file sizes; capitals work as commands there (`Q` quits). `Enter` opens

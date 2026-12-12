@@ -226,7 +226,7 @@ the list order. The whole rename is one undo step.
 
 `/` lists everything below the shown folder (breadth first, without `.git` and
 `node_modules`, up to `search_max_entries`, 2 million by default) and matches what you type against the paths (with file sizes): as plain text by default
-(every word must appear; hits in the file name first), fuzzy after `Ctrl+F`. `Space` adds hits
+(every word must appear; hits in the file name first), fuzzy after `Ctrl+F`. The frame counts `12345 files` listed, or `123/12345 files` once you type or filter. `Space` adds hits
 to the selection, so you can gather files from many folders and move them at once;
 While searching, the sidebar sums up the matches (everything listed, before you type):
 number of files and folders, total size, a bar of the file extensions (like GitHub's

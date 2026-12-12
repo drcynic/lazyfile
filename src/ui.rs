@@ -846,14 +846,16 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let Mode::Search(s) = &mut app.mode else { return };
     let ic = icons();
     let border = PEACH;
-    let matches = format!("{} match{}", group_digits(s.hits.len() as u64), if s.hits.len() == 1 { "" } else { "es" });
     let filters: Vec<String> = s.ext_filter.iter().map(|e| if e.is_empty() { "no extension".to_string() } else { format!(".{e}") }).chain(s.size_filter.map(|b| format!("{}–{}", crate::search::SIZE_LABELS[b], crate::search::SIZE_LABELS.get(b + 1).unwrap_or(&"")))).collect();
+    // "12345 files" before narrowing, "123/12345 files" after
+    let narrowed = !s.input.text().trim().is_empty() || !filters.is_empty();
+    let count = if narrowed { format!("{}/{} files", s.hits.len(), s.paths.len()) } else { format!("{} files", s.paths.len()) };
     let mut bottom = if !s.done {
-        vec![(format!("{matches} · listing {}…", group_digits(s.paths.len() as u64)), OVERLAY0)]
+        vec![(format!("{count} · listing…"), OVERLAY0)]
     } else if s.capped() {
-        vec![(matches, OVERLAY0), (format!("listed {}: limit reached", group_digits(s.paths.len() as u64)), PEACH)]
+        vec![(count, OVERLAY0), ("limit reached".to_string(), PEACH)]
     } else {
-        vec![(format!("{matches} in {}", group_digits(s.paths.len() as u64)), OVERLAY0)]
+        vec![(count, OVERLAY0)]
     };
     if !filters.is_empty() {
         bottom.insert(0, (filters.join(" · "), PEACH));
@@ -984,7 +986,7 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     } else {
         match app.sizes.get(&e.path) {
             crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => {
-                let files = app.sizes.files(&e.path).map(|n| format!(" in {} files", group_digits(n))).unwrap_or_default();
+                let files = app.sizes.files(&e.path).map(|n| format!(" in {n} files")).unwrap_or_default();
                 lines.push(kv("Total", format!("{}{files}", crate::sizes::label(app.sizes.get(&e.path)))));
                 let _ = b;
             }
