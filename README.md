@@ -24,7 +24,7 @@ undo for everything.
   - [The worklist](#the-worklist)
   - [Undo](#undo)
   - [Folder sizes](#folder-sizes)
-  - [Dates](#dates)
+  - [Sizes and dates](#sizes-and-dates)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Mouse](#mouse)
 - [Preview](#preview)
@@ -141,11 +141,14 @@ doesn't change when a file deep inside grows, so old totals are only estimates).
 means still counting. Symlinks aren't followed, other file systems and network mounts
 aren't entered, hard links count once. Sort by size (`S`) re-sorts as totals arrive.
 
-### Dates
+### Sizes and dates
 
-Changes of the last ten minutes read `3m ago`; today `14:02`; the last week `Mon 14:02`;
-this year `12 Mar`; older `2024-03-12`. Dates fade with age on a log scale: today's files
-stand out, files older than two years are dim.
+Names are gray (folders bold); only the icon shows the kind of file. Sizes are in bytes;
+their brightness follows the size, from the biggest item in the folder (full) down to
+30 %, so the big ones stand out.
+
+Dates read `2026-12-30 12:12`; changes of the last ten minutes read `3m ago`. Dates fade
+with age on a log scale: today's files stand out, files older than two years are dim.
 
 New or changed files **flash** green for a moment, also when another program writes them.
 
@@ -208,7 +211,8 @@ the list order. The whole rename is one undo step.
 ### Search
 
 `/` lists everything below the shown folder (breadth first, without `.git` and
-`node_modules`) and matches what you type fuzzily against the paths. `Space` adds hits
+`node_modules`) and matches what you type against the paths: as plain text by default
+(every word must appear; hits in the file name first), fuzzy after `Ctrl+F`. `Space` adds hits
 to the selection, so you can gather files from many folders and move them at once;
 `Enter` goes to the hit.
 
@@ -224,8 +228,11 @@ to the selection, so you can gather files from many folders and move them at onc
 ## Preview
 
 - **Text and code** with syntax highlighting; binary files as a short hex dump.
-- **Images** in the terminal's own graphics (kitty, sixel, iTerm2; otherwise with half
-  blocks), with EXIF facts: camera, lens, exposure, date taken, GPS.
+- **Images** in the terminal's own graphics (kitty, sixel, iTerm2; in Konsole kitty
+  graphics placed directly; otherwise half blocks), with EXIF facts: camera, lens,
+  exposure, date taken, GPS. `image_protocol` in the config overrides the detection.
+  The neighbors of the focused file are prepared ahead, so moving through a folder of
+  pictures doesn't flash.
 - **PDFs**: the first page (needs `pdftoppm`), page count and title (`pdfinfo`).
 - **Videos**: a frame (needs `ffmpeg`), duration, codec, resolution, frame rate (`ffprobe`).
 - **Folders**: total size, item counts, kinds of files, the newest item, the contents.
@@ -251,6 +258,7 @@ folder_sizes = true
 scan_network = false      # also count folders on network and FUSE mounts
 worklist_recent = 6       # unpinned folders kept in the worklist
 preview_max_bytes = 262144
+image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
 ```
 
 ## Development
@@ -273,6 +281,7 @@ cargo test --release
 | `src/worklist.rs` | The worklist |
 | `src/sizes.rs` | Folder size scanner and cache |
 | `src/preview.rs` | Preview worker |
+| `src/kitty.rs` | Images placed directly with kitty graphics (Konsole) |
 | `src/dates.rs` | Date text and fading |
 | `src/input.rs` | One-line text field |
 | `src/config.rs` | Config file |
