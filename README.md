@@ -257,7 +257,8 @@ quits, and `D`, `R`, `E`, `O`, … go to the hit first and act on it.
 
 ## Preview
 
-- **Text and code** with syntax highlighting; binary files as a short hex dump.
+- **Text and code** with syntax highlighting (the first 5000 lines, up to
+  `preview_max_bytes`); the mouse wheel over it scrolls it. Binary files as a short hex dump.
 - **Images** in the terminal's own graphics (kitty, sixel, iTerm2; in Konsole kitty
   graphics placed directly; otherwise half blocks), with EXIF facts: camera, lens,
   exposure, date taken, GPS. `image_protocol` in the config overrides the detection.

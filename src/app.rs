@@ -82,6 +82,9 @@ pub struct Hits {
     pub list: Rect,
     /// First visible row of the list.
     pub list_offset: usize,
+    /// The text body of the preview (the wheel there scrolls it), and its line count.
+    pub preview: Rect,
+    pub preview_lines: usize,
     /// (row rect, folder) in the path panel.
     /// Folder rows of the selection panel.
     pub folders: Vec<(Rect, PathBuf)>,
@@ -186,6 +189,8 @@ pub struct App {
     /// What was last asked of the preview worker (path, mtime, pixel size).
     preview_asked: Option<(PathBuf, Option<std::time::SystemTime>, (u32, u32))>,
     pub preview: Option<Arc<crate::preview::Preview>>,
+    /// How far the preview text is scrolled, for the file it was scrolled in.
+    pub preview_scroll: Option<(PathBuf, usize)>,
     /// Asked for a preview that hasn't come yet.
     pub preview_waiting: bool,
     /// The folder whose stats were last asked of the size scanner.
@@ -225,6 +230,7 @@ impl App {
             progress: None,
             flash: HashMap::new(),
             flights: Vec::new(),
+            preview_scroll: None,
             listed: None,
             watcher: None,
             watch: env.watch,
@@ -741,6 +747,24 @@ impl App {
 
     /// Ask the preview worker for the focused entry, if not asked yet.
     /// The entry the preview shows: the search hit while searching, else the focused row.
+    /// First shown line of the preview text (0 when another file was scrolled).
+    pub fn preview_offset(&self, path: &Path) -> usize {
+        self.preview_scroll.as_ref().filter(|(p, _)| p == path).map_or(0, |s| s.1)
+    }
+
+    /// The wheel over the preview text: scroll it by `delta` lines. Returns whether it was there.
+    fn scroll_preview(&mut self, x: u16, y: u16, delta: isize) -> bool {
+        let r = self.hits.preview;
+        if !(x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) {
+            return false;
+        }
+        let Some(e) = self.preview_entry() else { return true };
+        let max = self.hits.preview_lines.saturating_sub(r.height as usize);
+        let at = self.preview_offset(&e.path).saturating_add_signed(delta).min(max);
+        self.preview_scroll = Some((e.path, at));
+        true
+    }
+
     pub fn preview_entry(&self) -> Option<Entry> {
         if let Mode::Search(s) = &self.mode {
             return s.focused().and_then(|p| Entry::from_path(&p));
@@ -1599,6 +1623,13 @@ impl App {
         if let Mode::Search(s) = &mut self.mode {
             match m.kind {
                 // the wheel scrolls; the focused hit stays
+                MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if {
+                    let r = self.hits.preview;
+                    x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+                } =>
+                {
+                    self.scroll_preview(x, y, if m.kind == MouseEventKind::ScrollDown { 3 } else { -3 });
+                }
                 // over the sidebar summary with every extension listed: scroll those
                 MouseEventKind::ScrollDown | MouseEventKind::ScrollUp
                     if s.all_exts && { let r = self.hits.summary; x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height } =>
@@ -1648,6 +1679,9 @@ impl App {
         }
         let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
         match m.kind {
+            // over the preview text: scroll that
+            MouseEventKind::ScrollDown if self.scroll_preview(x, y, 3) => {}
+            MouseEventKind::ScrollUp if self.scroll_preview(x, y, -3) => {}
             // the wheel scrolls; the focused file stays
             MouseEventKind::ScrollDown => {
                 self.follow = false;
@@ -2070,6 +2104,43 @@ pub mod tests {
         app.on_key(key(KeyCode::Down));
         assert!(app.follow);
         assert_eq!(app.cursor, 1);
+    }
+
+    #[test]
+    fn wheel_over_the_preview_scrolls_the_text() {
+        let (d, mut app) = fixture();
+        let text: String = (0..300).map(|i| format!("line {i}\n")).collect();
+        std::fs::write(root(&d).join("long.md"), text).unwrap();
+        app.reload();
+        type_text(&mut app, "long");
+        app.on_key(key(KeyCode::Esc));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        for _ in 0..200 {
+            app.ask_preview();
+            while let Ok(m) = app.rx.try_recv() {
+                app.on_msg(m);
+            }
+            term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            if app.hits.preview.height > 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let r = app.hits.preview;
+        assert!(r.height > 0, "text preview drawn");
+        let wheel = |kind| MouseEvent { kind, column: r.x + 2, row: r.y + 2, modifiers: KeyModifiers::NONE };
+        let cursor = app.cursor;
+        app.on_mouse(wheel(MouseEventKind::ScrollDown));
+        app.on_mouse(wheel(MouseEventKind::ScrollDown));
+        let path = root(&d).join("long.md");
+        assert_eq!(app.preview_offset(&path), 6);
+        assert_eq!(app.cursor, cursor, "the list didn't move");
+        assert_eq!(app.offset, 0);
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("line 6 ") && !text.contains("line 5 "), "drawn from line 6");
+        app.on_mouse(wheel(MouseEventKind::ScrollUp));
+        assert_eq!(app.preview_offset(&path), 3);
     }
 
     #[test]

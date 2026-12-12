@@ -22,6 +22,8 @@ First version.
 - Dates fade with age; new and changed files flash.
 - Calm list: gray names tinted by kind, dimmer extensions and dates, sizes with one
   decimal, colored by magnitude (or exact bytes, digits shaded by place), folder sizes in parentheses, full dates.
+- The mouse wheel over a text preview scrolls it (with a scrollbar); text previews show up
+  to 5000 lines.
 - Folder preview: extensions and a size histogram of everything below, from the size
   scanner's walk.
 - Empty folders are marked `(empty)`.

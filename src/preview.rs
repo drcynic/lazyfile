@@ -218,7 +218,7 @@ fn text(path: &Path, max: u64, p: &mut Preview) {
     let s = String::from_utf8_lossy(&buf).into_owned();
     let line_count = s.lines().count();
     p.facts.push(("Lines".into(), if buf.len() as u64 >= max { format!("{line_count}+") } else { line_count.to_string() }));
-    p.body = Body::Text(highlight(path, &s, 400));
+    p.body = Body::Text(highlight(path, &s, 5000));
 }
 
 fn highlight(path: &Path, s: &str, max_lines: usize) -> Vec<Line<'static>> {

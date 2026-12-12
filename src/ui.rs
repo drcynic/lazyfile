@@ -1094,6 +1094,8 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
 // ----- right: preview -----
 
 fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
+    app.hits.preview = Rect::default();
+    let panel = area;
     let block = panel_block(SURFACE1);
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -1167,7 +1169,13 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     };
     match &p.body {
         crate::preview::Body::Text(t) => {
-            f.render_widget(Paragraph::new(t.iter().take(body.height as usize).cloned().collect::<Vec<_>>()), body);
+            // the wheel over it scrolls
+            let h = body.height as usize;
+            let at = app.preview_offset(&e.path).min(t.len().saturating_sub(h));
+            app.hits.preview = body;
+            app.hits.preview_lines = t.len();
+            f.render_widget(Paragraph::new(t.iter().skip(at).take(h).cloned().collect::<Vec<_>>()), body);
+            scrollbar(f, Rect { y: body.y, height: body.height, ..panel }, t.len(), h, at, SURFACE1);
         }
         crate::preview::Body::Image(img) => match app.image_mode {
             ImageMode::Direct if p.png.is_some() => app.image_slot = Some((e.path.clone(), body)),
