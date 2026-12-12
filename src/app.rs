@@ -621,7 +621,7 @@ impl App {
 
     pub fn start_search(&mut self) {
         let tx = self.tx.clone();
-        let mut s = crate::search::Search::start(self.cwd.clone(), self.show_hidden, move |g, b, done| {
+        let mut s = crate::search::Search::start(self.cwd.clone(), self.show_hidden, self.cfg.search_max_entries.max(1), move |g, b, done| {
             let _ = tx.send(Msg::Found(g, b, done));
         });
         // what was typed in the quick filter carries over

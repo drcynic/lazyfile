@@ -27,6 +27,8 @@ pub struct Config {
     pub size_underline: bool,
     /// "magnitude" (12.3k, three significant digits, colored by unit) or "bytes".
     pub size_format: String,
+    /// The search (`/`) lists at most this many paths below the folder.
+    pub search_max_entries: usize,
 }
 
 impl Default for Config {
@@ -42,6 +44,7 @@ impl Default for Config {
             image_protocol: "auto".into(),
             size_underline: true,
             size_format: "magnitude".into(),
+            search_max_entries: 2_000_000,
         }
     }
 }

@@ -24,6 +24,8 @@ First version.
 - Empty folders are marked `(empty)`.
 - The mouse wheel only scrolls; a scrollbar shows on the list and the search.
 - Hidden files are shown by default (`H` toggles).
+- Search lists up to 2 million paths and shows every match (no cap at 1000); the
+  frame says when the listing hit its limit.
 - Search shows file sizes; capitals work as commands there (`Q` quits). `Enter` opens
   the hit, `Esc` goes to its folder.
 - `←`/`→` go back and forward through visited folders; `Backspace` goes up, `Enter` opens.

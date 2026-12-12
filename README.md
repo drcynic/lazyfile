@@ -225,7 +225,7 @@ the list order. The whole rename is one undo step.
 ### Search
 
 `/` lists everything below the shown folder (breadth first, without `.git` and
-`node_modules`) and matches what you type against the paths (with file sizes): as plain text by default
+`node_modules`, up to `search_max_entries`, 2 million by default) and matches what you type against the paths (with file sizes): as plain text by default
 (every word must appear; hits in the file name first), fuzzy after `Ctrl+F`. `Space` adds hits
 to the selection, so you can gather files from many folders and move them at once;
 `Enter` opens a file with its app (the search stays open) or enters a folder; `Esc`
@@ -277,6 +277,7 @@ spaces_recent = 6         # unpinned spaces kept
 preview_max_bytes = 262144
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
 size_format = "magnitude" # or "bytes"
+search_max_entries = 2000000   # paths the search lists at most
 size_underline = true     # bytes: underline the first digit of each group of three
 ```
 
