@@ -136,6 +136,8 @@ pub struct App {
     pub picker: Option<ratatui_image::picker::Picker>,
     pub image: Option<(PathBuf, ratatui_image::protocol::StatefulProtocol)>,
     pub sizes: crate::sizes::Sizes,
+    /// Kept alive: on Linux the clipboard content belongs to this process.
+    clipboard: Option<arboard::Clipboard>,
     /// Re-sort by size once new totals came in (throttled).
     resort_due: Option<Instant>,
 }
@@ -179,6 +181,7 @@ impl App {
                 })
             },
             resort_due: None,
+            clipboard: None,
             preview_asked: None,
             preview: None,
             picker: None,
@@ -634,6 +637,10 @@ impl App {
     /// Copy or move into `dest`; asks first when names exist there.
     pub fn transfer(&mut self, dest: PathBuf, moving: bool) {
         let sources: Vec<PathBuf> = self.selection.iter().cloned().collect();
+        self.transfer_paths(sources, dest, moving);
+    }
+
+    pub fn transfer_paths(&mut self, sources: Vec<PathBuf>, dest: PathBuf, moving: bool) {
         if sources.is_empty() {
             self.fail(format!("Select something first (space), then {} it here", if moving { "move" } else { "copy" }));
             return;
@@ -675,6 +682,96 @@ impl App {
             r => r,
         };
         self.start_transfer(request);
+    }
+
+    fn clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
+        if self.clipboard.is_none() {
+            match arboard::Clipboard::new() {
+                Ok(c) => self.clipboard = Some(c),
+                Err(e) => {
+                    self.fail(format!("No clipboard: {e}"));
+                    return None;
+                }
+            }
+        }
+        self.clipboard.as_mut()
+    }
+
+    /// Shift+P: the paths of the selection (or the focused item) as text.
+    pub fn copy_paths(&mut self) {
+        let paths = self.targets();
+        if paths.is_empty() {
+            return;
+        }
+        let text = paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
+        let n = paths.len();
+        if cfg!(test) {
+            self.info(format!("Copied {n} path(s)"));
+            return;
+        }
+        if let Some(c) = self.clipboard() {
+            match c.set_text(text) {
+                Ok(()) => self.info(if n == 1 { "Copied the path".to_string() } else { format!("Copied {n} paths") }),
+                Err(e) => self.fail(format!("Clipboard: {e}")),
+            }
+        }
+    }
+
+    /// Ctrl+C: the files themselves, to paste into another app or file manager.
+    pub fn copy_files(&mut self) {
+        let paths = self.targets();
+        if paths.is_empty() || cfg!(test) {
+            return;
+        }
+        let n = paths.len();
+        if let Some(c) = self.clipboard() {
+            match c.set().file_list(&paths) {
+                Ok(()) => self.info(format!("{n} file{} on the clipboard: paste into any app", if n == 1 { "" } else { "s" })),
+                Err(e) => self.fail(format!("Clipboard: {e}")),
+            }
+        }
+    }
+
+    /// Ctrl+V: files from the clipboard (or pasted paths) are copied here.
+    pub fn paste_files(&mut self) {
+        if cfg!(test) {
+            return;
+        }
+        let Some(c) = self.clipboard() else { return };
+        let files = c.get().file_list().ok().filter(|f| !f.is_empty()).or_else(|| {
+            let text = c.get_text().ok()?;
+            let v: Vec<PathBuf> = text.lines().map(|l| PathBuf::from(l.trim().trim_start_matches("file://"))).filter(|p| p.is_absolute() && ops::exists(p)).collect();
+            (!v.is_empty()).then_some(v)
+        });
+        match files {
+            Some(f) => {
+                let dest = self.cwd.clone();
+                self.transfer_paths(f, dest, false);
+            }
+            None => self.info("No files on the clipboard"),
+        }
+    }
+
+    /// Ctrl+G: a small window to drag the files into other apps (ripdrag or dragon-drop).
+    pub fn drag(&mut self) {
+        let paths = self.targets();
+        if paths.is_empty() || cfg!(test) {
+            return;
+        }
+        for (tool, args) in [("ripdrag", vec!["--and-exit"]), ("dragon-drop", vec!["--and-exit", "--all"]), ("dragon", vec!["--and-exit", "--all"])] {
+            let spawned = std::process::Command::new(tool)
+                .args(&args)
+                .args(&paths)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            if spawned.is_ok() {
+                self.info(format!("Drag the files from the {tool} window"));
+                return;
+            }
+        }
+        self.fail("Install ripdrag or dragon-drop to drag files into other apps (or use Ctrl+C)");
     }
 
     pub fn trash_targets(&mut self, permanent: bool) {
@@ -1048,6 +1145,9 @@ impl App {
                 self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
                 self.info("Cancelling…");
             }
+            KeyCode::Char('c') if ctrl => self.copy_files(),
+            KeyCode::Char('v') if ctrl => self.paste_files(),
+            KeyCode::Char('g') if ctrl => self.drag(),
             KeyCode::F(1) => self.help = true,
             KeyCode::F(10) => self.quit = true,
             KeyCode::Char('q') if ctrl => self.quit = true,
@@ -1105,6 +1205,7 @@ impl App {
             'Y' => self.redo_last(),
             'G' => self.start_input(InputKind::GoTo),
             'W' => self.toggle_pin(),
+            'P' => self.copy_paths(),
             'E' => {
                 if let Some(e) = self.focused().filter(|e| !e.is_dir) {
                     self.edit = Some(e.path.clone());
