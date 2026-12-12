@@ -51,27 +51,53 @@ fn extension(name: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// Count what `hits` (indices into `paths`) are made of.
-pub fn summarize(paths: &[Item], hits: &[usize]) -> Summary {
+/// Narrow `ranked` (indices into `paths`, best first) to an extension and/or a size
+/// bucket, and count what they are made of. Like shop filters, each part of the summary
+/// counts as if its own filter weren't set: the extensions within the size bucket, the
+/// sizes within the extension. Folders drop out while a filter is set.
+pub fn facet(paths: &[Item], ranked: &[usize], ext: Option<&str>, size: Option<usize>) -> (Vec<usize>, Summary) {
     let mut sum = Summary::default();
     let mut exts: HashMap<std::borrow::Cow<'_, str>, (usize, u64)> = HashMap::new();
-    for &i in hits {
-        let (p, is_dir, size) = &paths[i];
+    let filtering = ext.is_some() || size.is_some();
+    let mut hits = if filtering { Vec::new() } else { ranked.to_vec() };
+    for &i in ranked {
+        let (p, is_dir, bytes) = &paths[i];
         if *is_dir {
-            sum.dirs += 1;
+            if !filtering {
+                sum.dirs += 1;
+            }
             continue;
         }
-        sum.files += 1;
-        sum.bytes += size;
-        sum.sizes[size_bucket(*size)] += 1;
         let name = p.rsplit('/').next().unwrap_or(p);
-        let e = exts.entry(extension(name)).or_default();
-        e.0 += 1;
-        e.1 += size;
+        let e = extension(name);
+        let bucket = size_bucket(*bytes);
+        let ext_ok = ext.is_none_or(|x| x == e);
+        let size_ok = size.is_none_or(|b| b == bucket);
+        if size_ok {
+            let c = exts.entry(e).or_default();
+            c.0 += 1;
+            c.1 += bytes;
+        }
+        if ext_ok {
+            sum.sizes[bucket] += 1;
+        }
+        if ext_ok && size_ok {
+            sum.files += 1;
+            sum.bytes += bytes;
+            if filtering {
+                hits.push(i);
+            }
+        }
     }
     sum.exts = exts.into_iter().map(|(k, (n, b))| (k.into_owned(), n, b)).collect();
     sum.exts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    sum
+    (hits, sum)
+}
+
+/// Count what `hits` are made of (no filters).
+#[cfg(test)]
+pub fn summarize(paths: &[Item], hits: &[usize]) -> Summary {
+    facet(paths, hits, None, None).1
 }
 
 /// Folders never searched (noise).
@@ -85,9 +111,17 @@ pub struct Search {
     pub done: bool,
     /// The listing stops after this many entries.
     pub max: usize,
-    /// All matches, best first (indices into paths). Only the rows shown are drawn,
-    /// and their matched characters are found when drawn.
+    /// All matches of the query, best first (indices into paths).
+    ranked: Vec<usize>,
+    /// The matches shown: `ranked` narrowed by the filters. Only the rows on screen are
+    /// drawn, and their matched characters are found when drawn.
     pub hits: Vec<usize>,
+    /// Only files with this extension ("" for none), chosen in the sidebar.
+    pub ext_filter: Option<String>,
+    /// Only files in this size bucket, chosen in the sidebar.
+    pub size_filter: Option<usize>,
+    /// The sidebar lists every extension, not only the most common.
+    pub all_exts: bool,
     /// Matched character positions of the rows drawn so far.
     positions: HashMap<usize, Vec<u32>>,
     /// What the matches are made of.
@@ -120,7 +154,11 @@ impl Search {
             paths: Vec::new(),
             done: false,
             max,
+            ranked: Vec::new(),
             hits: Vec::new(),
+            ext_filter: None,
+            size_filter: None,
+            all_exts: false,
             positions: HashMap::new(),
             summary: Summary::default(),
             cursor: 0,
@@ -163,13 +201,40 @@ impl Search {
         self.matched_query = Some(key);
         self.matched_at = Instant::now();
         self.positions.clear();
-        self.hits = if self.fuzzy { rank(&self.paths, &q) } else { rank_text(&self.paths, &q) };
-        self.summary = summarize(&self.paths, &self.hits);
+        self.ranked = if self.fuzzy { rank(&self.paths, &q) } else { rank_text(&self.paths, &q) };
+        self.apply_filters();
         if !same_query {
             self.cursor = 0;
             self.offset = 0;
         }
+    }
+
+    fn apply_filters(&mut self) {
+        (self.hits, self.summary) = facet(&self.paths, &self.ranked, self.ext_filter.as_deref(), self.size_filter);
         self.cursor = self.cursor.min(self.hits.len().saturating_sub(1));
+    }
+
+    /// Apply changed filters.
+    pub fn refresh_filters(&mut self) {
+        self.apply_filters();
+        self.cursor = 0;
+        self.offset = 0;
+    }
+
+    /// Show only files with extension `e`; again: all.
+    pub fn toggle_ext(&mut self, e: &str) {
+        self.ext_filter = if self.ext_filter.as_deref() == Some(e) { None } else { Some(e.to_string()) };
+        self.apply_filters();
+        self.cursor = 0;
+        self.offset = 0;
+    }
+
+    /// Show only files in size bucket `b`; again: all.
+    pub fn toggle_size(&mut self, b: usize) {
+        self.size_filter = if self.size_filter == Some(b) { None } else { Some(b) };
+        self.apply_filters();
+        self.cursor = 0;
+        self.offset = 0;
     }
 
     pub fn focused(&self) -> Option<PathBuf> {
@@ -420,6 +485,18 @@ mod tests {
         assert_eq!(s.sizes[2], 1);
         // only what matches
         assert_eq!(summarize(&paths, &[2]).files, 1);
+        // filters: each part counts without its own filter
+        let all = [0, 1, 2, 3, 4];
+        let (hits, s) = facet(&paths, &all, Some("png"), None);
+        assert_eq!(hits, vec![0, 1]);
+        assert_eq!((s.files, s.dirs), (2, 0));
+        assert_eq!(s.exts.len(), 3, "every extension stays listed");
+        assert_eq!(s.sizes.iter().sum::<usize>(), 2, "sizes of the pngs");
+        let (hits, s) = facet(&paths, &all, Some("png"), Some(2));
+        assert_eq!(hits, vec![0]);
+        assert_eq!(s.exts.iter().map(|e| e.1).sum::<usize>(), 1, "extensions within 1k–10k");
+        let (hits, _) = facet(&paths, &all, Some(""), None);
+        assert_eq!(hits, vec![3]);
     }
 
     #[test]

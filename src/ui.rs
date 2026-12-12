@@ -94,6 +94,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     };
     app.hits.folders.clear();
     app.hits.spaces.clear();
+    app.hits.facets.clear();
     draw_sidebar(f, cols[0], app);
     if matches!(app.mode, Mode::Search(_)) {
         draw_search(f, cols[1], app);
@@ -152,8 +153,9 @@ fn draw_sidebar(f: &mut Frame, area: Rect, app: &mut App) {
 /// Colors for the extension bar, in order (the rest is gray).
 const EXT_COLORS: [Color; 6] = [BLUE, PEACH, GREEN, MAUVE, TEAL, PINK];
 
-/// While searching: what the matches are made of. Returns the rows used.
-fn draw_search_summary(f: &mut Frame, area: Rect, app: &App) -> u16 {
+/// While searching: what the matches are made of. Extensions and size rows are
+/// filters: click to narrow the list, click again to widen it. Returns the rows used.
+fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
     let Mode::Search(s) = &app.mode else { return 0 };
     if area.height < 3 {
         return 0;
@@ -161,74 +163,123 @@ fn draw_search_summary(f: &mut Frame, area: Rect, app: &App) -> u16 {
     let sum = &s.summary;
     let width = area.width as usize;
     let dim = |a: f32| fg(blend(TEXT, BASE, a));
+    // (row, columns or the whole row, what a click does)
+    type Click = (u16, Option<(u16, u16)>, Facet);
+    let mut clicks: Vec<Click> = Vec::new();
     let mut lines = vec![section_title("Matches", area.width, None)];
     lines.push(Line::from(vec![Span::styled(group_digits(sum.files as u64), fg(TEXT).bold()), Span::styled(" files · ", dim(0.6)), Span::styled(human_size(sum.bytes), fg(TEXT).bold())]));
-    lines.push(Line::from(vec![Span::styled(group_digits(sum.dirs as u64), fg(TEXT).bold()), Span::styled(" folders", dim(0.6))]));
-    if let Some(files) = std::num::NonZeroUsize::new(sum.files) {
-        // the extension bar: one cell per 1/width of the files, like GitHub's language bar
-        let shown = sum.exts.len().min(EXT_COLORS.len());
+    if s.ext_filter.is_none() && s.size_filter.is_none() {
+        lines.push(Line::from(vec![Span::styled(group_digits(sum.dirs as u64), fg(TEXT).bold()), Span::styled(" folders", dim(0.6))]));
+    } else {
+        lines.push(Line::styled("filtered: click to widen", fg(PEACH)));
+    }
+    let ext_total: usize = sum.exts.iter().map(|e| e.1).sum();
+    if let Some(total) = std::num::NonZeroUsize::new(ext_total) {
+        let color_of = |k: usize| if k < EXT_COLORS.len() { blend(EXT_COLORS[k], BASE, 0.8) } else { blend(TEXT, BASE, 0.3) };
+        let label = |e: &str| if e.is_empty() { "(none)".to_string() } else { format!(".{e}") };
+        lines.push(Line::raw(""));
+        lines.push(section_title("Extensions", area.width, None));
+        // the bar: each extension's share of the files, like GitHub's language bar
+        let colored = sum.exts.len().min(EXT_COLORS.len());
         let mut cells: Vec<Span> = Vec::new();
-        let mut used = 0usize;
-        let mut acc = 0usize;
-        for (k, e) in sum.exts.iter().take(shown).enumerate() {
+        let (mut used, mut acc) = (0usize, 0usize);
+        let bar_y = lines.len() as u16;
+        for (k, e) in sum.exts.iter().take(colored).enumerate() {
             acc += e.1;
-            let end = (acc * width + sum.files / 2) / files;
+            let end = (acc * width + ext_total / 2) / total;
             if end > used {
-                cells.push(Span::styled("▆".repeat(end - used), fg(blend(EXT_COLORS[k], BASE, 0.8))));
+                cells.push(Span::styled("▆".repeat(end - used), fg(color_of(k))));
+                clicks.push((bar_y, Some((used as u16, (end - used) as u16)), Facet::Ext(e.0.clone())));
                 used = end;
             }
         }
         if used < width {
             cells.push(Span::styled("▆".repeat(width - used), dim(0.3)));
         }
-        lines.push(Line::raw(""));
         lines.push(Line::from(cells));
-        // the top extensions
-        let rest: usize = sum.exts.iter().skip(shown).map(|e| e.1).sum();
-        let mut rows: Vec<(Color, String, usize)> = sum.exts.iter().take(shown).enumerate().map(|(k, e)| (blend(EXT_COLORS[k], BASE, 0.8), if e.0.is_empty() { "(none)".to_string() } else { e.0.clone() }, e.1)).collect();
-        if rest > 0 {
-            rows.push((blend(TEXT, BASE, 0.3), "other".into(), rest));
+        // the rows: the most common, or all of them; the active one always
+        let buckets = match (sum.sizes.iter().position(|&n| n > 0), sum.sizes.iter().rposition(|&n| n > 0)) {
+            (Some(a), Some(b)) => b - a + 1,
+            _ => 0,
+        };
+        let room = (area.height as usize).saturating_sub(lines.len() + 1 + 3 + buckets).max(3);
+        let limit = if s.all_exts { room } else { colored.min(room) };
+        let mut rows: Vec<usize> = (0..sum.exts.len().min(limit)).collect();
+        if let Some(k) = s.ext_filter.as_ref().and_then(|x| sum.exts.iter().position(|e| e.0 == *x))
+            && !rows.contains(&k)
+        {
+            rows.pop();
+            rows.push(k);
         }
-        let count_w = rows.iter().map(|r| group_digits(r.2 as u64).width()).max().unwrap_or(1);
-        for (c, name, n) in rows {
-            let pct = format!("{:>3}%", (n * 100 + sum.files / 2) / files);
-            let count = format!("{:>count_w$}", group_digits(n as u64));
+        let count_w = rows.iter().map(|&k| group_digits(sum.exts[k].1 as u64).width()).max().unwrap_or(1);
+        for k in rows.iter().copied() {
+            let e = &sum.exts[k];
+            let active = s.ext_filter.as_deref() == Some(e.0.as_str());
+            let pct = format!("{:>3}%", (e.1 * 100 + ext_total / 2) / total);
+            let count = format!("{:>count_w$}", group_digits(e.1 as u64));
             let room = width.saturating_sub(2 + pct.width() + 1 + count.width() + 1);
-            let name = trunc(&name, room);
+            let name = trunc(&label(&e.0), room);
             let pad = width.saturating_sub(2 + name.width() + pct.width() + 1 + count.width());
-            lines.push(Line::from(vec![
-                Span::styled("● ", fg(c)),
-                Span::styled(name, fg(SUBTEXT)),
+            let mut line = Line::from(vec![
+                Span::styled(if active { "▌ " } else { "● " }, fg(if active { PEACH } else { color_of(k) })),
+                Span::styled(name, if active { fg(TEXT).bold() } else { fg(SUBTEXT) }),
                 Span::raw(" ".repeat(pad)),
                 Span::styled(pct, dim(0.6)),
                 Span::styled(format!(" {count}"), fg(TEXT)),
-            ]));
+            ]);
+            if active {
+                line = line.style(Style::default().bg(SURFACE0));
+            }
+            clicks.push((lines.len() as u16, None, Facet::Ext(e.0.clone())));
+            lines.push(line);
+        }
+        let hidden = sum.exts.len().saturating_sub(rows.len());
+        if hidden > 0 || s.all_exts {
+            let text = if hidden > 0 { format!("  show {} more", group_digits(hidden as u64)) } else { "  show less".to_string() };
+            clicks.push((lines.len() as u16, None, Facet::MoreExts));
+            lines.push(Line::styled(text, fg(blend(PEACH, BASE, 0.8))));
         }
         // file sizes, a bar per factor of ten
         lines.push(Line::raw(""));
         lines.push(section_title("Sizes", area.width, None));
-        let first = sum.sizes.iter().position(|&n| n > 0).unwrap_or(0);
-        let last = sum.sizes.iter().rposition(|&n| n > 0).unwrap_or(0);
+        let mut first = sum.sizes.iter().position(|&n| n > 0).unwrap_or(0);
+        let mut last = sum.sizes.iter().rposition(|&n| n > 0).unwrap_or(0);
+        if let Some(b) = s.size_filter {
+            first = first.min(b);
+            last = last.max(b);
+        }
         let max = sum.sizes.iter().copied().max().unwrap_or(1).max(1);
+        let count_w = sum.sizes.iter().map(|&n| group_digits(n as u64).width()).max().unwrap_or(1);
         for (b, &n) in sum.sizes.iter().enumerate().take(last + 1).skip(first) {
-            let count = group_digits(n as u64);
-            let bar_w = width.saturating_sub(5 + 1 + 1 + 7);
+            let active = s.size_filter == Some(b);
+            let count = format!("{:>count_w$}", group_digits(n as u64));
+            let bar_w = width.saturating_sub(6 + 1 + count_w);
             let eighths = (n * bar_w * 8).div_ceil(max);
-            let full = eighths / 8;
             let part = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"][eighths % 8];
-            let bar = format!("{}{part}", "█".repeat(full));
-            let pad = width.saturating_sub(5 + 1 + bar.width() + count.width());
-            lines.push(Line::from(vec![
-                Span::styled(format!("{:>5} ", crate::search::SIZE_LABELS[b]), dim(0.6)),
+            let bar = format!("{}{part}", "█".repeat(eighths / 8));
+            let pad = width.saturating_sub(6 + bar.width() + count.width());
+            let mut line = Line::from(vec![
+                Span::styled(format!("{:>5} ", crate::search::SIZE_LABELS[b]), if active { fg(PEACH).bold() } else { dim(0.6) }),
                 Span::styled(bar, fg(blend(magnitude_color((b + 1) / 3), BASE, 0.85))),
                 Span::raw(" ".repeat(pad)),
                 Span::styled(count, fg(TEXT)),
-            ]));
+            ]);
+            if active {
+                line = line.style(Style::default().bg(SURFACE0));
+            }
+            clicks.push((lines.len() as u16, None, Facet::Size(b)));
+            lines.push(line);
         }
     }
     lines.truncate(area.height as usize);
     let h = lines.len() as u16;
     f.render_widget(Paragraph::new(lines), area);
+    for (row, span, facet) in clicks {
+        if row < h {
+            let (x, w) = span.map(|(x, w)| (area.x + x, w)).unwrap_or((area.x, area.width));
+            app.hits.facets.push((Rect { x, y: area.y + row, width: w, height: 1 }, facet));
+        }
+    }
     h
 }
 
@@ -796,6 +847,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let ic = icons();
     let border = PEACH;
     let matches = format!("{} match{}", group_digits(s.hits.len() as u64), if s.hits.len() == 1 { "" } else { "es" });
+    let filters: Vec<String> = s.ext_filter.iter().map(|e| if e.is_empty() { "no extension".to_string() } else { format!(".{e}") }).chain(s.size_filter.map(|b| format!("{}–{}", crate::search::SIZE_LABELS[b], crate::search::SIZE_LABELS.get(b + 1).unwrap_or(&"")))).collect();
     let mut bottom = if !s.done {
         vec![(format!("{matches} · listing {}…", group_digits(s.paths.len() as u64)), OVERLAY0)]
     } else if s.capped() {
@@ -803,6 +855,9 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     } else {
         vec![(format!("{matches} in {}", group_digits(s.paths.len() as u64)), OVERLAY0)]
     };
+    if !filters.is_empty() {
+        bottom.insert(0, (filters.join(" · "), PEACH));
+    }
     if selecting {
         bottom.insert(0, (format!("{} selected", app.selection.len()), YELLOW));
     }

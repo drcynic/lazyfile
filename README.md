@@ -229,8 +229,12 @@ the list order. The whole rename is one undo step.
 (every word must appear; hits in the file name first), fuzzy after `Ctrl+F`. `Space` adds hits
 to the selection, so you can gather files from many folders and move them at once;
 While searching, the sidebar sums up the matches (everything listed, before you type):
-number of files and folders, total size, a bar of the extensions (like GitHub's language
-bar) with the most common ones, and a histogram of file sizes, one row per factor of ten.
+number of files and folders, total size, a bar of the file extensions (like GitHub's
+language bar) with the most common ones ("show N more" lists all), and a histogram of
+file sizes, one row per factor of ten. **Click an extension or a size row to filter the
+list** to it; click again, or `Backspace` with nothing typed, to drop the filter. The two
+combine; each part keeps counting as if its own filter weren't set (the sizes of the
+`.png` files, the extensions between 10k and 100k).
 
 `Enter` opens a file with its app (the search stays open) or enters a folder; `Esc`
 closes the search at the hit's folder, with the hit focused (`←` goes back to where you

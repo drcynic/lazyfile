@@ -87,6 +87,17 @@ pub struct Hits {
     pub folders: Vec<(Rect, PathBuf)>,
     /// (row rect, slot) of the spaces panel.
     pub spaces: Vec<(Rect, usize)>,
+    /// Clickable rows of the search summary.
+    pub facets: Vec<(Rect, Facet)>,
+}
+
+/// A click in the search summary.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Facet {
+    Ext(String),
+    Size(usize),
+    /// Show every extension / only the most common.
+    MoreExts,
 }
 
 pub struct App {
@@ -660,6 +671,12 @@ impl App {
                         s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1));
                     }
                 }
+            }
+            // Backspace with nothing typed: drop the sidebar filters
+            KeyCode::Backspace if s.input.text().is_empty() && (s.ext_filter.is_some() || s.size_filter.is_some()) => {
+                s.ext_filter = None;
+                s.size_filter = None;
+                s.refresh_filters();
             }
             // Enter: open a file with its app (the search stays), enter a folder
             KeyCode::Enter => {
@@ -1515,7 +1532,14 @@ impl App {
                 }
                 MouseEventKind::Down(MouseButton::Left) => {
                     let l = self.hits.list;
-                    if x >= l.x && x < l.x + l.width && y >= l.y && y < l.y + l.height {
+                    if let Some((_, facet)) = self.hits.facets.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y) {
+                        match facet {
+                            Facet::Ext(e) => s.toggle_ext(e),
+                            Facet::Size(b) => s.toggle_size(*b),
+                            Facet::MoreExts => s.all_exts = !s.all_exts,
+                        }
+                        s.follow = true;
+                    } else if x >= l.x && x < l.x + l.width && y >= l.y && y < l.y + l.height {
                         s.cursor = (s.offset + (y - l.y) as usize).min(s.hits.len().saturating_sub(1));
                         s.follow = true;
                     }
@@ -1997,6 +2021,31 @@ pub mod tests {
         app.go_to(&r);
         app.on_key(key(KeyCode::Right));
         assert_ne!(app.cwd, r.join("docs"));
+    }
+
+    #[test]
+    fn sidebar_filters_narrow_the_search() {
+        let (d, mut app) = fixture();
+        app.on_key(ch('/'));
+        wait_search(&mut app);
+        let Mode::Search(s) = &mut app.mode else { panic!() };
+        let all = s.hits.len();
+        s.toggle_ext("rs");
+        assert!(s.hits.iter().all(|&i| s.paths[i].0.ends_with(".rs")));
+        assert!(s.hits.len() < all);
+        // Backspace with nothing typed drops the filter
+        app.on_key(key(KeyCode::Backspace));
+        let Mode::Search(s) = &app.mode else { panic!() };
+        assert_eq!(s.hits.len(), all);
+        // a click on a size row in the drawn sidebar filters by it
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let (r, facet) = app.hits.facets.iter().find(|(_, f)| matches!(f, Facet::Size(_))).cloned().expect("size rows drawn");
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE });
+        let Mode::Search(s) = &app.mode else { panic!() };
+        let Facet::Size(b) = facet else { unreachable!() };
+        assert_eq!(s.size_filter, Some(b));
+        let _ = d;
     }
 
     #[test]
