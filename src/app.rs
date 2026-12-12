@@ -1294,15 +1294,14 @@ impl App {
                     self.go_to(&p);
                 }
             }
-            MouseEventKind::Down(MouseButton::Right) => {
-                if inside(self.hits.list) {
+            MouseEventKind::Down(MouseButton::Right)
+                if inside(self.hits.list) => {
                     let r = self.hits.list_offset + (y - self.hits.list.y) as usize;
                     if r < self.view.len() {
                         self.toggle_select(r);
                         self.cursor = r;
                     }
                 }
-            }
             _ => {}
         }
     }

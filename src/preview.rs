@@ -124,7 +124,7 @@ fn folder(path: &Path, p: &mut Preview) {
         p.facts.push(("Hidden".into(), hidden.to_string()));
     }
     let mut ks: Vec<(&str, usize)> = kinds.into_iter().collect();
-    ks.sort_by(|a, b| b.1.cmp(&a.1));
+    ks.sort_by_key(|k| std::cmp::Reverse(k.1));
     if !ks.is_empty() {
         p.facts.push(("Kinds".into(), ks.iter().take(4).map(|(k, n)| format!("{n} {k}")).collect::<Vec<_>>().join(", ")));
     }

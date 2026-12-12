@@ -126,11 +126,10 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             app.on_msg(m);
         }
         app.tick();
-        if let Some(path) = app.edit.take() {
-            if run_editor(terminal, app, &path) {
+        if let Some(path) = app.edit.take()
+            && run_editor(terminal, app, &path) {
                 app.reload();
             }
-        }
         if let Some(items) = app.rename_in_editor.take() {
             let tmp = std::env::temp_dir().join(format!("lazyfile-rename-{}.txt", std::process::id()));
             let text: String = items.iter().map(|p| format!("{}\n", p.file_name().unwrap_or_default().to_string_lossy())).collect();
