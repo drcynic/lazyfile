@@ -491,9 +491,13 @@ fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
 }
 
 /// A size cell in the configured format.
-fn size_cell(cfg: &crate::config::Config, bytes: u64, estimate: bool, width: usize, k: f32, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
-    // folders (drawn at half brightness) are bracketed: (12.3G)
-    if cfg.magnitude_sizes() { size_magnitude(bytes, estimate, k < 1.0, width, k, shade) } else { size_spans(bytes, estimate, width, k, cfg.size_underline, shade) }
+fn size_cell(cfg: &crate::config::Config, bytes: u64, estimate: bool, folder: bool, width: usize, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
+    // folders: in parentheses, (12.3G); exact bytes have none, so they're dimmed instead
+    if cfg.magnitude_sizes() {
+        size_magnitude(bytes, estimate, folder, width, 1.0, shade)
+    } else {
+        size_spans(bytes, estimate, width, if folder { 0.5 } else { 1.0 }, cfg.size_underline, shade)
+    }
 }
 
 /// A size with three significant digits and a unit (`942`, `12.3k`, `1.23M`, `456G`).
@@ -629,10 +633,9 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     let name_color = shade(if e.hidden && !selected { blend(name_base, BASE, 0.55) } else { name_base });
 
     let size_w = ctx.size_w;
-    // folder sizes at half brightness: files stand out
     let size = match if e.is_dir { app.sizes.get(&e.path) } else { crate::sizes::Size::Exact(e.size) } {
-        crate::sizes::Size::Exact(b) => size_cell(&app.cfg, b, false, size_w, if e.is_dir { 0.5 } else { 1.0 }, shade),
-        crate::sizes::Size::Estimate(b) => size_cell(&app.cfg, b, true, size_w, 0.5, shade),
+        crate::sizes::Size::Exact(b) => size_cell(&app.cfg, b, false, e.is_dir, size_w, shade),
+        crate::sizes::Size::Estimate(b) => size_cell(&app.cfg, b, true, true, size_w, shade),
         crate::sizes::Size::Scanning => vec![Span::styled(format!("{:>size_w$}", "…"), fg(shade(blend(TEXT, BASE, 0.3))))],
         crate::sizes::Size::Unknown => vec![Span::raw(" ".repeat(size_w))],
     };
@@ -752,13 +755,13 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         // the size: files stat'ed once when shown, folders when counted already
         let size = if *is_dir {
             match app.sizes.get(&full) {
-                crate::sizes::Size::Exact(b) => size_cell(&app.cfg, b, false, size_w, 0.5, |c| c),
-                crate::sizes::Size::Estimate(b) => size_cell(&app.cfg, b, true, size_w, 0.5, |c| c),
+                crate::sizes::Size::Exact(b) => size_cell(&app.cfg, b, false, true, size_w, |c| c),
+                crate::sizes::Size::Estimate(b) => size_cell(&app.cfg, b, true, true, size_w, |c| c),
                 _ => Vec::new(),
             }
         } else {
             match *s.sizes.entry(*i).or_insert_with(|| std::fs::symlink_metadata(&full).ok().map(|m| m.len())) {
-                Some(b) => size_cell(&app.cfg, b, false, size_w, 1.0, |c| c),
+                Some(b) => size_cell(&app.cfg, b, false, false, size_w, |c| c),
                 None => Vec::new(),
             }
         };

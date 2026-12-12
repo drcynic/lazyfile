@@ -153,13 +153,12 @@ Names are gray with a faint hint of the kind's color (folders bold and plain gra
 extensions are a little dimmer. Sizes have three significant digits and a unit
 (`942`, `12.3k`, `1.23M`, `4.38G`, powers of 1000), colored by magnitude as in eza: bytes
 dim, kilobytes gray, megabytes bright, gigabytes and terabytes warm. Folder sizes are
-half as bright and in parentheses, `(12.3G)`, so files stand out; the parentheses don't
-shift the numbers. Empty folders say so: `old/  (empty)`.
+in parentheses, `(12.3G)`; the parentheses don't shift the numbers. Empty folders say so: `old/  (empty)`.
 
 `size_format = "bytes"` shows exact bytes instead, without separators: brightness groups
 the digits (in each group of three the hundreds digit brightest, groups brighter towards
 the front), and the hundreds digits are underlined (`size_underline = false` turns that
-off).
+off); folder sizes are half as bright.
 
 Dates are dimmer and read `2026-12-30 12:12`; changes of the last ten minutes read `3m ago`. Dates fade
 with age on a log scale: today's files stand out, files older than two years are dim.
