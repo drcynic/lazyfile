@@ -6,6 +6,7 @@ mod input;
 mod listing;
 mod ops;
 mod preview;
+mod rename;
 mod sizes;
 mod theme;
 mod ui;
@@ -125,7 +126,18 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
         }
         app.tick();
         if let Some(path) = app.edit.take() {
-            run_editor(terminal, app, &path);
+            if run_editor(terminal, app, &path) {
+                app.reload();
+            }
+        }
+        if let Some(items) = app.rename_in_editor.take() {
+            let tmp = std::env::temp_dir().join(format!("lazyfile-rename-{}.txt", std::process::id()));
+            let text: String = items.iter().map(|p| format!("{}\n", p.file_name().unwrap_or_default().to_string_lossy())).collect();
+            if std::fs::write(&tmp, text).is_ok() && run_editor(terminal, app, &tmp) {
+                let edited = std::fs::read_to_string(&tmp).unwrap_or_default();
+                app.finish_editor_rename(items, &edited);
+            }
+            let _ = std::fs::remove_file(&tmp);
         }
         if app.quit {
             return Ok(());
@@ -134,7 +146,7 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
 }
 
 /// Run $VISUAL / $EDITOR on a file, with the terminal handed over.
-fn run_editor(terminal: &mut DefaultTerminal, app: &mut App, path: &std::path::Path) {
+fn run_editor(terminal: &mut DefaultTerminal, app: &mut App, path: &std::path::Path) -> bool {
     let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR")).unwrap_or_else(|_| if cfg!(windows) { "notepad".into() } else { "vi".into() });
     restore_terminal();
     #[cfg(not(windows))]
@@ -144,8 +156,11 @@ fn run_editor(terminal: &mut DefaultTerminal, app: &mut App, path: &std::path::P
     *terminal = init_terminal();
     let _ = terminal.clear();
     match status {
-        Ok(s) if s.success() => app.reload(),
-        _ => app.fail(format!("Editor '{editor}' failed")),
+        Ok(s) if s.success() => true,
+        _ => {
+            app.fail(format!("Editor '{editor}' failed"));
+            false
+        }
     }
 }
 

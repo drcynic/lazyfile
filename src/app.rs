@@ -56,6 +56,8 @@ pub enum Mode {
     Confirm { question: String, request: Request },
     /// Names exist in the target folder: skip, overwrite or keep both.
     Conflict { request: Request, clashes: Vec<PathBuf> },
+    /// Renaming several items.
+    MultiRename(crate::rename::Dialog),
 }
 
 /// Screen areas of the last frame, for the mouse.
@@ -115,6 +117,8 @@ pub struct App {
     reload_due: Option<Instant>,
     /// A file to open in $EDITOR (the main loop does it).
     pub edit: Option<PathBuf>,
+    /// Items whose names to edit in $EDITOR (the main loop does it).
+    pub rename_in_editor: Option<Vec<PathBuf>>,
     /// Name to focus when the next operation finishes.
     focus_after: Option<PathBuf>,
     pub worklist: Worklist,
@@ -154,6 +158,7 @@ impl App {
             watch: env.watch,
             reload_due: None,
             edit: None,
+            rename_in_editor: None,
             focus_after: None,
             worklist: Worklist::load(env.worklist.clone(), cfg.worklist_recent),
             touch_after: None,
@@ -704,6 +709,91 @@ impl App {
         }
     }
 
+    /// R: one item inline, several in the multi-rename dialog.
+    fn rename(&mut self) {
+        if self.selection.len() > 1 {
+            let items = self.ordered_selection();
+            self.mode = Mode::MultiRename(crate::rename::Dialog::new(items));
+        } else {
+            self.start_input(InputKind::Rename);
+        }
+    }
+
+    /// The selection in list order (this folder), then others by path.
+    pub fn ordered_selection(&self) -> Vec<PathBuf> {
+        let pos = |p: &PathBuf| self.view.iter().position(|&i| self.entries[i].path == *p);
+        let mut v: Vec<PathBuf> = self.selection.iter().cloned().collect();
+        v.sort_by(|a, b| match (pos(a), pos(b)) {
+            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => a.parent().cmp(&b.parent()).then_with(|| listing::natural_cmp(&a.to_string_lossy(), &b.to_string_lossy())),
+        });
+        v
+    }
+
+    fn apply_rename(&mut self, pairs: Vec<(PathBuf, PathBuf)>) {
+        let pairs: Vec<(PathBuf, PathBuf)> = pairs.into_iter().filter(|(a, b)| a != b).collect();
+        if pairs.is_empty() {
+            self.info("No names changed");
+            return;
+        }
+        for (a, b) in &pairs {
+            if self.selection.remove(a) {
+                self.selection.insert(b.clone());
+            }
+        }
+        if let Some(f) = self.focused().map(|e| e.path.clone())
+            && let Some((_, b)) = pairs.iter().find(|(a, _)| *a == f)
+        {
+            self.focus_after = Some(b.clone());
+        }
+        self.send(Request::Rename { pairs });
+    }
+
+    /// The names came back from $EDITOR.
+    pub fn finish_editor_rename(&mut self, items: Vec<PathBuf>, text: &str) {
+        match crate::rename::from_editor(&items, text) {
+            Ok(pairs) => self.apply_rename(pairs),
+            Err(e) => self.fail(e),
+        }
+    }
+
+    fn on_multi_rename_key(&mut self, k: KeyEvent) {
+        let Mode::MultiRename(d) = &mut self.mode else { return };
+        let alt = k.modifiers.contains(KeyModifiers::ALT);
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        match k.code {
+            KeyCode::Esc => self.mode = Mode::Normal,
+            KeyCode::Tab | KeyCode::Down => d.field = (d.field + 1) % 3,
+            KeyCode::BackTab | KeyCode::Up => d.field = (d.field + 2) % 3,
+            KeyCode::Char('1') if alt => d.input().insert_str("$&"),
+            KeyCode::Char('2') if alt => d.input().insert_str("$n"),
+            KeyCode::Char('3') if alt => d.input().insert_str("$N"),
+            KeyCode::Char('r') if alt => d.regex = !d.regex,
+            KeyCode::Char('e') if alt => d.keep_ext = !d.keep_ext,
+            KeyCode::Char('e') if ctrl => {
+                let items = d.items.clone();
+                self.mode = Mode::Normal;
+                self.rename_in_editor = Some(items);
+            }
+            KeyCode::Enter => {
+                let preview = d.preview();
+                if let Some((p, _, Some(problem))) = preview.iter().find(|(_, _, pr)| pr.is_some()) {
+                    let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    self.fail(format!("{name}: {problem}"));
+                    return;
+                }
+                let pairs = preview.into_iter().map(|(p, n, _)| (p.clone(), p.with_file_name(n))).collect();
+                self.mode = Mode::Normal;
+                self.apply_rename(pairs);
+            }
+            _ => {
+                d.input().on_key(k);
+            }
+        }
+    }
+
     fn start_input(&mut self, kind: InputKind) {
         let (input, target) = match kind {
             InputKind::Rename => match self.focused() {
@@ -748,14 +838,7 @@ impl App {
                     return;
                 }
                 let to = from.with_file_name(text);
-                if to == from {
-                    return;
-                }
-                self.focus_after = Some(to.clone());
-                if self.selection.remove(&from) {
-                    self.selection.insert(to.clone());
-                }
-                self.send(Request::Rename { pairs: vec![(from, to)] });
+                self.apply_rename(vec![(from, to)]);
             }
             InputKind::GoTo => {
                 let p = expand_tilde(text);
@@ -772,6 +855,7 @@ impl App {
     fn on_mode_key(&mut self, k: KeyEvent) {
         match &mut self.mode {
             Mode::Normal => {}
+            Mode::MultiRename(_) => self.on_multi_rename_key(k),
             Mode::Input { input, .. } => match k.code {
                 KeyCode::Esc => self.mode = Mode::Normal,
                 KeyCode::Enter => self.finish_input(),
@@ -874,7 +958,7 @@ impl App {
             }
             KeyCode::Delete if shift => self.trash_targets(true),
             KeyCode::Delete => self.trash_targets(false),
-            KeyCode::F(2) => self.start_input(InputKind::Rename),
+            KeyCode::F(2) => self.rename(),
             KeyCode::F(5) => self.transfer(self.cwd.clone(), false),
             KeyCode::F(6) => self.transfer(self.cwd.clone(), true),
             KeyCode::F(7) => self.start_input(InputKind::NewFolder),
@@ -942,7 +1026,7 @@ impl App {
             'M' => self.transfer(self.cwd.clone(), true),
             'C' => self.transfer(self.cwd.clone(), false),
             'D' => self.trash_targets(false),
-            'R' => self.start_input(InputKind::Rename),
+            'R' => self.rename(),
             'N' => self.start_input(InputKind::NewFolder),
             'T' => self.start_input(InputKind::NewFile),
             'U' => self.undo_last(),
@@ -1053,6 +1137,10 @@ impl App {
     pub fn on_paste(&mut self, t: &str) {
         if let Mode::Input { input, .. } = &mut self.mode {
             input.insert_str(t);
+            return;
+        }
+        if let Mode::MultiRename(d) = &mut self.mode {
+            d.input().insert_str(t);
             return;
         }
         let t = t.trim();
@@ -1393,5 +1481,30 @@ pub mod tests {
         app.on_key(key(KeyCode::Enter));
         settle(&mut app);
         assert_eq!(app.worklist.slot_of(&root(&d).join("out")), Some(0));
+    }
+
+    #[test]
+    fn multi_rename_numbers() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.on_key(ch('A'));
+        // only files: unselect src
+        app.selection.remove(&r.join("src"));
+        app.on_key(ch('R'));
+        assert!(matches!(app.mode, Mode::MultiRename(_)));
+        app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        type_text(&mut app, "file-");
+        app.on_key(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::ALT));
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        // list order: alpha.txt, beta.rs, Cargo.toml
+        assert!(r.join("file-1.txt").exists());
+        assert!(r.join("file-2.rs").exists());
+        assert!(r.join("file-3.toml").exists());
+        assert_eq!(app.selection.len(), 3);
+        assert!(app.selection.contains(&r.join("file-2.rs")));
+        app.on_key(ch('U'));
+        settle(&mut app);
+        assert!(r.join("beta.rs").exists());
     }
 }

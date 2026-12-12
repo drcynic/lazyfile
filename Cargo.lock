@@ -1240,6 +1240,7 @@ dependencies = [
  "nucleo-matcher",
  "ratatui",
  "ratatui-image",
+ "regex",
  "serde",
  "serde_json",
  "syntect",

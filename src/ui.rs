@@ -102,6 +102,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     match &app.mode {
         Mode::Input { .. } => draw_input(f, if show_preview { cols[1] } else { main }, app),
         Mode::Conflict { .. } => draw_conflict(f, main, app),
+        Mode::MultiRename(_) => draw_multi_rename(f, main, app),
         _ => {}
     }
     draw_toast(f, main, app);
@@ -568,7 +569,9 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else {
         Span::raw("")
     };
-    let hints: &[(&str, &str)] = if let Mode::Input { .. } = app.mode {
+    let hints: &[(&str, &str)] = if let Mode::MultiRename(_) = app.mode {
+        &[("enter", "rename"), ("tab", "field"), ("alt-1/2/3", "name/number"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
+    } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
     } else if let Mode::Conflict { .. } = app.mode {
         &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
@@ -639,6 +642,82 @@ fn draw_input(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Paragraph::new(input_line(input, inner.width as usize)), Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner });
 }
 
+fn draw_multi_rename(f: &mut Frame, area: Rect, app: &App) {
+    let Mode::MultiRename(d) = &app.mode else { return };
+    let w = area.width.saturating_sub(4).min(110);
+    let h = area.height.saturating_sub(2).min((d.items.len() as u16 + 4).max(19));
+    let r = centered(area, w, h);
+    f.render_widget(Clear, r);
+    let block = panel_block(LAVENDER).style(Style::default().bg(BASE)).title(Span::styled(format!(" Rename {} items ", d.items.len()), fg(BLUE).bold()));
+    let inner = block.inner(r);
+    f.render_widget(block, r);
+    let cols = Layout::horizontal([Constraint::Percentage(50), Constraint::Length(1), Constraint::Percentage(50)]).split(inner);
+
+    // left: the new names, problems in red
+    let preview = d.preview();
+    let lw = cols[0].width as usize;
+    let mut left = vec![Line::styled(" Preview", fg(OVERLAY0))];
+    let room = cols[0].height.saturating_sub(1) as usize;
+    for (i, (p, new, problem)) in preview.iter().enumerate() {
+        if left.len() >= room && i + 1 < preview.len() {
+            left.push(Line::styled(format!(" … {} more", preview.len() - i), fg(OVERLAY0)));
+            break;
+        }
+        let old = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let line = match problem {
+            Some(pr) => Line::from(vec![Span::styled(format!(" {}", trunc(if new.is_empty() { &old } else { new }, lw.saturating_sub(pr.len() + 4))), fg(RED)), Span::styled(format!("  {pr}"), fg(RED).italic())]),
+            None if *new == old => Line::styled(format!(" {}", trunc(new, lw - 1)), fg(OVERLAY0)),
+            None => Line::styled(format!(" {}", trunc(new, lw - 1)), fg(TEXT)),
+        };
+        left.push(line);
+    }
+    f.render_widget(Paragraph::new(left), cols[0]);
+    f.render_widget(Paragraph::new(vec![Line::styled("│", fg(SURFACE1)); cols[1].height as usize]), cols[1]);
+
+    // right: fields and buttons
+    let right = Rect { x: cols[2].x + 1, width: cols[2].width.saturating_sub(2), ..cols[2] };
+    let fw = right.width as usize;
+    let mut lines = Vec::new();
+    for (i, (label, inp, ph)) in [("Match (optional)", &d.find, "whole name"), ("Rename to", &d.to, "$& keeps the name"), ("Start numbers at", &d.start, "1")].into_iter().enumerate() {
+        let focused = d.field == i;
+        let color = if focused { LAVENDER } else { OVERLAY0 };
+        lines.push(Line::styled(label.to_string(), fg(color)));
+        let mut spans = vec![Span::styled("▏", fg(color))];
+        if focused {
+            spans.extend(input_line(inp, fw.saturating_sub(2)).spans);
+        } else if inp.chars.is_empty() {
+            spans.push(Span::styled(ph.to_string(), fg(SURFACE1).italic()));
+        } else {
+            spans.push(Span::styled(trunc(&inp.text(), fw.saturating_sub(2)), fg(SUBTEXT)));
+        }
+        lines.push(Line::from(spans));
+        lines.push(Line::raw(""));
+    }
+    let button = |k: &str, t: &str| vec![Span::styled(format!(" {k} "), Style::default().fg(BASE).bg(SURFACE1)), Span::styled(format!(" {t}  "), fg(SUBTEXT))];
+    let mut b = button("alt-1", "Current name $&");
+    b.extend(button("alt-2", "Number ↑ $n"));
+    lines.push(Line::from(b));
+    let mut b = button("alt-3", "Number ↓ $N");
+    b.extend(button("$nnn", "pads"));
+    lines.push(Line::from(b));
+    lines.push(Line::raw(""));
+    let check = |on: bool| if on { "[x]" } else { "[ ]" };
+    lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.keep_ext)), fg(LAVENDER)), Span::styled("keep extension  ", fg(SUBTEXT)), Span::styled("alt-e", fg(OVERLAY0))]));
+    lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.regex)), fg(LAVENDER)), Span::styled("regex (match $1, $2…)  ", fg(SUBTEXT)), Span::styled("alt-r", fg(OVERLAY0))]));
+    lines.push(Line::raw(""));
+    lines.push(Line::from(vec![
+        Span::styled("enter", fg(LAVENDER).bold()),
+        Span::styled(" rename  ", fg(OVERLAY0)),
+        Span::styled("tab", fg(LAVENDER).bold()),
+        Span::styled(" next field  ", fg(OVERLAY0)),
+        Span::styled("ctrl-e", fg(LAVENDER).bold()),
+        Span::styled(" $EDITOR  ", fg(OVERLAY0)),
+        Span::styled("esc", fg(LAVENDER).bold()),
+        Span::styled(" cancel", fg(OVERLAY0)),
+    ]));
+    f.render_widget(Paragraph::new(lines), right);
+}
+
 fn draw_conflict(f: &mut Frame, area: Rect, app: &App) {
     let Mode::Conflict { request, clashes } = &app.mode else { return };
     let verb = if matches!(request, crate::ops::Request::Move { .. }) { "Move" } else { "Copy" };
@@ -699,7 +778,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("", "Files (selection, else the focused item)"),
     ("M  F6", "Move the selection into this folder"),
     ("C  F5", "Copy the selection into this folder (same folder: duplicate)"),
-    ("R  F2", "Rename"),
+    ("R  F2", "Rename (several: rename dialog with numbering, $EDITOR)"),
     ("N  F7", "New folder (a/b/c makes nested folders)"),
     ("T", "New file"),
     ("D  del  F8", "Move to the trash"),
