@@ -3,6 +3,7 @@ mod config;
 mod dates;
 mod filter;
 mod listing;
+mod ops;
 mod theme;
 mod ui;
 

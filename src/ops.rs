@@ -1,0 +1,883 @@
+//! File operations, the journal, and undo.
+//!
+//! Every operation becomes a [`Batch`] of [`Step`]s that record what was done. Undoing a
+//! batch runs the inverse of each step in reverse order and returns the inverse batch,
+//! which is what redo undoes again. Each step checks that the world still looks the way
+//! the step left it (a copied file unchanged, a moved file still there, the old place
+//! still free) and refuses otherwise. Deleting always goes to the trash.
+//!
+//! Every step is written to the journal *before* it runs, and again with its result.
+use anyhow::{Context, Result, anyhow, bail};
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// What a file looked like after a step: to see whether it changed since.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    pub size: u64,
+    pub mtime_ms: i64,
+}
+
+impl Stamp {
+    pub fn of(p: &Path) -> Option<Stamp> {
+        let m = std::fs::symlink_metadata(p).ok()?;
+        if m.is_dir() {
+            // folders: only that it is still a folder (contents may change, trash keeps them)
+            return Some(Stamp { size: u64::MAX, mtime_ms: 0 });
+        }
+        let mtime_ms = m.modified().ok()?.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        Some(Stamp { size: m.len(), mtime_ms })
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum Step {
+    /// Renamed or moved.
+    Moved { from: PathBuf, to: PathBuf },
+    /// Copied; `stamp` is the copy right after copying.
+    Copied { from: PathBuf, to: PathBuf, stamp: Stamp },
+    /// Put into the trash.
+    Trashed { path: PathBuf },
+    /// Taken back out of the trash.
+    Restored { path: PathBuf },
+    /// A new, empty folder or file.
+    Created { path: PathBuf, dir: bool },
+    /// An empty folder or file removed again (undo of Created).
+    Removed { path: PathBuf, dir: bool },
+    /// A copied file removed again because the original is still there, unchanged
+    /// (undo of Copied). Redo copies it again.
+    Uncopied { from: PathBuf, to: PathBuf },
+    /// Deleted for good: cannot be undone.
+    Deleted { path: PathBuf },
+}
+
+impl Step {
+    /// The path this step leaves behind (to focus or flash it), if any.
+    pub fn result(&self) -> Option<&Path> {
+        match self {
+            Step::Moved { to, .. } | Step::Copied { to, .. } => Some(to),
+            Step::Restored { path } | Step::Created { path, .. } => Some(path),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Batch {
+    pub label: String,
+    pub steps: Vec<Step>,
+    /// Unix seconds.
+    pub time: i64,
+}
+
+impl Batch {
+    pub fn new(label: impl Into<String>) -> Batch {
+        Batch { label: label.into(), steps: Vec::new(), time: now_secs() }
+    }
+    pub fn undoable(&self) -> bool {
+        !self.steps.is_empty() && !self.steps.iter().any(|s| matches!(s, Step::Deleted { .. }))
+    }
+}
+
+fn now_secs() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// What to do when a target name exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Conflict {
+    Skip,
+    /// The existing file goes to the trash first.
+    Overwrite,
+    /// "name (2).ext".
+    KeepBoth,
+}
+
+#[derive(Clone, Debug)]
+pub enum Request {
+    Copy { sources: Vec<PathBuf>, dest: PathBuf, conflict: Conflict },
+    Move { sources: Vec<PathBuf>, dest: PathBuf, conflict: Conflict },
+    Trash { paths: Vec<PathBuf> },
+    Delete { paths: Vec<PathBuf> },
+    Rename { pairs: Vec<(PathBuf, PathBuf)> },
+    Create { path: PathBuf, dir: bool },
+    Undo(Batch),
+    Redo(Batch),
+}
+
+impl Request {
+    pub fn label(&self) -> String {
+        let n = |v: usize| if v == 1 { "1 item".to_string() } else { format!("{v} items") };
+        match self {
+            Request::Copy { sources, .. } => format!("Copy {}", n(sources.len())),
+            Request::Move { sources, .. } => format!("Move {}", n(sources.len())),
+            Request::Trash { paths } => format!("Trash {}", n(paths.len())),
+            Request::Delete { paths } => format!("Delete {}", n(paths.len())),
+            Request::Rename { pairs } => format!("Rename {}", n(pairs.len())),
+            Request::Create { path, dir } => {
+                format!("New {} {}", if *dir { "folder" } else { "file" }, path.file_name().unwrap_or_default().to_string_lossy())
+            }
+            Request::Undo(b) => format!("Undo: {}", b.label),
+            Request::Redo(b) => format!("Redo: {}", b.label),
+        }
+    }
+}
+
+/// The trash, behind a trait so tests never touch the user's real trash.
+pub trait TrashBin: Send + Sync {
+    fn trash(&self, p: &Path) -> Result<()>;
+    /// Take the most recently trashed item that came from `original` back out.
+    fn restore(&self, original: &Path) -> Result<()>;
+}
+
+pub struct SystemTrash;
+
+impl TrashBin for SystemTrash {
+    fn trash(&self, p: &Path) -> Result<()> {
+        trash::delete(p).map_err(|e| anyhow!("trash: {e}"))
+    }
+
+    #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
+    fn restore(&self, original: &Path) -> Result<()> {
+        let items = trash::os_limited::list().map_err(|e| anyhow!("trash: {e}"))?;
+        let item = items
+            .into_iter()
+            .filter(|i| i.original_path() == original)
+            .max_by_key(|i| i.time_deleted)
+            .ok_or_else(|| anyhow!("{} is no longer in the trash", original.display()))?;
+        trash::os_limited::restore_all([item]).map_err(|e| anyhow!("restore: {e}"))
+    }
+
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))))]
+    fn restore(&self, original: &Path) -> Result<()> {
+        bail!("restoring from the trash isn't supported here: put back {} in Finder", original.display())
+    }
+}
+
+/// A trash in a plain folder (tests).
+pub struct FolderTrash {
+    pub dir: PathBuf,
+    items: std::sync::Mutex<Vec<(PathBuf, PathBuf)>>,
+}
+
+impl FolderTrash {
+    pub fn new(dir: PathBuf) -> FolderTrash {
+        std::fs::create_dir_all(&dir).ok();
+        FolderTrash { dir, items: Default::default() }
+    }
+}
+
+impl TrashBin for FolderTrash {
+    fn trash(&self, p: &Path) -> Result<()> {
+        let mut items = self.items.lock().unwrap();
+        let slot = self.dir.join(items.len().to_string());
+        std::fs::rename(p, &slot)?;
+        items.push((p.to_path_buf(), slot));
+        Ok(())
+    }
+    fn restore(&self, original: &Path) -> Result<()> {
+        let mut items = self.items.lock().unwrap();
+        let i = items.iter().rposition(|(o, _)| o == original).ok_or_else(|| anyhow!("not in trash"))?;
+        let (o, slot) = items.remove(i);
+        std::fs::rename(slot, o)?;
+        Ok(())
+    }
+}
+
+/// Progress of a running operation.
+#[derive(Clone, Debug, Default)]
+pub struct Progress {
+    pub label: String,
+    pub done: u64,
+    pub total: u64,
+    pub current: String,
+}
+
+/// The journal: one JSON line per event, appended.
+pub struct Journal {
+    path: Option<PathBuf>,
+}
+
+impl Journal {
+    pub fn at(path: Option<PathBuf>) -> Journal {
+        if let Some(d) = path.as_ref().and_then(|p| p.parent()) {
+            let _ = std::fs::create_dir_all(d);
+        }
+        Journal { path }
+    }
+
+    pub fn default_path() -> Option<PathBuf> {
+        dirs::state_dir().or_else(dirs::data_local_dir).map(|d| d.join("lazyfile").join("journal.jsonl"))
+    }
+
+    fn write(&self, event: &str, label: &str, detail: &serde_json::Value) {
+        let Some(p) = &self.path else { return };
+        let line = serde_json::json!({ "t": now_secs(), "event": event, "op": label, "detail": detail });
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+}
+
+pub struct Ctx<'a> {
+    pub trash: &'a dyn TrashBin,
+    pub journal: &'a Journal,
+    pub cancel: &'a AtomicBool,
+    pub progress: &'a mut dyn FnMut(&Progress),
+}
+
+/// Run a request. Returns the batch of what was done, and the first error (the batch
+/// then holds the steps done before it: they can still be undone).
+pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
+    let label = req.label();
+    let mut batch = Batch::new(label.clone());
+    ctx.journal.write("start", &label, &serde_json::Value::Null);
+    let res = match req {
+        Request::Copy { sources, dest, conflict } => transfer(&sources, &dest, conflict, false, &mut batch, ctx),
+        Request::Move { sources, dest, conflict } => transfer(&sources, &dest, conflict, true, &mut batch, ctx),
+        Request::Trash { paths } => paths.iter().try_for_each(|p| do_step(Planned::Trash(p.clone()), &mut batch, ctx)),
+        Request::Delete { paths } => paths.iter().try_for_each(|p| do_step(Planned::Delete(p.clone()), &mut batch, ctx)),
+        Request::Rename { pairs } => rename_all(&pairs, &mut batch, ctx),
+        Request::Create { path, dir } => do_step(Planned::Create(path, dir), &mut batch, ctx),
+        Request::Undo(b) | Request::Redo(b) => {
+            batch.label = b.label.clone();
+            invert(&b, &mut batch, ctx)
+        }
+    };
+    let err = res.err().map(|e| format!("{e:#}"));
+    ctx.journal.write(if err.is_some() { "failed" } else { "done" }, &label, &serde_json::json!({ "error": err }));
+    (batch, err)
+}
+
+/// One planned change, before it runs.
+#[derive(Debug, Clone, Serialize)]
+enum Planned {
+    Copy(PathBuf, PathBuf),
+    Move(PathBuf, PathBuf),
+    Trash(PathBuf),
+    Delete(PathBuf),
+    Restore(PathBuf),
+    Create(PathBuf, bool),
+    Remove(PathBuf, bool),
+    Uncopy(PathBuf, PathBuf),
+}
+
+fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    if ctx.cancel.load(Ordering::Relaxed) {
+        bail!("cancelled");
+    }
+    let detail = serde_json::to_value(&p).unwrap_or_default();
+    ctx.journal.write("step", &batch.label, &detail);
+    let step = match p {
+        Planned::Copy(from, to) => {
+            copy_any(&from, &to, ctx)?;
+            let stamp = Stamp::of(&to).ok_or_else(|| anyhow!("copy of {} vanished", from.display()))?;
+            Step::Copied { from, to, stamp }
+        }
+        Planned::Move(from, to) => {
+            move_any(&from, &to, ctx)?;
+            Step::Moved { from, to }
+        }
+        Planned::Trash(path) => {
+            ctx.trash.trash(&path).with_context(|| path.display().to_string())?;
+            Step::Trashed { path }
+        }
+        Planned::Delete(path) => {
+            let m = std::fs::symlink_metadata(&path)?;
+            if m.is_dir() { std::fs::remove_dir_all(&path)? } else { std::fs::remove_file(&path)? }
+            Step::Deleted { path }
+        }
+        Planned::Restore(path) => {
+            if exists(&path) {
+                bail!("{} exists again: not restoring over it", path.display());
+            }
+            ctx.trash.restore(&path)?;
+            Step::Restored { path }
+        }
+        Planned::Create(path, dir) => {
+            if exists(&path) {
+                bail!("{} exists", path.display());
+            }
+            if dir {
+                std::fs::create_dir(&path)?;
+            } else {
+                std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+            }
+            Step::Created { path, dir }
+        }
+        Planned::Uncopy(from, to) => {
+            std::fs::remove_file(&to)?;
+            Step::Uncopied { from, to }
+        }
+        Planned::Remove(path, dir) => {
+            if dir { std::fs::remove_dir(&path)? } else { std::fs::remove_file(&path)? }
+            Step::Removed { path, dir }
+        }
+    };
+    ctx.journal.write("ok", &batch.label, &serde_json::to_value(&step).unwrap_or_default());
+    batch.steps.push(step);
+    Ok(())
+}
+
+pub fn exists(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok()
+}
+
+/// Where `src` would land in `dest` and whether that name is taken.
+pub fn clashes(sources: &[PathBuf], dest: &Path) -> Vec<PathBuf> {
+    sources
+        .iter()
+        .filter_map(|s| {
+            let t = dest.join(s.file_name()?);
+            (t != *s && exists(&t)).then_some(t)
+        })
+        .collect()
+}
+
+fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    if !dest.is_dir() {
+        bail!("{} is not a folder", dest.display());
+    }
+    let total: u64 = if moving { 0 } else { sources.iter().map(|s| tree_size(s)).sum() };
+    let mut prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new() };
+    PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
+    for src in sources {
+        let Some(name) = src.file_name() else { continue };
+        if dest.starts_with(src) {
+            bail!("can't put {} into itself", src.display());
+        }
+        let mut target = dest.join(name);
+        if target == *src {
+            if moving {
+                continue; // already here
+            }
+            // copy into its own folder: a duplicate
+            target = crate::listing::free_name(dest, &name.to_string_lossy());
+        } else if exists(&target) {
+            match conflict {
+                Conflict::Skip => continue,
+                Conflict::KeepBoth => target = crate::listing::free_name(dest, &name.to_string_lossy()),
+                Conflict::Overwrite => do_step(Planned::Trash(target.clone()), batch, ctx)?,
+            }
+        }
+        prog.current = name.to_string_lossy().into_owned();
+        (ctx.progress)(&prog);
+        if moving {
+            do_step(Planned::Move(src.clone(), target), batch, ctx)?;
+        } else {
+            do_step(Planned::Copy(src.clone(), target), batch, ctx)?;
+        }
+    }
+    Ok(())
+}
+
+/// Renames in two phases when names swap (a→b, b→a): through temporary names.
+fn rename_all(pairs: &[(PathBuf, PathBuf)], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    let pairs: Vec<&(PathBuf, PathBuf)> = pairs.iter().filter(|(a, b)| a != b).collect();
+    let sources: std::collections::HashSet<&PathBuf> = pairs.iter().map(|(a, _)| a).collect();
+    let mut targets = std::collections::HashSet::new();
+    for (_, b) in &pairs {
+        if !targets.insert(b) {
+            bail!("two items would be named {}", b.display());
+        }
+        // a target that exists and isn't itself being renamed away
+        // (a case-only rename on a case-insensitive file system is fine)
+        if exists(b) && !sources.contains(b) && !pairs.iter().any(|(a, _)| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()) {
+            bail!("{} exists", b.display());
+        }
+    }
+    let chained = pairs.iter().any(|(_, b)| sources.contains(b));
+    if !chained {
+        for (a, b) in &pairs {
+            do_step(Planned::Move(a.clone(), b.clone()), batch, ctx)?;
+        }
+        return Ok(());
+    }
+    let mut temps = Vec::new();
+    for (i, (a, b)) in pairs.iter().enumerate() {
+        let tmp = a.with_file_name(format!(".lazyfile-rename-{}-{i}", std::process::id()));
+        do_step(Planned::Move(a.clone(), tmp.clone()), batch, ctx)?;
+        temps.push((tmp, b.clone()));
+    }
+    for (tmp, b) in temps {
+        do_step(Planned::Move(tmp, b), batch, ctx)?;
+    }
+    Ok(())
+}
+
+/// The inverse of every step of `b`, last first.
+fn invert(b: &Batch, out: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    for s in b.steps.iter().rev() {
+        let planned = match s {
+            Step::Moved { from, to } => {
+                if !exists(to) {
+                    bail!("{} is gone", to.display());
+                }
+                if exists(from) {
+                    bail!("{} exists again", from.display());
+                }
+                Planned::Move(to.clone(), from.clone())
+            }
+            Step::Copied { to, stamp, .. } => {
+                match Stamp::of(to) {
+                    None => bail!("{} is gone", to.display()),
+                    Some(now) if now != *stamp => bail!("{} changed since it was copied: not removing it", to.display()),
+                    _ => {}
+                }
+                // a file whose original is still there, unchanged (copies keep the
+                // mtime): nothing is lost by removing it. Otherwise: the trash.
+                let is_file = stamp.size != u64::MAX;
+                match s {
+                    Step::Copied { from, .. } if is_file && Stamp::of(from) == Some(*stamp) => Planned::Uncopy(from.clone(), to.clone()),
+                    _ => Planned::Trash(to.clone()),
+                }
+            }
+            Step::Uncopied { from, to } => Planned::Copy(from.clone(), to.clone()),
+            Step::Trashed { path } => Planned::Restore(path.clone()),
+            Step::Restored { path } => Planned::Trash(path.clone()),
+            Step::Created { path, dir } => {
+                let empty = if *dir {
+                    std::fs::read_dir(path).map(|mut d| d.next().is_none()).unwrap_or(false)
+                } else {
+                    std::fs::metadata(path).map(|m| m.len() == 0).unwrap_or(false)
+                };
+                // something was put into it since: the trash keeps it
+                if empty { Planned::Remove(path.clone(), *dir) } else { Planned::Trash(path.clone()) }
+            }
+            Step::Removed { path, dir } => Planned::Create(path.clone(), *dir),
+            Step::Deleted { path } => bail!("{} was deleted for good", path.display()),
+        };
+        do_step(planned, out, ctx)?;
+    }
+    Ok(())
+}
+
+fn tree_size(p: &Path) -> u64 {
+    let Ok(m) = std::fs::symlink_metadata(p) else { return 0 };
+    if m.is_dir() {
+        std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| tree_size(&e.path())).sum()).unwrap_or(0)
+    } else {
+        m.len()
+    }
+}
+
+thread_local! {
+    static PROGRESS: std::cell::RefCell<Progress> = Default::default();
+    static LAST_REPORT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+fn report(ctx: &mut Ctx, bytes: u64, force: bool) {
+    let p = PROGRESS.with(|p| {
+        let mut p = p.borrow_mut();
+        p.done += bytes;
+        p.clone()
+    });
+    let due = LAST_REPORT.with(|l| l.get().is_none_or(|t| t.elapsed() > Duration::from_millis(100)));
+    if due || force {
+        LAST_REPORT.with(|l| l.set(Some(Instant::now())));
+        (ctx.progress)(&p);
+    }
+}
+
+/// Copy a file, folder (recursively) or symlink (as a link, never followed).
+fn copy_any(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
+    if exists(to) {
+        bail!("{} exists", to.display());
+    }
+    let m = std::fs::symlink_metadata(from).with_context(|| from.display().to_string())?;
+    if m.file_type().is_symlink() {
+        let target = std::fs::read_link(from)?;
+        make_symlink(&target, to)?;
+    } else if m.is_dir() {
+        std::fs::create_dir(to).with_context(|| to.display().to_string())?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            if ctx.cancel.load(Ordering::Relaxed) {
+                bail!("cancelled");
+            }
+            copy_any(&e.path(), &to.join(e.file_name()), ctx)?;
+        }
+        let _ = std::fs::set_permissions(to, m.permissions());
+    } else {
+        copy_file(from, to, &m, ctx).with_context(|| from.display().to_string())?;
+    }
+    Ok(())
+}
+
+fn copy_file(from: &Path, to: &Path, meta: &std::fs::Metadata, ctx: &mut Ctx) -> Result<()> {
+    let mut src = std::fs::File::open(from)?;
+    let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    let mut buf = vec![0u8; 1 << 20];
+    let res = (|| -> Result<()> {
+        loop {
+            if ctx.cancel.load(Ordering::Relaxed) {
+                bail!("cancelled");
+            }
+            let n = src.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            dst.write_all(&buf[..n])?;
+            report(ctx, n as u64, false);
+        }
+        dst.flush()?;
+        Ok(())
+    })();
+    if let Err(e) = res {
+        drop(dst);
+        // a half-written copy is ours to remove
+        let _ = std::fs::remove_file(to);
+        return Err(e);
+    }
+    let _ = dst.set_permissions(meta.permissions());
+    if let Ok(t) = meta.modified() {
+        let _ = dst.set_modified(t);
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn make_symlink(target: &Path, at: &Path) -> Result<()> {
+    std::os::unix::fs::symlink(target, at)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn make_symlink(target: &Path, at: &Path) -> Result<()> {
+    let r = if target.is_dir() { std::os::windows::fs::symlink_dir(target, at) } else { std::os::windows::fs::symlink_file(target, at) };
+    r.map_err(|e| anyhow!("symlink: {e}"))
+}
+
+/// Rename; across file systems: copy, then trash the source.
+fn move_any(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
+    if exists(to) && !same_file_ignoring_case(from, to) {
+        bail!("{} exists", to.display());
+    }
+    match std::fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            copy_any(from, to, ctx)?;
+            ctx.trash.trash(from).with_context(|| format!("copied, but can't trash the original {}", from.display()))
+        }
+        Err(e) => Err(anyhow!("{}: {e}", from.display())),
+    }
+}
+
+fn same_file_ignoring_case(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
+/// The worker thread: runs requests strictly in order.
+pub struct Worker {
+    pub tx: std::sync::mpsc::Sender<Request>,
+    pub cancel: Arc<AtomicBool>,
+}
+
+pub enum Event {
+    Progress(Progress),
+    Done { batch: Batch, error: Option<String>, kind: DoneKind },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DoneKind {
+    Do,
+    Undo,
+    Redo,
+}
+
+impl Worker {
+    pub fn spawn(trash: Arc<dyn TrashBin>, journal: Journal, out: impl Fn(Event) + Send + 'static) -> Worker {
+        let (tx, rx) = std::sync::mpsc::channel::<Request>();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let c = cancel.clone();
+        std::thread::Builder::new()
+            .name("ops".into())
+            .spawn(move || {
+                for req in rx {
+                    c.store(false, Ordering::Relaxed);
+                    let kind = match req {
+                        Request::Undo(_) => DoneKind::Undo,
+                        Request::Redo(_) => DoneKind::Redo,
+                        _ => DoneKind::Do,
+                    };
+                    let mut progress = |p: &Progress| out(Event::Progress(p.clone()));
+                    let mut ctx = Ctx { trash: trash.as_ref(), journal: &journal, cancel: &c, progress: &mut progress };
+                    let (batch, error) = run(req, &mut ctx);
+                    out(Event::Done { batch, error, kind });
+                }
+            })
+            .expect("spawn ops worker");
+        Worker { tx, cancel }
+    }
+}
+
+/// The undo stack on disk, so undo survives a restart.
+pub fn undo_path() -> Option<PathBuf> {
+    dirs::state_dir().or_else(dirs::data_local_dir).map(|d| d.join("lazyfile").join("undo.json"))
+}
+
+pub fn load_undo(path: Option<&Path>) -> Vec<Batch> {
+    path.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+pub fn save_undo(path: Option<&Path>, stack: &[Batch]) {
+    let Some(p) = path else { return };
+    let keep = &stack[stack.len().saturating_sub(100)..];
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    if let Ok(s) = serde_json::to_string(keep) {
+        let tmp = p.with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_ok() {
+            let _ = std::fs::rename(tmp, p);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    struct T {
+        _d: tempfile::TempDir,
+        root: PathBuf,
+        trash: FolderTrash,
+        journal: Journal,
+    }
+
+    fn setup() -> T {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("root");
+        fs::create_dir(&root).unwrap();
+        let trash = FolderTrash::new(d.path().join("trash"));
+        let journal = Journal::at(Some(d.path().join("journal.jsonl")));
+        T { root, trash, journal, _d: d }
+    }
+
+    impl T {
+        fn run(&self, req: Request) -> (Batch, Option<String>) {
+            let cancel = AtomicBool::new(false);
+            let mut p = |_: &Progress| {};
+            let mut ctx = Ctx { trash: &self.trash, journal: &self.journal, cancel: &cancel, progress: &mut p };
+            run(req, &mut ctx)
+        }
+        fn ok(&self, req: Request) -> Batch {
+            let (b, e) = self.run(req);
+            assert!(e.is_none(), "{e:?}");
+            b
+        }
+        fn p(&self, rel: &str) -> PathBuf {
+            self.root.join(rel)
+        }
+        fn write(&self, rel: &str, text: &str) {
+            let p = self.p(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, text).unwrap();
+        }
+        fn read(&self, rel: &str) -> String {
+            fs::read_to_string(self.p(rel)).unwrap()
+        }
+    }
+
+    #[test]
+    fn copy_and_undo() {
+        let t = setup();
+        t.write("a/one.txt", "1");
+        t.write("a/sub/two.txt", "2");
+        fs::create_dir(t.p("b")).unwrap();
+        let b = t.ok(Request::Copy { sources: vec![t.p("a")], dest: t.p("b"), conflict: Conflict::Skip });
+        assert_eq!(t.read("b/a/sub/two.txt"), "2");
+        assert_eq!(t.read("a/one.txt"), "1");
+        let inv = t.ok(Request::Undo(b));
+        assert!(!t.p("b/a").exists());
+        assert!(t.p("a/one.txt").exists());
+        // redo: undo the inverse
+        t.ok(Request::Redo(inv));
+        assert_eq!(t.read("b/a/one.txt"), "1");
+    }
+
+    #[test]
+    fn copy_keeps_mtime() {
+        let t = setup();
+        t.write("f.txt", "x");
+        let old = SystemTime::now() - Duration::from_secs(3600 * 24 * 30);
+        fs::File::options().write(true).open(t.p("f.txt")).unwrap().set_modified(old).unwrap();
+        fs::create_dir(t.p("d")).unwrap();
+        t.ok(Request::Copy { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip });
+        let m = fs::metadata(t.p("d/f.txt")).unwrap().modified().unwrap();
+        assert!(m.duration_since(old).unwrap_or_default() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn copy_into_same_folder_duplicates() {
+        let t = setup();
+        t.write("f.txt", "x");
+        t.ok(Request::Copy { sources: vec![t.p("f.txt")], dest: t.root.clone(), conflict: Conflict::Skip });
+        assert_eq!(t.read("f (2).txt"), "x");
+    }
+
+    #[test]
+    fn undo_refuses_changed_copy() {
+        let t = setup();
+        t.write("f.txt", "x");
+        fs::create_dir(t.p("d")).unwrap();
+        let b = t.ok(Request::Copy { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip });
+        t.write("d/f.txt", "changed!");
+        let (_, e) = t.run(Request::Undo(b));
+        assert!(e.unwrap().contains("changed"));
+        assert_eq!(t.read("d/f.txt"), "changed!");
+    }
+
+    #[test]
+    fn move_and_undo() {
+        let t = setup();
+        t.write("f.txt", "x");
+        fs::create_dir(t.p("d")).unwrap();
+        let b = t.ok(Request::Move { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip });
+        assert!(!t.p("f.txt").exists());
+        assert_eq!(t.read("d/f.txt"), "x");
+        t.ok(Request::Undo(b));
+        assert_eq!(t.read("f.txt"), "x");
+        assert!(!t.p("d/f.txt").exists());
+    }
+
+    #[test]
+    fn move_undo_refuses_when_place_taken() {
+        let t = setup();
+        t.write("f.txt", "x");
+        fs::create_dir(t.p("d")).unwrap();
+        let b = t.ok(Request::Move { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip });
+        t.write("f.txt", "new");
+        let (_, e) = t.run(Request::Undo(b));
+        assert!(e.is_some());
+        assert_eq!(t.read("f.txt"), "new");
+        assert_eq!(t.read("d/f.txt"), "x");
+    }
+
+    #[test]
+    fn move_into_itself_refused() {
+        let t = setup();
+        fs::create_dir_all(t.p("a/b")).unwrap();
+        let (_, e) = t.run(Request::Move { sources: vec![t.p("a")], dest: t.p("a/b"), conflict: Conflict::Skip });
+        assert!(e.unwrap().contains("itself"));
+        assert!(t.p("a/b").exists());
+    }
+
+    #[test]
+    fn conflicts() {
+        let t = setup();
+        t.write("f.txt", "new");
+        t.write("d/f.txt", "old");
+        let src = vec![t.p("f.txt")];
+        assert_eq!(clashes(&src, &t.p("d")), vec![t.p("d/f.txt")]);
+        t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::Skip });
+        assert_eq!(t.read("d/f.txt"), "old");
+        t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::KeepBoth });
+        assert_eq!(t.read("d/f (2).txt"), "new");
+        let b = t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::Overwrite });
+        assert_eq!(t.read("d/f.txt"), "new");
+        // undo: the copy goes, the old file comes back from the trash
+        t.ok(Request::Undo(b));
+        assert_eq!(t.read("d/f.txt"), "old");
+    }
+
+    #[test]
+    fn trash_and_restore() {
+        let t = setup();
+        t.write("f.txt", "x");
+        let b = t.ok(Request::Trash { paths: vec![t.p("f.txt")] });
+        assert!(!t.p("f.txt").exists());
+        t.ok(Request::Undo(b));
+        assert_eq!(t.read("f.txt"), "x");
+    }
+
+    #[test]
+    fn delete_is_not_undoable() {
+        let t = setup();
+        t.write("f.txt", "x");
+        let b = t.ok(Request::Delete { paths: vec![t.p("f.txt")] });
+        assert!(!b.undoable());
+        assert!(!t.p("f.txt").exists());
+    }
+
+    #[test]
+    fn create_and_undo() {
+        let t = setup();
+        let b = t.ok(Request::Create { path: t.p("new"), dir: true });
+        assert!(t.p("new").is_dir());
+        t.ok(Request::Undo(b.clone()));
+        assert!(!t.p("new").exists());
+        // with content put into it since: goes to the trash, not lost
+        let b = t.ok(Request::Create { path: t.p("new"), dir: true });
+        t.write("new/inside.txt", "keep");
+        t.ok(Request::Undo(b));
+        assert!(!t.p("new").exists());
+        assert!(fs::read_dir(&t.trash.dir).unwrap().count() == 1);
+    }
+
+    #[test]
+    fn rename_swap() {
+        let t = setup();
+        t.write("a", "A");
+        t.write("b", "B");
+        let b = t.ok(Request::Rename { pairs: vec![(t.p("a"), t.p("b")), (t.p("b"), t.p("a"))] });
+        assert_eq!(t.read("a"), "B");
+        assert_eq!(t.read("b"), "A");
+        t.ok(Request::Undo(b));
+        assert_eq!(t.read("a"), "A");
+    }
+
+    #[test]
+    fn rename_refuses_existing_and_duplicates() {
+        let t = setup();
+        t.write("a", "A");
+        t.write("b", "B");
+        t.write("c", "C");
+        let (_, e) = t.run(Request::Rename { pairs: vec![(t.p("a"), t.p("c"))] });
+        assert!(e.unwrap().contains("exists"));
+        let (_, e) = t.run(Request::Rename { pairs: vec![(t.p("a"), t.p("x")), (t.p("b"), t.p("x"))] });
+        assert!(e.unwrap().contains("two items"));
+        assert_eq!(t.read("a"), "A");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_copied_as_links() {
+        let t = setup();
+        t.write("target/big.txt", "data");
+        fs::create_dir(t.p("d")).unwrap();
+        std::os::unix::fs::symlink(t.p("target"), t.p("link")).unwrap();
+        t.ok(Request::Copy { sources: vec![t.p("link")], dest: t.p("d"), conflict: Conflict::Skip });
+        assert!(fs::symlink_metadata(t.p("d/link")).unwrap().file_type().is_symlink());
+    }
+
+    #[test]
+    fn journal_written() {
+        let t = setup();
+        t.write("f.txt", "x");
+        t.ok(Request::Trash { paths: vec![t.p("f.txt")] });
+        let j = fs::read_to_string(t.journal.path.as_ref().unwrap()).unwrap();
+        let events: Vec<&str> = j.lines().map(|l| if l.contains("\"step\"") { "step" } else if l.contains("\"ok\"") { "ok" } else { "other" }).collect();
+        // the step is journaled before its result
+        let s = events.iter().position(|e| *e == "step").unwrap();
+        let o = events.iter().position(|e| *e == "ok").unwrap();
+        assert!(s < o);
+    }
+
+    #[test]
+    fn undo_stack_persists() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("undo.json");
+        let mut b = Batch::new("Move 1 item");
+        b.steps.push(Step::Moved { from: "/a".into(), to: "/b".into() });
+        save_undo(Some(&p), &[b]);
+        let back = load_undo(Some(&p));
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].steps[0], Step::Moved { from: "/a".into(), to: "/b".into() });
+    }
+}
