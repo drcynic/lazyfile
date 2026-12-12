@@ -169,8 +169,16 @@ fn folder(path: &Path, p: &mut Preview) {
         }
         names.push((m.is_dir(), name));
     }
-    p.facts.push(("Folders".into(), dirs.to_string()));
-    p.facts.push(("Files".into(), if files > 0 { format!("{files} · {}", human_size(bytes)) } else { "0".into() }));
+    // only what is directly inside ("Total" above counts everything below)
+    let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut here = Vec::new();
+    if dirs > 0 {
+        here.push(plural(dirs, "folder", "folders"));
+    }
+    if files > 0 {
+        here.push(format!("{} · {}", plural(files, "file", "files"), human_size(bytes)));
+    }
+    p.facts.push(("Directly".into(), if here.is_empty() { "nothing".into() } else { here.join(", ") }));
     names.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| crate::listing::natural_cmp(&a.1, &b.1)));
     let lines = names
         .into_iter()
@@ -444,8 +452,7 @@ mod tests {
         std::fs::write(d.path().join("b.txt"), "xy").unwrap();
         let p = make(&req(d.path(), true));
         let get = |k: &str| p.facts.iter().find(|(kk, _)| kk == k).map(|(_, v)| v.clone()).unwrap();
-        assert_eq!(get("Folders"), "1");
-        assert!(get("Files").starts_with("2 "));
+        assert!(get("Directly").starts_with("1 folder, 2 files · "), "{}", get("Directly"));
     }
 
     #[test]

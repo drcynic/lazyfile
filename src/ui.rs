@@ -1127,7 +1127,7 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     } else {
         match app.sizes.get(&e.path) {
             crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => {
-                let files = app.sizes.files(&e.path).map(|n| format!(" in {n} files")).unwrap_or_default();
+                let files = app.sizes.files(&e.path).map(|n| format!(" in {n} {} below", if n == 1 { "file" } else { "files" })).unwrap_or_default();
                 lines.push(kv("Total", format!("{}{files}", crate::sizes::label(app.sizes.get(&e.path)))));
                 let _ = b;
             }
