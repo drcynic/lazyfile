@@ -132,14 +132,104 @@ fn draw_sidebar(f: &mut Frame, area: Rect, app: &mut App) {
     ]);
     f.render_widget(Paragraph::new(header), Rect { height: 1, ..inner });
     let body = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
-    // spaces on top, then the selection
+    // spaces on top, then the summary of a search, then the selection
     let used = app.spaces.used().len() as u16;
-    let spaces_h = if app.selection.is_empty() { body.height } else { (used.max(2) + 1).min(body.height / 2) };
+    let searching = matches!(app.mode, Mode::Search(_));
+    let spaces_h = if app.selection.is_empty() && !searching { body.height } else { (used.max(2) + 1).min(body.height / 3) };
     draw_spaces(f, Rect { height: spaces_h, ..body }, app);
-    let sy = body.y + spaces_h + 1;
-    if !app.selection.is_empty() && sy < body.y + body.height {
-        draw_selection(f, Rect { y: sy, height: body.y + body.height - sy, ..body }, app);
+    let mut y = body.y + spaces_h + 1;
+    let bottom = body.y + body.height;
+    if searching && y < bottom {
+        let sel_h = if app.selection.is_empty() { 0 } else { (app.selection_dirs().len() as u16 + 2).min((bottom - y) / 3) };
+        let h = bottom - y - sel_h;
+        y += draw_search_summary(f, Rect { y, height: h, ..body }, app) + 1;
     }
+    if !app.selection.is_empty() && y < bottom {
+        draw_selection(f, Rect { y, height: bottom - y, ..body }, app);
+    }
+}
+
+/// Colors for the extension bar, in order (the rest is gray).
+const EXT_COLORS: [Color; 6] = [BLUE, PEACH, GREEN, MAUVE, TEAL, PINK];
+
+/// While searching: what the matches are made of. Returns the rows used.
+fn draw_search_summary(f: &mut Frame, area: Rect, app: &App) -> u16 {
+    let Mode::Search(s) = &app.mode else { return 0 };
+    if area.height < 3 {
+        return 0;
+    }
+    let sum = &s.summary;
+    let width = area.width as usize;
+    let dim = |a: f32| fg(blend(TEXT, BASE, a));
+    let mut lines = vec![section_title("Matches", area.width, None)];
+    lines.push(Line::from(vec![Span::styled(group_digits(sum.files as u64), fg(TEXT).bold()), Span::styled(" files · ", dim(0.6)), Span::styled(human_size(sum.bytes), fg(TEXT).bold())]));
+    lines.push(Line::from(vec![Span::styled(group_digits(sum.dirs as u64), fg(TEXT).bold()), Span::styled(" folders", dim(0.6))]));
+    if let Some(files) = std::num::NonZeroUsize::new(sum.files) {
+        // the extension bar: one cell per 1/width of the files, like GitHub's language bar
+        let shown = sum.exts.len().min(EXT_COLORS.len());
+        let mut cells: Vec<Span> = Vec::new();
+        let mut used = 0usize;
+        let mut acc = 0usize;
+        for (k, e) in sum.exts.iter().take(shown).enumerate() {
+            acc += e.1;
+            let end = (acc * width + sum.files / 2) / files;
+            if end > used {
+                cells.push(Span::styled("▆".repeat(end - used), fg(blend(EXT_COLORS[k], BASE, 0.8))));
+                used = end;
+            }
+        }
+        if used < width {
+            cells.push(Span::styled("▆".repeat(width - used), dim(0.3)));
+        }
+        lines.push(Line::raw(""));
+        lines.push(Line::from(cells));
+        // the top extensions
+        let rest: usize = sum.exts.iter().skip(shown).map(|e| e.1).sum();
+        let mut rows: Vec<(Color, String, usize)> = sum.exts.iter().take(shown).enumerate().map(|(k, e)| (blend(EXT_COLORS[k], BASE, 0.8), if e.0.is_empty() { "(none)".to_string() } else { e.0.clone() }, e.1)).collect();
+        if rest > 0 {
+            rows.push((blend(TEXT, BASE, 0.3), "other".into(), rest));
+        }
+        let count_w = rows.iter().map(|r| group_digits(r.2 as u64).width()).max().unwrap_or(1);
+        for (c, name, n) in rows {
+            let pct = format!("{:>3}%", (n * 100 + sum.files / 2) / files);
+            let count = format!("{:>count_w$}", group_digits(n as u64));
+            let room = width.saturating_sub(2 + pct.width() + 1 + count.width() + 1);
+            let name = trunc(&name, room);
+            let pad = width.saturating_sub(2 + name.width() + pct.width() + 1 + count.width());
+            lines.push(Line::from(vec![
+                Span::styled("● ", fg(c)),
+                Span::styled(name, fg(SUBTEXT)),
+                Span::raw(" ".repeat(pad)),
+                Span::styled(pct, dim(0.6)),
+                Span::styled(format!(" {count}"), fg(TEXT)),
+            ]));
+        }
+        // file sizes, a bar per factor of ten
+        lines.push(Line::raw(""));
+        lines.push(section_title("Sizes", area.width, None));
+        let first = sum.sizes.iter().position(|&n| n > 0).unwrap_or(0);
+        let last = sum.sizes.iter().rposition(|&n| n > 0).unwrap_or(0);
+        let max = sum.sizes.iter().copied().max().unwrap_or(1).max(1);
+        for (b, &n) in sum.sizes.iter().enumerate().take(last + 1).skip(first) {
+            let count = group_digits(n as u64);
+            let bar_w = width.saturating_sub(5 + 1 + 1 + 7);
+            let eighths = (n * bar_w * 8).div_ceil(max);
+            let full = eighths / 8;
+            let part = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"][eighths % 8];
+            let bar = format!("{}{part}", "█".repeat(full));
+            let pad = width.saturating_sub(5 + 1 + bar.width() + count.width());
+            lines.push(Line::from(vec![
+                Span::styled(format!("{:>5} ", crate::search::SIZE_LABELS[b]), dim(0.6)),
+                Span::styled(bar, fg(blend(magnitude_color((b + 1) / 3), BASE, 0.85))),
+                Span::raw(" ".repeat(pad)),
+                Span::styled(count, fg(TEXT)),
+            ]));
+        }
+    }
+    lines.truncate(area.height as usize);
+    let h = lines.len() as u16;
+    f.render_widget(Paragraph::new(lines), area);
+    h
 }
 
 /// The selection, by folder: how many items in each, the total size. Click a folder to go there.
@@ -749,7 +839,8 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     for (row, i) in shown {
         let idx = s.positions(i).to_vec();
         let i = &i;
-        let (path, is_dir) = &s.paths[*i];
+        let (path, is_dir, file_size) = &s.paths[*i];
+        let file_size = *file_size;
         let full = s.root.join(path);
         let selected = app.selection.contains(&full);
         let cursor = row == s.cursor;
@@ -762,7 +853,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         let name_start = path.rfind('/').map(|i| i + 1).unwrap_or(0);
         let kind = kind_of(&path[name_start..], *is_dir);
         let mut spans = vec![Span::styled(if selected { "▌" } else { " " }, fg(YELLOW)), Span::styled(format!("{} ", file_icon(&path[name_start..], kind)), fg(kind_color(kind)))];
-        // the size: files stat'ed once when shown, folders when counted already
+        // the size: files from the listing, folders when counted already
         let size = if *is_dir {
             match app.sizes.get(&full) {
                 crate::sizes::Size::Exact(b) => size_cell(&app.cfg, b, false, true, size_w, |c| c),
@@ -770,10 +861,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
                 _ => Vec::new(),
             }
         } else {
-            match *s.sizes.entry(*i).or_insert_with(|| std::fs::symlink_metadata(&full).ok().map(|m| m.len())) {
-                Some(b) => size_cell(&app.cfg, b, false, false, size_w, |c| c),
-                None => Vec::new(),
-            }
+            size_cell(&app.cfg, file_size, false, false, size_w, |c| c)
         };
         let room = if size.is_empty() { w.saturating_sub(4) } else { w.saturating_sub(4 + size_w + 1) };
         let shown = trunc_start(path, room);
@@ -781,17 +869,20 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         for (ci, c) in shown.chars().enumerate() {
             let orig = (ci + cut) as u32;
             let in_name = (ci + cut) >= path[..name_start].chars().count();
-            let base = if selected {
-                fg(YELLOW)
-            } else if c == '/' {
-                // separators at 50 %
-                fg(blend(TEXT, BASE, 0.5))
-            } else if in_name && *is_dir {
-                fg(TEXT).bold()
+            let color = if selected {
+                YELLOW
             } else if in_name {
-                fg(name_tint(kind))
+                name_tint(kind)
             } else {
-                fg(OVERLAY0)
+                OVERLAY0
+            };
+            // separators at half of their part's color
+            let base = if c == '/' {
+                fg(blend(color, BASE, 0.5))
+            } else if in_name && *is_dir && !selected {
+                fg(TEXT).bold()
+            } else {
+                fg(color)
             };
             let st = if idx.binary_search(&orig).is_ok() { base.fg(PEACH).underlined() } else { base };
             spans.push(Span::styled(c.to_string(), st));

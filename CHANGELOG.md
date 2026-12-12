@@ -26,6 +26,8 @@ First version.
 - Hidden files are shown by default (`H` toggles).
 - Search lists up to 2 million paths and shows every match (no cap at 1000); the
   frame says when the listing hit its limit.
+- While searching, the sidebar sums up the matches: counts, total size, extensions as a
+  bar, a log-scale histogram of file sizes.
 - Search shows file sizes; capitals work as commands there (`Q` quits). `Enter` opens
   the hit, `Esc` goes to its folder.
 - `←`/`→` go back and forward through visited folders; `Backspace` goes up, `Enter` opens.

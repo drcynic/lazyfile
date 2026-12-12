@@ -23,7 +23,7 @@ pub enum Msg {
     /// A folder total is known.
     Sizes,
     /// Paths found by a search (generation, paths, done).
-    Found(u64, Vec<(String, bool)>, bool),
+    Found(u64, Vec<crate::search::Item>, bool),
 }
 
 /// Where operations keep their state; tests use a temporary folder and a folder trash.
@@ -61,7 +61,7 @@ pub enum Mode {
     /// Renaming several items.
     MultiRename(crate::rename::Dialog),
     /// Searching below the shown folder.
-    Search(crate::search::Search),
+    Search(Box<crate::search::Search>),
     /// Tab: pick a space. `then` is a pending m (move) or c (copy) waiting for a digit.
     Spaces { cursor: usize, then: Option<char> },
 }
@@ -627,7 +627,7 @@ impl App {
         // what was typed in the quick filter carries over
         s.input.set(&self.filter);
         self.set_filter(String::new());
-        self.mode = Mode::Search(s);
+        self.mode = Mode::Search(Box::new(s));
     }
 
     fn on_search_key(&mut self, k: KeyEvent) {

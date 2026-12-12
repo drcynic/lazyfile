@@ -10,6 +10,70 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+/// A path below the root, whether it is a folder, and its size (files only).
+pub type Item = (String, bool, u64);
+
+/// What the matches are made of (for the sidebar).
+#[derive(Default, Debug, Clone)]
+pub struct Summary {
+    pub files: usize,
+    pub dirs: usize,
+    pub bytes: u64,
+    /// Extensions by number of files, most first: (extension, files, bytes). "" for none.
+    pub exts: Vec<(String, usize, u64)>,
+    /// Files by size, one bucket per factor of ten: < 100 B, < 1k, < 10k, … , ≥ 1G.
+    pub sizes: [usize; SIZE_BUCKETS],
+}
+
+pub const SIZE_BUCKETS: usize = 9;
+/// The lower bound of each size bucket.
+pub const SIZE_LABELS: [&str; SIZE_BUCKETS] = ["0", "100", "1k", "10k", "100k", "1M", "10M", "100M", "1G"];
+
+/// The size bucket of `bytes`.
+pub fn size_bucket(bytes: u64) -> usize {
+    let mut b = 0;
+    let mut limit = 100u64;
+    while bytes >= limit && b + 1 < SIZE_BUCKETS {
+        b += 1;
+        limit = limit.saturating_mul(10);
+    }
+    b
+}
+
+/// The extension of a file name, lowercase; "" for none (also ".bashrc").
+fn extension(name: &str) -> std::borrow::Cow<'_, str> {
+    match name.rfind('.') {
+        Some(i) if i > 0 && i + 1 < name.len() => {
+            let e = &name[i + 1..];
+            if e.bytes().any(|c| c.is_ascii_uppercase()) { e.to_ascii_lowercase().into() } else { e.into() }
+        }
+        _ => "".into(),
+    }
+}
+
+/// Count what `hits` (indices into `paths`) are made of.
+pub fn summarize(paths: &[Item], hits: &[usize]) -> Summary {
+    let mut sum = Summary::default();
+    let mut exts: HashMap<std::borrow::Cow<'_, str>, (usize, u64)> = HashMap::new();
+    for &i in hits {
+        let (p, is_dir, size) = &paths[i];
+        if *is_dir {
+            sum.dirs += 1;
+            continue;
+        }
+        sum.files += 1;
+        sum.bytes += size;
+        sum.sizes[size_bucket(*size)] += 1;
+        let name = p.rsplit('/').next().unwrap_or(p);
+        let e = exts.entry(extension(name)).or_default();
+        e.0 += 1;
+        e.1 += size;
+    }
+    sum.exts = exts.into_iter().map(|(k, (n, b))| (k.into_owned(), n, b)).collect();
+    sum.exts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    sum
+}
+
 /// Folders never searched (noise).
 const SKIP: [&str; 2] = [".git", "node_modules"];
 
@@ -17,7 +81,7 @@ pub struct Search {
     pub root: PathBuf,
     pub input: crate::input::TextInput,
     /// Relative paths and whether they are folders.
-    pub paths: Vec<(String, bool)>,
+    pub paths: Vec<Item>,
     pub done: bool,
     /// The listing stops after this many entries.
     pub max: usize,
@@ -26,8 +90,8 @@ pub struct Search {
     pub hits: Vec<usize>,
     /// Matched character positions of the rows drawn so far.
     positions: HashMap<usize, Vec<u32>>,
-    /// File sizes of the hits shown so far (index into paths).
-    pub sizes: HashMap<usize, Option<u64>>,
+    /// What the matches are made of.
+    pub summary: Summary,
     pub cursor: usize,
     pub offset: usize,
     /// Scroll to keep the cursor in view; off after the mouse wheel scrolled.
@@ -45,7 +109,7 @@ pub struct Search {
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 impl Search {
-    pub fn start(root: PathBuf, show_hidden: bool, max: usize, out: impl Fn(u64, Vec<(String, bool)>, bool) + Send + 'static) -> Search {
+    pub fn start(root: PathBuf, show_hidden: bool, max: usize, out: impl Fn(u64, Vec<Item>, bool) + Send + 'static) -> Search {
         let generation = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
         let stop = Arc::new(AtomicBool::new(false));
         let (r, st) = (root.clone(), stop.clone());
@@ -58,7 +122,7 @@ impl Search {
             max,
             hits: Vec::new(),
             positions: HashMap::new(),
-            sizes: HashMap::new(),
+            summary: Summary::default(),
             cursor: 0,
             offset: 0,
             follow: true,
@@ -74,7 +138,7 @@ impl Search {
         self.stop.store(true, Ordering::Relaxed);
     }
 
-    pub fn add(&mut self, batch: Vec<(String, bool)>, done: bool) {
+    pub fn add(&mut self, batch: Vec<Item>, done: bool) {
         self.paths.extend(batch);
         self.done = done;
     }
@@ -100,6 +164,7 @@ impl Search {
         self.matched_at = Instant::now();
         self.positions.clear();
         self.hits = if self.fuzzy { rank(&self.paths, &q) } else { rank_text(&self.paths, &q) };
+        self.summary = summarize(&self.paths, &self.hits);
         if !same_query {
             self.cursor = 0;
             self.offset = 0;
@@ -147,7 +212,7 @@ fn lower_chars(s: &str) -> Vec<char> {
 
 /// Plain text: every word of the query appears in the path (any case). Hits in the
 /// file name come first, then shallower and shorter paths. All matches, best first.
-pub fn rank_text(paths: &[(String, bool)], query: &str) -> Vec<usize> {
+pub fn rank_text(paths: &[Item], query: &str) -> Vec<usize> {
     let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
     if words.is_empty() {
         return (0..paths.len()).collect();
@@ -156,7 +221,7 @@ pub fn rank_text(paths: &[(String, bool)], query: &str) -> Vec<usize> {
     let wchars: Vec<Vec<char>> = words.iter().map(|w| w.chars().collect()).collect();
     // (fewer words in the name last, depth, length, index): sorts best first
     let mut hits: Vec<(u32, u32, u32, u32)> = Vec::new();
-    for (i, (p, _)) in paths.iter().enumerate() {
+    for (i, (p, _, _)) in paths.iter().enumerate() {
         let in_name = if ascii {
             // fast path: bytes, no allocation
             let b = p.as_bytes();
@@ -203,7 +268,7 @@ pub fn text_positions(path: &str, query: &str) -> Vec<u32> {
 }
 
 /// All fuzzy matches of `query`, best first; without a query all paths (shallow first).
-pub fn rank(paths: &[(String, bool)], query: &str) -> Vec<usize> {
+pub fn rank(paths: &[Item], query: &str) -> Vec<usize> {
     if query.trim().is_empty() {
         return (0..paths.len()).collect();
     }
@@ -213,7 +278,7 @@ pub fn rank(paths: &[(String, bool)], query: &str) -> Vec<usize> {
     let pat = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
     let mut buf = Vec::new();
     let mut scored: Vec<(u32, u32, u32)> =
-        paths.iter().enumerate().filter_map(|(i, (p, _))| pat.score(Utf32Str::new(p, &mut buf), &mut m).map(|s| (u32::MAX - s, p.len() as u32, i as u32))).collect();
+        paths.iter().enumerate().filter_map(|(i, (p, _, _))| pat.score(Utf32Str::new(p, &mut buf), &mut m).map(|s| (u32::MAX - s, p.len() as u32, i as u32))).collect();
     // best score first; shorter paths win ties
     scored.sort_unstable();
     scored.into_iter().map(|h| h.2 as usize).collect()
@@ -236,7 +301,7 @@ pub fn fuzzy_positions(path: &str, query: &str) -> Vec<u32> {
     idx
 }
 
-fn walk(root: &Path, show_hidden: bool, max: usize, generation: u64, stop: &AtomicBool, out: impl Fn(u64, Vec<(String, bool)>, bool)) {
+fn walk(root: &Path, show_hidden: bool, max: usize, generation: u64, stop: &AtomicBool, out: impl Fn(u64, Vec<Item>, bool)) {
     let mut queue = VecDeque::from([PathBuf::new()]);
     let mut batch = Vec::new();
     let mut count = 0;
@@ -257,7 +322,9 @@ fn walk(root: &Path, show_hidden: bool, max: usize, generation: u64, stop: &Atom
             if is_dir {
                 queue.push_back(child.clone());
             }
-            batch.push((child.to_string_lossy().into_owned(), is_dir));
+            // sizes of files (symlinks: the link itself)
+            let size = if ft.is_file() { e.metadata().map(|m| m.len()).unwrap_or(0) } else { 0 };
+            batch.push((child.to_string_lossy().into_owned(), is_dir, size));
             count += 1;
             if count >= max {
                 out(generation, std::mem::take(&mut batch), true);
@@ -278,7 +345,7 @@ mod tests {
 
     #[test]
     fn fuzzy_rank() {
-        let paths: Vec<(String, bool)> = ["src/main.rs", "src/app.rs", "docs/manual.md", "Cargo.toml"].iter().map(|p| (p.to_string(), false)).collect();
+        let paths: Vec<Item> = ["src/main.rs", "src/app.rs", "docs/manual.md", "Cargo.toml"].iter().map(|p| (p.to_string(), false, 0)).collect();
         let hits = rank(&paths, "main");
         assert_eq!(paths[hits[0]].0, "src/main.rs");
         assert!(!fuzzy_positions(&paths[hits[0]].0, "main").is_empty());
@@ -288,8 +355,8 @@ mod tests {
 
     #[test]
     fn text_rank() {
-        let paths: Vec<(String, bool)> =
-            ["build/x1mp3y.o", "music/song.mp3", "mp3/readme.txt", "deep/er/other.MP3", "m/p/3.txt"].iter().map(|p| (p.to_string(), false)).collect();
+        let paths: Vec<Item> =
+            ["build/x1mp3y.o", "music/song.mp3", "mp3/readme.txt", "deep/er/other.MP3", "m/p/3.txt"].iter().map(|p| (p.to_string(), false, 0)).collect();
         let hits = rank_text(&paths, "mp3");
         let names: Vec<&str> = hits.iter().map(|&i| paths[i].0.as_str()).collect();
         // contiguous only; names before folders; shallow first
@@ -298,7 +365,7 @@ mod tests {
         assert_eq!(text_positions("music/song.mp3", "mp3"), vec![11, 12, 13]);
         assert_eq!(rank_text(&paths, "song mp3").len(), 1);
         // non-ASCII queries take the slow path, with the same result
-        let umlaut: Vec<(String, bool)> = ["Bilder/Übersicht.png", "x/ueber.txt"].iter().map(|p| (p.to_string(), false)).collect();
+        let umlaut: Vec<Item> = ["Bilder/Übersicht.png", "x/ueber.txt"].iter().map(|p| (p.to_string(), false, 0)).collect();
         assert_eq!(rank_text(&umlaut, "über"), vec![0]);
         assert_eq!(text_positions("Bilder/Übersicht.png", "über"), vec![7, 8, 9, 10]);
     }
@@ -318,7 +385,7 @@ mod tests {
             let (_, b, done) = rx.recv().unwrap();
             s.add(b, done);
         }
-        let names: Vec<&str> = s.paths.iter().map(|(p, _)| p.as_str()).collect();
+        let names: Vec<&str> = s.paths.iter().map(|(p, _, _)| p.as_str()).collect();
         assert!(names.contains(&"a/b/deep.txt"));
         assert!(!names.iter().any(|n| n.starts_with(".git")));
         let top = names.iter().position(|n| *n == "top.txt").unwrap();
@@ -328,6 +395,31 @@ mod tests {
         s.refresh();
         assert_eq!(s.focused().unwrap(), d.path().join("a/b/deep.txt"));
         assert!(!s.capped());
+    }
+
+    #[test]
+    fn summary_of_matches() {
+        assert_eq!(size_bucket(0), 0);
+        assert_eq!(size_bucket(99), 0);
+        assert_eq!(size_bucket(100), 1);
+        assert_eq!(size_bucket(12_345), 3);
+        assert_eq!(size_bucket(5_000_000_000), SIZE_BUCKETS - 1);
+        let paths: Vec<Item> = vec![
+            ("a/one.PNG".into(), false, 2000),
+            ("a/two.png".into(), false, 50),
+            ("b/notes.txt".into(), false, 300),
+            ("b/.bashrc".into(), false, 10),
+            ("b".into(), true, 0),
+        ];
+        let s = summarize(&paths, &[0, 1, 2, 3, 4]);
+        assert_eq!((s.files, s.dirs, s.bytes), (4, 1, 2360));
+        assert_eq!(s.exts[0], ("png".to_string(), 2, 2050));
+        assert!(s.exts.iter().any(|e| e.0.is_empty() && e.1 == 1), "no extension");
+        assert_eq!(s.sizes[0], 2);
+        assert_eq!(s.sizes[1], 1);
+        assert_eq!(s.sizes[2], 1);
+        // only what matches
+        assert_eq!(summarize(&paths, &[2]).files, 1);
     }
 
     #[test]
@@ -357,7 +449,7 @@ mod bench {
     #[test]
     #[ignore]
     fn bench_two_million() {
-        let paths: Vec<(String, bool)> = (0..2_000_000).map(|i| (format!("dir{}/sub{}/some-file-name-{i}.txt", i % 997, i % 31), false)).collect();
+        let paths: Vec<Item> = (0..2_000_000).map(|i| (format!("dir{}/sub{}/some-file-name-{i}.txt", i % 997, i % 31), false, i as u64)).collect();
         for q in ["", "file", "name-1999", "sub3 name"] {
             let t = Instant::now();
             let n = rank_text(&paths, q).len();
