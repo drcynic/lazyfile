@@ -121,7 +121,7 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 | Space slots | Stable: new spaces take a free slot or the least recently used unpinned one; `W` adds (pinned) or toggles the pin; removing only in the picker (`x`) | Number keys need to stay put for muscle memory; no accidental overwrites |
 | New spaces | From: new folder, target of copy/move (not plain visits) | Visits would flood it |
 | Active space | The deepest space containing the shown folder; its place is updated on every visit | "Modified by using them" |
-| Left / Right | History back / forward (IDE style). Back at the start goes to the parent; forward at the head enters a focused folder, never opens a file. Enter opens, Backspace goes up | The user's request; Right opening files by accident was a risk |
+| Left / Right | Left: parent. Right: into a folder, or read a file in a wide preview (never opens it). Enter opens, Backspace goes up | A history back/forward (IDE style) was tried and dropped: going "back" landed in unexpected folders and was confusing; Right opening files by accident was a risk |
 | Capitals in search | Commands: go to the hit first, then run (Q quits directly) | Search ignores case, so capitals are free |
 | Copy to a space | `Tab`, `c`, digit | Ctrl/Alt+Shift+digit aren't reported by most terminals |
 | Holding Shift highlights keycaps | Not built; keycaps always visible | Needs kitty's "report all keys"; Konsole doesn't |

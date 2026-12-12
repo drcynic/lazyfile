@@ -179,7 +179,7 @@ New or changed files **flash** green for a moment, also when another program wri
 | `↑ ↓ PgUp PgDn Home End` | Move (with a filter: between matches) |
 | `Enter` | Open folder / open file with its default app |
 | `Backspace` | Parent folder (with a filter: delete its last character first) |
-| `←` `→` | Back / forward through the folders you visited, like an IDE. At the start of the history `←` goes to the parent; at its end `→` enters the focused folder, or on a file starts [reading](#reading-a-file) it (it never opens a file) |
+| `←` `→` | `←` goes to the parent folder; `→` enters the focused folder, or on a file starts [reading](#reading-a-file) it (it never opens a file) |
 | `~` | Home folder |
 | `/` `Ctrl+F` | Search below this folder |
 | `G` `Ctrl+L` | Go to a path (Tab completes) |
@@ -272,7 +272,7 @@ quits, and `D`, `R`, `E`, `O`, … go to the hit first and act on it.
 
 ### Reading a file
 
-`→` on a file (at the end of the history) widens the preview: the list keeps only the
+`→` on a file widens the preview: the list keeps only the
 names, the file gets the rest.
 
 | Key | Action |

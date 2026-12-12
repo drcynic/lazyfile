@@ -144,8 +144,6 @@ pub struct App {
     /// The list scrolls to keep the cursor in view; off after the mouse wheel scrolled.
     pub follow: bool,
     /// Folders visited before / after the shown one (Left / Right).
-    back: Vec<PathBuf>,
-    forward: Vec<PathBuf>,
     pub error: Option<String>,
     pub message: Option<(String, bool, Instant)>,
     pub help: bool,
@@ -281,8 +279,6 @@ impl App {
             sort: Sort::default(),
             remembered: HashMap::new(),
             follow: true,
-            back: Vec::new(),
-            forward: Vec::new(),
             error: None,
             message: None,
             help: false,
@@ -307,14 +303,6 @@ impl App {
         let changed = dir != self.cwd;
         if changed {
             self.reading = false;
-        }
-        if changed && !self.cwd.as_os_str().is_empty() {
-            // a new place: the history forks here
-            self.back.push(self.cwd.clone());
-            if self.back.len() > 200 {
-                self.back.remove(0);
-            }
-            self.forward.clear();
         }
         self.cwd = dir.to_path_buf();
         if changed {
@@ -440,44 +428,13 @@ impl App {
         }
     }
 
-    /// Left: the folder before in the history (or the parent at its start).
-    pub fn history_back(&mut self) {
-        let Some(prev) = self.back.pop() else {
-            self.go_up();
-            return;
-        };
-        let here = self.cwd.clone();
-        if prev.is_dir() {
-            let mut ahead = std::mem::take(&mut self.forward);
-            self.load_dir(&prev, None);
-            // load_dir recorded `here` as a fork; it belongs ahead instead
-            self.back.pop();
-            ahead.push(here);
-            self.forward = ahead;
-        } else {
-            self.history_back();
-        }
-    }
-
-    /// Right: the folder after in the history; at its head into the focused folder
+    /// Right: into the focused folder, or read the focused file in a wide preview
     /// (never opens a file).
-    pub fn history_forward(&mut self) {
-        let Some(next) = self.forward.pop() else {
-            // at the head: → opens a folder, or reads a file in a wide preview
-            match self.focused() {
-                Some(e) if e.is_dir => self.open_focused(),
-                Some(_) => self.reading = true,
-                None => {}
-            }
-            return;
-        };
-        let rest = std::mem::take(&mut self.forward);
-        if next.is_dir() {
-            self.load_dir(&next, None);
-            self.forward = rest;
-        } else {
-            self.forward = rest;
-            self.history_forward();
+    pub fn go_right(&mut self) {
+        match self.focused() {
+            Some(e) if e.is_dir => self.open_focused(),
+            Some(_) => self.reading = true,
+            None => {}
         }
     }
 
@@ -1401,8 +1358,8 @@ impl App {
             KeyCode::PageDown => self.move_cursor(page),
             KeyCode::Home => self.cursor_to_end(false),
             KeyCode::End => self.cursor_to_end(true),
-            KeyCode::Left => self.history_back(),
-            KeyCode::Right => self.history_forward(),
+            KeyCode::Left => self.go_up(),
+            KeyCode::Right => self.go_right(),
             KeyCode::Enter => self.open_focused(),
             KeyCode::Backspace => {
                 if self.filter.is_empty() {
@@ -2237,32 +2194,6 @@ pub mod tests {
         assert_eq!(app.flash.len(), 1);
         app.go_to(&root(&d).join("src"));
         assert!(!app.flash.contains_key(&root(&d).join("src/main.rs")), "entering a folder doesn't flash");
-    }
-
-    #[test]
-    fn history_left_right() {
-        let (d, mut app) = fixture();
-        let r = root(&d);
-        std::fs::create_dir(r.join("docs")).unwrap();
-        app.go_to(&r.join("src"));
-        app.go_to(&r.join("docs"));
-        app.on_key(key(KeyCode::Left));
-        assert_eq!(app.cwd, r.join("src"));
-        app.on_key(key(KeyCode::Left));
-        assert_eq!(app.cwd, r);
-        app.on_key(key(KeyCode::Right));
-        assert_eq!(app.cwd, r.join("src"));
-        app.on_key(key(KeyCode::Right));
-        assert_eq!(app.cwd, r.join("docs"));
-        // at the head: Right enters a focused folder, never opens a file
-        app.on_key(key(KeyCode::Right));
-        assert_eq!(app.cwd, r.join("docs"));
-        assert!(app.message.as_ref().is_none_or(|(t, _, _)| !t.starts_with("Opened")));
-        // going somewhere new drops what was ahead
-        app.on_key(key(KeyCode::Left));
-        app.go_to(&r);
-        app.on_key(key(KeyCode::Right));
-        assert_ne!(app.cwd, r.join("docs"));
     }
 
     #[test]

@@ -1260,7 +1260,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else if !app.selection.is_empty() {
         &[("M", "move here"), ("C", "copy here"), ("⇧1-9", "move to space"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
     } else {
-        &[("type", "filter"), ("spc", "select"), ("←→", "back/fwd"), ("bksp", "up"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
+        &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
     let room = (area.width as usize).saturating_sub(right.width() + 1);
     let mut spans = vec![Span::raw(" ")];
@@ -1449,7 +1449,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("Home End", "First / last"),
     ("enter", "Open folder / open file with its app"),
     ("backspace", "Parent folder (with a filter: filter first)"),
-    ("← →", "Back / forward in the history of folders"),
+    ("← →", "Parent folder / into the folder, or read the file"),
     ("~", "Home folder"),
     ("/  ctrl-f", "Search below this folder (ctrl-f inside: text / fuzzy)"),
     ("esc", "Clear filter, then selection"),
