@@ -1,0 +1,63 @@
+# lazyfile: notes for Claude
+
+lazyfile (working title) is a keyboard-driven, single-panel file manager for the terminal
+(Rust, ratatui), the sibling of [lazyissue](https://github.com/pixtur/lazyissue): same
+look, layout and patterns. The README is the user manual. Read it before changing
+behavior. The design and stages are in `agentic/plans/lazyfile.md`.
+
+**This repository is public.** Everything committed here is readable by anyone.
+
+## Rules
+
+1. **Commits: allowed without asking, in meaningful blocks** (one commit per coherent
+   change). Check `git status`/`git log` first: the user also commits between turns.
+   **Never push, tag or create a release** unless the user asks in the current
+   conversation. Pushing a `v*` tag will trigger the release workflow.
+   Commit messages carry no attribution or co-author lines.
+2. **No private data in the repo.** No real paths, file names, user names or host names
+   from the user's machine in code, docs, tests, fixtures, screenshots or commits. Use
+   placeholders (`~/Pictures`, `project/`, `photo-001.jpg`).
+3. **File operations are dangerous.** lazyfile changes the user's real files. See
+   [File safety](#file-safety).
+4. **Tests never touch real user files.** They work in a fresh temporary directory
+   (`tempfile`) and never outside it. No network.
+5. User-visible changes get an entry under `## [Unreleased]` in `CHANGELOG.md` and,
+   where relevant, an update to `README.md`. The version number lives only in `Cargo.toml`.
+6. **General code, specific config.** No hard-coded paths, tools or file types beyond
+   sensible defaults; every setting has a default so lazyfile works without a config.
+   External tools (ffmpeg, pdftoppm, …) are optional: missing ones only reduce features.
+
+## Build and test
+
+```sh
+cargo build --release
+cargo test --release
+```
+
+Before calling a change finished, it must build without warnings and all tests must pass.
+
+## Concepts
+
+- **Typing filters, Shift commands.** Plain keys go into the quick filter; commands are
+  Shift+letter or Ctrl+key.
+- **Selection first.** Actions apply to the selection (which may span folders),
+  otherwise to the focused item.
+- **Optimistic UI.** The list updates at once; slow work (copy, scans, previews) runs in
+  workers. The UI never waits on the disk.
+- **Everything undoable.** Every file operation is journaled before it runs.
+
+## File safety
+
+- Every operation is written to the journal (old and new state) **before** it runs.
+- Delete goes to the system trash. Permanent delete only after a confirmation.
+- Overwrite moves the old file to the trash first.
+- Undo checks that the target is unchanged (size + mtime) and refuses otherwise.
+- Cross-filesystem moves: copy, verify, then trash the source.
+- Never follow symlinks during recursive operations; never delete through a symlink.
+- Batches stop at the first error and show it.
+
+## Plans
+
+Larger features have a plan in `agentic/plans/`: decisions with reasons, stages with
+checkboxes, open questions. Read the plan before working on its feature. Update it as
+stages are finished or decisions change. Small changes need no plan.
