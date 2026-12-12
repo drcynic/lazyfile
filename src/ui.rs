@@ -1127,8 +1127,14 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     } else {
         match app.sizes.get(&e.path) {
             crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => {
-                let files = app.sizes.files(&e.path).map(|n| format!(" in {n} {} below", if n == 1 { "file" } else { "files" })).unwrap_or_default();
-                lines.push(kv("Total", format!("{}{files}", crate::sizes::label(app.sizes.get(&e.path)))));
+                match app.sizes.files(&e.path) {
+                    // nothing below: no "0 in 0 files"
+                    Some(0) => lines.push(kv("Total", "no files below".into())),
+                    files => {
+                        let files = files.map(|n| format!(" in {n} {} below", if n == 1 { "file" } else { "files" })).unwrap_or_default();
+                        lines.push(kv("Total", format!("{}{files}", crate::sizes::label(app.sizes.get(&e.path)))));
+                    }
+                }
                 let _ = b;
             }
             crate::sizes::Size::Scanning => lines.push(kv("Total", "counting…".into())),
