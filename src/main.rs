@@ -7,6 +7,7 @@ mod listing;
 mod ops;
 mod theme;
 mod ui;
+mod worklist;
 
 use anyhow::Result;
 use app::App;

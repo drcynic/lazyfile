@@ -92,6 +92,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Layout::horizontal([Constraint::Length(side), Constraint::Min(30)]).split(main)
     };
     app.hits.path.clear();
+    app.hits.worklist.clear();
     draw_sidebar(f, cols[0], app);
     draw_list(f, cols[1], app);
     if show_preview {
@@ -121,7 +122,78 @@ fn draw_sidebar(f: &mut Frame, area: Rect, app: &mut App) {
     ]);
     f.render_widget(Paragraph::new(header), Rect { height: 1, ..inner });
     let body = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
-    draw_path(f, body, app);
+    let depth = app.cwd.ancestors().count() as u16 + 1;
+    let used = (0..crate::worklist::SLOTS).filter(|&i| app.worklist.get(i).is_some()).count() as u16;
+    let work_h = (used.max(2) + 1).min(body.height / 2);
+    let path_h = depth.min(body.height.saturating_sub(work_h + 1));
+    draw_path(f, Rect { height: path_h, ..body }, app);
+    let wy = body.y + path_h + 1;
+    if wy < body.y + body.height {
+        draw_worklist(f, Rect { y: wy, height: body.y + body.height - wy, ..body }, app);
+    }
+}
+
+fn draw_worklist(f: &mut Frame, area: Rect, app: &mut App) {
+    if area.height < 2 {
+        return;
+    }
+    let mut lines = vec![section_title("Worklist", area.width, None)];
+    let sel_dirs = app.selection_dirs();
+    let width = area.width as usize;
+    let used: Vec<usize> = (0..crate::worklist::SLOTS).filter(|&i| app.worklist.get(i).is_some()).collect();
+    if used.is_empty() {
+        lines.push(Line::styled(" W pins this folder", fg(OVERLAY0).italic()));
+        lines.push(Line::styled(" targets of M/C/N land here", fg(OVERLAY0).italic()));
+    }
+    for i in used {
+        let it = app.worklist.get(i).expect("slot").clone();
+        let y = area.y + lines.len() as u16;
+        if y >= area.y + area.height {
+            break;
+        }
+        let current = it.path == app.cwd;
+        let exists = it.path.is_dir();
+        let name = it.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| it.path.display().to_string());
+        let parent = it.path.parent().map(tilde).unwrap_or_default();
+        let key = Span::styled(format!(" {} ", i + 1), Style::default().fg(if current { BASE } else { TEXT }).bg(if current { LAVENDER } else { SURFACE1 }).bold());
+        let mut spans = vec![key, Span::raw(" ")];
+        let name_style = if !exists { fg(RED).add_modifier(Modifier::CROSSED_OUT) } else if current { fg(LAVENDER).bold() } else { fg(SUBTEXT) };
+        let pin = if it.pinned { format!(" {}", icons().pin) } else { String::new() };
+        let dot = if sel_dirs.contains(&it.path) { " ●" } else { "" };
+        let room = width.saturating_sub(4 + pin.width() + dot.width());
+        let shown = trunc(&name, room);
+        spans.push(Span::styled(shown.clone(), name_style));
+        // the parent folder, dim, in the room left
+        let left = room.saturating_sub(shown.width() + 1);
+        if left > 4 {
+            spans.push(Span::styled(format!(" {}", trunc_start(&parent, left)), fg(SURFACE1)));
+        }
+        spans.push(Span::styled(pin, fg(OVERLAY0)));
+        spans.push(Span::styled(dot, fg(YELLOW)));
+        lines.push(Line::from(spans));
+        app.hits.worklist.push((Rect { x: area.x, y, width: area.width, height: 1 }, it.path.clone()));
+    }
+    f.render_widget(Paragraph::new(lines), area);
+}
+
+/// Cut from the start: "…/dev/project".
+pub fn trunc_start(s: &str, max: usize) -> String {
+    if s.width() <= max {
+        return s.to_string();
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let mut out: Vec<char> = Vec::new();
+    let mut w = 1;
+    for &c in chars.iter().rev() {
+        let cw = c.width().unwrap_or(0);
+        if w + cw > max {
+            break;
+        }
+        out.push(c);
+        w += cw;
+    }
+    out.reverse();
+    format!("…{}", out.into_iter().collect::<String>())
 }
 
 fn section_title(name: &str, width: u16, count: Option<usize>) -> Line<'static> {
@@ -387,7 +459,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     } else if !app.selection.is_empty() {
-        &[("M", "move here"), ("C", "copy here"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
+        &[("M", "move here"), ("C", "copy here"), ("⇧1-9", "move to worklist"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
     } else {
         &[("type", "filter"), ("spc", "select"), ("←→", "up/open"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
@@ -520,6 +592,11 @@ pub const HELP: &[(&str, &str)] = &[
     ("Y  ctrl-y", "Redo"),
     ("E", "Edit in $EDITOR"),
     ("ctrl-c", "Cancel a running copy"),
+    ("", "Worklist (target folders 1–9)"),
+    ("W", "Pin / unpin this folder"),
+    ("shift-1…9", "Move the selection into worklist folder 1…9"),
+    ("alt-1…9", "Go to worklist folder 1…9"),
+    ("ctrl-1…9", "Pin this folder as 1…9 (terminals with kitty keys)"),
     ("", "View"),
     ("G  ctrl-l", "Go to a path (tab completes)"),
     ("S  I", "Sort by name / date / size / type, invert"),

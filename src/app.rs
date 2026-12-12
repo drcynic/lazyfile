@@ -4,6 +4,7 @@ use crate::filter;
 use crate::input::TextInput;
 use crate::listing::{self, Entry, Sort};
 use crate::ops::{self, Batch, Conflict, DoneKind, Request, TrashBin};
+use crate::worklist::{PinState, Worklist};
 use std::sync::Arc;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
@@ -25,13 +26,14 @@ pub struct Env {
     pub trash: Arc<dyn TrashBin>,
     pub journal: Option<PathBuf>,
     pub undo: Option<PathBuf>,
+    pub worklist: Option<PathBuf>,
     /// Watch the shown folder for changes.
     pub watch: bool,
 }
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), watch: true }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), worklist: Worklist::default_path(), watch: true }
     }
 }
 
@@ -60,6 +62,7 @@ pub struct Hits {
     pub list_offset: usize,
     /// (row rect, folder) in the path panel.
     pub path: Vec<(Rect, PathBuf)>,
+    pub worklist: Vec<(Rect, PathBuf)>,
 }
 
 pub struct App {
@@ -110,6 +113,9 @@ pub struct App {
     pub edit: Option<PathBuf>,
     /// Name to focus when the next operation finishes.
     focus_after: Option<PathBuf>,
+    pub worklist: Worklist,
+    /// Folder to add to the worklist when the next operation finishes.
+    touch_after: Option<PathBuf>,
 }
 
 pub const FLASH: Duration = Duration::from_millis(1600);
@@ -135,6 +141,8 @@ impl App {
             reload_due: None,
             edit: None,
             focus_after: None,
+            worklist: Worklist::load(env.worklist.clone(), cfg.worklist_recent),
+            touch_after: None,
             show_hidden: cfg.show_hidden,
             shift_digits: cfg.shift_digits(),
             cfg,
@@ -501,6 +509,9 @@ impl App {
     }
 
     fn start_transfer(&mut self, request: Request) {
+        if let Request::Copy { dest, .. } | Request::Move { dest, .. } = &request {
+            self.touch_after = Some(dest.clone());
+        }
         self.selection.clear();
         self.send(request);
     }
@@ -573,6 +584,17 @@ impl App {
             }
             ops::save_undo(self.undo_path.as_deref(), &self.undo);
         }
+        if kind == DoneKind::Do
+            && let Some(dir) = self.touch_after.take()
+            && dir.is_dir()
+        {
+            self.worklist.touch(&dir);
+        }
+        for s in &batch.steps {
+            if let ops::Step::Moved { from, to } = s {
+                self.worklist.moved(from, to);
+            }
+        }
         let now = Instant::now();
         let results: Vec<PathBuf> = batch.steps.iter().filter_map(|s| s.result().map(|p| p.to_path_buf())).collect();
         for p in &results {
@@ -625,6 +647,9 @@ impl App {
                 let first = text.split('/').next().unwrap_or(text);
                 let path = self.cwd.join(first);
                 self.focus_after = Some(path.clone());
+                if kind == InputKind::NewFolder {
+                    self.touch_after = Some(path.clone());
+                }
                 self.send(Request::Create { path: path.clone(), dir: kind == InputKind::NewFolder });
                 if let Some(rest) = text.split_once('/').map(|(_, r)| r).filter(|r| !r.is_empty()) {
                     let _ = std::fs::create_dir_all(path.join(rest));
@@ -768,6 +793,13 @@ impl App {
             KeyCode::F(6) => self.transfer(self.cwd.clone(), true),
             KeyCode::F(7) => self.start_input(InputKind::NewFolder),
             KeyCode::F(8) => self.trash_targets(false),
+            KeyCode::Char(d @ '1'..='9') if alt => self.go_worklist(d as usize - '0' as usize),
+            KeyCode::Char(d @ '1'..='9') if ctrl => {
+                let n = d as usize - '0' as usize;
+                let cwd = self.cwd.clone();
+                self.worklist.pin_at(&cwd, n - 1);
+                self.info(format!("Pinned as {n}"));
+            }
             KeyCode::Char('y') if ctrl => self.redo_last(),
             KeyCode::Char('z') if ctrl => self.undo_last(),
             KeyCode::Char('l') if ctrl => self.start_input(InputKind::GoTo),
@@ -830,6 +862,7 @@ impl App {
             'U' => self.undo_last(),
             'Y' => self.redo_last(),
             'G' => self.start_input(InputKind::GoTo),
+            'W' => self.toggle_pin(),
             'E' => {
                 if let Some(e) = self.focused().filter(|e| !e.is_dir) {
                     self.edit = Some(e.path.clone());
@@ -843,8 +876,36 @@ impl App {
         }
     }
 
-    /// Shift+1…9.
-    fn shift_digit(&mut self, _n: usize) {}
+    /// Shift+1…9: move the selection into worklist folder n.
+    fn shift_digit(&mut self, n: usize) {
+        let Some(it) = self.worklist.get(n - 1) else {
+            self.fail(format!("Worklist {n} is empty: pin a folder with W"));
+            return;
+        };
+        let dest = it.path.clone();
+        if !dest.is_dir() {
+            self.fail(format!("{} is gone", crate::ui::tilde(&dest)));
+            return;
+        }
+        self.transfer(dest, true);
+    }
+
+    /// Alt+1…9: go to worklist folder n.
+    fn go_worklist(&mut self, n: usize) {
+        match self.worklist.get(n - 1).map(|i| i.path.clone()) {
+            Some(p) => self.go_to(&p),
+            None => self.fail(format!("Worklist {n} is empty: pin a folder with W")),
+        }
+    }
+
+    fn toggle_pin(&mut self) {
+        let cwd = self.cwd.clone();
+        match self.worklist.toggle_pin(&cwd) {
+            PinState::Pinned(i) => self.info(format!("Pinned as {} (Shift+{}: move here, Alt+{}: go here)", i + 1, i + 1, i + 1)),
+            PinState::Removed => self.info("Removed from the worklist"),
+            PinState::Full => self.fail("Worklist full of pinned folders: unpin one first"),
+        }
+    }
 
     // ----- mouse -----
 
@@ -885,7 +946,7 @@ impl App {
                     }
                     return;
                 }
-                if let Some((_, p)) = self.hits.path.iter().find(|(r, _)| inside(*r)) {
+                if let Some((_, p)) = self.hits.path.iter().chain(self.hits.worklist.iter()).find(|(r, _)| inside(*r)) {
                     let p = p.clone();
                     self.go_to(&p);
                 }
@@ -998,6 +1059,7 @@ pub mod tests {
             trash: Arc::new(ops::FolderTrash::new(side.join("trash"))),
             journal: Some(side.join("journal.jsonl")),
             undo: Some(side.join("undo.json")),
+            worklist: Some(side.join("worklist.json")),
             watch: false,
         }
     }
@@ -1215,5 +1277,34 @@ pub mod tests {
         let base = format!("{}/", d.path().display());
         assert_eq!(complete_path(&format!("{base}Pi")), Some(format!("{base}Pictures/")));
         assert_eq!(complete_path(&format!("{base}p")), Some(format!("{base}P")));
+    }
+
+    #[test]
+    fn worklist_quick_move() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        // pin src as 1, go back, select beta.rs, Shift+1
+        app.go_to(&r.join("src"));
+        app.on_key(ch('W'));
+        assert_eq!(app.worklist.slot_of(&r.join("src")), Some(0));
+        app.go_up();
+        type_text(&mut app, "beta");
+        app.on_key(ch(' '));
+        app.on_key(ch('!'));
+        settle(&mut app);
+        assert!(r.join("src/beta.rs").exists());
+        // Alt+1 goes there
+        app.on_key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT));
+        assert_eq!(app.cwd, r.join("src"));
+    }
+
+    #[test]
+    fn targets_join_worklist() {
+        let (d, mut app) = fixture();
+        app.on_key(ch('N'));
+        type_text(&mut app, "out");
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert_eq!(app.worklist.slot_of(&root(&d).join("out")), Some(0));
     }
 }
