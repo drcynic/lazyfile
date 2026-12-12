@@ -443,7 +443,7 @@ mod tests {
         // a new session: an estimate until rescanned
         let s2 = Sizes::start(false, false, Some(cache), || {});
         assert_eq!(s2.get(&root.join("a")), Size::Estimate(1500));
-        assert_eq!(label(s2.get(&root.join("a"))), "~1.5K");
+        assert_eq!(label(s2.get(&root.join("a"))), "~1.5k");
     }
 
     #[cfg(unix)]

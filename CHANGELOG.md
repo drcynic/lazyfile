@@ -22,6 +22,8 @@ First version.
 - Dates fade with age; new and changed files flash.
 - Calm list: gray names tinted by kind, dimmer extensions and dates, sizes with one
   decimal, colored by magnitude (or exact bytes, digits shaded by place), folder sizes in parentheses, full dates.
+- Sizes in the preview, sidebar and search summary use the same units as the list
+  (powers of 1000, one decimal): `105.0M` everywhere, no longer `100M` (MiB) beside it.
 - Reading a file: `→` on a file widens the preview; `↑↓`/`PgUp`/`PgDn` scroll it,
   `Shift+↑↓` go to the previous / next file, `←` goes back.
 - The mouse wheel over a text preview scrolls it (with a scrollbar); text previews show up

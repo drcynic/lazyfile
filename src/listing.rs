@@ -179,17 +179,23 @@ pub fn sort_entries(entries: &mut [Entry], sort: Sort, size_of: &dyn Fn(&Entry) 
 
 /// 1234 → "1.2K", in powers of 1024, at most 4 characters.
 pub fn human_size(n: u64) -> String {
-    const UNITS: [&str; 6] = ["K", "M", "G", "T", "P", "E"];
+    // the same as the list's size column: powers of 1000, one decimal
+    const UNITS: [&str; 6] = ["", "k", "M", "G", "T", "P"];
     if n < 1000 {
         return n.to_string();
     }
-    let mut v = n as f64 / 1024.0;
+    let mut v = n as f64;
     let mut u = 0;
-    while v >= 999.5 && u < UNITS.len() - 1 {
-        v /= 1024.0;
+    while v >= 1000.0 && u < UNITS.len() - 1 {
+        v /= 1000.0;
         u += 1;
     }
-    if v < 9.95 { format!("{v:.1}{}", UNITS[u]) } else { format!("{:.0}{}", v, UNITS[u]) }
+    // 999.97k rounds to "1000.0": that is 1.0M
+    if v >= 999.95 && u < UNITS.len() - 1 {
+        v /= 1000.0;
+        u += 1;
+    }
+    format!("{v:.1}{}", UNITS[u])
 }
 
 /// "name (2).ext" style alternatives for a name that is taken.
@@ -239,10 +245,11 @@ mod tests {
     fn sizes() {
         assert_eq!(human_size(0), "0");
         assert_eq!(human_size(999), "999");
-        assert_eq!(human_size(1024), "1.0K");
-        assert_eq!(human_size(1536), "1.5K");
-        assert_eq!(human_size(200 * 1024), "200K");
-        assert_eq!(human_size(1024 * 1024 * 1024 * 3), "3.0G");
+        assert_eq!(human_size(1000), "1.0k");
+        assert_eq!(human_size(1536), "1.5k");
+        assert_eq!(human_size(999_970), "1.0M");
+        assert_eq!(human_size(105_000_000), "105.0M");
+        assert_eq!(human_size(3_000_000_000), "3.0G");
     }
 
     #[test]
