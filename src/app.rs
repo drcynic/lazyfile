@@ -64,6 +64,16 @@ pub enum Mode {
     Search(crate::search::Search),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageMode {
+    /// No images (tests, or `image_protocol = "none"`).
+    None,
+    /// Through ratatui-image (kitty, sixel, iTerm2, half blocks).
+    Protocol,
+    /// Kitty graphics placed by lazyfile (Konsole).
+    Direct,
+}
+
 /// Screen areas of the last frame, for the mouse.
 #[derive(Default)]
 pub struct Hits {
@@ -130,13 +140,21 @@ pub struct App {
     pub worklist: Worklist,
     /// Folder to add to the worklist when the next operation finishes.
     touch_after: Option<PathBuf>,
-    preview_tx: Sender<crate::preview::Request>,
-    /// What was last asked of the preview worker (path, mtime).
-    preview_asked: Option<(PathBuf, Option<std::time::SystemTime>)>,
+    preview_tx: Sender<crate::preview::Job>,
+    /// What was last asked of the preview worker (path, mtime, pixel size).
+    preview_asked: Option<(PathBuf, Option<std::time::SystemTime>, (u32, u32))>,
     pub preview: Option<Arc<crate::preview::Preview>>,
+    /// Asked for a preview that hasn't come yet.
+    pub preview_waiting: bool,
+    /// The preview panel in pixels (images are scaled to it).
+    pub preview_px: (u32, u32),
     /// The terminal's image protocol (None: no images, e.g. in tests).
     pub picker: Option<ratatui_image::picker::Picker>,
-    pub image: Option<(PathBuf, ratatui_image::protocol::StatefulProtocol)>,
+    pub image_mode: ImageMode,
+    /// Encoded images for ratatui-image, most recent last.
+    pub images: Vec<(PathBuf, ratatui_image::protocol::StatefulProtocol)>,
+    /// Where this frame wants a directly placed image (kitty without placeholders).
+    pub image_slot: Option<(PathBuf, Rect)>,
     pub sizes: crate::sizes::Sizes,
     /// Kept alive: on Linux the clipboard content belongs to this process.
     clipboard: Option<arboard::Clipboard>,
@@ -172,7 +190,7 @@ impl App {
             touch_after: None,
             preview_tx: {
                 let ptx = tx.clone();
-                crate::preview::spawn(move |p| {
+                crate::preview::spawn(move |p: Arc<crate::preview::Preview>| {
                     let _ = ptx.send(Msg::Preview(p));
                 })
             },
@@ -186,8 +204,12 @@ impl App {
             clipboard: None,
             preview_asked: None,
             preview: None,
+            preview_waiting: false,
+            preview_px: (0, 0),
             picker: None,
-            image: None,
+            image_mode: ImageMode::None,
+            images: Vec::new(),
+            image_slot: None,
             show_hidden: cfg.show_hidden,
             shift_digits: cfg.shift_digits(),
             cfg,
@@ -581,19 +603,42 @@ impl App {
         self.focused().cloned()
     }
 
-    fn ask_preview(&mut self) {
+    fn preview_request(&self, e: &Entry) -> crate::preview::Request {
+        crate::preview::Request {
+            path: e.path.clone(),
+            modified: e.modified,
+            is_dir: e.is_dir,
+            kind: e.kind,
+            max_bytes: self.cfg.preview_max_bytes,
+            max_px: self.preview_px,
+            png: self.image_mode == ImageMode::Direct,
+        }
+    }
+
+    /// Ask the preview worker for the focused entry (and to prepare its neighbors).
+    pub fn ask_preview(&mut self) {
         let Some(e) = self.preview_entry() else {
             self.preview = None;
-            self.image = None;
             return;
         };
-        let key = (e.path.clone(), e.modified);
+        let key = (e.path.clone(), e.modified, self.preview_px);
         if self.preview_asked.as_ref() == Some(&key) {
             return;
         }
-        let req = crate::preview::Request { path: e.path.clone(), modified: e.modified, is_dir: e.is_dir, kind: e.kind, max_bytes: self.cfg.preview_max_bytes };
+        let main = self.preview_request(&e);
+        let prefetch = if matches!(self.mode, Mode::Normal) {
+            [self.cursor + 1, self.cursor.wrapping_sub(1)].into_iter().filter_map(|r| self.row(r)).map(|n| self.preview_request(n)).collect()
+        } else {
+            Vec::new()
+        };
         self.preview_asked = Some(key);
-        let _ = self.preview_tx.send(req);
+        self.preview_waiting = true;
+        let _ = self.preview_tx.send(crate::preview::Job { main, prefetch });
+    }
+
+    /// The encoded image for `path`, if one was made.
+    pub fn image_for(&mut self, path: &Path) -> Option<&mut ratatui_image::protocol::StatefulProtocol> {
+        self.images.iter_mut().find(|(p, _)| p == path).map(|(_, i)| i)
     }
 
     pub fn animating(&self) -> bool {
@@ -622,11 +667,16 @@ impl App {
             Msg::Ops(ops::Event::Progress(p)) => self.progress = Some(p),
             Msg::Preview(p) => {
                 if self.preview_entry().is_some_and(|e| e.path == p.path) {
-                    self.image = match (&p.body, &self.picker) {
-                        (crate::preview::Body::Image(img), Some(picker)) => Some((p.path.clone(), picker.new_resize_protocol(img.clone()))),
-                        _ => None,
-                    };
+                    if let (crate::preview::Body::Image(img), Some(picker), ImageMode::Protocol) = (&p.body, &self.picker, self.image_mode) {
+                        // a few encoded images are kept: moving back and forth costs nothing
+                        self.images.retain(|(q, _)| *q != p.path);
+                        self.images.push((p.path.clone(), picker.new_resize_protocol(img.clone())));
+                        if self.images.len() > 6 {
+                            self.images.remove(0);
+                        }
+                    }
                     self.preview = Some(p);
+                    self.preview_waiting = false;
                 }
             }
             Msg::Ops(ops::Event::Done { batch, error, kind }) => self.op_done(batch, error, kind),

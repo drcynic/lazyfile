@@ -24,22 +24,35 @@ pub enum Body {
 
 pub struct Preview {
     pub path: PathBuf,
+    /// The image as PNG, for terminals where lazyfile places images itself.
+    pub png: Option<Vec<u8>>,
     pub modified: Option<SystemTime>,
     /// Key/value facts: dimensions, EXIF, duration, item counts, …
     pub facts: Vec<(String, String)>,
     pub body: Body,
 }
 
+#[derive(Clone)]
 pub struct Request {
     pub path: PathBuf,
     pub modified: Option<SystemTime>,
     pub is_dir: bool,
     pub kind: Kind,
     pub max_bytes: u64,
+    /// Images are scaled to fit this many pixels (the preview area).
+    pub max_px: (u32, u32),
+    /// Also encode images as PNG.
+    pub png: bool,
 }
 
-pub fn spawn(out: impl Fn(Arc<Preview>) + Send + 'static) -> Sender<Request> {
-    let (tx, rx) = std::sync::mpsc::channel::<Request>();
+/// The entry to show now, and neighbors to prepare in the cache.
+pub struct Job {
+    pub main: Request,
+    pub prefetch: Vec<Request>,
+}
+
+pub fn spawn(out: impl Fn(Arc<Preview>) + Send + 'static) -> Sender<Job> {
+    let (tx, rx) = std::sync::mpsc::channel::<Job>();
     std::thread::Builder::new()
         .name("preview".into())
         .spawn(move || worker(rx, out))
@@ -47,32 +60,66 @@ pub fn spawn(out: impl Fn(Arc<Preview>) + Send + 'static) -> Sender<Request> {
     tx
 }
 
-fn worker(rx: Receiver<Request>, out: impl Fn(Arc<Preview>)) {
-    let mut cache: HashMap<PathBuf, Arc<Preview>> = HashMap::new();
-    let mut order: Vec<PathBuf> = Vec::new();
-    while let Ok(mut req) = rx.recv() {
-        // only the newest request matters
-        while let Ok(r) = rx.try_recv() {
-            req = r;
+struct Cache {
+    map: HashMap<PathBuf, (Arc<Preview>, (u32, u32))>,
+    order: Vec<PathBuf>,
+}
+
+impl Cache {
+    fn get(&self, r: &Request) -> Option<Arc<Preview>> {
+        self.map.get(&r.path).filter(|(p, px)| p.modified == r.modified && *px == r.max_px && (p.png.is_some() || !r.png || !matches!(p.body, Body::Image(_)))).map(|(p, _)| p.clone())
+    }
+    fn put(&mut self, r: &Request, p: Arc<Preview>) {
+        self.map.insert(r.path.clone(), (p, r.max_px));
+        self.order.retain(|x| x != &r.path);
+        self.order.push(r.path.clone());
+        if self.order.len() > 40 {
+            let old = self.order.remove(0);
+            self.map.remove(&old);
         }
-        if let Some(p) = cache.get(&req.path).filter(|p| p.modified == req.modified) {
-            out(p.clone());
-            continue;
+    }
+}
+
+fn worker(rx: Receiver<Job>, out: impl Fn(Arc<Preview>)) {
+    let mut cache = Cache { map: HashMap::new(), order: Vec::new() };
+    let mut next: Option<Job> = None;
+    loop {
+        let mut job = match next.take() {
+            Some(j) => j,
+            None => match rx.recv() {
+                Ok(j) => j,
+                Err(_) => return,
+            },
+        };
+        // only the newest job matters
+        while let Ok(j) = rx.try_recv() {
+            job = j;
         }
-        let p = Arc::new(make(&req));
-        cache.insert(req.path.clone(), p.clone());
-        order.retain(|x| x != &req.path);
-        order.push(req.path.clone());
-        if order.len() > 40 {
-            let old = order.remove(0);
-            cache.remove(&old);
-        }
+        let p = match cache.get(&job.main) {
+            Some(p) => p,
+            None => {
+                let p = Arc::new(make(&job.main));
+                cache.put(&job.main, p.clone());
+                p
+            }
+        };
         out(p);
+        // prepare the neighbors, unless the user has moved on
+        for r in &job.prefetch {
+            if let Ok(j) = rx.try_recv() {
+                next = Some(j);
+                break;
+            }
+            if cache.get(r).is_none() {
+                let p = Arc::new(make(r));
+                cache.put(r, p);
+            }
+        }
     }
 }
 
 fn make(req: &Request) -> Preview {
-    let mut p = Preview { path: req.path.clone(), modified: req.modified, facts: Vec::new(), body: Body::None };
+    let mut p = Preview { path: req.path.clone(), png: None, modified: req.modified, facts: Vec::new(), body: Body::None };
     if req.is_dir {
         folder(&req.path, &mut p);
         return p;
@@ -83,6 +130,21 @@ fn make(req: &Request) -> Preview {
         Kind::Audio => media_facts(&req.path, &mut p),
         Kind::Pdf => pdf(&req.path, &mut p),
         _ => text(&req.path, req.max_bytes, &mut p),
+    }
+    // fit the preview area: less to encode for the terminal
+    if let Body::Image(img) = &p.body {
+        let (w, h) = req.max_px;
+        if w > 16 && h > 16 && (img.width() > w || img.height() > h) {
+            p.body = Body::Image(img.resize(w, h, image::imageops::FilterType::Triangle));
+        }
+    }
+    if req.png
+        && let Body::Image(img) = &p.body
+    {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        if img.write_to(&mut buf, image::ImageFormat::Png).is_ok() {
+            p.png = Some(buf.into_inner());
+        }
     }
     p
 }
@@ -389,7 +451,7 @@ mod tests {
 
     fn req(path: &Path, is_dir: bool) -> Request {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096 }
+        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), png: true }
     }
 
     #[test]
@@ -431,6 +493,7 @@ mod tests {
         image::RgbImage::new(4, 3).save(&f).unwrap();
         let p = make(&req(&f, false));
         assert!(matches!(p.body, Body::Image(_)));
+        assert!(p.png.as_ref().is_some_and(|b| b.starts_with(b"\x89PNG")));
         assert!(p.facts.iter().any(|(_, v)| v == "4 × 3 px"));
     }
 }

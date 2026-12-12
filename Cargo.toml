@@ -8,6 +8,7 @@ description = "Keyboard-driven single-panel file manager for the terminal, inspi
 [dependencies]
 anyhow = "1.0.105"
 arboard = { version = "3.7.0", features = ["wayland-data-control"] }
+base64 = "0.23.1"
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 dirs = "7.0.0"
 image = "0.25"

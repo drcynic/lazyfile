@@ -20,6 +20,8 @@ pub struct Config {
     pub worklist_recent: usize,
     /// Text previews read at most this many bytes.
     pub preview_max_bytes: u64,
+    /// "auto", "kitty-direct" (Konsole), "kitty", "sixel", "iterm2", "halfblocks" or "none".
+    pub image_protocol: String,
 }
 
 impl Default for Config {
@@ -32,6 +34,7 @@ impl Default for Config {
             scan_network: false,
             worklist_recent: 6,
             preview_max_bytes: 256 * 1024,
+            image_protocol: "auto".into(),
         }
     }
 }

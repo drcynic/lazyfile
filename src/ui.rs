@@ -80,6 +80,7 @@ pub fn centered(area: Rect, w: u16, h: u16) -> Rect {
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     let area = f.area();
+    app.image_slot = None;
     f.render_widget(Block::default().style(Style::default().bg(BASE).fg(TEXT)), area);
     let rows = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(area);
     let (main, footer) = (rows[0], rows[1]);
@@ -112,6 +113,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     draw_toast(f, main, app);
     if app.help {
         draw_help(f, area);
+    }
+    // a directly placed image would cover popups
+    if app.help || !matches!(app.mode, Mode::Normal | Mode::Search(_)) {
+        app.image_slot = None;
     }
 }
 
@@ -521,6 +526,10 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     let inner = block.inner(area);
     f.render_widget(block, area);
     let inner = Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner };
+    if let Some(p) = &app.picker {
+        let fs = p.font_size();
+        app.preview_px = (inner.width as u32 * fs.width as u32, inner.height as u32 * fs.height as u32);
+    }
     let mut area = inner;
     if !app.selection.is_empty() {
         let used = draw_selection_summary(f, area, app);
@@ -577,11 +586,14 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         crate::preview::Body::Text(t) => {
             f.render_widget(Paragraph::new(t.iter().take(body.height as usize).cloned().collect::<Vec<_>>()), body);
         }
-        crate::preview::Body::Image(img) => match app.image.as_mut().filter(|(path, _)| *path == e.path) {
-            Some((_, proto)) => {
-                f.render_stateful_widget(ratatui_image::StatefulImage::default(), body, proto);
+        crate::preview::Body::Image(img) => match app.image_mode {
+            ImageMode::Direct if p.png.is_some() => app.image_slot = Some((e.path.clone(), body)),
+            ImageMode::Protocol if app.images.iter().any(|(q, _)| *q == e.path) => {
+                if let Some(proto) = app.image_for(&e.path) {
+                    f.render_stateful_widget(ratatui_image::StatefulImage::default(), body, proto);
+                }
             }
-            None => {
+            _ => {
                 f.render_widget(Paragraph::new(Line::styled(format!("[image {}×{}]", img.width(), img.height()), fg(OVERLAY0))), body);
             }
         },

@@ -3,6 +3,7 @@ mod config;
 mod dates;
 mod filter;
 mod input;
+mod kitty;
 mod listing;
 mod ops;
 mod preview;
@@ -90,8 +91,7 @@ fn main() -> Result<()> {
     }
 
     let mut terminal = init_terminal();
-    // which image protocol the terminal speaks (kitty, sixel, iTerm2; else half blocks)
-    app.picker = Some(ratatui_image::picker::Picker::from_query_stdio().unwrap_or_else(|_| ratatui_image::picker::Picker::halfblocks()));
+    setup_images(&mut app);
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if std::thread::current().name() == Some("main") {
@@ -105,9 +105,62 @@ fn main() -> Result<()> {
     res
 }
 
+/// Which image protocol the terminal speaks (kitty, sixel, iTerm2; else half blocks).
+fn setup_images(app: &mut App) {
+    use ratatui_image::picker::{Picker, ProtocolType};
+    let mut picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
+    let konsole = std::env::var("KONSOLE_VERSION").is_ok_and(|v| !v.is_empty());
+    app.image_mode = match app.cfg.image_protocol.as_str() {
+        "none" => app::ImageMode::None,
+        "kitty-direct" => app::ImageMode::Direct,
+        "kitty" | "sixel" | "iterm2" | "halfblocks" => {
+            picker.set_protocol_type(match app.cfg.image_protocol.as_str() {
+                "kitty" => ProtocolType::Kitty,
+                "sixel" => ProtocolType::Sixel,
+                "iterm2" => ProtocolType::Iterm2,
+                _ => ProtocolType::Halfblocks,
+            });
+            app::ImageMode::Protocol
+        }
+        // Konsole speaks kitty graphics, but not the placeholder form ratatui-image uses
+        _ if konsole && picker.protocol_type() == ProtocolType::Halfblocks => app::ImageMode::Direct,
+        _ => app::ImageMode::Protocol,
+    };
+    app.picker = Some(picker);
+}
+
 fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
+    let mut direct = kitty::Direct::default();
+    let res = run_loop(terminal, app, &mut direct);
+    direct.clear(&mut std::io::stdout());
+    res
+}
+
+fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::Direct) -> Result<()> {
     loop {
+        // a preview that is cached or prefetched arrives within milliseconds:
+        // wait for it briefly instead of drawing an empty panel first
+        app.ask_preview();
+        let t = std::time::Instant::now();
+        while app.preview_waiting && t.elapsed() < Duration::from_millis(40) {
+            match app.rx.recv_timeout(Duration::from_millis(5)) {
+                Ok(m) => app.on_msg(m),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => break,
+            }
+        }
         terminal.draw(|f| ui::draw(f, app))?;
+        if app.image_mode == app::ImageMode::Direct {
+            let font = app.picker.as_ref().map(|p| (p.font_size().width, p.font_size().height)).unwrap_or((8, 16));
+            let want = match (&app.image_slot, &app.preview) {
+                (Some((path, rect)), Some(p)) if p.path == *path => match (&p.png, &p.body) {
+                    (Some(png), preview::Body::Image(img)) => Some((path, *rect, png.as_slice(), (img.width(), img.height()))),
+                    _ => None,
+                },
+                _ => None,
+            };
+            direct.sync(&mut std::io::stdout(), want, font)?;
+        }
         let frame = if app.animating() { 16 } else { 100 };
         if event::poll(Duration::from_millis(frame))? {
             loop {
@@ -126,6 +179,9 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             app.on_msg(m);
         }
         app.tick();
+        if app.edit.is_some() || app.rename_in_editor.is_some() {
+            direct.clear(&mut std::io::stdout());
+        }
         if let Some(path) = app.edit.take()
             && run_editor(terminal, app, &path) {
                 app.reload();
