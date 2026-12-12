@@ -126,7 +126,10 @@ space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸
 - `Tab` opens the spaces picker:
   - `1…9` goes to that space, back to where you were in it;
   - `m` or `c` then a digit moves or copies the selection into that space;
-  - `↑↓`/`Tab` and `Enter` pick by cursor, `p` pins, `x` removes, `Esc` closes.
+  - `↑↓`/`Tab` and `Enter` pick by cursor, `p` pins, `Esc` closes;
+  - `Shift+↑↓` (or `K`/`J`) moves the space under the cursor up or down: it swaps with
+    the slot there, also an empty one, so its number changes;
+  - `x` removes it, `u` brings it back (this session).
 - Click a space to go there.
 
 ### Undo

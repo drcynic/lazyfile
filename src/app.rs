@@ -1486,8 +1486,29 @@ impl App {
             self.send_to_space(n, true);
             return;
         }
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
         match k.code {
             KeyCode::Esc => self.mode = Mode::Normal,
+            // Shift+↑↓ / K J: move the space up or down (its number changes)
+            KeyCode::Up | KeyCode::Down | KeyCode::Char('K') | KeyCode::Char('J') if shift || matches!(k.code, KeyCode::Char(_)) => {
+                let dir = if matches!(k.code, KeyCode::Up | KeyCode::Char('K')) { -1 } else { 1 };
+                if let Some(to) = self.spaces.shift(slot, dir) {
+                    let used = self.spaces.used();
+                    if let Mode::Spaces { cursor, .. } = &mut self.mode {
+                        *cursor = used.iter().position(|&i| i == to).unwrap_or(0);
+                    }
+                }
+            }
+            KeyCode::Char('u') | KeyCode::Char('U') => match self.spaces.undo_remove() {
+                Some(i) => {
+                    let used = self.spaces.used();
+                    if let Mode::Spaces { cursor, .. } = &mut self.mode {
+                        *cursor = used.iter().position(|&u| u == i).unwrap_or(0);
+                    }
+                    self.info(format!("Space {} back", i + 1));
+                }
+                None => self.info("Nothing removed to bring back"),
+            },
             KeyCode::Char(d @ '1'..='9') => {
                 let n = d as usize - '1' as usize;
                 match then.take() {
@@ -1509,9 +1530,14 @@ impl App {
                 }
             }
             KeyCode::Char('x') | KeyCode::Char('X') | KeyCode::Delete => {
+                let name = self.spaces.get(slot).map(|s| s.name()).unwrap_or_default();
                 self.spaces.remove(slot);
-                if self.spaces.used().is_empty() {
+                self.info(format!("Space {} ({name}) removed · u brings it back", slot + 1));
+                let left = self.spaces.used().len();
+                if left == 0 {
                     self.mode = Mode::Normal;
+                } else if let Mode::Spaces { cursor, .. } = &mut self.mode {
+                    *cursor = (*cursor).min(left - 1);
                 }
             }
             _ => {}
@@ -2107,6 +2133,31 @@ pub mod tests {
         app.on_key(ch('1'));
         assert_eq!(app.cwd, r.join("src/deep"));
         assert!(matches!(app.mode, Mode::Normal));
+    }
+
+    #[test]
+    fn spaces_reorder_and_remove_in_picker() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.spaces.touch(&r.join("src"));
+        app.spaces.touch(&r);
+        app.on_key(key(KeyCode::Tab));
+        if let Mode::Spaces { cursor, .. } = &mut app.mode {
+            *cursor = 0;
+        }
+        // Shift+Down: src moves from 1 to 2
+        let mut down = key(KeyCode::Down);
+        down.modifiers = KeyModifiers::SHIFT;
+        app.on_key(down);
+        assert_eq!(app.spaces.slot_of(&r.join("src")), Some(1));
+        // K moves it back
+        app.on_key(ch('K'));
+        assert_eq!(app.spaces.slot_of(&r.join("src")), Some(0));
+        // x removes, u brings back
+        app.on_key(ch('x'));
+        assert_eq!(app.spaces.slot_of(&r.join("src")), None);
+        app.on_key(ch('u'));
+        assert_eq!(app.spaces.slot_of(&r.join("src")), Some(0));
     }
 
     #[test]

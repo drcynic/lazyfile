@@ -50,6 +50,9 @@ pub struct Spaces {
     /// At most this many unpinned spaces.
     #[serde(skip)]
     pub recent_limit: usize,
+    /// Spaces removed this session, newest last (for undo).
+    #[serde(skip)]
+    removed: Vec<(usize, Space)>,
 }
 
 fn now() -> i64 {
@@ -161,11 +164,35 @@ impl Spaces {
         state
     }
 
+    /// Remove the space in `slot`; [`Spaces::undo_remove`] brings it back.
     pub fn remove(&mut self, slot: usize) {
-        if slot < SLOTS {
-            self.slots[slot] = None;
+        if let Some(sp) = self.slots.get_mut(slot).and_then(|s| s.take()) {
+            self.removed.push((slot, sp));
             self.save();
         }
+    }
+
+    /// Bring the last removed space back, in its slot if free (else the first free one).
+    /// Returns the slot.
+    pub fn undo_remove(&mut self) -> Option<usize> {
+        let (slot, sp) = self.removed.pop()?;
+        if self.slot_of(&sp.root).is_some() {
+            return self.undo_remove();
+        }
+        let slot = if self.slots[slot].is_none() { slot } else { (0..SLOTS).find(|&i| self.slots[i].is_none())? };
+        self.slots[slot] = Some(sp);
+        self.save();
+        Some(slot)
+    }
+
+    /// Move the space in `slot` one slot up (`-1`) or down (`1`), swapping with what is
+    /// there (also an empty slot): its number changes. Returns the new slot.
+    pub fn shift(&mut self, slot: usize, dir: isize) -> Option<usize> {
+        let to = slot.checked_add_signed(dir).filter(|&t| t < SLOTS)?;
+        self.slots.get(slot)?.as_ref()?;
+        self.slots.swap(slot, to);
+        self.save();
+        Some(to)
     }
 
     /// Paths moved or renamed: follow them.
@@ -253,6 +280,25 @@ mod tests {
         assert_eq!(w.get(w.slot_of(d.path()).unwrap()).unwrap().at, None);
         std::fs::remove_dir(root.join("2024/raw")).unwrap();
         assert_eq!(w.get(i).unwrap().target(), root, "a gone place falls back to the root");
+    }
+
+    #[test]
+    fn reorder_and_undo_remove() {
+        let mut w = sp(5);
+        w.touch(Path::new("/a"));
+        w.touch(Path::new("/b"));
+        assert_eq!(w.shift(0, 1), Some(1));
+        assert_eq!(w.slot_of(Path::new("/a")), Some(1));
+        assert_eq!(w.slot_of(Path::new("/b")), Some(0));
+        // into an empty slot
+        assert_eq!(w.shift(1, 1), Some(2));
+        assert!(w.get(1).is_none());
+        assert_eq!(w.shift(0, -1), None, "nothing above slot 1");
+        w.remove(2);
+        assert_eq!(w.slot_of(Path::new("/a")), None);
+        assert_eq!(w.undo_remove(), Some(2));
+        assert_eq!(w.slot_of(Path::new("/a")), Some(2));
+        assert_eq!(w.undo_remove(), None);
     }
 
     #[test]

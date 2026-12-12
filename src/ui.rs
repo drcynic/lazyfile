@@ -387,8 +387,16 @@ fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
     let title = match picking {
         Some((_, Some('m'))) => Line::from(vec![Span::styled("Move to space… ", fg(PEACH).bold()), Span::styled("1-9", fg(LAVENDER).bold())]),
         Some((_, Some(_))) => Line::from(vec![Span::styled("Copy to space… ", fg(PEACH).bold()), Span::styled("1-9", fg(LAVENDER).bold())]),
-        Some(_) => Line::from(vec![Span::styled("Spaces ", fg(PEACH).bold()), Span::styled("1-9 go · m/c move/copy · p pin · x remove", fg(OVERLAY0))]),
-        None => section_title("Spaces", area.width, None),
+        Some(_) => Line::from(vec![Span::styled("Spaces ", fg(PEACH).bold()), Span::styled("1-9 go · ⇧↑↓ reorder", fg(OVERLAY0))]),
+        None => {
+            // the key that opens the picker, as a keycap on the rule
+            let rule = (area.width as usize).saturating_sub(6 + 1 + 5 + 1);
+            Line::from(vec![
+                Span::styled("Spaces", fg(BLUE)),
+                Span::styled(format!(" {} ", "─".repeat(rule)), fg(SURFACE1)),
+                Span::styled(" tab ", Style::default().fg(BASE).bg(OVERLAY0).bold()),
+            ])
+        }
     };
     let mut lines = vec![title];
     let sel_dirs = app.selection_dirs();
@@ -1127,7 +1135,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         Span::raw("")
     };
     let hints: &[(&str, &str)] = if let Mode::Spaces { .. } = app.mode {
-        &[("1-9", "go"), ("m 1-9", "move here"), ("c 1-9", "copy here"), ("↑↓ enter", "pick"), ("p", "pin"), ("x", "remove"), ("esc", "close")]
+        &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
     } else if let Mode::Search(_) = app.mode {
         &[("type", "search"), ("ctrl-f", "text/fuzzy"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {
@@ -1357,7 +1365,8 @@ pub const HELP: &[(&str, &str)] = &[
     ("", "Spaces (folders you work in, 1–9)"),
     ("tab  1…9", "Go to space 1…9 (back to where you were in it)"),
     ("tab  m/c 1…9", "Move / copy the selection into space 1…9"),
-    ("tab  p  x", "Pin / remove the space under the cursor"),
+    ("tab  p  x  u", "Pin / remove the space under the cursor / undo"),
+    ("tab  ⇧↑↓ J K", "Move the space up / down (renumbers it)"),
     ("shift-1…9", "Move the selection into space 1…9"),
     ("W", "Make this folder a space; on a space: pin / unpin"),
     ("", "View"),
