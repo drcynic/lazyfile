@@ -167,9 +167,9 @@ fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
     type Click = (u16, Option<(u16, u16)>, Facet);
     let mut clicks: Vec<Click> = Vec::new();
     let mut lines = vec![section_title("Matches", area.width, None)];
-    lines.push(Line::from(vec![Span::styled(group_digits(sum.files as u64), fg(TEXT).bold()), Span::styled(" files · ", dim(0.6)), Span::styled(human_size(sum.bytes), fg(TEXT).bold())]));
+    lines.push(Line::from(vec![Span::styled(sum.files.to_string(), fg(TEXT).bold()), Span::styled(" files · ", dim(0.6)), Span::styled(human_size(sum.bytes), fg(TEXT).bold())]));
     if s.ext_filter.is_none() && s.size_filter.is_none() {
-        lines.push(Line::from(vec![Span::styled(group_digits(sum.dirs as u64), fg(TEXT).bold()), Span::styled(" folders", dim(0.6))]));
+        lines.push(Line::from(vec![Span::styled(sum.dirs.to_string(), fg(TEXT).bold()), Span::styled(" folders", dim(0.6))]));
     } else {
         lines.push(Line::styled("filtered: click to widen", fg(PEACH)));
     }
@@ -211,12 +211,12 @@ fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
             rows.pop();
             rows.push(k);
         }
-        let count_w = rows.iter().map(|&k| group_digits(sum.exts[k].1 as u64).width()).max().unwrap_or(1);
+        let count_w = rows.iter().map(|&k| sum.exts[k].1.to_string().width()).max().unwrap_or(1);
         for k in rows.iter().copied() {
             let e = &sum.exts[k];
             let active = s.ext_filter.as_deref() == Some(e.0.as_str());
             let pct = format!("{:>3}%", (e.1 * 100 + ext_total / 2) / total);
-            let count = format!("{:>count_w$}", group_digits(e.1 as u64));
+            let count = format!("{:>count_w$}", e.1);
             let room = width.saturating_sub(2 + pct.width() + 1 + count.width() + 1);
             let name = trunc(&label(&e.0), room);
             let pad = width.saturating_sub(2 + name.width() + pct.width() + 1 + count.width());
@@ -235,7 +235,7 @@ fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
         }
         let hidden = sum.exts.len().saturating_sub(rows.len());
         if hidden > 0 || s.all_exts {
-            let text = if hidden > 0 { format!("  show {} more", group_digits(hidden as u64)) } else { "  show less".to_string() };
+            let text = if hidden > 0 { format!("  show {hidden} more") } else { "  show less".to_string() };
             clicks.push((lines.len() as u16, None, Facet::MoreExts));
             lines.push(Line::styled(text, fg(blend(PEACH, BASE, 0.8))));
         }
@@ -249,10 +249,10 @@ fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
             last = last.max(b);
         }
         let max = sum.sizes.iter().copied().max().unwrap_or(1).max(1);
-        let count_w = sum.sizes.iter().map(|&n| group_digits(n as u64).width()).max().unwrap_or(1);
+        let count_w = sum.sizes.iter().map(|&n| n.to_string().width()).max().unwrap_or(1);
         for (b, &n) in sum.sizes.iter().enumerate().take(last + 1).skip(first) {
             let active = s.size_filter == Some(b);
-            let count = format!("{:>count_w$}", group_digits(n as u64));
+            let count = format!("{:>count_w$}", n);
             let bar_w = width.saturating_sub(6 + 1 + count_w);
             let eighths = (n * bar_w * 8).div_ceil(max);
             let part = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"][eighths % 8];
