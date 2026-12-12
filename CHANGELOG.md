@@ -21,6 +21,7 @@ First version.
 - Dates fade with age; new and changed files flash.
 - Calm list: gray names tinted by kind, dimmer extensions and dates, sizes in bytes with
   digits shaded by their place in the group and the hundreds underlined, folder sizes at half brightness, full dates.
+- Empty folders are marked `(empty)`.
 - Hidden files are shown by default (`H` toggles).
 - Search shows file sizes; capitals work as commands there (`Q` quits). `Enter` opens
   the hit, `Esc` goes to its folder.

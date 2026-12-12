@@ -560,7 +560,7 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     if e.is_dir {
         name.push('/');
     }
-    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1);
+    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + if e.empty { 9 } else { 0 });
     let shown = trunc_middle(&name, name_room);
     let mut style = fg(name_color);
     if e.is_dir {
@@ -590,6 +590,9 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     }
     if e.is_symlink {
         spans.push(Span::styled(format!(" {}", icons().link), fg(shade(OVERLAY0))));
+    }
+    if e.empty {
+        spans.push(Span::styled("  (empty)", fg(shade(blend(TEXT, BASE, 0.3))).italic()));
     }
     if e.is_dir && app.has_selection_below(&e.path) {
         spans.push(Span::styled(" ●", fg(YELLOW)));

@@ -15,6 +15,8 @@ pub struct Entry {
     pub modified: Option<SystemTime>,
     pub hidden: bool,
     pub kind: Kind,
+    /// A folder known to have nothing in it (checked when listing).
+    pub empty: bool,
 }
 
 impl Entry {
@@ -41,6 +43,7 @@ impl Entry {
             broken,
             size: if is_dir { 0 } else { meta.len() },
             modified: meta.modified().ok(),
+            empty: false,
         })
     }
 }
@@ -92,11 +95,20 @@ pub struct Sort {
 }
 
 /// All entries of `dir` (hidden ones included; the view decides).
+/// Folders beyond this many in one listing aren't checked for being empty.
+const EMPTY_CHECKS: usize = 2000;
+
 pub fn read_dir(dir: &Path) -> std::io::Result<Vec<Entry>> {
     let mut out = Vec::new();
+    let mut checked = 0;
     for e in std::fs::read_dir(dir)? {
         let Ok(e) = e else { continue };
-        if let Some(entry) = Entry::from_path(&e.path()) {
+        if let Some(mut entry) = Entry::from_path(&e.path()) {
+            // an empty folder: opening it yields nothing (symlinked folders aren't entered)
+            if entry.is_dir && !entry.is_symlink && checked < EMPTY_CHECKS {
+                checked += 1;
+                entry.empty = std::fs::read_dir(&entry.path).is_ok_and(|mut r| r.next().is_none());
+            }
             out.push(entry);
         }
     }
@@ -202,6 +214,19 @@ pub fn free_name(dir: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_folders() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("none")).unwrap();
+        std::fs::create_dir_all(d.path().join("some/inner")).unwrap();
+        std::fs::write(d.path().join("file"), "x").unwrap();
+        let entries = read_dir(d.path()).unwrap();
+        let empty = |n: &str| entries.iter().find(|e| e.name == n).unwrap().empty;
+        assert!(empty("none"));
+        assert!(!empty("some"));
+        assert!(!empty("file"));
+    }
 
     #[test]
     fn natural_order() {

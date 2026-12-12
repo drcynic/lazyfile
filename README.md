@@ -154,7 +154,7 @@ extensions are a little dimmer. Sizes are in bytes, without separators; brightne
 groups the digits instead: in each group of three the hundreds digit is brightest
 (100 %), then tens (80 %) and ones (70 %), and groups get brighter towards the front
 (80 %, 85 %, 90 % …), so the magnitude shows at a glance. The hundreds digits are also
-underlined (`size_underline = false` turns that off). Folder sizes are half as bright, so files
+underlined (`size_underline = false` turns that off). Empty folders say so: `old/  (empty)`. Folder sizes are half as bright, so files
 stand out.
 
 Dates are dimmer and read `2026-12-30 12:12`; changes of the last ten minutes read `3m ago`. Dates fade
