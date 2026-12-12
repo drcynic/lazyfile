@@ -705,8 +705,14 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let Mode::Search(s) = &mut app.mode else { return };
     let ic = icons();
     let border = PEACH;
-    let status = if s.done { format!("{} found in {}", s.hits.len(), s.paths.len()) } else { format!("{} · listing {}…", s.hits.len(), s.paths.len()) };
-    let mut bottom = vec![(status, OVERLAY0)];
+    let matches = format!("{} match{}", group_digits(s.hits.len() as u64), if s.hits.len() == 1 { "" } else { "es" });
+    let mut bottom = if !s.done {
+        vec![(format!("{matches} · listing {}…", group_digits(s.paths.len() as u64)), OVERLAY0)]
+    } else if s.capped() {
+        vec![(matches, OVERLAY0), (format!("listed {}: limit reached", group_digits(s.paths.len() as u64)), PEACH)]
+    } else {
+        vec![(format!("{matches} in {}", group_digits(s.paths.len() as u64)), OVERLAY0)]
+    };
     if selecting {
         bottom.insert(0, (format!("{} selected", app.selection.len()), YELLOW));
     }
@@ -739,7 +745,10 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     s.offset = s.offset.min(s.hits.len().saturating_sub(h));
     scrollbar(f, Rect { y: list.y, height: list.height, ..area }, s.hits.len(), h, s.offset, border);
     let mut lines = Vec::new();
-    for (row, (i, idx)) in s.hits.iter().enumerate().skip(s.offset).take(h) {
+    let shown: Vec<(usize, usize)> = s.hits.iter().copied().enumerate().skip(s.offset).take(h).collect();
+    for (row, i) in shown {
+        let idx = s.positions(i).to_vec();
+        let i = &i;
         let (path, is_dir) = &s.paths[*i];
         let full = s.root.join(path);
         let selected = app.selection.contains(&full);
@@ -774,6 +783,9 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
             let in_name = (ci + cut) >= path[..name_start].chars().count();
             let base = if selected {
                 fg(YELLOW)
+            } else if c == '/' {
+                // separators at 50 %
+                fg(blend(TEXT, BASE, 0.5))
             } else if in_name && *is_dir {
                 fg(TEXT).bold()
             } else if in_name {
