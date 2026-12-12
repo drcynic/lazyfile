@@ -5,6 +5,7 @@ mod filter;
 mod input;
 mod listing;
 mod ops;
+mod preview;
 mod theme;
 mod ui;
 mod worklist;
@@ -68,6 +69,13 @@ fn main() -> Result<()> {
                 ));
             }
         }
+        // let the workers answer (preview, operations)
+        for _ in 0..30 {
+            app.tick();
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(30)) {
+                app.on_msg(m);
+            }
+        }
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h))?;
         t.draw(|f| ui::draw(f, &mut app))?;
         let buf = t.backend().buffer();
@@ -79,6 +87,8 @@ fn main() -> Result<()> {
     }
 
     let mut terminal = init_terminal();
+    // which image protocol the terminal speaks (kitty, sixel, iTerm2; else half blocks)
+    app.picker = Some(ratatui_image::picker::Picker::from_query_stdio().unwrap_or_else(|_| ratatui_image::picker::Picker::halfblocks()));
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if std::thread::current().name() == Some("main") {

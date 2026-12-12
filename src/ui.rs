@@ -143,7 +143,7 @@ fn draw_worklist(f: &mut Frame, area: Rect, app: &mut App) {
     let used: Vec<usize> = (0..crate::worklist::SLOTS).filter(|&i| app.worklist.get(i).is_some()).collect();
     if used.is_empty() {
         lines.push(Line::styled(" W pins this folder", fg(OVERLAY0).italic()));
-        lines.push(Line::styled(" targets of M/C/N land here", fg(OVERLAY0).italic()));
+        lines.push(Line::styled(" M/C/N targets join", fg(OVERLAY0).italic()));
     }
     for i in used {
         let it = app.worklist.get(i).expect("slot").clone();
@@ -411,20 +411,121 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     let block = panel_block(SURFACE1);
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let Some(e) = app.focused().cloned() else { return };
     let inner = Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner };
-    let mut lines = vec![
-        Line::from(vec![Span::styled(format!("{} ", file_icon(&e.name, e.kind)), fg(kind_color(e.kind))), Span::styled(e.name.clone(), fg(TEXT).bold())]),
-        Line::raw(""),
-    ];
-    let kv = |k: &str, v: String| Line::from(vec![Span::styled(format!("{k:<10}"), fg(OVERLAY0)), Span::styled(v, fg(SUBTEXT))]);
+    let mut area = inner;
+    if !app.selection.is_empty() {
+        let used = draw_selection_summary(f, area, app);
+        area = Rect { y: area.y + used, height: area.height.saturating_sub(used), ..area };
+    }
+    let Some(e) = app.focused().cloned() else { return };
+    let width = area.width as usize;
+    let mut lines = vec![Line::from(vec![
+        Span::styled(format!("{} ", file_icon(&e.name, e.kind)), fg(kind_color(e.kind))),
+        Span::styled(trunc(&e.name, width.saturating_sub(3)), fg(TEXT).bold()),
+    ])];
+    let kv = |k: &str, v: String| {
+        Line::from(vec![Span::styled(format!("{k:<10}"), fg(OVERLAY0)), Span::styled(trunc(&v, width.saturating_sub(10)), fg(SUBTEXT))])
+    };
+    lines.push(Line::raw(""));
     if !e.is_dir {
-        lines.push(kv("Size", format!("{} ({} bytes)", human_size(e.size), e.size)));
+        lines.push(kv("Size", format!("{} ({} bytes)", human_size(e.size), group_digits(e.size))));
     }
     if let Some(t) = e.modified {
         lines.push(kv("Modified", dates::long(t)));
     }
-    f.render_widget(Paragraph::new(lines), inner);
+    if e.is_symlink {
+        let target = std::fs::read_link(&e.path).map(|t| t.display().to_string()).unwrap_or_default();
+        lines.push(kv(if e.broken { "Broken" } else { "Link to" }, target));
+    }
+    let preview = app.preview.clone().filter(|p| p.path == e.path);
+    if let Some(p) = &preview {
+        for (k, v) in &p.facts {
+            lines.push(kv(k, v.clone()));
+        }
+    }
+    lines.push(Line::raw(""));
+    let head = lines.len() as u16;
+    f.render_widget(Paragraph::new(lines), area);
+    let body = Rect { y: area.y + head, height: area.height.saturating_sub(head), ..area };
+    if body.height == 0 {
+        return;
+    }
+    let Some(p) = preview else {
+        f.render_widget(Paragraph::new(Line::styled("…", fg(OVERLAY0))), body);
+        return;
+    };
+    match &p.body {
+        crate::preview::Body::Text(t) => {
+            f.render_widget(Paragraph::new(t.iter().take(body.height as usize).cloned().collect::<Vec<_>>()), body);
+        }
+        crate::preview::Body::Image(img) => match app.image.as_mut().filter(|(path, _)| *path == e.path) {
+            Some((_, proto)) => {
+                f.render_stateful_widget(ratatui_image::StatefulImage::default(), body, proto);
+            }
+            None => {
+                f.render_widget(Paragraph::new(Line::styled(format!("[image {}×{}]", img.width(), img.height()), fg(OVERLAY0))), body);
+            }
+        },
+        crate::preview::Body::None => {}
+    }
+}
+
+/// 1234567 → "1 234 567".
+pub fn group_digits(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The selection, grouped by folder, at the top of the preview. Returns rows used.
+fn draw_selection_summary(f: &mut Frame, area: Rect, app: &App) -> u16 {
+    let max_rows = (area.height / 2).max(4) as usize;
+    let width = area.width as usize;
+    let mut by_dir: std::collections::BTreeMap<std::path::PathBuf, Vec<String>> = Default::default();
+    let mut bytes = 0u64;
+    let mut dirs = 0usize;
+    for p in &app.selection {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        by_dir.entry(p.parent().map(|d| d.to_path_buf()).unwrap_or_default()).or_default().push(name);
+        match std::fs::symlink_metadata(p) {
+            Ok(m) if m.is_dir() => dirs += 1,
+            Ok(m) => bytes += m.len(),
+            Err(_) => {}
+        }
+    }
+    let files = app.selection.len() - dirs;
+    let mut summary = format!("{files} file{}", if files == 1 { "" } else { "s" });
+    if dirs > 0 {
+        summary.push_str(&format!(", {dirs} folder{}", if dirs == 1 { "" } else { "s" }));
+    }
+    let mut lines = vec![Line::from(vec![
+        Span::styled(format!("{} Selection ", icons().selected), fg(YELLOW).bold()),
+        Span::styled(format!("{summary} · {}", human_size(bytes)), fg(SUBTEXT)),
+    ])];
+    'outer: for (dir, names) in &by_dir {
+        if lines.len() >= max_rows {
+            break;
+        }
+        lines.push(Line::styled(trunc_start(&tilde(dir), width), fg(BLUE)));
+        for n in names {
+            if lines.len() >= max_rows {
+                let rest = app.selection.len().saturating_sub(lines.len() - by_dir.len().min(lines.len()));
+                lines.push(Line::styled(format!("  … {rest} more"), fg(OVERLAY0)));
+                break 'outer;
+            }
+            lines.push(Line::styled(format!("  {}", trunc(n, width.saturating_sub(2))), fg(YELLOW)));
+        }
+    }
+    lines.push(Line::styled("─".repeat(width), fg(SURFACE1)));
+    let h = lines.len() as u16;
+    f.render_widget(Paragraph::new(lines), area);
+    h
 }
 
 // ----- footer, toast, help -----

@@ -19,6 +19,7 @@ pub enum Msg {
     FsChanged(PathBuf),
     /// From the file operation worker.
     Ops(ops::Event),
+    Preview(Arc<crate::preview::Preview>),
 }
 
 /// Where operations keep their state; tests use a temporary folder and a folder trash.
@@ -116,6 +117,13 @@ pub struct App {
     pub worklist: Worklist,
     /// Folder to add to the worklist when the next operation finishes.
     touch_after: Option<PathBuf>,
+    preview_tx: Sender<crate::preview::Request>,
+    /// What was last asked of the preview worker (path, mtime).
+    preview_asked: Option<(PathBuf, Option<std::time::SystemTime>)>,
+    pub preview: Option<Arc<crate::preview::Preview>>,
+    /// The terminal's image protocol (None: no images, e.g. in tests).
+    pub picker: Option<ratatui_image::picker::Picker>,
+    pub image: Option<(PathBuf, ratatui_image::protocol::StatefulProtocol)>,
 }
 
 pub const FLASH: Duration = Duration::from_millis(1600);
@@ -143,6 +151,16 @@ impl App {
             focus_after: None,
             worklist: Worklist::load(env.worklist.clone(), cfg.worklist_recent),
             touch_after: None,
+            preview_tx: {
+                let ptx = tx.clone();
+                crate::preview::spawn(move |p| {
+                    let _ = ptx.send(Msg::Preview(p));
+                })
+            },
+            preview_asked: None,
+            preview: None,
+            picker: None,
+            image: None,
             show_hidden: cfg.show_hidden,
             shift_digits: cfg.shift_digits(),
             cfg,
@@ -454,6 +472,23 @@ impl App {
             self.reload();
         }
         self.flash.retain(|_, t| t.elapsed() < FLASH);
+        self.ask_preview();
+    }
+
+    /// Ask the preview worker for the focused entry, if not asked yet.
+    fn ask_preview(&mut self) {
+        let Some(e) = self.focused() else {
+            self.preview = None;
+            self.image = None;
+            return;
+        };
+        let key = (e.path.clone(), e.modified);
+        if self.preview_asked.as_ref() == Some(&key) {
+            return;
+        }
+        let req = crate::preview::Request { path: e.path.clone(), modified: e.modified, is_dir: e.is_dir, kind: e.kind, max_bytes: self.cfg.preview_max_bytes };
+        self.preview_asked = Some(key);
+        let _ = self.preview_tx.send(req);
     }
 
     pub fn animating(&self) -> bool {
@@ -468,6 +503,15 @@ impl App {
                 }
             }
             Msg::Ops(ops::Event::Progress(p)) => self.progress = Some(p),
+            Msg::Preview(p) => {
+                if self.focused().is_some_and(|e| e.path == p.path) {
+                    self.image = match (&p.body, &self.picker) {
+                        (crate::preview::Body::Image(img), Some(picker)) => Some((p.path.clone(), picker.new_resize_protocol(img.clone()))),
+                        _ => None,
+                    };
+                    self.preview = Some(p);
+                }
+            }
             Msg::Ops(ops::Event::Done { batch, error, kind }) => self.op_done(batch, error, kind),
         }
     }
