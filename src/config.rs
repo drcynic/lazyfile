@@ -31,14 +31,14 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             icons: IconStyle::Nerd,
-            show_hidden: false,
+            show_hidden: true,
             keyboard_layout: "us".into(),
             folder_sizes: true,
             scan_network: false,
             spaces_recent: 6,
             preview_max_bytes: 256 * 1024,
             image_protocol: "auto".into(),
-            size_underline: false,
+            size_underline: true,
         }
     }
 }

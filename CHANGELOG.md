@@ -20,7 +20,8 @@ First version.
 - Preview: text with highlighting, images with EXIF, PDF pages, video frames, folders.
 - Dates fade with age; new and changed files flash.
 - Calm list: gray names tinted by kind, dimmer extensions and dates, sizes in bytes with
-  digits shaded by their place in the group (optionally underlined), folder sizes at half brightness, full dates.
+  digits shaded by their place in the group and the hundreds underlined, folder sizes at half brightness, full dates.
+- Hidden files are shown by default (`H` toggles).
 - Search shows file sizes; capitals work as commands there (`Q` quits). `Enter` opens
   the hit, `Esc` goes to its folder.
 - `←`/`→` go back and forward through visited folders; `Backspace` goes up, `Enter` opens.

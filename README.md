@@ -153,8 +153,8 @@ Names are gray with a faint hint of the kind's color (folders bold and plain gra
 extensions are a little dimmer. Sizes are in bytes, without separators; brightness
 groups the digits instead: in each group of three the hundreds digit is brightest
 (100 %), then tens (80 %) and ones (70 %), and groups get brighter towards the front
-(80 %, 85 %, 90 % …), so the magnitude shows at a glance. `size_underline = true`
-underlines the hundreds digits as well. Folder sizes are half as bright, so files
+(80 %, 85 %, 90 % …), so the magnitude shows at a glance. The hundreds digits are also
+underlined (`size_underline = false` turns that off). Folder sizes are half as bright, so files
 stand out.
 
 Dates are dimmer and read `2026-12-30 12:12`; changes of the last ten minutes read `3m ago`. Dates fade
@@ -266,14 +266,14 @@ quits, and `D`, `R`, `E`, `O`, … go to the hit first and act on it.
 ```toml
 # ~/.config/lazyfile/config.toml — every setting is optional
 icons = "nerd"            # "nerd", "emoji" or "ascii"
-show_hidden = false
+show_hidden = true
 keyboard_layout = "us"    # what Shift+1…9 types: "us", "uk", "de", "fr", or nine characters
 folder_sizes = true
 scan_network = false      # also count folders on network and FUSE mounts
 spaces_recent = 6         # unpinned spaces kept
 preview_max_bytes = 262144
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
-size_underline = false    # underline the first digit of each group of three
+size_underline = true     # underline the first digit of each group of three
 ```
 
 ## Development

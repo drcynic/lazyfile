@@ -1654,7 +1654,9 @@ pub mod tests {
         }
         std::fs::create_dir(root.join("src")).unwrap();
         std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
-        let app = App::new(Config::default(), root, test_env(d.path()));
+        // the tests were written with hidden files hidden
+        let cfg = Config { show_hidden: false, ..Config::default() };
+        let app = App::new(cfg, root, test_env(d.path()));
         (d, app)
     }
 
