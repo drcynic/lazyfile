@@ -98,6 +98,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         draw_preview(f, cols[2], app);
     }
     draw_footer(f, footer, app);
+    match &app.mode {
+        Mode::Input { .. } => draw_input(f, if show_preview { cols[1] } else { main }, app),
+        Mode::Conflict { .. } => draw_conflict(f, main, app),
+        _ => {}
+    }
     draw_toast(f, main, app);
     if app.help {
         draw_help(f, area);
@@ -150,6 +155,7 @@ fn draw_path(f: &mut Frame, area: Rect, app: &mut App) {
         v
     };
     let mut lines = vec![section_title("Path", area.width, None)];
+    let sel_dirs = app.selection_dirs();
     let last = chain.len() - 1;
     let width = area.width as usize;
     for (row, item) in shown.iter().enumerate() {
@@ -166,7 +172,7 @@ fn draw_path(f: &mut Frame, area: Rect, app: &mut App) {
                 } else {
                     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
                 };
-                let dot = app.has_selection_below(p);
+                let dot = sel_dirs.contains(p);
                 let current = *i == last;
                 let (bar, style) = if current { ("▌", fg(LAVENDER).bold()) } else { (" ", fg(SUBTEXT)) };
                 let mut spans = vec![Span::styled(bar, fg(LAVENDER)), Span::styled(trunc(&name, width.saturating_sub(3)), style)];
@@ -252,12 +258,17 @@ fn list_row(app: &App, r: usize, w: usize, now: SystemTime) -> Line<'static> {
     let dim = !app.filter.is_empty() && !matched;
     let selected = app.selection.contains(&e.path);
     let cursor = r == app.cursor;
-    let bg = match (selected, cursor) {
+    let mut bg = match (selected, cursor) {
         (true, true) => blend(YELLOW, BASE, 0.30),
         (true, false) => blend(YELLOW, BASE, SELECT_TINT),
         (false, true) => SURFACE0,
         (false, false) => BASE,
     };
+    // new or changed files flash green and fade out
+    if let Some(t) = app.flash.get(&e.path) {
+        let k = 1.0 - t.elapsed().as_secs_f32() / FLASH.as_secs_f32();
+        bg = blend(GREEN, bg, 0.45 * k.max(0.0));
+    }
     // the filter shades non-matching rows to about 20 %
     let shade = |c: Color| if dim { blend(c, BASE, 0.22) } else { c };
     let base_color = if e.broken {
@@ -348,19 +359,45 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
 
 fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Block::default().style(Style::default().bg(MANTLE)), area);
-    let hints: &[(&str, &str)] = if !app.filter.is_empty() {
+    if let Mode::Confirm { question, request } = &app.mode {
+        let color = if matches!(request, crate::ops::Request::Delete { .. }) { RED } else { PEACH };
+        let line = Line::from(vec![
+            Span::styled(format!(" {} {question} ", icons().warn), fg(BASE).bg(color).bold()),
+            Span::styled("  y/enter", fg(LAVENDER).bold()),
+            Span::styled(" yes   ", fg(OVERLAY0)),
+            Span::styled("any other key", fg(LAVENDER).bold()),
+            Span::styled(" cancel", fg(OVERLAY0)),
+        ]);
+        f.render_widget(Paragraph::new(line), area);
+        return;
+    }
+    let right = if let Some(p) = &app.progress {
+        let pct = if p.total > 0 { format!(" {}%", p.done * 100 / p.total.max(1)) } else { String::new() };
+        let cur = if p.current.is_empty() { String::new() } else { format!(" · {}", trunc(&p.current, 24)) };
+        Span::styled(format!("⟳ {}{pct}{cur} ", p.label), fg(YELLOW))
+    } else if !app.undo.is_empty() {
+        Span::styled(format!("U undo: {} ", trunc(&app.undo.last().map(|b| b.label.clone()).unwrap_or_default(), 30)), fg(OVERLAY0))
+    } else {
+        Span::raw("")
+    };
+    let hints: &[(&str, &str)] = if let Mode::Input { .. } = app.mode {
+        &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
+    } else if let Mode::Conflict { .. } = app.mode {
+        &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
+    } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     } else if !app.selection.is_empty() {
-        &[("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
+        &[("M", "move here"), ("C", "copy here"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
     } else {
-        &[("type", "filter"), ("spc", "select"), ("←→", "up/open"), ("S", "sort"), ("H", "hidden"), ("?", "help"), ("Q", "quit")]
+        &[("type", "filter"), ("spc", "select"), ("←→", "up/open"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
+    let room = (area.width as usize).saturating_sub(right.width() + 1);
     let mut spans = vec![Span::raw(" ")];
     let mut used = 1;
     for (k, d) in hints {
         let (key, desc) = (Span::styled(*k, fg(LAVENDER).bold()), Span::styled(format!(" {d}  "), fg(OVERLAY0)));
         let wid = key.width() + desc.width();
-        if used + wid > area.width as usize {
+        if used + wid > room {
             break;
         }
         used += wid;
@@ -368,6 +405,76 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         spans.push(desc);
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
+    let w = right.width() as u16;
+    if w > 0 && w < area.width {
+        let r = Rect { x: area.x + area.width - w, width: w, ..area };
+        f.render_widget(Paragraph::new(right).style(Style::default().bg(MANTLE)), r);
+    }
+}
+
+/// Text with a block cursor.
+fn input_line(inp: &crate::input::TextInput, width: usize) -> Line<'static> {
+    let text: Vec<char> = inp.chars.clone();
+    // scroll so the cursor stays visible
+    let start = inp.cursor.saturating_sub(width.saturating_sub(2));
+    let mut spans = Vec::new();
+    let before: String = text[start..inp.cursor].iter().collect();
+    spans.push(Span::styled(before, fg(TEXT)));
+    let at = text.get(inp.cursor).map(|c| c.to_string()).unwrap_or_else(|| " ".into());
+    spans.push(Span::styled(at, Style::default().fg(BASE).bg(LAVENDER)));
+    let after: String = text.get(inp.cursor + 1..).map(|r| r.iter().collect()).unwrap_or_default();
+    spans.push(Span::styled(after, fg(TEXT)));
+    Line::from(spans)
+}
+
+fn draw_input(f: &mut Frame, area: Rect, app: &App) {
+    let Mode::Input { kind, input, target } = &app.mode else { return };
+    let title = match kind {
+        InputKind::NewFolder => "New folder (a/b makes nested folders)".to_string(),
+        InputKind::NewFile => "New file".to_string(),
+        InputKind::Rename => format!("Rename {}", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+        InputKind::GoTo => "Go to (tab completes)".to_string(),
+    };
+    let w = area.width.saturating_sub(4).min(80);
+    // rename: over the focused row; others: near the top of the list
+    let row_y = if *kind == InputKind::Rename && app.cursor >= app.hits.list_offset {
+        app.hits.list.y + (app.cursor - app.hits.list_offset) as u16
+    } else {
+        area.y + 2
+    };
+    let y = row_y.saturating_sub(1).max(area.y).min(area.y + area.height.saturating_sub(3));
+    let r = Rect { x: area.x + (area.width - w) / 2, y, width: w, height: 3 };
+    f.render_widget(Clear, r);
+    let block = panel_block(LAVENDER).style(Style::default().bg(MANTLE)).title(Span::styled(format!(" {title} "), fg(BLUE).bold()));
+    let inner = block.inner(r);
+    f.render_widget(block, r);
+    f.render_widget(Paragraph::new(input_line(input, inner.width as usize)), Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner });
+}
+
+fn draw_conflict(f: &mut Frame, area: Rect, app: &App) {
+    let Mode::Conflict { request, clashes } = &app.mode else { return };
+    let verb = if matches!(request, crate::ops::Request::Move { .. }) { "Move" } else { "Copy" };
+    let mut lines = vec![
+        Line::styled(format!(" {} name{} already exist{} here:", clashes.len(), if clashes.len() == 1 { "" } else { "s" }, if clashes.len() == 1 { "s" } else { "" }), fg(TEXT)),
+        Line::raw(""),
+    ];
+    for c in clashes.iter().take(8) {
+        lines.push(Line::styled(format!("   {}", c.file_name().unwrap_or_default().to_string_lossy()), fg(PEACH)));
+    }
+    if clashes.len() > 8 {
+        lines.push(Line::styled(format!("   … and {} more", clashes.len() - 8), fg(OVERLAY0)));
+    }
+    lines.push(Line::raw(""));
+    for (k, d) in [("k enter", "keep both: \"name (2).ext\""), ("o", "overwrite: the old ones go to the trash"), ("s", "skip these"), ("esc", "cancel")] {
+        lines.push(Line::from(vec![Span::styled(format!("   {k:<9}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))]));
+    }
+    let w = lines.iter().map(|l| l.width()).max().unwrap_or(40) as u16 + 4;
+    let r = centered(area, w.max(40), lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    f.render_widget(
+        Paragraph::new(lines).block(panel_block(PEACH).style(Style::default().bg(BASE)).title(Span::styled(format!(" {verb}: names taken "), fg(PEACH).bold()))),
+        r,
+    );
 }
 
 fn draw_toast(f: &mut Frame, area: Rect, app: &App) {
@@ -401,7 +508,20 @@ pub const HELP: &[(&str, &str)] = &[
     ("space ins", "Toggle select and move down"),
     ("shift-↑↓", "Extend selection"),
     ("A", "Select all matches (again: none)"),
+    ("", "Files (selection, else the focused item)"),
+    ("M  F6", "Move the selection into this folder"),
+    ("C  F5", "Copy the selection into this folder (same folder: duplicate)"),
+    ("R  F2", "Rename"),
+    ("N  F7", "New folder (a/b/c makes nested folders)"),
+    ("T", "New file"),
+    ("D  del  F8", "Move to the trash"),
+    ("shift-del", "Delete for good (asks)"),
+    ("U  ctrl-z", "Undo (also after a restart)"),
+    ("Y  ctrl-y", "Redo"),
+    ("E", "Edit in $EDITOR"),
+    ("ctrl-c", "Cancel a running copy"),
     ("", "View"),
+    ("G  ctrl-l", "Go to a path (tab completes)"),
     ("S  I", "Sort by name / date / size / type, invert"),
     ("H", "Show / hide hidden files"),
     ("O", "Open with default app"),

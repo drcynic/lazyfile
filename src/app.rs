@@ -1,7 +1,10 @@
 //! App state and input handling.
 use crate::config::Config;
 use crate::filter;
+use crate::input::TextInput;
 use crate::listing::{self, Entry, Sort};
+use crate::ops::{self, Batch, Conflict, DoneKind, Request, TrashBin};
+use std::sync::Arc;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use std::collections::{BTreeSet, HashMap};
@@ -13,6 +16,40 @@ use std::time::{Duration, Instant};
 pub enum Msg {
     /// Something changed in a watched folder.
     FsChanged(PathBuf),
+    /// From the file operation worker.
+    Ops(ops::Event),
+}
+
+/// Where operations keep their state; tests use a temporary folder and a folder trash.
+pub struct Env {
+    pub trash: Arc<dyn TrashBin>,
+    pub journal: Option<PathBuf>,
+    pub undo: Option<PathBuf>,
+    /// Watch the shown folder for changes.
+    pub watch: bool,
+}
+
+impl Env {
+    pub fn system() -> Env {
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), watch: true }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputKind {
+    NewFolder,
+    NewFile,
+    Rename,
+    GoTo,
+}
+
+/// What a confirmation does on "yes".
+pub enum Mode {
+    Normal,
+    Input { kind: InputKind, input: TextInput, target: Option<PathBuf> },
+    Confirm { question: String, request: Request },
+    /// Names exist in the target folder: skip, overwrite or keep both.
+    Conflict { request: Request, clashes: Vec<PathBuf> },
 }
 
 /// Screen areas of the last frame, for the mouse.
@@ -56,12 +93,48 @@ pub struct App {
     last_click: Option<(Instant, usize)>,
     /// Shift+digit characters on this keyboard layout.
     shift_digits: Vec<char>,
+    pub mode: Mode,
+    worker: ops::Worker,
+    pub undo: Vec<Batch>,
+    pub redo: Vec<Batch>,
+    undo_path: Option<PathBuf>,
+    /// Requests sent to the worker and not finished yet.
+    pub pending: usize,
+    pub progress: Option<ops::Progress>,
+    /// Paths that appeared or changed, and since when (they flash).
+    pub flash: HashMap<PathBuf, Instant>,
+    watcher: Option<notify::RecommendedWatcher>,
+    watch: bool,
+    reload_due: Option<Instant>,
+    /// A file to open in $EDITOR (the main loop does it).
+    pub edit: Option<PathBuf>,
+    /// Name to focus when the next operation finishes.
+    focus_after: Option<PathBuf>,
 }
 
+pub const FLASH: Duration = Duration::from_millis(1600);
+
 impl App {
-    pub fn new(cfg: Config, start: PathBuf) -> App {
+    pub fn new(cfg: Config, start: PathBuf, env: Env) -> App {
         let (tx, rx) = std::sync::mpsc::channel();
+        let wtx = tx.clone();
+        let worker = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), move |e| {
+            let _ = wtx.send(Msg::Ops(e));
+        });
         let mut app = App {
+            mode: Mode::Normal,
+            worker,
+            undo: ops::load_undo(env.undo.as_deref()),
+            redo: Vec::new(),
+            undo_path: env.undo.clone(),
+            pending: 0,
+            progress: None,
+            flash: HashMap::new(),
+            watcher: None,
+            watch: env.watch,
+            reload_due: None,
+            edit: None,
+            focus_after: None,
             show_hidden: cfg.show_hidden,
             shift_digits: cfg.shift_digits(),
             cfg,
@@ -104,17 +177,52 @@ impl App {
             self.anchor = None;
         }
         let focus = focus.map(|s| s.to_string()).or_else(|| self.remembered.get(dir).cloned());
+        if changed || self.watcher.is_none() {
+            self.watch_dir();
+        }
         match listing::read_dir(dir) {
             Ok(entries) => {
+                if !changed {
+                    // new or changed entries flash
+                    let old: HashMap<&Path, Option<std::time::SystemTime>> = self.entries.iter().map(|e| (e.path.as_path(), e.modified)).collect();
+                    let now = Instant::now();
+                    for e in &entries {
+                        if old.get(e.path.as_path()).is_none_or(|m| *m != e.modified) {
+                            self.flash.insert(e.path.clone(), now);
+                        }
+                    }
+                }
                 self.entries = entries;
+                self.view.clear();
                 self.error = None;
             }
             Err(e) => {
                 self.entries.clear();
+                self.view.clear();
                 self.error = Some(e.to_string());
             }
         }
         self.rebuild(focus.as_deref());
+    }
+
+    fn watch_dir(&mut self) {
+        if !self.watch {
+            return;
+        }
+        use notify::Watcher;
+        let tx = self.tx.clone();
+        let dir = self.cwd.clone();
+        let w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if let Ok(ev) = res
+                && !matches!(ev.kind, notify::EventKind::Access(_))
+            {
+                let _ = tx.send(Msg::FsChanged(dir.clone()));
+            }
+        });
+        self.watcher = match w {
+            Ok(mut w) => w.watch(&self.cwd, notify::RecursiveMode::NonRecursive).ok().map(|_| w),
+            Err(_) => None,
+        };
     }
 
     /// Re-read the current folder, keeping the focused entry.
@@ -333,19 +441,264 @@ impl App {
         {
             self.message = None;
         }
+        if self.reload_due.is_some_and(|t| t.elapsed() > Duration::from_millis(150)) {
+            self.reload_due = None;
+            self.reload();
+        }
+        self.flash.retain(|_, t| t.elapsed() < FLASH);
     }
 
     pub fn animating(&self) -> bool {
-        false
+        !self.flash.is_empty() || self.pending > 0
     }
 
     pub fn on_msg(&mut self, m: Msg) {
         match m {
             Msg::FsChanged(dir) => {
-                if dir == self.cwd {
-                    self.reload();
+                if dir == self.cwd && self.reload_due.is_none() {
+                    self.reload_due = Some(Instant::now());
                 }
             }
+            Msg::Ops(ops::Event::Progress(p)) => self.progress = Some(p),
+            Msg::Ops(ops::Event::Done { batch, error, kind }) => self.op_done(batch, error, kind),
+        }
+    }
+
+    // ----- operations -----
+
+    fn send(&mut self, req: Request) {
+        self.pending += 1;
+        self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
+        let _ = self.worker.tx.send(req);
+    }
+
+    /// Copy or move into `dest`; asks first when names exist there.
+    pub fn transfer(&mut self, dest: PathBuf, moving: bool) {
+        let sources: Vec<PathBuf> = self.selection.iter().cloned().collect();
+        if sources.is_empty() {
+            self.fail(format!("Select something first (space), then {} it here", if moving { "move" } else { "copy" }));
+            return;
+        }
+        if moving && sources.iter().all(|s| s.parent() == Some(dest.as_path())) {
+            self.info("Already here");
+            return;
+        }
+        if let Some(s) = sources.iter().find(|s| dest.starts_with(s)) {
+            self.fail(format!("Can't put {} into itself", s.file_name().unwrap_or_default().to_string_lossy()));
+            return;
+        }
+        let clashes = ops::clashes(&sources, &dest);
+        let request = if moving {
+            Request::Move { sources, dest, conflict: Conflict::Skip }
+        } else {
+            Request::Copy { sources, dest, conflict: Conflict::Skip }
+        };
+        if clashes.is_empty() {
+            self.start_transfer(request);
+        } else {
+            self.mode = Mode::Conflict { request, clashes };
+        }
+    }
+
+    fn start_transfer(&mut self, request: Request) {
+        self.selection.clear();
+        self.send(request);
+    }
+
+    fn resolve_conflict(&mut self, choice: Conflict) {
+        let Mode::Conflict { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        let request = match request {
+            Request::Copy { sources, dest, .. } => Request::Copy { sources, dest, conflict: choice },
+            Request::Move { sources, dest, .. } => Request::Move { sources, dest, conflict: choice },
+            r => r,
+        };
+        self.start_transfer(request);
+    }
+
+    pub fn trash_targets(&mut self, permanent: bool) {
+        let paths = self.targets();
+        if paths.is_empty() {
+            return;
+        }
+        let elsewhere = paths.iter().filter(|p| p.parent() != Some(self.cwd.as_path())).count();
+        let what = if paths.len() == 1 {
+            paths[0].file_name().unwrap_or_default().to_string_lossy().into_owned()
+        } else if elsewhere > 0 {
+            format!("{} items ({elsewhere} in other folders)", paths.len())
+        } else {
+            format!("{} items", paths.len())
+        };
+        if permanent {
+            self.mode = Mode::Confirm { question: format!("Delete {what} for good? This can't be undone."), request: Request::Delete { paths } };
+        } else if paths.len() == 1 && elsewhere == 0 {
+            // one item, in view, undoable: no question
+            self.send(Request::Trash { paths });
+        } else {
+            self.mode = Mode::Confirm { question: format!("Move {what} to the trash?"), request: Request::Trash { paths } };
+        }
+    }
+
+    pub fn undo_last(&mut self) {
+        match self.undo.pop() {
+            Some(b) => {
+                let label = b.label.clone();
+                self.send(Request::Undo(b));
+                self.info(format!("Undoing: {label}"));
+            }
+            None => self.info("Nothing to undo"),
+        }
+    }
+
+    pub fn redo_last(&mut self) {
+        match self.redo.pop() {
+            Some(b) => self.send(Request::Redo(b)),
+            None => self.info("Nothing to redo"),
+        }
+    }
+
+    fn op_done(&mut self, batch: Batch, error: Option<String>, kind: DoneKind) {
+        self.pending = self.pending.saturating_sub(1);
+        if self.pending == 0 {
+            self.progress = None;
+        }
+        let n = batch.steps.len();
+        if batch.undoable() {
+            match kind {
+                DoneKind::Do => {
+                    self.undo.push(batch.clone());
+                    self.redo.clear();
+                }
+                DoneKind::Undo => self.redo.push(batch.clone()),
+                DoneKind::Redo => self.undo.push(batch.clone()),
+            }
+            ops::save_undo(self.undo_path.as_deref(), &self.undo);
+        }
+        let now = Instant::now();
+        let results: Vec<PathBuf> = batch.steps.iter().filter_map(|s| s.result().map(|p| p.to_path_buf())).collect();
+        for p in &results {
+            self.flash.insert(p.clone(), now);
+        }
+        // items that are gone leave the selection
+        self.selection.retain(|p| ops::exists(p));
+        let focus = self.focus_after.take().or_else(|| results.iter().find(|p| p.parent() == Some(self.cwd.as_path())).cloned());
+        let name = focus.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+        let cwd = self.cwd.clone();
+        self.load_dir(&cwd, name.as_deref());
+        let verb = match kind {
+            DoneKind::Do => "",
+            DoneKind::Undo => "Undone: ",
+            DoneKind::Redo => "Redone: ",
+        };
+        match error {
+            Some(e) if n > 0 => self.fail(format!("{verb}{}: stopped after {n} steps: {e}", batch.label)),
+            Some(e) => self.fail(format!("{verb}{}: {e}", batch.label)),
+            None => self.info(format!("{verb}{}", batch.label)),
+        }
+    }
+
+    fn start_input(&mut self, kind: InputKind) {
+        let (input, target) = match kind {
+            InputKind::Rename => match self.focused() {
+                Some(e) => (TextInput::for_rename(&e.name), Some(e.path.clone())),
+                None => return,
+            },
+            InputKind::GoTo => (TextInput::new(&crate::ui::tilde(&self.cwd)), None),
+            _ => (TextInput::default(), None),
+        };
+        self.mode = Mode::Input { kind, input, target };
+    }
+
+    fn finish_input(&mut self) {
+        let Mode::Input { kind, input, target } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        let text = input.text();
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        match kind {
+            InputKind::NewFolder | InputKind::NewFile => {
+                if text.contains('/') && kind == InputKind::NewFile {
+                    self.fail("A file name can't contain /");
+                    return;
+                }
+                // "a/b/c" makes nested folders: only the first is recorded (undo removes it if still empty)
+                let first = text.split('/').next().unwrap_or(text);
+                let path = self.cwd.join(first);
+                self.focus_after = Some(path.clone());
+                self.send(Request::Create { path: path.clone(), dir: kind == InputKind::NewFolder });
+                if let Some(rest) = text.split_once('/').map(|(_, r)| r).filter(|r| !r.is_empty()) {
+                    let _ = std::fs::create_dir_all(path.join(rest));
+                }
+            }
+            InputKind::Rename => {
+                let Some(from) = target else { return };
+                if text.contains('/') {
+                    self.fail("A name can't contain /");
+                    return;
+                }
+                let to = from.with_file_name(text);
+                if to == from {
+                    return;
+                }
+                self.focus_after = Some(to.clone());
+                if self.selection.remove(&from) {
+                    self.selection.insert(to.clone());
+                }
+                self.send(Request::Rename { pairs: vec![(from, to)] });
+            }
+            InputKind::GoTo => {
+                let p = expand_tilde(text);
+                let p = if p.is_absolute() { p } else { self.cwd.join(p) };
+                if ops::exists(&p) {
+                    self.go_to(&p);
+                } else {
+                    self.fail(format!("{} doesn't exist", p.display()));
+                }
+            }
+        }
+    }
+
+    fn on_mode_key(&mut self, k: KeyEvent) {
+        match &mut self.mode {
+            Mode::Normal => {}
+            Mode::Input { input, .. } => match k.code {
+                KeyCode::Esc => self.mode = Mode::Normal,
+                KeyCode::Enter => self.finish_input(),
+                KeyCode::Tab => {
+                    // complete a path (go to)
+                    let t = input.text();
+                    if let Some(c) = complete_path(&t) {
+                        input.set(&c);
+                    }
+                }
+                _ => {
+                    input.on_key(k);
+                }
+            },
+            Mode::Confirm { .. } => match k.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                    if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
+                        if matches!(request, Request::Trash { .. } | Request::Delete { .. }) {
+                            self.selection.clear();
+                        }
+                        self.send(request);
+                    }
+                }
+                _ => {
+                    self.mode = Mode::Normal;
+                    self.info("Cancelled");
+                }
+            },
+            Mode::Conflict { .. } => match k.code {
+                KeyCode::Char('s') | KeyCode::Char('S') => self.resolve_conflict(Conflict::Skip),
+                KeyCode::Char('o') | KeyCode::Char('O') => self.resolve_conflict(Conflict::Overwrite),
+                KeyCode::Char('k') | KeyCode::Char('K') | KeyCode::Enter => self.resolve_conflict(Conflict::KeepBoth),
+                KeyCode::Esc | KeyCode::Char('c') => {
+                    self.mode = Mode::Normal;
+                    self.info("Cancelled");
+                }
+                _ => {}
+            },
         }
     }
 
@@ -354,6 +707,10 @@ impl App {
     pub fn on_key(&mut self, k: KeyEvent) {
         if self.help {
             self.help = false;
+            return;
+        }
+        if !matches!(self.mode, Mode::Normal) {
+            self.on_mode_key(k);
             return;
         }
         self.on_list_key(k);
@@ -404,6 +761,20 @@ impl App {
                 self.toggle_select(self.cursor);
                 self.move_cursor(1);
             }
+            KeyCode::Delete if shift => self.trash_targets(true),
+            KeyCode::Delete => self.trash_targets(false),
+            KeyCode::F(2) => self.start_input(InputKind::Rename),
+            KeyCode::F(5) => self.transfer(self.cwd.clone(), false),
+            KeyCode::F(6) => self.transfer(self.cwd.clone(), true),
+            KeyCode::F(7) => self.start_input(InputKind::NewFolder),
+            KeyCode::F(8) => self.trash_targets(false),
+            KeyCode::Char('y') if ctrl => self.redo_last(),
+            KeyCode::Char('z') if ctrl => self.undo_last(),
+            KeyCode::Char('l') if ctrl => self.start_input(InputKind::GoTo),
+            KeyCode::Char('c') if ctrl && self.pending > 0 => {
+                self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.info("Cancelling…");
+            }
             KeyCode::F(1) => self.help = true,
             KeyCode::F(10) => self.quit = true,
             KeyCode::Char('q') if ctrl => self.quit = true,
@@ -450,6 +821,20 @@ impl App {
                 }
             }
             'Q' => self.quit = true,
+            'M' => self.transfer(self.cwd.clone(), true),
+            'C' => self.transfer(self.cwd.clone(), false),
+            'D' => self.trash_targets(false),
+            'R' => self.start_input(InputKind::Rename),
+            'N' => self.start_input(InputKind::NewFolder),
+            'T' => self.start_input(InputKind::NewFile),
+            'U' => self.undo_last(),
+            'Y' => self.redo_last(),
+            'G' => self.start_input(InputKind::GoTo),
+            'E' => {
+                if let Some(e) = self.focused().filter(|e| !e.is_dir) {
+                    self.edit = Some(e.path.clone());
+                }
+            }
             c if filter::is_filter_char(c) => {
                 let f = format!("{}{c}", self.filter);
                 self.set_filter(f);
@@ -519,6 +904,10 @@ impl App {
     }
 
     pub fn on_paste(&mut self, t: &str) {
+        if let Mode::Input { input, .. } = &mut self.mode {
+            input.insert_str(t);
+            return;
+        }
         let t = t.trim();
         // a pasted path: go there
         let p = PathBuf::from(t);
@@ -529,6 +918,42 @@ impl App {
             self.set_filter(f);
         }
     }
+}
+
+/// "~/x" → home/x.
+pub fn expand_tilde(s: &str) -> PathBuf {
+    if let (Some(rest), Some(h)) = (s.strip_prefix('~'), dirs::home_dir()) {
+        return h.join(rest.trim_start_matches('/'));
+    }
+    PathBuf::from(s)
+}
+
+/// Complete the last part of a typed path to the longest common prefix of the matches.
+pub fn complete_path(typed: &str) -> Option<String> {
+    let (dir_part, prefix) = match typed.rfind('/') {
+        Some(i) => (&typed[..=i], &typed[i + 1..]),
+        None => ("", typed),
+    };
+    let dir = expand_tilde(if dir_part.is_empty() { "." } else { dir_part });
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.to_lowercase().starts_with(&prefix.to_lowercase()))
+        .collect();
+    names.sort();
+    let first = names.first()?.clone();
+    if names.len() == 1 {
+        return Some(format!("{dir_part}{first}/"));
+    }
+    let common: String = first
+        .chars()
+        .enumerate()
+        .take_while(|(i, c)| names.iter().all(|n| n.chars().nth(*i).map(|x| x.to_lowercase().eq(c.to_lowercase())).unwrap_or(false)))
+        .map(|(_, c)| c)
+        .collect();
+    (common.len() > prefix.len() || common != prefix).then(|| format!("{dir_part}{common}"))
 }
 
 #[cfg(test)]
@@ -550,13 +975,42 @@ pub mod tests {
 
     pub fn fixture() -> (tempfile::TempDir, App) {
         let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("root");
+        std::fs::create_dir(&root).unwrap();
         for f in ["alpha.txt", "beta.rs", "Cargo.toml", ".hidden"] {
-            std::fs::write(d.path().join(f), "x").unwrap();
+            std::fs::write(root.join(f), "x").unwrap();
         }
-        std::fs::create_dir(d.path().join("src")).unwrap();
-        std::fs::write(d.path().join("src/main.rs"), "fn main() {}").unwrap();
-        let app = App::new(Config::default(), d.path().to_path_buf());
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+        let app = App::new(Config::default(), root, test_env(d.path()));
         (d, app)
+    }
+
+    /// The folder the fixture's app starts in.
+    pub fn root(d: &tempfile::TempDir) -> PathBuf {
+        d.path().join("root")
+    }
+
+    /// Trash, journal and undo stack in `<tmp>/side`, no watcher.
+    pub fn test_env(tmp: &Path) -> Env {
+        let side = tmp.join("side");
+        Env {
+            trash: Arc::new(ops::FolderTrash::new(side.join("trash"))),
+            journal: Some(side.join("journal.jsonl")),
+            undo: Some(side.join("undo.json")),
+            watch: false,
+        }
+    }
+
+    /// Wait until the worker has finished everything sent.
+    pub fn settle(app: &mut App) {
+        let t = Instant::now();
+        while app.pending > 0 && t.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(50)) {
+                app.on_msg(m);
+            }
+        }
+        assert_eq!(app.pending, 0, "worker timed out");
     }
 
     fn names(app: &App) -> Vec<String> {
@@ -599,10 +1053,10 @@ pub mod tests {
     fn navigation_remembers_position() {
         let (d, mut app) = fixture();
         app.on_key(key(KeyCode::Enter));
-        assert_eq!(app.cwd, d.path().join("src"));
+        assert_eq!(app.cwd, root(&d).join("src"));
         assert_eq!(app.focused().unwrap().name, "main.rs");
         app.on_key(key(KeyCode::Backspace));
-        assert_eq!(app.cwd, d.path());
+        assert_eq!(app.cwd, root(&d));
         assert_eq!(app.focused().unwrap().name, "src");
     }
 
@@ -611,13 +1065,13 @@ pub mod tests {
         let (d, mut app) = fixture();
         app.on_key(key(KeyCode::Down));
         app.on_key(ch(' '));
-        assert!(app.selection.contains(&d.path().join("alpha.txt")));
+        assert!(app.selection.contains(&root(&d).join("alpha.txt")));
         app.on_key(key(KeyCode::Home));
         app.on_key(key(KeyCode::Enter));
         app.on_key(ch(' '));
         assert_eq!(app.selection.len(), 2);
         assert_eq!(app.selection_dirs().len(), 2);
-        assert!(app.has_selection_below(d.path()));
+        assert!(app.has_selection_below(&root(&d)));
         app.on_key(key(KeyCode::Esc));
         assert!(app.selection.is_empty());
     }
@@ -627,5 +1081,139 @@ pub mod tests {
         let (_d, mut app) = fixture();
         app.on_key(ch('H'));
         assert!(names(&app).contains(&".hidden".to_string()));
+    }
+
+    fn type_text(app: &mut App, t: &str) {
+        for c in t.chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+    }
+
+    #[test]
+    fn move_selection_here_and_undo() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        // select alpha.txt, walk into src, Shift+M
+        app.on_key(ch('a'));
+        app.on_key(ch('l'));
+        app.on_key(ch(' '));
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Home));
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.cwd, r.join("src"));
+        app.on_key(ch('M'));
+        settle(&mut app);
+        assert!(r.join("src/alpha.txt").exists());
+        assert!(!r.join("alpha.txt").exists());
+        assert!(app.selection.is_empty());
+        assert_eq!(app.focused().unwrap().name, "alpha.txt");
+        assert_eq!(app.undo.len(), 1);
+        app.on_key(ch('U'));
+        settle(&mut app);
+        assert!(r.join("alpha.txt").exists());
+        assert!(!r.join("src/alpha.txt").exists());
+        assert_eq!(app.redo.len(), 1);
+        app.on_key(ch('Y'));
+        settle(&mut app);
+        assert!(r.join("src/alpha.txt").exists());
+    }
+
+    #[test]
+    fn copy_conflict_asks() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::write(r.join("src/beta.rs"), "old").unwrap();
+        type_text(&mut app, "beta");
+        app.on_key(ch(' '));
+        app.on_key(key(KeyCode::Esc));
+        app.go_to(&r.join("src"));
+        app.on_key(ch('C'));
+        assert!(matches!(app.mode, Mode::Conflict { .. }));
+        app.on_key(key(KeyCode::Char('k')));
+        settle(&mut app);
+        assert_eq!(std::fs::read_to_string(r.join("src/beta (2).rs")).unwrap(), "x");
+        assert_eq!(std::fs::read_to_string(r.join("src/beta.rs")).unwrap(), "old");
+    }
+
+    #[test]
+    fn move_needs_selection() {
+        let (_d, mut app) = fixture();
+        app.on_key(ch('M'));
+        assert!(app.message.as_ref().unwrap().1);
+        assert_eq!(app.pending, 0);
+    }
+
+    #[test]
+    fn rename_inline() {
+        let (d, mut app) = fixture();
+        type_text(&mut app, "alpha");
+        app.on_key(ch('R'));
+        // cursor before ".txt"
+        type_text(&mut app, "-2");
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert!(root(&d).join("alpha-2.txt").exists());
+        assert_eq!(app.focused().unwrap().name, "alpha-2.txt");
+    }
+
+    #[test]
+    fn new_folder_and_undo() {
+        let (d, mut app) = fixture();
+        app.on_key(ch('N'));
+        type_text(&mut app, "Photos");
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert!(root(&d).join("Photos").is_dir());
+        assert_eq!(app.focused().unwrap().name, "Photos");
+        app.on_key(ch('U'));
+        settle(&mut app);
+        assert!(!root(&d).join("Photos").exists());
+    }
+
+    #[test]
+    fn trash_one_without_question_many_with() {
+        let (d, mut app) = fixture();
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Delete));
+        settle(&mut app);
+        assert!(!root(&d).join("alpha.txt").exists());
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch('A'));
+        app.on_key(ch('D'));
+        assert!(matches!(app.mode, Mode::Confirm { .. }));
+        app.on_key(key(KeyCode::Char('n')));
+        assert!(root(&d).join("beta.rs").exists());
+        app.on_key(ch('D'));
+        app.on_key(key(KeyCode::Char('y')));
+        settle(&mut app);
+        assert!(!root(&d).join("beta.rs").exists());
+        // undo brings them back
+        app.on_key(ch('U'));
+        settle(&mut app);
+        assert!(root(&d).join("beta.rs").exists());
+        app.on_key(ch('U'));
+        settle(&mut app);
+        assert!(root(&d).join("alpha.txt").exists());
+    }
+
+    #[test]
+    fn undo_survives_restart() {
+        let (d, mut app) = fixture();
+        app.on_key(ch('N'));
+        type_text(&mut app, "keep");
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        let app2 = App::new(Config::default(), root(&d), test_env(d.path()));
+        assert_eq!(app2.undo.len(), 1);
+    }
+
+    #[test]
+    fn path_completion() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("Pictures")).unwrap();
+        std::fs::create_dir(d.path().join("Public")).unwrap();
+        let base = format!("{}/", d.path().display());
+        assert_eq!(complete_path(&format!("{base}Pi")), Some(format!("{base}Pictures/")));
+        assert_eq!(complete_path(&format!("{base}p")), Some(format!("{base}P")));
     }
 }
