@@ -1,0 +1,92 @@
+//! `~/.config/lazyfile/config.toml`. Every setting has a default; no file is fine.
+use crate::theme::IconStyle;
+use serde::Deserialize;
+use std::path::PathBuf;
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// "nerd" (Nerd Font glyphs), "emoji" or "ascii".
+    pub icons: IconStyle,
+    /// Show dotfiles at start.
+    pub show_hidden: bool,
+    /// Which characters Shift+1…9 send: "us", "de", "fr", "uk", or nine characters.
+    pub keyboard_layout: String,
+    /// Folder size scanner on/off.
+    pub folder_sizes: bool,
+    /// Also scan network and FUSE mounts (slow).
+    pub scan_network: bool,
+    /// The worklist keeps at most this many unpinned folders.
+    pub worklist_recent: usize,
+    /// Text previews read at most this many bytes.
+    pub preview_max_bytes: u64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            icons: IconStyle::Nerd,
+            show_hidden: false,
+            keyboard_layout: "us".into(),
+            folder_sizes: true,
+            scan_network: false,
+            worklist_recent: 6,
+            preview_max_bytes: 256 * 1024,
+        }
+    }
+}
+
+pub fn path() -> PathBuf {
+    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("lazyfile").join("config.toml")
+}
+
+/// The config, and a warning if the file exists but can't be read.
+pub fn load() -> (Config, Option<String>) {
+    let p = path();
+    match std::fs::read_to_string(&p) {
+        Err(_) => (Config::default(), None),
+        Ok(text) => match toml::from_str::<Config>(&text) {
+            Ok(c) => (c, None),
+            Err(e) => (Config::default(), Some(format!("{}: {}", p.display(), e.message()))),
+        },
+    }
+}
+
+impl Config {
+    /// The characters Shift+1 … Shift+9 produce on the configured layout.
+    pub fn shift_digits(&self) -> Vec<char> {
+        let layout = self.keyboard_layout.to_ascii_lowercase();
+        let s = match layout.as_str() {
+            "us" => "!@#$%^&*(",
+            "uk" => "!\"£$%^&*(",
+            "de" | "ch" | "at" => "!\"§$%&/()",
+            "fr" => "1234567890",
+            other if other.chars().count() == 9 => other,
+            _ => "!@#$%^&*(",
+        };
+        s.chars().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_and_rejects_unknown() {
+        let c: Config = toml::from_str("icons = \"emoji\"\nshow_hidden = true").unwrap();
+        assert_eq!(c.icons, IconStyle::Emoji);
+        assert!(c.show_hidden);
+        assert!(toml::from_str::<Config>("nope = 1").is_err());
+    }
+
+    #[test]
+    fn layouts() {
+        let mut c = Config::default();
+        assert_eq!(c.shift_digits()[0], '!');
+        assert_eq!(c.shift_digits()[1], '@');
+        c.keyboard_layout = "de".into();
+        assert_eq!(c.shift_digits()[1], '"');
+        assert_eq!(c.shift_digits()[6], '/');
+    }
+}

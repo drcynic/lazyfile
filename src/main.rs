@@ -1,0 +1,137 @@
+mod app;
+mod config;
+mod dates;
+mod filter;
+mod listing;
+mod theme;
+mod ui;
+
+use anyhow::Result;
+use app::App;
+use ratatui::DefaultTerminal;
+use ratatui::crossterm::event::{self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, KeyEventKind};
+use ratatui::crossterm::event::{KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
+use ratatui::crossterm::execute;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+/// From Cargo.toml: the single source of the version number.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The terminal accepted the kitty keyboard protocol.
+pub static KITTY_KEYS: AtomicBool = AtomicBool::new(false);
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "-V" || a == "--version") {
+        println!("lazyfile {VERSION}");
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        println!("lazyfile {VERSION}: a keyboard-driven file manager");
+        println!("usage: lazyfile [FOLDER]");
+        println!("config: {}", config::path().display());
+        println!("LF_NO_ICONS=1 disables Nerd Font icons");
+        return Ok(());
+    }
+    let start = match args.iter().skip(1).find(|a| !a.starts_with('-')) {
+        Some(p) => std::fs::canonicalize(p).map_err(|e| anyhow::anyhow!("{p}: {e}"))?,
+        None => std::env::current_dir()?,
+    };
+    let start = if start.is_dir() { start } else { start.parent().map(PathBuf::from).unwrap_or(start) };
+    let (cfg, warning) = config::load();
+    theme::set_icon_style(cfg.icons);
+    let mut app = App::new(cfg, start);
+    if let Some(w) = warning {
+        app.fail(w);
+    }
+
+    // --dump[=WxH] [keys…]: render one frame as text (for checking layouts without a terminal)
+    if let Some(a) = args.iter().find(|a| a.starts_with("--dump")) {
+        let (w, h) = a.strip_prefix("--dump=").and_then(|s| s.split_once('x')).map(|(w, h)| (w.parse().unwrap_or(120), h.parse().unwrap_or(30))).unwrap_or((120, 30));
+        if let Some(keys) = args.iter().position(|x| x == "--keys").and_then(|i| args.get(i + 1)) {
+            for c in keys.chars() {
+                app.on_key(event::KeyEvent::new(
+                    match c {
+                        '\n' => event::KeyCode::Enter,
+                        '<' => event::KeyCode::Left,
+                        'v' => event::KeyCode::Down,
+                        '^' => event::KeyCode::Up,
+                        '`' => event::KeyCode::Esc,
+                        c => event::KeyCode::Char(c),
+                    },
+                    if c.is_uppercase() { event::KeyModifiers::SHIFT } else { event::KeyModifiers::NONE },
+                ));
+            }
+        }
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h))?;
+        t.draw(|f| ui::draw(f, &mut app))?;
+        let buf = t.backend().buffer();
+        for y in 0..h {
+            let line: String = (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect();
+            println!("{}", line.trim_end());
+        }
+        return Ok(());
+    }
+
+    let mut terminal = init_terminal();
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().name() == Some("main") {
+            restore_terminal();
+            prev_hook(info);
+        }
+    }));
+    let res = run(&mut terminal, &mut app);
+    restore_terminal();
+    res
+}
+
+fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
+    loop {
+        terminal.draw(|f| ui::draw(f, app))?;
+        let frame = if app.animating() { 16 } else { 100 };
+        if event::poll(Duration::from_millis(frame))? {
+            loop {
+                match event::read()? {
+                    Event::Key(k) if k.kind != KeyEventKind::Release => app.on_key(k),
+                    Event::Mouse(m) => app.on_mouse(m),
+                    Event::Paste(t) => app.on_paste(&t),
+                    _ => {}
+                }
+                if !event::poll(Duration::ZERO)? {
+                    break;
+                }
+            }
+        }
+        while let Ok(m) = app.rx.try_recv() {
+            app.on_msg(m);
+        }
+        app.tick();
+        if app.quit {
+            return Ok(());
+        }
+    }
+}
+
+fn init_terminal() -> DefaultTerminal {
+    let t = ratatui::init();
+    let _ = execute!(std::io::stdout(), EnableMouseCapture);
+    let _ = execute!(std::io::stdout(), EnableBracketedPaste);
+    let kitty = ratatui::crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false);
+    if kitty {
+        let _ = execute!(std::io::stdout(), PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES));
+    }
+    KITTY_KEYS.store(kitty, Ordering::Relaxed);
+    t
+}
+
+pub fn restore_terminal() {
+    if KITTY_KEYS.load(Ordering::Relaxed) {
+        let _ = execute!(std::io::stdout(), PopKeyboardEnhancementFlags);
+    }
+    let _ = execute!(std::io::stdout(), DisableMouseCapture);
+    let _ = execute!(std::io::stdout(), DisableBracketedPaste);
+    ratatui::restore();
+}

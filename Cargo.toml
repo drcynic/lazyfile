@@ -1,0 +1,32 @@
+[package]
+name = "lazyfile"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Keyboard-driven single-panel file manager for the terminal, inspired by Total Commander and lazygit"
+
+[dependencies]
+anyhow = "1.0.105"
+arboard = { version = "3.7.0", features = ["wayland-data-control"] }
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+dirs = "7.0.0"
+image = "0.25"
+kamadak-exif = "0.6.2"
+notify = "9.0.0"
+nucleo-matcher = "0.3.1"
+ratatui = "0.30.2"
+ratatui-image = { version = "12", default-features = false, features = ["crossterm", "image-defaults"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+toml = "1.2.3"
+trash = "5.4.0"
+unicode-width = "0.2.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[profile.release]
+# smaller, faster release binaries
+strip = true
+lto = "thin"

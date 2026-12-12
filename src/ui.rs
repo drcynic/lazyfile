@@ -1,0 +1,469 @@
+//! Rendering.
+use crate::app::*;
+use crate::dates;
+use crate::listing::human_size;
+use crate::theme::*;
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use std::path::Path;
+use std::time::SystemTime;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+pub fn fg(c: Color) -> Style {
+    Style::default().fg(c)
+}
+
+/// Cut `s` to `max` columns, with "…" when cut.
+pub fn trunc(s: &str, max: usize) -> String {
+    if s.width() <= max {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    let mut w = 0;
+    for ch in s.chars() {
+        let cw = ch.width().unwrap_or(0);
+        if w + cw + 1 > max {
+            break;
+        }
+        out.push(ch);
+        w += cw;
+    }
+    out.push('…');
+    out
+}
+
+/// Cut `s` to `max` columns in the middle ("long…name.txt"), keeping the extension visible.
+pub fn trunc_middle(s: &str, max: usize) -> String {
+    if s.width() <= max || max < 6 {
+        return trunc(s, max);
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let tail_n = (max / 3).max(4);
+    let tail: String = chars[chars.len().saturating_sub(tail_n)..].iter().collect();
+    let head = trunc(&chars[..chars.len() - tail_n].iter().collect::<String>(), max - tail.width());
+    format!("{head}{tail}")
+}
+
+pub fn panel_block(color: Color) -> Block<'static> {
+    Block::bordered().border_type(BorderType::Rounded).border_style(fg(color))
+}
+
+/// Right-aligned "┤ text ├" segments for a border.
+pub fn segs(parts: &[(String, Color)], border: Color) -> Line<'static> {
+    let mut spans = Vec::new();
+    for (t, c) in parts {
+        spans.push(Span::styled("┤ ", fg(border)));
+        spans.push(Span::styled(t.clone(), fg(*c)));
+        spans.push(Span::styled(" ├", fg(border)));
+    }
+    Line::from(spans).right_aligned()
+}
+
+/// `~/…` for paths in the home folder.
+pub fn tilde(p: &Path) -> String {
+    if let Some(h) = dirs::home_dir()
+        && let Ok(rest) = p.strip_prefix(&h)
+    {
+        return if rest.as_os_str().is_empty() { "~".into() } else { format!("~/{}", rest.display()) };
+    }
+    p.display().to_string()
+}
+
+pub fn centered(area: Rect, w: u16, h: u16) -> Rect {
+    let w = w.min(area.width);
+    let h = h.min(area.height);
+    Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h }
+}
+
+pub fn draw(f: &mut Frame, app: &mut App) {
+    let area = f.area();
+    f.render_widget(Block::default().style(Style::default().bg(BASE).fg(TEXT)), area);
+    let rows = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(area);
+    let (main, footer) = (rows[0], rows[1]);
+    let show_preview = main.width >= 100;
+    let side = (main.width / 5).clamp(22, 34);
+    let cols = if show_preview {
+        let preview = main.width as u32 * 30 / 100 + 6;
+        Layout::horizontal([Constraint::Length(side), Constraint::Min(40), Constraint::Length(preview as u16)]).split(main)
+    } else {
+        Layout::horizontal([Constraint::Length(side), Constraint::Min(30)]).split(main)
+    };
+    app.hits.path.clear();
+    draw_sidebar(f, cols[0], app);
+    draw_list(f, cols[1], app);
+    if show_preview {
+        draw_preview(f, cols[2], app);
+    }
+    draw_footer(f, footer, app);
+    draw_toast(f, main, app);
+    if app.help {
+        draw_help(f, area);
+    }
+}
+
+// ----- left: path -----
+
+fn draw_sidebar(f: &mut Frame, area: Rect, app: &mut App) {
+    let ic = icons();
+    let inner = Rect { x: area.x + 1, width: area.width.saturating_sub(2), ..area };
+    let header = Line::from(vec![
+        Span::styled(format!("{} ", ic.app), fg(BLUE)),
+        Span::styled("lazyfile", fg(BLUE).bold()),
+        Span::styled(format!(" {}", crate::VERSION), fg(SURFACE1)),
+    ]);
+    f.render_widget(Paragraph::new(header), Rect { height: 1, ..inner });
+    let body = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
+    draw_path(f, body, app);
+}
+
+fn section_title(name: &str, width: u16, count: Option<usize>) -> Line<'static> {
+    let right = count.map(|c| format!(" {c}")).unwrap_or_default();
+    let rule = (width as usize).saturating_sub(name.width() + right.width() + 1);
+    Line::from(vec![
+        Span::styled(name.to_string(), fg(BLUE)),
+        Span::styled(format!(" {}", "─".repeat(rule)), fg(SURFACE1)),
+        Span::styled(right, fg(OVERLAY0)),
+    ])
+}
+
+fn draw_path(f: &mut Frame, area: Rect, app: &mut App) {
+    if area.height < 2 {
+        return;
+    }
+    let mut chain: Vec<std::path::PathBuf> = app.cwd.ancestors().map(|p| p.to_path_buf()).collect();
+    chain.reverse();
+    let room = area.height.saturating_sub(1) as usize;
+    // too deep: the first third, "⋯ N more", then the rest up to the current folder
+    let shown: Vec<Option<usize>> = if chain.len() <= room {
+        (0..chain.len()).map(Some).collect()
+    } else if room < 4 {
+        (chain.len() - room..chain.len()).map(Some).collect()
+    } else {
+        let head = (room / 3).max(1);
+        let tail = room - head - 1;
+        let mut v: Vec<Option<usize>> = (0..head).map(Some).collect();
+        v.push(None);
+        v.extend((chain.len() - tail..chain.len()).map(Some));
+        v
+    };
+    let mut lines = vec![section_title("Path", area.width, None)];
+    let last = chain.len() - 1;
+    let width = area.width as usize;
+    for (row, item) in shown.iter().enumerate() {
+        let y = area.y + 1 + row as u16;
+        match item {
+            None => {
+                let hidden = chain.len() - (shown.len() - 1);
+                lines.push(Line::styled(format!("  ⋯ {hidden} more"), fg(OVERLAY0).italic()));
+            }
+            Some(i) => {
+                let p = &chain[*i];
+                let name = if *i == 0 {
+                    p.display().to_string()
+                } else {
+                    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                };
+                let dot = app.has_selection_below(p);
+                let current = *i == last;
+                let (bar, style) = if current { ("▌", fg(LAVENDER).bold()) } else { (" ", fg(SUBTEXT)) };
+                let mut spans = vec![Span::styled(bar, fg(LAVENDER)), Span::styled(trunc(&name, width.saturating_sub(3)), style)];
+                if dot {
+                    spans.push(Span::styled(" ●", fg(YELLOW)));
+                }
+                lines.push(Line::from(spans));
+                app.hits.path.push((Rect { x: area.x, y, width: area.width, height: 1 }, p.clone()));
+            }
+        }
+    }
+    f.render_widget(Paragraph::new(lines), area);
+}
+
+// ----- center: list -----
+
+const SELECT_TINT: f32 = 0.16;
+
+fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
+    let selecting = !app.selection.is_empty();
+    let border = if selecting { YELLOW } else { LAVENDER };
+    let ic = icons();
+    let mut title = vec![Span::styled(" ", fg(border)), Span::styled(trunc(&tilde(&app.cwd), area.width as usize / 2), fg(TEXT).bold()), Span::raw(" ")];
+    if !app.filter.is_empty() {
+        let none = app.match_count() == 0;
+        title.push(Span::styled(format!("{} ", ic.filter), fg(if none { RED } else { PEACH })));
+        title.push(Span::styled(format!("{} ", app.filter), fg(if none { RED } else { PEACH }).bold()));
+    }
+    let mut bottom: Vec<(String, Color)> = Vec::new();
+    if selecting {
+        let dirs = app.selection_dirs().len();
+        let s = if dirs > 1 { format!("{} selected in {dirs} folders", app.selection.len()) } else { format!("{} selected", app.selection.len()) };
+        bottom.push((s, YELLOW));
+    }
+    let mut sort = app.sort.key.label().to_string();
+    if app.sort.reverse {
+        sort.push_str(" ↑");
+    }
+    bottom.push((sort, OVERLAY0));
+    if app.show_hidden {
+        bottom.push(("hidden shown".into(), OVERLAY0));
+    }
+    let count = if app.filter.is_empty() { format!("{}/{}", app.cursor + 1, app.view.len()) } else { format!("{} match", app.match_count()) };
+    bottom.push((if app.view.is_empty() { "empty".into() } else { count }, OVERLAY0));
+    let block = panel_block(border).title(Line::from(title)).title_bottom(segs(&bottom, border));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let list = Rect { x: inner.x, width: inner.width, ..inner };
+    app.hits.list = list;
+
+    if let Some(e) = &app.error {
+        f.render_widget(Paragraph::new(Line::styled(format!("  {} {e}", ic.warn), fg(RED))), list);
+        return;
+    }
+    if app.view.is_empty() {
+        f.render_widget(Paragraph::new(Line::styled("  (empty folder)", fg(OVERLAY0).italic())), list);
+        return;
+    }
+
+    let h = list.height as usize;
+    // keep the cursor in view with a margin of 2 rows
+    let margin = 2.min(h / 4);
+    if app.cursor < app.offset + margin {
+        app.offset = app.cursor.saturating_sub(margin);
+    } else if app.cursor + margin >= app.offset + h {
+        app.offset = (app.cursor + margin + 1).saturating_sub(h);
+    }
+    app.offset = app.offset.min(app.view.len().saturating_sub(h));
+    app.hits.list_offset = app.offset;
+
+    let now = SystemTime::now();
+    let w = list.width as usize;
+    let mut lines = Vec::with_capacity(h);
+    for r in app.offset..(app.offset + h).min(app.view.len()) {
+        lines.push(list_row(app, r, w, now));
+    }
+    f.render_widget(Paragraph::new(lines), list);
+}
+
+fn list_row(app: &App, r: usize, w: usize, now: SystemTime) -> Line<'static> {
+    let e = app.row(r).expect("row in view");
+    let matched = app.is_match(r);
+    let dim = !app.filter.is_empty() && !matched;
+    let selected = app.selection.contains(&e.path);
+    let cursor = r == app.cursor;
+    let bg = match (selected, cursor) {
+        (true, true) => blend(YELLOW, BASE, 0.30),
+        (true, false) => blend(YELLOW, BASE, SELECT_TINT),
+        (false, true) => SURFACE0,
+        (false, false) => BASE,
+    };
+    // the filter shades non-matching rows to about 20 %
+    let shade = |c: Color| if dim { blend(c, BASE, 0.22) } else { c };
+    let base_color = if e.broken {
+        RED
+    } else if selected {
+        YELLOW
+    } else if e.executable && e.kind == Kind::Other {
+        GREEN
+    } else {
+        kind_color(e.kind)
+    };
+    let name_color = shade(if e.hidden && !selected { blend(base_color, BASE, 0.6) } else { base_color });
+
+    let size = if e.is_dir { String::new() } else { human_size(e.size) };
+    let date = e.modified.map(|t| dates::short(t, now)).unwrap_or_default();
+    let fresh = e.modified.map(|t| dates::freshness(t, now)).unwrap_or(0.3);
+    let right_w = 6 + 2 + 10 + 1;
+
+    let icon = file_icon(&e.name, e.kind);
+    let mut spans = vec![
+        Span::styled(if selected { "▌" } else { " " }, fg(YELLOW)),
+        Span::styled(format!("{icon} "), fg(shade(base_color))),
+    ];
+    let mut name = e.name.clone();
+    if e.is_dir {
+        name.push('/');
+    }
+    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1);
+    let shown = trunc_middle(&name, name_room);
+    let mut style = fg(name_color);
+    if e.is_dir {
+        style = style.add_modifier(Modifier::BOLD);
+    }
+    // the filter's matched characters are underlined (only when the name wasn't cut)
+    match app.matches.get(r).and_then(|m| m.as_ref()) {
+        Some(ranges) if !ranges.is_empty() && shown == name => {
+            let chars: Vec<char> = shown.chars().collect();
+            let mut i = 0;
+            for &(a, b) in ranges {
+                if a > i {
+                    spans.push(Span::styled(chars[i..a].iter().collect::<String>(), style));
+                }
+                spans.push(Span::styled(chars[a..b.min(chars.len())].iter().collect::<String>(), style.fg(PEACH).underlined()));
+                i = b.min(chars.len());
+            }
+            spans.push(Span::styled(chars[i..].iter().collect::<String>(), style));
+        }
+        _ => spans.push(Span::styled(shown.clone(), style)),
+    }
+    if e.is_symlink {
+        spans.push(Span::styled(format!(" {}", icons().link), fg(shade(OVERLAY0))));
+    }
+    if e.is_dir && app.has_selection_below(&e.path) {
+        spans.push(Span::styled(" ●", fg(YELLOW)));
+    }
+    let used: usize = spans.iter().map(|s| s.width()).sum();
+    let pad = w.saturating_sub(used + right_w);
+    spans.push(Span::raw(" ".repeat(pad)));
+    spans.push(Span::styled(format!("{size:>6}"), fg(shade(SUBTEXT))));
+    spans.push(Span::raw("  "));
+    spans.push(Span::styled(format!("{date:>10} "), fg(shade(blend(TEXT, BASE, fresh)))));
+    Line::from(spans).style(Style::default().bg(bg))
+}
+
+// ----- right: preview -----
+
+fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
+    let block = panel_block(SURFACE1);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let Some(e) = app.focused().cloned() else { return };
+    let inner = Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner };
+    let mut lines = vec![
+        Line::from(vec![Span::styled(format!("{} ", file_icon(&e.name, e.kind)), fg(kind_color(e.kind))), Span::styled(e.name.clone(), fg(TEXT).bold())]),
+        Line::raw(""),
+    ];
+    let kv = |k: &str, v: String| Line::from(vec![Span::styled(format!("{k:<10}"), fg(OVERLAY0)), Span::styled(v, fg(SUBTEXT))]);
+    if !e.is_dir {
+        lines.push(kv("Size", format!("{} ({} bytes)", human_size(e.size), e.size)));
+    }
+    if let Some(t) = e.modified {
+        lines.push(kv("Modified", dates::long(t)));
+    }
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
+// ----- footer, toast, help -----
+
+fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
+    f.render_widget(Block::default().style(Style::default().bg(MANTLE)), area);
+    let hints: &[(&str, &str)] = if !app.filter.is_empty() {
+        &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
+    } else if !app.selection.is_empty() {
+        &[("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
+    } else {
+        &[("type", "filter"), ("spc", "select"), ("←→", "up/open"), ("S", "sort"), ("H", "hidden"), ("?", "help"), ("Q", "quit")]
+    };
+    let mut spans = vec![Span::raw(" ")];
+    let mut used = 1;
+    for (k, d) in hints {
+        let (key, desc) = (Span::styled(*k, fg(LAVENDER).bold()), Span::styled(format!(" {d}  "), fg(OVERLAY0)));
+        let wid = key.width() + desc.width();
+        if used + wid > area.width as usize {
+            break;
+        }
+        used += wid;
+        spans.push(key);
+        spans.push(desc);
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn draw_toast(f: &mut Frame, area: Rect, app: &App) {
+    let Some((msg, err, _)) = &app.message else { return };
+    let (icon, color) = if *err { ("✗", RED) } else { ("✓", GREEN) };
+    let max_w = area.width.saturating_sub(4).min(80) as usize;
+    let text = trunc(msg, max_w.saturating_sub(6));
+    let w = (text.width() + 6) as u16;
+    if area.height < 4 || w > area.width {
+        return;
+    }
+    let r = Rect { x: area.x + area.width - w - 1, y: area.y + area.height - 4, width: w, height: 3 };
+    f.render_widget(Clear, r);
+    f.render_widget(
+        Paragraph::new(Line::from(vec![Span::styled(format!(" {icon} "), fg(color).bold()), Span::styled(text, fg(TEXT))]))
+            .block(panel_block(color).style(Style::default().bg(MANTLE))),
+        r,
+    );
+}
+
+pub const HELP: &[(&str, &str)] = &[
+    ("", "Moving"),
+    ("type", "Quick filter: other rows fade (* joins parts, ^ anchors)"),
+    ("↑↓ PgUp PgDn", "Move (with a filter: between matches)"),
+    ("Home End", "First / last"),
+    ("→ enter", "Open folder / open file with its app"),
+    ("← backspace", "Parent folder (backspace: filter first)"),
+    ("~", "Home folder"),
+    ("esc", "Clear filter, then selection"),
+    ("", "Selection (kept across folders)"),
+    ("space ins", "Toggle select and move down"),
+    ("shift-↑↓", "Extend selection"),
+    ("A", "Select all matches (again: none)"),
+    ("", "View"),
+    ("S  I", "Sort by name / date / size / type, invert"),
+    ("H", "Show / hide hidden files"),
+    ("O", "Open with default app"),
+    ("ctrl-r", "Reload"),
+    ("Q  ctrl-q  F10", "Quit"),
+    ("", "Mouse"),
+    ("click", "Focus (double: open); path panel: jump"),
+    ("ctrl-click", "Toggle selection (also right click)"),
+    ("shift-click", "Select range"),
+];
+
+fn draw_help(f: &mut Frame, area: Rect) {
+    let keys = HELP;
+    let lines: Vec<Line> = keys
+        .iter()
+        .map(|(k, d)| {
+            if k.is_empty() {
+                Line::styled(format!(" {d}"), fg(BLUE).bold())
+            } else {
+                Line::from(vec![Span::styled(format!("   {k:<17}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))])
+            }
+        })
+        .collect();
+    let w = keys.iter().map(|(k, d)| if k.is_empty() { d.width() + 1 } else { 3 + 17 + d.width() }).max().unwrap_or(70) + 3;
+    let r = centered(area, w as u16, lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    f.render_widget(
+        Paragraph::new(lines).block(
+            panel_block(LAVENDER)
+                .style(Style::default().bg(BASE))
+                .title(Line::from(vec![Span::styled(" Keys ", fg(BLUE).bold()), Span::styled(format!("· lazyfile {} ", crate::VERSION), fg(OVERLAY0))]))
+                .title_bottom(segs(&[("any key to close".into(), OVERLAY0)], LAVENDER)),
+        ),
+        r,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncation() {
+        assert_eq!(trunc("hello", 10), "hello");
+        assert_eq!(trunc("hello world", 6), "hello…");
+        let m = trunc_middle("a-very-long-file-name.jpeg", 16);
+        assert!(m.ends_with(".jpeg"), "{m}");
+        assert!(m.width() <= 16);
+    }
+
+    #[test]
+    fn renders_without_panic() {
+        let (_d, mut app) = crate::app::tests::fixture();
+        let backend = ratatui::backend::TestBackend::new(120, 30);
+        let mut t = ratatui::Terminal::new(backend).unwrap();
+        t.draw(|f| draw(f, &mut app)).unwrap();
+        let buf = t.backend().buffer().clone();
+        let text: String = buf.content().iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("Cargo.toml"));
+        assert!(text.contains("lazyfile"));
+        // tiny terminal
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 5)).unwrap();
+        t.draw(|f| draw(f, &mut app)).unwrap();
+    }
+}
