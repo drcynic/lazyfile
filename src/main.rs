@@ -10,9 +10,10 @@ mod preview;
 mod rename;
 mod search;
 mod sizes;
+mod spaces;
 mod theme;
 mod ui;
-mod worklist;
+
 
 use anyhow::Result;
 use app::App;

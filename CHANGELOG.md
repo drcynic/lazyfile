@@ -4,13 +4,16 @@
 
 First version.
 
-- Three panels: path and worklist, folder list, preview.
+- Three panels: spaces and path, folder list, preview.
 - Quick filter by typing (non-matching rows fade), commands on Shift, Total Commander
   F-keys as aliases.
 - Selection kept across folders, yellow frame and dots.
 - Move, copy, rename, new folder/file, trash, delete; name clash dialog.
 - Undo and redo for every operation, kept across restarts; a journal of all operations.
-- Worklist of up to nine target folders: `Shift+1…9` moves there, `Alt+1…9` goes there.
+- Spaces: up to nine folders you work in, like tabs that remember where you were. They come
+  from use (move/copy targets, new folders, `W`). `Tab` + digit goes there, `Shift+1…9`
+  moves the selection there, `Tab` `m`/`c` + digit moves/copies. The path starts at the
+  active space.
 - Multi-rename dialog (Figma style) and renaming in `$EDITOR`.
 - Recursive fuzzy search with `/`.
 - Folder sizes in the background, cached.

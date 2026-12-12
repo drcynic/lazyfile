@@ -21,7 +21,7 @@ undo for everything.
   - [Typing filters, Shift commands](#typing-filters-shift-commands)
   - [Selection across folders](#selection-across-folders)
   - [Moving and copying with one panel](#moving-and-copying-with-one-panel)
-  - [The worklist](#the-worklist)
+  - [Spaces](#spaces)
   - [Undo](#undo)
   - [Folder sizes](#folder-sizes)
   - [Sizes and dates](#sizes-and-dates)
@@ -55,21 +55,22 @@ into other apps).
 ```
  lazyfile 0.1.0      ╭ ~/dev/project ▸ car ───────────────╮╭──────────────────────────╮
                      │  src/                 2.1M  10:31  ││  Cargo.toml              │
- Path ────────────── │  target/            ~1.9G   4m ago ││                          │
-  /                  │  Cargo.toml            942  10:12  ││ Size      942 bytes      │
-  home               │  README.md (faded)    2.1K  2024…  ││ Modified  2026-12-12 …   │
-  ⋯ 3 more           │                                    ││                          │
- ▌project ●          │                                    ││ [package]                │
-                     │                                    ││ name = "project"         │
- Worklist ────────── │                                    ││ …                        │
-  1  Pictures  ~ 📌   │                                    ││                          │
-  2  exports         ╰──────── 3 selected in 2 folders ───╯╰──────────────────────────╯
- M move here  C copy here  ⇧1-9 move to worklist  spc select  esc clear selection  ? help
+ Spaces ──────────── │  target/            ~1.9G   4m ago ││                          │
+ ▌project ▸ car    1 │  Cargo.toml            942  10:12  ││ Size      942 bytes      │
+  Pictures 📌 ●    2 │  README.md (faded)    2.1K  2024…  ││ Modified  2026-12-12 …   │
+  exports          3 │                                    ││                          │
+                     │                                    ││ [package]                │
+ Path ────────────── │                                    ││ name = "project"         │
+  project            │                                    ││ …                        │
+ ▌car                │                                    ││                          │
+                     ╰──────── 3 selected in 2 folders ───╯╰──────────────────────────╯
+ M move here  C copy here  ⇧1-9 move to space  spc select  esc clear selection  ? help
 ```
 
-- **Left:** the path from the root to the shown folder (click to jump; when it is too deep,
-  the middle folds into "⋯ N more"), and below it the [worklist](#the-worklist).
-  A yellow dot marks folders that hold selected items.
+- **Left:** the [spaces](#spaces), and below them the path to the shown folder: from the
+  active space's folder, or from `/` outside any space (click to jump; when it is too
+  deep, the middle folds into "⋯ N more"). A yellow dot marks folders that hold selected
+  items.
 - **Center:** the folder: folders first, then files, with icon, size and date.
   The frame turns yellow while anything is selected.
 - **Right:** the [preview](#preview) of the focused item; while something is selected,
@@ -105,23 +106,30 @@ There is no second panel. Instead:
 2. go to the target folder,
 3. `M` moves the selection here, `C` copies it here.
 
-Or, without walking there: `Shift+1…9` moves the selection into a
-[worklist](#the-worklist) folder. Copying into the folder the files are in makes
+Or, without walking there: `Shift+1…9` moves the selection into a [space](#spaces);
+`Tab`, `c`, digit copies it there. Copying into the folder the files are in makes
 duplicates (`name (2).ext`). When names exist already a dialog asks: keep both,
 overwrite (the old files go to the trash) or skip.
 
-### The worklist
+### Spaces
 
-Up to nine target folders below the path panel, each with a number key. A folder lands
-there when you create it, or copy or move something into it; `W` pins the shown folder.
-Numbers stay put: a new folder takes a free slot or the one of the least recently used
-unpinned folder; pinned folders are never replaced.
+Up to nine folders you work in, each with a number key (the keycap on the right). They
+come from use: a folder becomes a space when you create it or move or copy something
+into it; `W` makes the shown folder one (pinned) or pins/unpins it. Numbers stay put: a
+new space takes a free slot or the one of the least recently used unpinned space; pinned
+spaces are never replaced.
 
-- `Shift+1…9` moves the selection into folder 1…9 (`keyboard_layout` in the config says
+A space is like a tab: it remembers where you were inside it. The space you are in is
+the active one (bar on the left, highlighted keycap); the path panel and the list title
+then start at the space's folder (`1 project ▸ car`).
+
+- `Shift+1…9` moves the selection into space 1…9 (`keyboard_layout` in the config says
   which characters Shift+digit makes on your keyboard).
-- `Alt+1…9` goes there.
-- `Ctrl+1…9` pins the shown folder into that slot (only in terminals that report Ctrl+digit,
-  such as kitty, WezTerm, foot, Ghostty).
+- `Tab` opens the spaces picker:
+  - `1…9` goes to that space, back to where you were in it;
+  - `m` or `c` then a digit moves or copies the selection into that space;
+  - `↑↓`/`Tab` and `Enter` pick by cursor, `p` pins, `x` removes, `Esc` closes.
+- Click a space to go there.
 
 ### Undo
 
@@ -171,9 +179,9 @@ New or changed files **flash** green for a moment, also when another program wri
 | `Esc` | Clear the filter, then the selection |
 | `M` `F6` | Move the selection here |
 | `C` `F5` | Copy the selection here |
-| `Shift+1…9` | Move the selection into worklist folder 1…9 |
-| `Alt+1…9` | Go to worklist folder 1…9 |
-| `W` | Pin / unpin this folder in the worklist |
+| `Shift+1…9` | Move the selection into space 1…9 |
+| `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
+| `W` | Make this folder a space; on a space: pin / unpin |
 | `R` `F2` | Rename (several items: the rename dialog) |
 | `N` `F7` | New folder (`a/b/c` makes nested folders) |
 | `T` | New file |
@@ -220,7 +228,7 @@ to the selection, so you can gather files from many folders and move them at onc
 
 | | |
 |---|---|
-| click | Focus; double click opens; in the path panel or worklist: go there |
+| click | Focus; double click opens; in the path or spaces panel: go there |
 | Ctrl+click, right click | Toggle selection |
 | Shift+click | Select a range |
 | wheel | Move |
@@ -244,7 +252,7 @@ to the selection, so you can gather files from many folders and move them at onc
 | `~/.config/lazyfile/config.toml` | Settings (optional) |
 | `~/.local/state/lazyfile/undo.json` | The undo stack |
 | `~/.local/state/lazyfile/journal.jsonl` | Every file operation, written before it runs |
-| `~/.local/state/lazyfile/worklist.json` | The worklist |
+| `~/.local/state/lazyfile/spaces.json` | The spaces |
 | `~/.cache/lazyfile/sizes.json` | Folder sizes |
 
 (On macOS and Windows these live in the platform's usual folders.)
@@ -256,7 +264,7 @@ show_hidden = false
 keyboard_layout = "us"    # what Shift+1…9 types: "us", "uk", "de", "fr", or nine characters
 folder_sizes = true
 scan_network = false      # also count folders on network and FUSE mounts
-worklist_recent = 6       # unpinned folders kept in the worklist
+spaces_recent = 6         # unpinned spaces kept
 preview_max_bytes = 262144
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
 ```
@@ -278,7 +286,7 @@ cargo test --release
 | `src/filter.rs` | The quick filter |
 | `src/search.rs` | Recursive fuzzy search |
 | `src/rename.rs` | Multi-rename rules |
-| `src/worklist.rs` | The worklist |
+| `src/spaces.rs` | Spaces |
 | `src/sizes.rs` | Folder size scanner and cache |
 | `src/preview.rs` | Preview worker |
 | `src/kitty.rs` | Images placed directly with kitty graphics (Konsole) |

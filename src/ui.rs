@@ -93,7 +93,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Layout::horizontal([Constraint::Length(side), Constraint::Min(30)]).split(main)
     };
     app.hits.path.clear();
-    app.hits.worklist.clear();
+    app.hits.spaces.clear();
     draw_sidebar(f, cols[0], app);
     if matches!(app.mode, Mode::Search(_)) {
         draw_search(f, cols[1], app);
@@ -132,56 +132,95 @@ fn draw_sidebar(f: &mut Frame, area: Rect, app: &mut App) {
     ]);
     f.render_widget(Paragraph::new(header), Rect { height: 1, ..inner });
     let body = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
-    let depth = app.cwd.ancestors().count() as u16 + 1;
-    let used = (0..crate::worklist::SLOTS).filter(|&i| app.worklist.get(i).is_some()).count() as u16;
-    let work_h = (used.max(2) + 1).min(body.height / 2);
-    let path_h = depth.min(body.height.saturating_sub(work_h + 1));
-    draw_path(f, Rect { height: path_h, ..body }, app);
-    let wy = body.y + path_h + 1;
-    if wy < body.y + body.height {
-        draw_worklist(f, Rect { y: wy, height: body.y + body.height - wy, ..body }, app);
+    // spaces on top, then the path
+    let used = app.spaces.used().len() as u16;
+    let spaces_h = (used.max(2) + 1).min(body.height / 2);
+    draw_spaces(f, Rect { height: spaces_h, ..body }, app);
+    let py = body.y + spaces_h + 1;
+    if py < body.y + body.height {
+        draw_path(f, Rect { y: py, height: body.y + body.height - py, ..body }, app);
     }
 }
 
-fn draw_worklist(f: &mut Frame, area: Rect, app: &mut App) {
+fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
     if area.height < 2 {
         return;
     }
-    let mut lines = vec![section_title("Worklist", area.width, None)];
+    let picking = match &app.mode {
+        Mode::Spaces { cursor, then } => Some((*cursor, *then)),
+        _ => None,
+    };
+    let title = match picking {
+        Some((_, Some('m'))) => Line::from(vec![Span::styled("Move to space… ", fg(PEACH).bold()), Span::styled("1-9", fg(LAVENDER).bold())]),
+        Some((_, Some(_))) => Line::from(vec![Span::styled("Copy to space… ", fg(PEACH).bold()), Span::styled("1-9", fg(LAVENDER).bold())]),
+        Some(_) => Line::from(vec![Span::styled("Spaces ", fg(PEACH).bold()), Span::styled("1-9 go · m/c move/copy · p pin · x remove", fg(OVERLAY0))]),
+        None => section_title("Spaces", area.width, None),
+    };
+    let mut lines = vec![title];
     let sel_dirs = app.selection_dirs();
     let width = area.width as usize;
-    let used: Vec<usize> = (0..crate::worklist::SLOTS).filter(|&i| app.worklist.get(i).is_some()).collect();
+    let used = app.spaces.used();
     if used.is_empty() {
-        lines.push(Line::styled(" W pins this folder", fg(OVERLAY0).italic()));
-        lines.push(Line::styled(" M/C/N targets join", fg(OVERLAY0).italic()));
+        lines.push(Line::styled(" W makes this folder a space", fg(OVERLAY0).italic()));
+        lines.push(Line::styled(" move/copy targets join", fg(OVERLAY0).italic()));
     }
-    for i in used {
-        let it = app.worklist.get(i).expect("slot").clone();
+    let active = app.spaces.containing(&app.cwd);
+    for (row, i) in used.into_iter().enumerate() {
+        let sp = app.spaces.get(i).expect("slot").clone();
         let y = area.y + lines.len() as u16;
         if y >= area.y + area.height {
             break;
         }
-        let current = it.path == app.cwd;
-        let exists = it.path.is_dir();
-        let name = it.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| it.path.display().to_string());
-        let parent = it.path.parent().map(tilde).unwrap_or_default();
-        let key = Span::styled(format!(" {} ", i + 1), Style::default().fg(if current { BASE } else { TEXT }).bg(if current { LAVENDER } else { SURFACE1 }).bold());
-        let mut spans = vec![key, Span::raw(" ")];
-        let name_style = if !exists { fg(RED).add_modifier(Modifier::CROSSED_OUT) } else if current { fg(LAVENDER).bold() } else { fg(SUBTEXT) };
-        let pin = if it.pinned { format!(" {}", icons().pin) } else { String::new() };
-        let dot = if sel_dirs.contains(&it.path) { " ●" } else { "" };
-        let room = width.saturating_sub(4 + pin.width() + dot.width());
-        let shown = trunc(&name, room);
-        spans.push(Span::styled(shown.clone(), name_style));
-        // the parent folder, dim, in the room left
-        let left = room.saturating_sub(shown.width() + 1);
-        if left > 4 {
-            spans.push(Span::styled(format!(" {}", trunc_start(&parent, left)), fg(SURFACE1)));
+        let is_active = active == Some(i);
+        let exists = sp.root.is_dir();
+        let under_cursor = picking.is_some_and(|(c, _)| c == row);
+        let bar = Span::styled(if is_active { "▌" } else { " " }, fg(LAVENDER));
+        let name_style = if !exists {
+            fg(RED).add_modifier(Modifier::CROSSED_OUT)
+        } else if is_active {
+            fg(LAVENDER).bold()
+        } else {
+            fg(SUBTEXT)
+        };
+        // where you are inside it, dim: "photos ▸ 2024/raw"
+        let inside = sp.at.as_ref().and_then(|a| a.strip_prefix(&sp.root).ok()).map(|r| r.display().to_string()).filter(|r| !r.is_empty());
+        let pin = if sp.pinned { format!(" {}", icons().pin) } else { String::new() };
+        let dot = if sel_dirs.iter().any(|d| d.starts_with(&sp.root)) { " ●" } else { "" };
+        let key = format!(" {} ", i + 1);
+        let room = width.saturating_sub(1 + key.width() + 1 + pin.width() + dot.width());
+        let name = trunc(&sp.name(), room);
+        let mut spans = vec![bar, Span::styled(name.clone(), name_style)];
+        let mut used_w = 1 + name.width();
+        if let Some(rel) = inside {
+            let left = room.saturating_sub(name.width() + 3);
+            if left > 2 {
+                let t = format!(" ▸ {}", trunc_start(&rel, left));
+                used_w += t.width();
+                spans.push(Span::styled(t, fg(OVERLAY0)));
+            }
         }
-        spans.push(Span::styled(pin, fg(OVERLAY0)));
+        spans.push(Span::styled(pin.clone(), fg(OVERLAY0)));
         spans.push(Span::styled(dot, fg(YELLOW)));
-        lines.push(Line::from(spans));
-        app.hits.worklist.push((Rect { x: area.x, y, width: area.width, height: 1 }, it.path.clone()));
+        used_w += pin.width() + dot.width();
+        // the keycap on the right, like the panel numbers in lazyissue
+        let pad = width.saturating_sub(used_w + key.width());
+        spans.push(Span::raw(" ".repeat(pad)));
+        let (kf, kb) = if under_cursor {
+            (BASE, PEACH)
+        } else if is_active {
+            (BASE, LAVENDER)
+        } else if picking.is_some() {
+            (TEXT, SURFACE1)
+        } else {
+            (OVERLAY0, BASE)
+        };
+        spans.push(Span::styled(key, Style::default().fg(kf).bg(kb).bold()));
+        let mut line = Line::from(spans);
+        if under_cursor {
+            line = line.style(Style::default().bg(SURFACE0));
+        }
+        lines.push(line);
+        app.hits.spaces.push((Rect { x: area.x, y, width: area.width, height: 1 }, i));
     }
     f.render_widget(Paragraph::new(lines), area);
 }
@@ -220,7 +259,9 @@ fn draw_path(f: &mut Frame, area: Rect, app: &mut App) {
     if area.height < 2 {
         return;
     }
-    let mut chain: Vec<std::path::PathBuf> = app.cwd.ancestors().map(|p| p.to_path_buf()).collect();
+    // inside a space the path starts at the space's folder
+    let space_root = app.spaces.containing(&app.cwd).and_then(|i| app.spaces.get(i)).map(|s| s.root.clone());
+    let mut chain: Vec<std::path::PathBuf> = app.cwd.ancestors().filter(|p| space_root.as_ref().is_none_or(|r| p.starts_with(r))).map(|p| p.to_path_buf()).collect();
     chain.reverse();
     let room = area.height.saturating_sub(1) as usize;
     // too deep: the first third, "⋯ N more", then the rest up to the current folder
@@ -249,7 +290,7 @@ fn draw_path(f: &mut Frame, area: Rect, app: &mut App) {
             }
             Some(i) => {
                 let p = &chain[*i];
-                let name = if *i == 0 {
+                let name = if *i == 0 && space_root.is_none() {
                     p.display().to_string()
                 } else {
                     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
@@ -277,7 +318,14 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
     let border = if selecting { YELLOW } else { LAVENDER };
     let ic = icons();
-    let mut title = vec![Span::styled(" ", fg(border)), Span::styled(trunc(&tilde(&app.cwd), area.width as usize / 2), fg(TEXT).bold()), Span::raw(" ")];
+    let where_ = match app.spaces.containing(&app.cwd).and_then(|i| app.spaces.get(i).map(|s| (i, s.clone()))) {
+        Some((i, sp)) => {
+            let rel = app.cwd.strip_prefix(&sp.root).map(|r| r.display().to_string()).unwrap_or_default();
+            if rel.is_empty() { format!("{} {}", i + 1, sp.name()) } else { format!("{} {} ▸ {rel}", i + 1, sp.name()) }
+        }
+        None => tilde(&app.cwd),
+    };
+    let mut title = vec![Span::styled(" ", fg(border)), Span::styled(trunc_start(&where_, area.width as usize / 2), fg(TEXT).bold()), Span::raw(" ")];
     if !app.filter.is_empty() {
         let none = app.match_count() == 0;
         title.push(Span::styled(format!("{} ", ic.filter), fg(if none { RED } else { PEACH })));
@@ -684,7 +732,9 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else {
         Span::raw("")
     };
-    let hints: &[(&str, &str)] = if let Mode::Search(_) = app.mode {
+    let hints: &[(&str, &str)] = if let Mode::Spaces { .. } = app.mode {
+        &[("1-9", "go"), ("m 1-9", "move here"), ("c 1-9", "copy here"), ("↑↓ enter", "pick"), ("p", "pin"), ("x", "remove"), ("esc", "close")]
+    } else if let Mode::Search(_) = app.mode {
         &[("type", "search"), ("ctrl-f", "text/fuzzy"), ("↑↓", "move"), ("enter", "go there"), ("spc", "select"), ("esc", "close")]
     } else if let Mode::MultiRename(_) = app.mode {
         &[("enter", "rename"), ("tab", "field"), ("alt-1/2/3", "name/number"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
@@ -695,9 +745,9 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     } else if !app.selection.is_empty() {
-        &[("M", "move here"), ("C", "copy here"), ("⇧1-9", "move to worklist"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
+        &[("M", "move here"), ("C", "copy here"), ("⇧1-9", "move to space"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
     } else {
-        &[("type", "filter"), ("spc", "select"), ("←→", "up/open"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
+        &[("type", "filter"), ("spc", "select"), ("←→", "up/open"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
     let room = (area.width as usize).saturating_sub(right.width() + 1);
     let mut spans = vec![Span::raw(" ")];
@@ -909,11 +959,12 @@ pub const HELP: &[(&str, &str)] = &[
     ("ctrl-v", "Paste files from the clipboard here (copy)"),
     ("ctrl-g", "Drag the files into other apps (needs ripdrag or dragon-drop)"),
     ("ctrl-c", "… while copying: cancel"),
-    ("", "Worklist (target folders 1–9)"),
-    ("W", "Pin / unpin this folder"),
-    ("shift-1…9", "Move the selection into worklist folder 1…9"),
-    ("alt-1…9", "Go to worklist folder 1…9"),
-    ("ctrl-1…9", "Pin this folder as 1…9 (terminals with kitty keys)"),
+    ("", "Spaces (folders you work in, 1–9)"),
+    ("tab  1…9", "Go to space 1…9 (back to where you were in it)"),
+    ("tab  m/c 1…9", "Move / copy the selection into space 1…9"),
+    ("tab  p  x", "Pin / remove the space under the cursor"),
+    ("shift-1…9", "Move the selection into space 1…9"),
+    ("W", "Make this folder a space; on a space: pin / unpin"),
     ("", "View"),
     ("G  ctrl-l", "Go to a path (tab completes)"),
     ("S  I", "Sort by name / date / size / type, invert"),

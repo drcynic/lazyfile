@@ -18,7 +18,7 @@ Written 2026-12-12 from the user's first idea notes.
 │ dev            ││                                              ││  file count /     │
 │▌lazyfile       ││                                              ││  selection list   │
 │                ││                                              ││                   │
-│ Worklist ───── ││                                              ││                   │
+│ Spaces ─────── ││                                              ││                   │
 │ [1] ~/Pictures ││                                              ││                   │
 │ [2] ~/dev/tixl ││                                              ││                   │
 └────────────────┘└────────────────────────── 3 selected in 2 dirs┘└───────────────────┘
@@ -35,7 +35,7 @@ Written 2026-12-12 from the user's first idea notes.
 | Keys: navigation | `↑↓ PgUp PgDn Home End`, `Enter`/`→` open, `←`/`Backspace` go up (Backspace first deletes filter text), `Esc` clears filter, then selection | |
 | Selection | `Space` / `Insert` toggle (Space is not a filter character), `Shift+↑↓` extend, `Shift+A` all visible, mouse click / ctrl-click | Total Commander habits |
 | Selection scope | **Kept across folders**: a set of absolute paths. Folders holding selected items get a yellow dot in the path panel; footer shows "N selected in M dirs"; frame turns yellow while anything is selected; `Esc` clears | A single panel needs this: select here, walk elsewhere, `Shift+M` |
-| Move / copy | `Shift+M` moves the selection into the current folder, `Shift+C` copies; `Shift+1…9` moves the selection straight to worklist entry N | Replaces the second panel of a commander |
+| Move / copy | `Shift+M` moves the selection into the current folder, `Shift+C` copies; `Shift+1…9` moves the selection straight into space N | Replaces the second panel of a commander |
 | Undo | `Shift+U` undoes, `Shift+Y`/`Ctrl+R` redo. Every operation is journaled (`~/.local/state/lazyfile/journal`) **before** it runs, and the journal survives restarts. Undo checks that the target is unchanged (size + mtime) and refuses otherwise | The user called this important; file ops are the riskiest thing the tool does |
 | Delete | Only to the system trash (`trash` crate: freedesktop / Windows recycle bin / macOS). Undo restores from trash. Permanent delete is a separate, confirmed action, not undoable | Makes delete safe to undo |
 | Conflicts | Name clashes ask once per batch: skip / overwrite (old file to trash) / keep both (`name (2).ext`) | |
@@ -49,11 +49,11 @@ Written 2026-12-12 from the user's first idea notes.
 | Clipboard | `Shift+P`: copy paths of the selection (newline-separated). `Ctrl+C`: copy the files themselves (`text/uri-list` / `CF_HDROP`) so they paste into Figma, Claude, Finder, … | Covers most "drag into another app" use cases |
 | Drag and drop | Terminals can't start a drag. Optional helper: if `ripdrag` or `dragon-drop` is installed, `Shift+D` opens a small drag window with the selection | Real DnD without a GUI dependency in lazyfile |
 | Path panel | Root → current, one folder per line, current highlighted; yellow dot for folders with selections; when too deep, a "⋯ 12 more" line at one third; click or `Alt+↑` + digits to jump | User's idea |
-| Worklist | Below the path: folders recently created, moved/copied into, or pinned. Max 9, keycap markers `1`–`9`. Pinned entries stay; others age out (LRU). Pin with `Shift+W` (next free slot) or `Ctrl+1…9` where the terminal supports it | A move/copy target list without a second panel |
-| Holding Shift | Highlights the worklist keycaps, **only where the terminal reports bare modifier presses** (kitty keyboard protocol with "report all keys"); otherwise the keycaps are always shown | Most terminals can't report a held Shift |
+| Spaces (was: worklist) | Above the path: folders created, moved/copied into, or added with `W`. Max 9, keycap on the right. Like tabs: each remembers where you were inside it; the space containing the shown folder is active and roots the path. `Tab` opens a picker: digit goes, `m`/`c`+digit moves/copies, `p` pins, `x` removes. `Shift+1…9` moves straight there. No key overwrites a slot | Konsole eats Alt+digit; digits are filter keys; the user overwrote slots by accident with Ctrl+digit. Spaces change only "by using them" |
+| Holding Shift | Highlights the space keycaps, **only where the terminal reports bare modifier presses** (kitty keyboard protocol with "report all keys"); otherwise the keycaps are always shown | Most terminals can't report a held Shift |
 | Preview | Text with syntax highlighting (`syntect`), images through `ratatui-image` (kitty / sixel / iTerm2, halfblocks fallback), PDFs via `pdftoppm` (first page), videos via `ffmpeg` (one frame) + `ffprobe` (duration, codec), EXIF via `kamadak-exif`, folders: size, file count, newest file, type breakdown; when a selection exists: the selection list and total size | External tools are optional; missing ones only reduce the preview |
 | Icons | Nerd Font icons by default (like lazyissue), emoji or plain ASCII as config options | Not every terminal font has Nerd Font glyphs |
-| Config | `~/.config/lazyfile/config.toml`: icons, colors, keys, worklist, size scanner limits. Every setting has a default | |
+| Config | `~/.config/lazyfile/config.toml`: icons, colors, keys, spaces, size scanner limits. Every setting has a default | |
 | Platforms | Linux first, then macOS and Windows with the same release workflow as lazyissue | |
 
 ## Folder sizes
@@ -88,6 +88,7 @@ The "super cool" feature, and the one with the most traps.
 - [x] 3. File operations with journal and undo: create folder/file, copy, move, trash,
       rename (single); conflict dialog; worker with progress; watcher + flash.
 - [x] 4. Worklist: automatic entries, pinning, `Shift+1…9` quick move, persistence.
+- [x] 4b. Worklist → spaces: remembered place, active space roots the path, `Tab` picker with move/copy, keycaps on the right.
 - [x] 5. Preview: text + highlight, folder info, selection info; images, EXIF, PDF, video.
 - [x] 6. Folder size scanner and cache.
 - [x] 7. Multi-rename dialog (Figma style) and `$EDITOR` rename.
@@ -116,9 +117,10 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 | Undo of a copy | Removes the copy for good if the original is still there unchanged (same size and mtime; copies keep the mtime), otherwise trashes it | Otherwise undoing "overwrite" would restore the wrong item from the trash (the trash picks the newest item with that path) |
 | Overwrite of a folder | The old folder goes to the trash as a whole (no merge) | Simple and undoable; merging is a later feature |
 | Cross-filesystem move | Copy, then trash the source | Safer than deleting |
-| Worklist slots | Stable: new folders take a free slot or the least recently used unpinned one; `W` toggles: absent → pinned → removed | Number keys need to stay put for muscle memory |
-| Worklist entries | Added for: new folder, target of copy/move (not for plain visits) | Visits would flood it |
-| Copy to a worklist folder | Not built (only move via Shift+digit) | No free reliable key; Ctrl/Alt+Shift+digit aren't reported by most terminals |
+| Space slots | Stable: new spaces take a free slot or the least recently used unpinned one; `W` adds (pinned) or toggles the pin; removing only in the picker (`x`) | Number keys need to stay put for muscle memory; no accidental overwrites |
+| New spaces | From: new folder, target of copy/move (not plain visits) | Visits would flood it |
+| Active space | The deepest space containing the shown folder; its place is updated on every visit | "Modified by using them" |
+| Copy to a space | `Tab`, `c`, digit | Ctrl/Alt+Shift+digit aren't reported by most terminals |
 | Holding Shift highlights keycaps | Not built; keycaps always visible | Needs kitty's "report all keys"; Konsole doesn't |
 | Folder size reuse | A total confirmed this session is reused for 10 minutes if the folder's mtime is unchanged | Balance between freshness and scanning cost |
 | Sizes cache | Only folders that were shown are saved (max 20 000) | Keeps the file small |
@@ -129,8 +131,7 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 
 ## Later
 
-- Holding Shift highlights worklist keys (kitty "report all keys").
-- Copy into a worklist folder (a key or a prefix: `C` then a digit?).
+- Holding Shift highlights space keycaps (kitty "report all keys").
 - Archives: list contents in the preview; browse into zip/tar.
 - Content search (ripgrep) next to name search.
 - Folder merge on copy.

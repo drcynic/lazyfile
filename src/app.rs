@@ -4,7 +4,7 @@ use crate::filter;
 use crate::input::TextInput;
 use crate::listing::{self, Entry, Sort};
 use crate::ops::{self, Batch, Conflict, DoneKind, Request, TrashBin};
-use crate::worklist::{PinState, Worklist};
+use crate::spaces::{PinState, Spaces};
 use std::sync::Arc;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
@@ -31,7 +31,7 @@ pub struct Env {
     pub trash: Arc<dyn TrashBin>,
     pub journal: Option<PathBuf>,
     pub undo: Option<PathBuf>,
-    pub worklist: Option<PathBuf>,
+    pub spaces: Option<PathBuf>,
     pub sizes: Option<PathBuf>,
     /// Watch the shown folder for changes.
     pub watch: bool,
@@ -39,7 +39,7 @@ pub struct Env {
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), worklist: Worklist::default_path(), sizes: crate::sizes::Sizes::default_cache(), watch: true }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), spaces: Spaces::default_path(), sizes: crate::sizes::Sizes::default_cache(), watch: true }
     }
 }
 
@@ -62,6 +62,8 @@ pub enum Mode {
     MultiRename(crate::rename::Dialog),
     /// Searching below the shown folder.
     Search(crate::search::Search),
+    /// Tab: pick a space. `then` is a pending m (move) or c (copy) waiting for a digit.
+    Spaces { cursor: usize, then: Option<char> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,7 +84,8 @@ pub struct Hits {
     pub list_offset: usize,
     /// (row rect, folder) in the path panel.
     pub path: Vec<(Rect, PathBuf)>,
-    pub worklist: Vec<(Rect, PathBuf)>,
+    /// (row rect, slot) of the spaces panel.
+    pub spaces: Vec<(Rect, usize)>,
 }
 
 pub struct App {
@@ -137,8 +140,8 @@ pub struct App {
     pub rename_in_editor: Option<Vec<PathBuf>>,
     /// Name to focus when the next operation finishes.
     focus_after: Option<PathBuf>,
-    pub worklist: Worklist,
-    /// Folder to add to the worklist when the next operation finishes.
+    pub spaces: Spaces,
+    /// Folder to make a space when the next operation finishes.
     touch_after: Option<PathBuf>,
     preview_tx: Sender<crate::preview::Job>,
     /// What was last asked of the preview worker (path, mtime, pixel size).
@@ -186,7 +189,7 @@ impl App {
             edit: None,
             rename_in_editor: None,
             focus_after: None,
-            worklist: Worklist::load(env.worklist.clone(), cfg.worklist_recent),
+            spaces: Spaces::load(env.spaces.clone(), cfg.spaces_recent),
             touch_after: None,
             preview_tx: {
                 let ptx = tx.clone();
@@ -253,6 +256,7 @@ impl App {
             self.anchor = None;
         }
         let focus = focus.map(|s| s.to_string()).or_else(|| self.remembered.get(dir).cloned());
+        self.spaces.visit(dir);
         if changed || self.watcher.is_none() {
             self.watch_dir();
         }
@@ -915,11 +919,11 @@ impl App {
             && let Some(dir) = self.touch_after.take()
             && dir.is_dir()
         {
-            self.worklist.touch(&dir);
+            self.spaces.touch(&dir);
         }
         for s in &batch.steps {
             if let ops::Step::Moved { from, to } = s {
-                self.worklist.moved(from, to);
+                self.spaces.moved(from, to);
             }
             match s {
                 ops::Step::Moved { from, to } | ops::Step::Copied { from, to, .. } | ops::Step::Uncopied { from, to } => {
@@ -1102,6 +1106,7 @@ impl App {
             Mode::Normal => {}
             Mode::MultiRename(_) => self.on_multi_rename_key(k),
             Mode::Search(_) => self.on_search_key(k),
+            Mode::Spaces { .. } => self.on_spaces_key(k),
             Mode::Input { input, .. } => match k.code {
                 KeyCode::Esc => self.mode = Mode::Normal,
                 KeyCode::Enter => self.finish_input(),
@@ -1209,13 +1214,8 @@ impl App {
             KeyCode::F(6) => self.transfer(self.cwd.clone(), true),
             KeyCode::F(7) => self.start_input(InputKind::NewFolder),
             KeyCode::F(8) => self.trash_targets(false),
-            KeyCode::Char(d @ '1'..='9') if alt => self.go_worklist(d as usize - '0' as usize),
-            KeyCode::Char(d @ '1'..='9') if ctrl => {
-                let n = d as usize - '0' as usize;
-                let cwd = self.cwd.clone();
-                self.worklist.pin_at(&cwd, n - 1);
-                self.info(format!("Pinned as {n}"));
-            }
+            KeyCode::Char(d @ '1'..='9') if alt => self.activate_space(d as usize - '1' as usize),
+            KeyCode::Tab => self.open_spaces(),
             KeyCode::Char('y') if ctrl => self.redo_last(),
             KeyCode::Char('z') if ctrl => self.undo_last(),
             KeyCode::Char('l') if ctrl => self.start_input(InputKind::GoTo),
@@ -1298,34 +1298,103 @@ impl App {
         }
     }
 
-    /// Shift+1…9: move the selection into worklist folder n.
+    /// Shift+1…9: move the selection into space n.
     fn shift_digit(&mut self, n: usize) {
-        let Some(it) = self.worklist.get(n - 1) else {
-            self.fail(format!("Worklist {n} is empty: pin a folder with W"));
+        self.send_to_space(n - 1, true);
+    }
+
+    /// Move or copy the selection into the folder of space `slot`.
+    fn send_to_space(&mut self, slot: usize, moving: bool) {
+        let Some(sp) = self.spaces.get(slot) else {
+            self.fail(format!("Space {} is empty", slot + 1));
             return;
         };
-        let dest = it.path.clone();
+        let dest = sp.root.clone();
         if !dest.is_dir() {
             self.fail(format!("{} is gone", crate::ui::tilde(&dest)));
             return;
         }
-        self.transfer(dest, true);
+        self.transfer(dest, moving);
     }
 
-    /// Alt+1…9: go to worklist folder n.
-    fn go_worklist(&mut self, n: usize) {
-        match self.worklist.get(n - 1).map(|i| i.path.clone()) {
-            Some(p) => self.go_to(&p),
-            None => self.fail(format!("Worklist {n} is empty: pin a folder with W")),
+    /// Go to space `slot`, where you were last in it.
+    pub fn activate_space(&mut self, slot: usize) {
+        match self.spaces.get(slot).map(|s| s.target()) {
+            Some(p) => {
+                self.mode = Mode::Normal;
+                self.go_to(&p);
+            }
+            None => self.fail(format!("Space {} is empty", slot + 1)),
         }
     }
 
+    fn open_spaces(&mut self) {
+        let used = self.spaces.used();
+        if used.is_empty() {
+            self.info("No spaces yet: W adds this folder; folders you move or copy into join");
+            return;
+        }
+        let cursor = self.spaces.containing(&self.cwd).and_then(|a| used.iter().position(|&i| i == a)).map(|p| (p + 1) % used.len()).unwrap_or(0);
+        self.mode = Mode::Spaces { cursor, then: None };
+    }
+
+    fn on_spaces_key(&mut self, k: KeyEvent) {
+        let used = self.spaces.used();
+        let Mode::Spaces { cursor, then } = &mut self.mode else { return };
+        if used.is_empty() {
+            self.mode = Mode::Normal;
+            return;
+        }
+        *cursor = (*cursor).min(used.len() - 1);
+        let slot = used[*cursor];
+        // Shift+digit inside the picker: same as outside
+        if let KeyCode::Char(c) = k.code
+            && let Some(n) = self.shift_digits.iter().position(|&d| d == c)
+        {
+            self.mode = Mode::Normal;
+            self.send_to_space(n, true);
+            return;
+        }
+        match k.code {
+            KeyCode::Esc => self.mode = Mode::Normal,
+            KeyCode::Char(d @ '1'..='9') => {
+                let n = d as usize - '1' as usize;
+                match then.take() {
+                    Some(op) => {
+                        self.mode = Mode::Normal;
+                        self.send_to_space(n, op == 'm');
+                    }
+                    None => self.activate_space(n),
+                }
+            }
+            KeyCode::Tab | KeyCode::Down => *cursor = (*cursor + 1) % used.len(),
+            KeyCode::BackTab | KeyCode::Up => *cursor = (*cursor + used.len() - 1) % used.len(),
+            KeyCode::Enter => self.activate_space(slot),
+            KeyCode::Char('m') | KeyCode::Char('M') => *then = Some('m'),
+            KeyCode::Char('c') | KeyCode::Char('C') => *then = Some('c'),
+            KeyCode::Char('p') | KeyCode::Char('P') => {
+                if let Some(root) = self.spaces.get(slot).map(|s| s.root.clone()) {
+                    self.spaces.toggle_pin(&root);
+                }
+            }
+            KeyCode::Char('x') | KeyCode::Char('X') | KeyCode::Delete => {
+                self.spaces.remove(slot);
+                if self.spaces.used().is_empty() {
+                    self.mode = Mode::Normal;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// W: make this folder a space, or pin / unpin it.
     fn toggle_pin(&mut self) {
         let cwd = self.cwd.clone();
-        match self.worklist.toggle_pin(&cwd) {
-            PinState::Pinned(i) => self.info(format!("Pinned as {} (Shift+{}: move here, Alt+{}: go here)", i + 1, i + 1, i + 1)),
-            PinState::Removed => self.info("Removed from the worklist"),
-            PinState::Full => self.fail("Worklist full of pinned folders: unpin one first"),
+        match self.spaces.toggle_pin(&cwd) {
+            PinState::Added(i) => self.info(format!("Space {} (Tab: switch, Shift+{}: move the selection here)", i + 1, i + 1)),
+            PinState::Pinned(i) => self.info(format!("Space {} pinned: never replaced", i + 1)),
+            PinState::Unpinned(i) => self.info(format!("Space {} unpinned", i + 1)),
+            PinState::Full => self.fail("All nine spaces are pinned: unpin one first (Tab, p)"),
         }
     }
 
@@ -1344,6 +1413,14 @@ impl App {
                     }
                 }
                 _ => {}
+            }
+            return;
+        }
+        if matches!(self.mode, Mode::Spaces { .. }) && matches!(m.kind, MouseEventKind::Down(MouseButton::Left)) {
+            if let Some(&(_, slot)) = self.hits.spaces.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y) {
+                self.activate_space(slot);
+            } else {
+                self.mode = Mode::Normal;
             }
             return;
         }
@@ -1385,9 +1462,11 @@ impl App {
                     }
                     return;
                 }
-                if let Some((_, p)) = self.hits.path.iter().chain(self.hits.worklist.iter()).find(|(r, _)| inside(*r)) {
+                if let Some((_, p)) = self.hits.path.iter().find(|(r, _)| inside(*r)) {
                     let p = p.clone();
                     self.go_to(&p);
+                } else if let Some(&(_, slot)) = self.hits.spaces.iter().find(|(r, _)| inside(*r)) {
+                    self.activate_space(slot);
                 }
             }
             MouseEventKind::Down(MouseButton::Right)
@@ -1506,7 +1585,7 @@ pub mod tests {
             trash: Arc::new(ops::FolderTrash::new(side.join("trash"))),
             journal: Some(side.join("journal.jsonl")),
             undo: Some(side.join("undo.json")),
-            worklist: Some(side.join("worklist.json")),
+            spaces: Some(side.join("spaces.json")),
             sizes: Some(side.join("sizes.json")),
             watch: false,
         }
@@ -1728,32 +1807,53 @@ pub mod tests {
     }
 
     #[test]
-    fn worklist_quick_move() {
+    fn spaces_quick_move_and_tab() {
         let (d, mut app) = fixture();
         let r = root(&d);
-        // pin src as 1, go back, select beta.rs, Shift+1
+        // W makes src a space; going deeper is remembered
         app.go_to(&r.join("src"));
         app.on_key(ch('W'));
-        assert_eq!(app.worklist.slot_of(&r.join("src")), Some(0));
-        app.go_up();
+        assert_eq!(app.spaces.slot_of(&r.join("src")), Some(0));
+        std::fs::create_dir(r.join("src/deep")).unwrap();
+        app.go_to(&r.join("src/deep"));
+        app.go_to(&r);
+        // select beta.rs, Shift+1 moves it into the space's folder
         type_text(&mut app, "beta");
         app.on_key(ch(' '));
         app.on_key(ch('!'));
         settle(&mut app);
         assert!(r.join("src/beta.rs").exists());
-        // Alt+1 goes there
-        app.on_key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT));
-        assert_eq!(app.cwd, r.join("src"));
+        // Tab, 1: back where we were in the space
+        app.on_key(key(KeyCode::Tab));
+        assert!(matches!(app.mode, Mode::Spaces { .. }));
+        app.on_key(ch('1'));
+        assert_eq!(app.cwd, r.join("src/deep"));
+        assert!(matches!(app.mode, Mode::Normal));
     }
 
     #[test]
-    fn targets_join_worklist() {
+    fn spaces_copy_from_picker() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.spaces.touch(&r.join("src"));
+        type_text(&mut app, "alpha");
+        app.on_key(ch(' '));
+        app.on_key(key(KeyCode::Tab));
+        app.on_key(ch('c'));
+        app.on_key(ch('1'));
+        settle(&mut app);
+        assert!(r.join("src/alpha.txt").exists());
+        assert!(r.join("alpha.txt").exists());
+    }
+
+    #[test]
+    fn targets_become_spaces() {
         let (d, mut app) = fixture();
         app.on_key(ch('N'));
         type_text(&mut app, "out");
         app.on_key(key(KeyCode::Enter));
         settle(&mut app);
-        assert_eq!(app.worklist.slot_of(&root(&d).join("out")), Some(0));
+        assert_eq!(app.spaces.slot_of(&root(&d).join("out")), Some(0));
     }
 
     #[test]

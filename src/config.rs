@@ -16,8 +16,9 @@ pub struct Config {
     pub folder_sizes: bool,
     /// Also scan network and FUSE mounts (slow).
     pub scan_network: bool,
-    /// The worklist keeps at most this many unpinned folders.
-    pub worklist_recent: usize,
+    /// At most this many unpinned spaces (the others are replaced by newer ones).
+    #[serde(alias = "worklist_recent")]
+    pub spaces_recent: usize,
     /// Text previews read at most this many bytes.
     pub preview_max_bytes: u64,
     /// "auto", "kitty-direct" (Konsole), "kitty", "sixel", "iterm2", "halfblocks" or "none".
@@ -32,7 +33,7 @@ impl Default for Config {
             keyboard_layout: "us".into(),
             folder_sizes: true,
             scan_network: false,
-            worklist_recent: 6,
+            spaces_recent: 6,
             preview_max_bytes: 256 * 1024,
             image_protocol: "auto".into(),
         }
