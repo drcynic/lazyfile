@@ -21,6 +21,8 @@ pub struct Search {
     pub done: bool,
     /// Best matches: (index into paths, matched char positions).
     pub hits: Vec<(usize, Vec<u32>)>,
+    /// File sizes of the hits shown so far (index into paths).
+    pub sizes: std::collections::HashMap<usize, Option<u64>>,
     pub cursor: usize,
     pub offset: usize,
     /// Identifies the running listing; a new search cancels the old one.
@@ -43,6 +45,7 @@ impl Search {
             paths: Vec::new(),
             done: false,
             hits: Vec::new(),
+            sizes: Default::default(),
             cursor: 0,
             offset: 0,
             generation,

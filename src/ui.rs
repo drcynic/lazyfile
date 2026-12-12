@@ -387,7 +387,7 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         }
     };
     let max_size = app.view.iter().filter_map(|&i| size_of(&app.entries[i])).max().unwrap_or(0);
-    let ctx = RowCtx { now: SystemTime::now(), max_size, size_w: group_digits(max_size).width().max(4) + 1 };
+    let ctx = RowCtx { now: SystemTime::now(), size_w: max_size.to_string().len().max(4) + 1 };
     let w = list.width as usize;
     let mut lines = Vec::with_capacity(h);
     for r in app.offset..(app.offset + h).min(app.view.len()) {
@@ -398,15 +398,46 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
 
 struct RowCtx {
     now: SystemTime,
-    /// The biggest size in the folder (files and counted folders).
-    max_size: u64,
     /// Width of the size column.
     size_w: usize,
 }
 
-/// How bright a size is: the biggest in the folder 100 %, nothing 30 %.
-fn size_brightness(size: u64, max: u64) -> f32 {
-    if max == 0 { 0.3 } else { 0.3 + 0.7 * (size as f64 / max as f64) as f32 }
+/// A size in bytes, right aligned in `width`, without separators: the groups of three
+/// digits are told apart by brightness, from 80 % for the last group up 5 % per group
+/// (`1234567` → `1` 90 %, `234` 85 %, `567` 80 %). `k` scales it all (folders: 0.5).
+fn size_spans(bytes: u64, estimate: bool, width: usize, k: f32, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
+    let digits = bytes.to_string();
+    let n = digits.len();
+    let mut spans = Vec::new();
+    let text_w = n + usize::from(estimate);
+    spans.push(Span::raw(" ".repeat(width.saturating_sub(text_w))));
+    if estimate {
+        spans.push(Span::styled("~", fg(shade(blend(TEXT, BASE, 0.6 * k)))));
+    }
+    let mut i = 0;
+    while i < n {
+        // the first group may be shorter
+        let len = if i == 0 { (n - 1) % 3 + 1 } else { 3 };
+        let group = (n - i - 1) / 3; // 0 for the last group
+        let a = (0.8 + 0.05 * group as f32).min(1.0) * k;
+        spans.push(Span::styled(digits[i..i + len].to_string(), fg(shade(blend(TEXT, BASE, a)))));
+        i += len;
+    }
+    spans
+}
+
+/// The color of a file name: gray, with a hint of the kind's color.
+pub fn name_tint(kind: crate::theme::Kind) -> Color {
+    use crate::theme::Kind;
+    match kind {
+        Kind::Dir | Kind::Text | Kind::Other => TEXT,
+        k => blend(kind_color(k), TEXT, 0.35),
+    }
+}
+
+/// Where the extension starts in a file name ("photo.jpg" → 5); None for ".bashrc" or "Makefile".
+fn ext_start(name: &str) -> Option<usize> {
+    name.rfind('.').filter(|&i| i > 0 && i + 1 < name.len())
 }
 
 fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
@@ -429,29 +460,28 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     }
     // the filter shades non-matching rows to about 20 %
     let shade = |c: Color| if dim { blend(c, BASE, 0.22) } else { c };
-    // names in gray (folders bold); only the icon carries the file kind's color
+    // names gray with a hint of the kind's color (folders bold and plain gray)
     let icon_color = if e.broken { RED } else { kind_color(e.kind) };
     let name_base = if e.broken {
         RED
     } else if selected {
         YELLOW
     } else {
-        TEXT
+        name_tint(e.kind)
     };
     let name_color = shade(if e.hidden && !selected { blend(name_base, BASE, 0.55) } else { name_base });
 
-    let dsize = if e.is_dir { app.sizes.get(&e.path) } else { crate::sizes::Size::Unknown };
-    let (size, bytes) = match dsize {
-        _ if !e.is_dir => (group_digits(e.size), Some(e.size)),
-        crate::sizes::Size::Exact(b) => (group_digits(b), Some(b)),
-        crate::sizes::Size::Estimate(b) => (format!("~{}", group_digits(b)), Some(b)),
-        crate::sizes::Size::Scanning => ("…".into(), None),
-        crate::sizes::Size::Unknown => (String::new(), None),
-    };
-    let size_color = blend(TEXT, BASE, bytes.map(|b| size_brightness(b, ctx.max_size)).unwrap_or(0.3));
-    let date = e.modified.map(|t| dates::list(t, now)).unwrap_or_default();
-    let fresh = e.modified.map(|t| dates::freshness(t, now)).unwrap_or(0.3);
     let size_w = ctx.size_w;
+    // folder sizes at half brightness: files stand out
+    let size = match if e.is_dir { app.sizes.get(&e.path) } else { crate::sizes::Size::Exact(e.size) } {
+        crate::sizes::Size::Exact(b) => size_spans(b, false, size_w, if e.is_dir { 0.5 } else { 1.0 }, shade),
+        crate::sizes::Size::Estimate(b) => size_spans(b, true, size_w, 0.5, shade),
+        crate::sizes::Size::Scanning => vec![Span::styled(format!("{:>size_w$}", "…"), fg(shade(blend(TEXT, BASE, 0.3))))],
+        crate::sizes::Size::Unknown => vec![Span::raw(" ".repeat(size_w))],
+    };
+    let date = e.modified.map(|t| dates::list(t, now)).unwrap_or_default();
+    // dates at 60 %, fading with age down to 30 %
+    let fresh = e.modified.map(|t| 0.3 + (dates::freshness(t, now) - 0.3) / 0.7 * 0.3).unwrap_or(0.3);
     let right_w = size_w + 2 + 16 + 1;
 
     let icon = file_icon(&e.name, e.kind);
@@ -469,21 +499,27 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     if e.is_dir {
         style = style.add_modifier(Modifier::BOLD);
     }
-    // the filter's matched characters are underlined (only when the name wasn't cut)
-    match app.matches.get(r).and_then(|m| m.as_ref()) {
-        Some(ranges) if !ranges.is_empty() && shown == name => {
-            let chars: Vec<char> = shown.chars().collect();
-            let mut i = 0;
-            for &(a, b) in ranges {
-                if a > i {
-                    spans.push(Span::styled(chars[i..a].iter().collect::<String>(), style));
-                }
-                spans.push(Span::styled(chars[a..b.min(chars.len())].iter().collect::<String>(), style.fg(PEACH).underlined()));
-                i = b.min(chars.len());
-            }
-            spans.push(Span::styled(chars[i..].iter().collect::<String>(), style));
+    // the extension (with its dot) at 80 %; the filter's matched characters underlined
+    // (only when the name wasn't cut)
+    let ext_style = style.fg(blend(name_color, BASE, 0.8));
+    let ext_at = if e.is_dir || shown != name { None } else { ext_start(&shown).map(|i| shown[..i].chars().count()) };
+    let ranges: &[(usize, usize)] = match app.matches.get(r).and_then(|m| m.as_ref()) {
+        Some(rg) if shown == name => rg,
+        _ => &[],
+    };
+    let mut run = String::new();
+    let mut run_style = style;
+    for (i, c) in shown.chars().enumerate() {
+        let base = if ext_at.is_some_and(|x| i >= x) { ext_style } else { style };
+        let st = if ranges.iter().any(|&(a, b)| i >= a && i < b) { base.fg(PEACH).underlined() } else { base };
+        if st != run_style && !run.is_empty() {
+            spans.push(Span::styled(std::mem::take(&mut run), run_style));
         }
-        _ => spans.push(Span::styled(shown.clone(), style)),
+        run_style = st;
+        run.push(c);
+    }
+    if !run.is_empty() {
+        spans.push(Span::styled(run, run_style));
     }
     if e.is_symlink {
         spans.push(Span::styled(format!(" {}", icons().link), fg(shade(OVERLAY0))));
@@ -494,7 +530,7 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     let used: usize = spans.iter().map(|s| s.width()).sum();
     let pad = w.saturating_sub(used + right_w);
     spans.push(Span::raw(" ".repeat(pad)));
-    spans.push(Span::styled(format!("{size:>size_w$}"), fg(shade(size_color))));
+    spans.extend(size);
     spans.push(Span::raw("  "));
     spans.push(Span::styled(format!("{date:>16} "), fg(shade(blend(TEXT, BASE, fresh)))));
     Line::from(spans).style(Style::default().bg(bg))
@@ -528,6 +564,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(Line::from(q)), Rect { height: 1, ..inner });
     let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
     let h = list.height as usize;
+    let size_w = 13;
     if s.cursor < s.offset {
         s.offset = s.cursor;
     } else if s.cursor >= s.offset + h {
@@ -548,14 +585,41 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         let name_start = path.rfind('/').map(|i| i + 1).unwrap_or(0);
         let kind = kind_of(&path[name_start..], *is_dir);
         let mut spans = vec![Span::styled(if selected { "▌" } else { " " }, fg(YELLOW)), Span::styled(format!("{} ", file_icon(&path[name_start..], kind)), fg(kind_color(kind)))];
-        let shown = trunc_start(path, w.saturating_sub(4));
+        // the size: files stat'ed once when shown, folders when counted already
+        let size = if *is_dir {
+            match app.sizes.get(&full) {
+                crate::sizes::Size::Exact(b) => size_spans(b, false, size_w, 0.5, |c| c),
+                crate::sizes::Size::Estimate(b) => size_spans(b, true, size_w, 0.5, |c| c),
+                _ => Vec::new(),
+            }
+        } else {
+            match *s.sizes.entry(*i).or_insert_with(|| std::fs::symlink_metadata(&full).ok().map(|m| m.len())) {
+                Some(b) => size_spans(b, false, size_w, 1.0, |c| c),
+                None => Vec::new(),
+            }
+        };
+        let room = if size.is_empty() { w.saturating_sub(4) } else { w.saturating_sub(4 + size_w + 1) };
+        let shown = trunc_start(path, room);
         let cut = path.chars().count() - shown.chars().count() + if shown.starts_with('…') { 1 } else { 0 };
         for (ci, c) in shown.chars().enumerate() {
             let orig = (ci + cut) as u32;
             let in_name = (ci + cut) >= path[..name_start].chars().count();
-            let base = if selected { fg(YELLOW) } else if in_name { fg(if *is_dir { BLUE } else { TEXT }) } else { fg(OVERLAY0) };
+            let base = if selected {
+                fg(YELLOW)
+            } else if in_name && *is_dir {
+                fg(TEXT).bold()
+            } else if in_name {
+                fg(name_tint(kind))
+            } else {
+                fg(OVERLAY0)
+            };
             let st = if idx.binary_search(&orig).is_ok() { base.fg(PEACH).underlined() } else { base };
             spans.push(Span::styled(c.to_string(), st));
+        }
+        if !size.is_empty() {
+            let used: usize = spans.iter().map(|s| s.width()).sum();
+            spans.push(Span::raw(" ".repeat(w.saturating_sub(used + size_w + 1))));
+            spans.extend(size);
         }
         lines.push(Line::from(spans).style(Style::default().bg(bg)));
     }
@@ -1021,6 +1085,26 @@ fn draw_help(f: &mut Frame, area: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn size_digit_groups_by_brightness() {
+        let spans = size_spans(1234567, false, 9, 1.0, |c| c);
+        let texts: Vec<String> = spans.iter().map(|s| s.content.to_string()).collect();
+        assert_eq!(texts, ["  ", "1", "234", "567"]);
+        let colors: Vec<Option<Color>> = spans[1..].iter().map(|s| s.style.fg).collect();
+        assert_eq!(colors, [Some(blend(TEXT, BASE, 0.9)), Some(blend(TEXT, BASE, 0.85)), Some(blend(TEXT, BASE, 0.8))]);
+        // folders at half brightness
+        assert_eq!(size_spans(942, false, 3, 0.5, |c| c)[1].style.fg, Some(blend(TEXT, BASE, 0.4)));
+    }
+
+    #[test]
+    fn extensions() {
+        assert_eq!(ext_start("photo.jpg"), Some(5));
+        assert_eq!(ext_start("archive.tar.gz"), Some(11));
+        assert_eq!(ext_start(".bashrc"), None);
+        assert_eq!(ext_start("Makefile"), None);
+        assert_eq!(ext_start("odd."), None);
+    }
 
     #[test]
     fn truncation() {

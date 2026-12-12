@@ -151,11 +151,12 @@ aren't entered, hard links count once. Sort by size (`S`) re-sorts as totals arr
 
 ### Sizes and dates
 
-Names are gray (folders bold); only the icon shows the kind of file. Sizes are in bytes;
-their brightness follows the size, from the biggest item in the folder (full) down to
-30 %, so the big ones stand out.
+Names are gray with a faint hint of the kind's color (folders bold and plain gray);
+extensions are a little dimmer. Sizes are in bytes, without separators: the groups of
+three digits get brighter towards the front (`1` `234` `567`), so the magnitude shows at a
+glance. Folder sizes are half as bright, so files stand out.
 
-Dates read `2026-12-30 12:12`; changes of the last ten minutes read `3m ago`. Dates fade
+Dates are dimmer and read `2026-12-30 12:12`; changes of the last ten minutes read `3m ago`. Dates fade
 with age on a log scale: today's files stand out, files older than two years are dim.
 
 New or changed files **flash** green for a moment, also when another program writes them.
@@ -219,7 +220,7 @@ the list order. The whole rename is one undo step.
 ### Search
 
 `/` lists everything below the shown folder (breadth first, without `.git` and
-`node_modules`) and matches what you type against the paths: as plain text by default
+`node_modules`) and matches what you type against the paths (with file sizes): as plain text by default
 (every word must appear; hits in the file name first), fuzzy after `Ctrl+F`. `Space` adds hits
 to the selection, so you can gather files from many folders and move them at once;
 `Enter` goes to the hit.
