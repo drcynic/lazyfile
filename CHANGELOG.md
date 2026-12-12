@@ -24,6 +24,8 @@ First version.
   decimal, colored by magnitude (or exact bytes, digits shaded by place), folder sizes in parentheses, full dates.
 - The mouse wheel over a text preview scrolls it (with a scrollbar); text previews show up
   to 5000 lines.
+- The preview panel has no frame (more room); folder stats go side by side from 44
+  columns.
 - Folder preview: extensions and a size histogram of everything below, from the size
   scanner's walk.
 - Empty folders are marked `(empty)`.

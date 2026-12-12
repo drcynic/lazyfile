@@ -209,7 +209,7 @@ fn stats_lines(v: &StatsView, width: usize, height: usize) -> (Vec<Line<'static>
         _ => 0,
     };
     // wide enough: extensions and sizes side by side
-    let two = width >= 56;
+    let two = width >= 44;
     let (ew, sw) = if two { ((width - 2) / 2, width - 2 - (width - 2) / 2) } else { (width, width) };
     let ext_room = if two { height.saturating_sub(1).max(buckets + 1) } else { height.saturating_sub(1 + 2 + buckets) };
     let (elines, eclicks) = ext_lines(v, ew, ext_room, total);
@@ -1096,10 +1096,8 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
 fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     app.hits.preview = Rect::default();
     let panel = area;
-    let block = panel_block(SURFACE1);
-    let inner = block.inner(area);
-    f.render_widget(block, area);
-    let inner = Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner };
+    // no frame: the room goes to the content; rows line up with the list's
+    let inner = Rect { x: area.x + 2, y: area.y + 1, width: area.width.saturating_sub(4), height: area.height.saturating_sub(2) };
     if let Some(p) = &app.picker {
         let fs = p.font_size();
         app.preview_px = (inner.width as u32 * fs.width as u32, inner.height as u32 * fs.height as u32);
