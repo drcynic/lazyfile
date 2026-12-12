@@ -6,7 +6,8 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Folders never searched (noise).
 const SKIP: [&str; 2] = [".git", "node_modules"];
@@ -25,8 +26,10 @@ pub struct Search {
     pub sizes: std::collections::HashMap<usize, Option<u64>>,
     pub cursor: usize,
     pub offset: usize,
-    /// Identifies the running listing; a new search cancels the old one.
+    /// Identifies the listing, so batches of an older search are ignored.
     pub generation: u64,
+    /// Set to stop this search's listing.
+    stop: Arc<AtomicBool>,
     /// Fuzzy (m.*p.*3) instead of plain text matching.
     pub fuzzy: bool,
     matched_query: Option<(String, usize, bool)>,
@@ -37,8 +40,9 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 impl Search {
     pub fn start(root: PathBuf, show_hidden: bool, out: impl Fn(u64, Vec<(String, bool)>, bool) + Send + 'static) -> Search {
         let generation = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
-        let r = root.clone();
-        std::thread::Builder::new().name("search".into()).spawn(move || walk(&r, show_hidden, generation, out)).expect("spawn search");
+        let stop = Arc::new(AtomicBool::new(false));
+        let (r, st) = (root.clone(), stop.clone());
+        std::thread::Builder::new().name("search".into()).spawn(move || walk(&r, show_hidden, generation, &st, out)).expect("spawn search");
         Search {
             root,
             input: Default::default(),
@@ -49,13 +53,14 @@ impl Search {
             cursor: 0,
             offset: 0,
             generation,
+            stop,
             fuzzy: false,
             matched_query: None,
         }
     }
 
     pub fn cancel(&self) {
-        GENERATION.fetch_add(1, Ordering::Relaxed);
+        self.stop.store(true, Ordering::Relaxed);
     }
 
     pub fn add(&mut self, batch: Vec<(String, bool)>, done: bool) {
@@ -153,13 +158,13 @@ pub fn rank(paths: &[(String, bool)], query: &str, limit: usize) -> Vec<(usize, 
         .collect()
 }
 
-fn walk(root: &Path, show_hidden: bool, generation: u64, out: impl Fn(u64, Vec<(String, bool)>, bool)) {
+fn walk(root: &Path, show_hidden: bool, generation: u64, stop: &AtomicBool, out: impl Fn(u64, Vec<(String, bool)>, bool)) {
     let mut queue = VecDeque::from([PathBuf::new()]);
     let mut batch = Vec::new();
     let mut count = 0;
     let mut last_send = std::time::Instant::now();
     while let Some(rel) = queue.pop_front() {
-        if GENERATION.load(Ordering::Relaxed) != generation {
+        if stop.load(Ordering::Relaxed) {
             return;
         }
         let Ok(rd) = std::fs::read_dir(root.join(&rel)) else { continue };
