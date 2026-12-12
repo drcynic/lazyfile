@@ -99,6 +99,8 @@ pub struct App {
     pub message: Option<(String, bool, Instant)>,
     pub help: bool,
     pub quit: bool,
+    /// Quit once the running operation has stopped.
+    quit_when_idle: bool,
     pub hits: Hits,
     pub tx: Sender<Msg>,
     pub rx: Receiver<Msg>,
@@ -204,6 +206,7 @@ impl App {
             message: None,
             help: false,
             quit: false,
+            quit_when_idle: false,
             hits: Hits::default(),
             tx,
             rx,
@@ -797,6 +800,20 @@ impl App {
         }
     }
 
+    /// Quit; a running operation is cancelled first (a half-written copy is removed).
+    pub fn request_quit(&mut self) {
+        if self.pending == 0 {
+            self.quit = true;
+        } else if self.quit_when_idle {
+            // asked twice: go now
+            self.quit = true;
+        } else {
+            self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.quit_when_idle = true;
+            self.info("Stopping the running operation, then quitting (again: quit now)");
+        }
+    }
+
     pub fn undo_last(&mut self) {
         match self.undo.pop() {
             Some(b) => {
@@ -817,6 +834,14 @@ impl App {
 
     fn op_done(&mut self, batch: Batch, error: Option<String>, kind: DoneKind) {
         self.pending = self.pending.saturating_sub(1);
+        if self.quit_when_idle {
+            // keep cancelling what was queued behind it
+            if self.pending > 0 {
+                self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            } else {
+                self.quit = true;
+            }
+        }
         if self.pending == 0 {
             self.progress = None;
         }
@@ -1149,8 +1174,8 @@ impl App {
             KeyCode::Char('v') if ctrl => self.paste_files(),
             KeyCode::Char('g') if ctrl => self.drag(),
             KeyCode::F(1) => self.help = true,
-            KeyCode::F(10) => self.quit = true,
-            KeyCode::Char('q') if ctrl => self.quit = true,
+            KeyCode::F(10) => self.request_quit(),
+            KeyCode::Char('q') if ctrl => self.request_quit(),
             KeyCode::Char('r') if ctrl => {
                 self.reload();
                 self.info("Reloaded");
@@ -1194,7 +1219,7 @@ impl App {
                     self.open_external(&p);
                 }
             }
-            'Q' => self.quit = true,
+            'Q' => self.request_quit(),
             'M' => self.transfer(self.cwd.clone(), true),
             'C' => self.transfer(self.cwd.clone(), false),
             'D' => self.trash_targets(false),
@@ -1254,6 +1279,23 @@ impl App {
 
     pub fn on_mouse(&mut self, m: MouseEvent) {
         let (x, y) = (m.column, m.row);
+        if let Mode::Search(s) = &mut self.mode {
+            match m.kind {
+                MouseEventKind::ScrollDown => s.cursor = (s.cursor + 3).min(s.hits.len().saturating_sub(1)),
+                MouseEventKind::ScrollUp => s.cursor = s.cursor.saturating_sub(3),
+                MouseEventKind::Down(MouseButton::Left) => {
+                    let l = self.hits.list;
+                    if x >= l.x && x < l.x + l.width && y >= l.y && y < l.y + l.height {
+                        s.cursor = (s.offset + (y - l.y) as usize).min(s.hits.len().saturating_sub(1));
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        if !matches!(self.mode, Mode::Normal) {
+            return;
+        }
         let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
         match m.kind {
             MouseEventKind::ScrollDown => self.move_cursor(3),
