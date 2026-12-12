@@ -455,6 +455,10 @@ mod bench {
             let n = rank_text(&paths, q).len();
             println!("text {q:>12}: {n:>8} hits in {:?}", t.elapsed());
         }
+        let all: Vec<usize> = (0..paths.len()).collect();
+        let t = Instant::now();
+        let sum = summarize(&paths, &all);
+        println!("summary of {} files in {:?}", sum.files, t.elapsed());
         let t = Instant::now();
         let n = rank(&paths, "sfn19").len();
         println!("fuzzy sfn19: {n} hits in {:?}", t.elapsed());
