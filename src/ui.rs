@@ -387,7 +387,8 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         }
     };
     let max_size = app.view.iter().filter_map(|&i| size_of(&app.entries[i])).max().unwrap_or(0);
-    let ctx = RowCtx { now: SystemTime::now(), size_w: max_size.to_string().len().max(4) + 1 };
+    let size_w = if app.cfg.magnitude_sizes() { 7 } else { max_size.to_string().len().max(4) + 1 };
+    let ctx = RowCtx { now: SystemTime::now(), size_w };
     let w = list.width as usize;
     let mut lines = Vec::with_capacity(h);
     for r in app.offset..(app.offset + h).min(app.view.len()) {
@@ -489,6 +490,61 @@ fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
     spans
 }
 
+/// A size cell in the configured format.
+fn size_cell(cfg: &crate::config::Config, bytes: u64, estimate: bool, width: usize, k: f32, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
+    if cfg.magnitude_sizes() { size_magnitude(bytes, estimate, width, k, shade) } else { size_spans(bytes, estimate, width, k, cfg.size_underline, shade) }
+}
+
+/// A size with three significant digits and a unit (`942`, `12.3k`, `1.23M`, `456G`).
+/// Returns the number and the unit index (0 bytes, 1 k, 2 M, 3 G, 4 T, 5 P).
+pub fn magnitude(bytes: u64) -> (String, usize) {
+    if bytes < 1000 {
+        return (bytes.to_string(), 0);
+    }
+    let mut unit = 0;
+    let mut v = bytes as f64;
+    while v >= 1000.0 && unit < 5 {
+        v /= 1000.0;
+        unit += 1;
+    }
+    let fmt = |v: f64| if v < 10.0 { format!("{v:.2}") } else if v < 100.0 { format!("{v:.1}") } else { format!("{v:.0}") };
+    let mut s = fmt(v);
+    // 999.7k rounds to "1000": that is 1.00M
+    if s.parse::<f64>().is_ok_and(|x| x >= 1000.0) && unit < 5 {
+        unit += 1;
+        s = fmt(v / 1000.0);
+    }
+    (s, unit)
+}
+
+/// The color of a size's magnitude, as in eza: the bigger the unit, the stronger.
+fn magnitude_color(unit: usize) -> Color {
+    match unit {
+        0 => blend(TEXT, BASE, 0.45),
+        1 => blend(TEXT, BASE, 0.7),
+        2 => TEXT,
+        3 => blend(PEACH, TEXT, 0.65),
+        _ => blend(RED, TEXT, 0.7),
+    }
+}
+
+/// A size in three significant digits, right aligned in `width`, colored by magnitude;
+/// the unit letter dimmer. `k` scales the brightness (folders: 0.5).
+fn size_magnitude(bytes: u64, estimate: bool, width: usize, k: f32, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
+    let (num, unit) = magnitude(bytes);
+    let letter = ["", "k", "M", "G", "T", "P"][unit];
+    let color = blend(magnitude_color(unit), BASE, k);
+    // bytes get a blank where the unit goes, so the numbers line up
+    let text_w = usize::from(estimate) + num.len() + 1;
+    let mut spans = vec![Span::raw(" ".repeat(width.saturating_sub(text_w)))];
+    if estimate {
+        spans.push(Span::styled("~", fg(shade(blend(color, BASE, 0.6)))));
+    }
+    spans.push(Span::styled(num, fg(shade(color))));
+    spans.push(Span::styled(if letter.is_empty() { " ".to_string() } else { letter.to_string() }, fg(shade(blend(color, BASE, 0.6)))));
+    spans
+}
+
 /// A size in bytes, right aligned in `width`, without separators. Each digit's brightness
 /// is its place in its group of three (hundreds 100 %, tens 80 %, ones 70 %), times the
 /// group's (80 % for the last group, 5 % more per group towards the front), times `k`
@@ -560,11 +616,10 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     let name_color = shade(if e.hidden && !selected { blend(name_base, BASE, 0.55) } else { name_base });
 
     let size_w = ctx.size_w;
-    let ul = app.cfg.size_underline;
     // folder sizes at half brightness: files stand out
     let size = match if e.is_dir { app.sizes.get(&e.path) } else { crate::sizes::Size::Exact(e.size) } {
-        crate::sizes::Size::Exact(b) => size_spans(b, false, size_w, if e.is_dir { 0.5 } else { 1.0 }, ul, shade),
-        crate::sizes::Size::Estimate(b) => size_spans(b, true, size_w, 0.5, ul, shade),
+        crate::sizes::Size::Exact(b) => size_cell(&app.cfg, b, false, size_w, if e.is_dir { 0.5 } else { 1.0 }, shade),
+        crate::sizes::Size::Estimate(b) => size_cell(&app.cfg, b, true, size_w, 0.5, shade),
         crate::sizes::Size::Scanning => vec![Span::styled(format!("{:>size_w$}", "…"), fg(shade(blend(TEXT, BASE, 0.3))))],
         crate::sizes::Size::Unknown => vec![Span::raw(" ".repeat(size_w))],
     };
@@ -656,7 +711,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(Line::from(q)), Rect { height: 1, ..inner });
     let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
     let h = list.height as usize;
-    let size_w = 13;
+    let size_w = if app.cfg.magnitude_sizes() { 7 } else { 13 };
     if s.follow {
         if s.cursor < s.offset {
             s.offset = s.cursor;
@@ -684,13 +739,13 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         // the size: files stat'ed once when shown, folders when counted already
         let size = if *is_dir {
             match app.sizes.get(&full) {
-                crate::sizes::Size::Exact(b) => size_spans(b, false, size_w, 0.5, app.cfg.size_underline, |c| c),
-                crate::sizes::Size::Estimate(b) => size_spans(b, true, size_w, 0.5, app.cfg.size_underline, |c| c),
+                crate::sizes::Size::Exact(b) => size_cell(&app.cfg, b, false, size_w, 0.5, |c| c),
+                crate::sizes::Size::Estimate(b) => size_cell(&app.cfg, b, true, size_w, 0.5, |c| c),
                 _ => Vec::new(),
             }
         } else {
             match *s.sizes.entry(*i).or_insert_with(|| std::fs::symlink_metadata(&full).ok().map(|m| m.len())) {
-                Some(b) => size_spans(b, false, size_w, 1.0, app.cfg.size_underline, |c| c),
+                Some(b) => size_cell(&app.cfg, b, false, size_w, 1.0, |c| c),
                 None => Vec::new(),
             }
         };
@@ -1133,6 +1188,20 @@ fn draw_help(f: &mut Frame, area: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn three_significant_digits() {
+        assert_eq!(magnitude(0), ("0".into(), 0));
+        assert_eq!(magnitude(942), ("942".into(), 0));
+        assert_eq!(magnitude(1234), ("1.23".into(), 1));
+        assert_eq!(magnitude(12_345), ("12.3".into(), 1));
+        assert_eq!(magnitude(123_456), ("123".into(), 1));
+        assert_eq!(magnitude(999_700), ("1.00".into(), 2));
+        assert_eq!(magnitude(4_383_060_993), ("4.38".into(), 3));
+        let t = |sp: Vec<Span>| sp.iter().map(|s| s.content.to_string()).collect::<String>();
+        assert_eq!(t(size_magnitude(12_345, false, 7, 1.0, |c| c)), "  12.3k");
+        assert_eq!(t(size_magnitude(942, true, 7, 0.5, |c| c)), "  ~942 ");
+    }
 
     #[test]
     fn size_digits_by_place_and_group() {

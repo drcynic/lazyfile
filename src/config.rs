@@ -23,8 +23,10 @@ pub struct Config {
     pub preview_max_bytes: u64,
     /// "auto", "kitty-direct" (Konsole), "kitty", "sixel", "iterm2", "halfblocks" or "none".
     pub image_protocol: String,
-    /// Underline the first digit of each group of three in sizes.
+    /// Underline the first digit of each group of three in sizes (format "bytes").
     pub size_underline: bool,
+    /// "magnitude" (12.3k, three significant digits, colored by unit) or "bytes".
+    pub size_format: String,
 }
 
 impl Default for Config {
@@ -39,6 +41,7 @@ impl Default for Config {
             preview_max_bytes: 256 * 1024,
             image_protocol: "auto".into(),
             size_underline: true,
+            size_format: "magnitude".into(),
         }
     }
 }
@@ -48,6 +51,12 @@ pub fn path() -> PathBuf {
 }
 
 /// The config, and a warning if the file exists but can't be read.
+impl Config {
+    pub fn magnitude_sizes(&self) -> bool {
+        self.size_format != "bytes"
+    }
+}
+
 pub fn load() -> (Config, Option<String>) {
     let p = path();
     match std::fs::read_to_string(&p) {

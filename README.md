@@ -150,12 +150,15 @@ aren't entered, hard links count once. Sort by size (`S`) re-sorts as totals arr
 ### Sizes and dates
 
 Names are gray with a faint hint of the kind's color (folders bold and plain gray);
-extensions are a little dimmer. Sizes are in bytes, without separators; brightness
-groups the digits instead: in each group of three the hundreds digit is brightest
-(100 %), then tens (80 %) and ones (70 %), and groups get brighter towards the front
-(80 %, 85 %, 90 % …), so the magnitude shows at a glance. The hundreds digits are also
-underlined (`size_underline = false` turns that off). Empty folders say so: `old/  (empty)`. Folder sizes are half as bright, so files
-stand out.
+extensions are a little dimmer. Sizes have three significant digits and a unit
+(`942`, `12.3k`, `1.23M`, `4.38G`, powers of 1000), colored by magnitude as in eza: bytes
+dim, kilobytes gray, megabytes bright, gigabytes and terabytes warm. Folder sizes are
+half as bright, so files stand out. Empty folders say so: `old/  (empty)`.
+
+`size_format = "bytes"` shows exact bytes instead, without separators: brightness groups
+the digits (in each group of three the hundreds digit brightest, groups brighter towards
+the front), and the hundreds digits are underlined (`size_underline = false` turns that
+off).
 
 Dates are dimmer and read `2026-12-30 12:12`; changes of the last ten minutes read `3m ago`. Dates fade
 with age on a log scale: today's files stand out, files older than two years are dim.
@@ -273,7 +276,8 @@ scan_network = false      # also count folders on network and FUSE mounts
 spaces_recent = 6         # unpinned spaces kept
 preview_max_bytes = 262144
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
-size_underline = true     # underline the first digit of each group of three
+size_format = "magnitude" # or "bytes"
+size_underline = true     # bytes: underline the first digit of each group of three
 ```
 
 ## Development
