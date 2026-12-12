@@ -80,32 +80,71 @@ The "super cool" feature, and the one with the most traps.
 
 ## Stages
 
-- [ ] 0. Skeleton: `cargo new`, theme, three-panel layout, footer, help popup, event loop,
+- [x] 0. Skeleton: theme, three-panel layout, footer, help popup, event loop,
       README/CHANGELOG, release workflow copied from lazyissue.
-- [ ] 1. Browsing: list (folders first, icons, size, faded dates), navigation, path panel
-      with "N more", mouse, hidden files toggle, sorting (`Shift+S`).
-- [ ] 2. Quick filter with shading; selection across folders (yellow frame, dots, Esc).
-- [ ] 3. File operations with journal and undo: create folder/file, copy, move, trash,
+- [x] 1. Browsing: list (folders first, icons, size, faded dates), navigation, path panel
+      with "N more", mouse, hidden files toggle, sorting (`Shift+S`, `Shift+I` inverts).
+- [x] 2. Quick filter with shading; selection across folders (yellow frame, dots, Esc).
+- [x] 3. File operations with journal and undo: create folder/file, copy, move, trash,
       rename (single); conflict dialog; worker with progress; watcher + flash.
-- [ ] 4. Worklist: automatic entries, pinning, `Shift+1…9` quick move, persistence.
-- [ ] 5. Preview: text + highlight, folder info, selection info; then images, EXIF,
-      PDF, video.
-- [ ] 6. Folder size scanner and cache.
-- [ ] 7. Multi-rename dialog (Figma style) and `$EDITOR` rename.
-- [ ] 8. Recursive search `/`.
-- [ ] 9. Clipboard (paths, files), drag helper, open with default app (`xdg-open`).
-- [ ] 10. macOS and Windows: trash, clipboard file lists, release binaries.
+- [x] 4. Worklist: automatic entries, pinning, `Shift+1…9` quick move, persistence.
+- [x] 5. Preview: text + highlight, folder info, selection info; images, EXIF, PDF, video.
+- [x] 6. Folder size scanner and cache.
+- [x] 7. Multi-rename dialog (Figma style) and `$EDITOR` rename.
+- [x] 8. Recursive search `/`.
+- [x] 9. Clipboard (paths, files, paste), drag helper, open with default app.
+- [ ] 10. macOS and Windows: trash restore (macOS can't restore through the `trash`
+      crate: undo of a trash says so), clipboard file lists, release binaries.
+
+Stages 0–9 were built on 2026-12-12 in one go while the user was away; see
+[Assumptions](#assumptions-made-while-building) for what was decided without asking.
+
+## Assumptions made while building
+
+Decisions taken without the user, to be reviewed. Each is cheap to change.
+
+| Topic | Assumed | Why |
+|---|---|---|
+| Total Commander F-keys | Built as aliases (F2 rename, F5 copy, F6 move, F7 new folder, F8 trash, F10 quit) | Cheap, no conflicts; remove if unwanted |
+| Trash key | `Shift+D`, `Del`, `F8`; no question for one item in view (undoable), a question for several or for items in other folders | Trash is undoable, but a global selection can reach far |
+| New file | `Shift+T` ("touch") | `N` is new folder |
+| Go to path | `Shift+G` / `Ctrl+L` with Tab completion | Fast jumps without the mouse |
+| Drag helper | `Ctrl+G` (not `Shift+D`, which is trash) | |
+| Clipboard | `Shift+P` paths, `Ctrl+C` files, `Ctrl+V` paste files here | GUI habits; `Ctrl+C` cancels a running copy instead |
+| Redo | `Shift+Y` / `Ctrl+Y`; `Ctrl+Z` also undoes | |
+| Selection after move/copy | Cleared | Like Total Commander |
+| Undo of a copy | Removes the copy for good if the original is still there unchanged (same size and mtime; copies keep the mtime), otherwise trashes it | Otherwise undoing "overwrite" would restore the wrong item from the trash (the trash picks the newest item with that path) |
+| Overwrite of a folder | The old folder goes to the trash as a whole (no merge) | Simple and undoable; merging is a later feature |
+| Cross-filesystem move | Copy, then trash the source | Safer than deleting |
+| Worklist slots | Stable: new folders take a free slot or the least recently used unpinned one; `W` toggles: absent → pinned → removed | Number keys need to stay put for muscle memory |
+| Worklist entries | Added for: new folder, target of copy/move (not for plain visits) | Visits would flood it |
+| Copy to a worklist folder | Not built (only move via Shift+digit) | No free reliable key; Ctrl/Alt+Shift+digit aren't reported by most terminals |
+| Holding Shift highlights keycaps | Not built; keycaps always visible | Needs kitty's "report all keys"; Konsole doesn't |
+| Folder size reuse | A total confirmed this session is reused for 10 minutes if the folder's mtime is unchanged | Balance between freshness and scanning cost |
+| Sizes cache | Only folders that were shown are saved (max 20 000) | Keeps the file small |
+| Search | Breadth first, skips `.git` and `node_modules`, max 500 000 entries, hidden files only when shown | Noise and memory |
+| Filter characters | Lowercase letters, digits and punctuation except `/ ? ~` and the Shift-digit characters | Those are commands |
+| Preview of a selection | Selection list on top of the preview, the focused item below | Keeps the preview while selecting |
+| `--dump` | Hidden flag rendering one frame as text | No tmux on the build machine; useful for tests of the layout |
+
+## Later
+
+- Holding Shift highlights worklist keys (kitty "report all keys").
+- Copy into a worklist folder (a key or a prefix: `C` then a digit?).
+- Archives: list contents in the preview; browse into zip/tar.
+- Content search (ripgrep) next to name search.
+- Folder merge on copy.
+- Remember sort and hidden setting per folder.
+- Scrolling in the preview.
+- A config switch `selection = "per-folder"` if the global selection feels wrong.
 
 ## Open questions
 
 - **Shift+digits.** Terminals send `!`, `@`, `#`… for Shift+1/2/3, and which character
-  depends on the keyboard layout. With the kitty keyboard protocol we get the base key.
-  Otherwise a layout table (US default, `keyboard_layout = "de"` etc. in the config).
-  Konsole (the user's terminal) needs checking for which protocol flags it supports.
-- **Space in the filter.** Space toggles selection, so filenames with spaces are matched by
-  typing the parts ("my fi" → "my" "fi"? or a fuzzy match). Proposal: the filter is
-  fuzzy/substring per word, so spaces aren't needed.
-- **Total Commander aliases** (`F5` copy, `F6` move, `F7` new folder, `F8` delete): "maybe"
-  (user, 2026-12-12). Decide after stage 3, when the Shift keys have been used for a while.
-- **Selection across folders**: the user isn't sure yet. Build it, try it, keep a config
-  switch (`selection = "global" | "per-folder"`) if it feels wrong.
+  depends on the keyboard layout. Built: a layout table (`keyboard_layout = "us"` default,
+  `"de"`, `"uk"`, `"fr"` or nine characters). With `de`, `/` is Shift+7, so search is also
+  on `Ctrl+F`. Konsole's support for the kitty keyboard protocol still to check.
+- **Space in the filter.** Space toggles selection; the filter matches parts split at `*`
+  (and at spaces in pasted text), so spaces aren't needed.
+- **Total Commander aliases**: built (see assumptions); keep or drop after trying.
+- **Selection across folders**: built as global; the user isn't sure yet.

@@ -1,23 +1,288 @@
 # lazyfile
 
-A fast, keyboard-driven, single-panel file manager for the terminal,
-in the spirit of [lazyissue](https://github.com/pixtur/lazyissue) and lazygit.
+A fast, keyboard-driven, single-panel file manager for the terminal, in the spirit of
+[lazyissue](https://github.com/pixtur/lazyissue) and lazygit.
 
 For people who live in Total Commander or Double Commander and want the same speed in
-a terminal, without the learning curve.
+a terminal, without a long learning curve: type to filter, Shift for commands, and
+undo for everything.
 
-**Status: planning.** Nothing to run yet. See the [plan](agentic/plans/lazyfile.md).
+*An independent project, not affiliated with lazygit, Total Commander or Double Commander.*
 
-## Ideas in short
+**Status: early.** It works day to day on Linux; macOS and Windows build but are untested.
 
-- Type to filter; non-matching files fade instead of disappearing.
-- Commands on Shift: `M` move here, `C` copy here, `R` rename (multi-rename with
-  numbering), `U` undo.
-- A selection that survives walking through folders; a worklist of recent target
-  folders with quick keys `Shift+1…9`.
-- Folder sizes computed in the background and cached.
-- Previews for text, images, PDFs and videos, with EXIF data.
-- Dates fade with age: today's files stand out.
+---
+
+## Contents
+
+- [Install & run](#install--run)
+- [Layout](#layout)
+- [Concepts](#concepts)
+  - [Typing filters, Shift commands](#typing-filters-shift-commands)
+  - [Selection across folders](#selection-across-folders)
+  - [Moving and copying with one panel](#moving-and-copying-with-one-panel)
+  - [The worklist](#the-worklist)
+  - [Undo](#undo)
+  - [Folder sizes](#folder-sizes)
+  - [Dates](#dates)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Mouse](#mouse)
+- [Preview](#preview)
+- [Files & configuration](#files--configuration)
+- [Development](#development)
+
+---
+
+## Install & run
+
+Requires a Rust toolchain (edition 2024).
+
+```sh
+cargo build --release
+./target/release/lazyfile            # the current folder
+./target/release/lazyfile ~/Pictures # another folder
+```
+
+A [Nerd Font](https://www.nerdfonts.com/) gives the file icons; without one, set
+`icons = "emoji"` or `"ascii"` in the config (or `LF_NO_ICONS=1`).
+
+Optional tools make the preview richer: `ffmpeg`/`ffprobe` (video frames and facts),
+`pdftoppm`/`pdfinfo` from poppler (PDF pages), `ripdrag` or `dragon-drop` (drag and drop
+into other apps).
+
+## Layout
+
+```
+ lazyfile 0.1.0      ╭ ~/dev/project ▸ car ───────────────╮╭──────────────────────────╮
+                     │  src/                 2.1M  10:31  ││  Cargo.toml              │
+ Path ────────────── │  target/            ~1.9G   4m ago ││                          │
+  /                  │  Cargo.toml            942  10:12  ││ Size      942 bytes      │
+  home               │  README.md (faded)    2.1K  2024…  ││ Modified  2026-12-12 …   │
+  ⋯ 3 more           │                                    ││                          │
+ ▌project ●          │                                    ││ [package]                │
+                     │                                    ││ name = "project"         │
+ Worklist ────────── │                                    ││ …                        │
+  1  Pictures  ~ 📌   │                                    ││                          │
+  2  exports         ╰──────── 3 selected in 2 folders ───╯╰──────────────────────────╯
+ M move here  C copy here  ⇧1-9 move to worklist  spc select  esc clear selection  ? help
+```
+
+- **Left:** the path from the root to the shown folder (click to jump; when it is too deep,
+  the middle folds into "⋯ N more"), and below it the [worklist](#the-worklist).
+  A yellow dot marks folders that hold selected items.
+- **Center:** the folder: folders first, then files, with icon, size and date.
+  The frame turns yellow while anything is selected.
+- **Right:** the [preview](#preview) of the focused item; while something is selected,
+  the selection is listed on top.
+- **Footer:** the keys that matter right now, and the last undoable action or the
+  progress of a running copy.
+
+## Concepts
+
+### Typing filters, Shift commands
+
+Plain keys go into the **quick filter**, as in Total Commander. Rows that don't match
+stay in place but fade to about 20 %, and the cursor only stops on matches. `*` joins
+parts (`c*toml`), `^` anchors at the start. `Esc` clears the filter; `Backspace` deletes
+from it (and goes up a folder when it is empty).
+
+**Commands are Shift+letter** (the filter ignores case, so capitals are free) and a few
+Ctrl keys. Total Commander's F2/F5/F6/F7/F8 work too.
+
+### Selection across folders
+
+`Space` (or `Insert`) selects. The selection is a set of paths and **stays when you
+change folders**: select a few files here, a few there, then act on all of them. Folders
+that hold selected items get a yellow dot, in the list and in the path panel; the
+bottom of the list says "N selected in M folders". `Esc` clears the filter first, then
+the selection. Actions use the selection, or the focused item when nothing is selected.
+
+### Moving and copying with one panel
+
+There is no second panel. Instead:
+
+1. select what you want,
+2. go to the target folder,
+3. `M` moves the selection here, `C` copies it here.
+
+Or, without walking there: `Shift+1…9` moves the selection into a
+[worklist](#the-worklist) folder. Copying into the folder the files are in makes
+duplicates (`name (2).ext`). When names exist already a dialog asks: keep both,
+overwrite (the old files go to the trash) or skip.
+
+### The worklist
+
+Up to nine target folders below the path panel, each with a number key. A folder lands
+there when you create it, or copy or move something into it; `W` pins the shown folder.
+Numbers stay put: a new folder takes a free slot or the one of the least recently used
+unpinned folder; pinned folders are never replaced.
+
+- `Shift+1…9` moves the selection into folder 1…9 (`keyboard_layout` in the config says
+  which characters Shift+digit makes on your keyboard).
+- `Alt+1…9` goes there.
+- `Ctrl+1…9` pins the shown folder into that slot (only in terminals that report Ctrl+digit,
+  such as kitty, WezTerm, foot, Ghostty).
+
+### Undo
+
+Every operation can be undone with `U` (and redone with `Y`), **also after a restart**.
+Deleting means moving to the system trash; undo takes the items back out. Before
+undoing, lazyfile checks that nothing changed since: a copy that was edited afterwards
+isn't removed, a file isn't moved back over a new file of the same name. Every step is
+written to a journal before it runs.
+
+`Shift+Del` deletes for good, after a question; that can't be undone.
+
+### Folder sizes
+
+Folder sizes are counted in the background, the visible folders first, and cached.
+`~1.2G` marks a total from an earlier run that is being recounted (a folder's date
+doesn't change when a file deep inside grows, so old totals are only estimates). `…`
+means still counting. Symlinks aren't followed, other file systems and network mounts
+aren't entered, hard links count once. Sort by size (`S`) re-sorts as totals arrive.
+
+### Dates
+
+Changes of the last ten minutes read `3m ago`; today `14:02`; the last week `Mon 14:02`;
+this year `12 Mar`; older `2024-03-12`. Dates fade with age on a log scale: today's files
+stand out, files older than two years are dim.
+
+New or changed files **flash** green for a moment, also when another program writes them.
+
+## Keyboard shortcuts
+
+`?` shows them all in the app.
+
+| Keys | Action |
+|---|---|
+| *type* | Quick filter |
+| `↑ ↓ PgUp PgDn Home End` | Move (with a filter: between matches) |
+| `→` `Enter` | Open folder / open file with its default app |
+| `←` `Backspace` | Parent folder |
+| `~` | Home folder |
+| `/` `Ctrl+F` | Search below this folder (fuzzy) |
+| `G` `Ctrl+L` | Go to a path (Tab completes) |
+| `Space` `Insert` | Select and move down |
+| `Shift+↑↓` | Extend the selection |
+| `A` | Select all matches (again: none) |
+| `Esc` | Clear the filter, then the selection |
+| `M` `F6` | Move the selection here |
+| `C` `F5` | Copy the selection here |
+| `Shift+1…9` | Move the selection into worklist folder 1…9 |
+| `Alt+1…9` | Go to worklist folder 1…9 |
+| `W` | Pin / unpin this folder in the worklist |
+| `R` `F2` | Rename (several items: the rename dialog) |
+| `N` `F7` | New folder (`a/b/c` makes nested folders) |
+| `T` | New file |
+| `D` `Del` `F8` | To the trash |
+| `Shift+Del` | Delete for good (asks) |
+| `U` `Ctrl+Z` | Undo |
+| `Y` `Ctrl+Y` | Redo |
+| `E` | Edit in `$EDITOR` |
+| `O` | Open with the default app |
+| `P` | Copy the paths to the clipboard |
+| `Ctrl+C` | Copy the files to the clipboard (paste into any app); while copying: cancel |
+| `Ctrl+V` | Paste files from the clipboard here |
+| `Ctrl+G` | Drag the files into other apps (ripdrag / dragon-drop) |
+| `S` `I` | Sort by name / date / size / type; invert |
+| `H` | Show / hide hidden files |
+| `Ctrl+R` | Reload |
+| `Q` `Ctrl+Q` `F10` | Quit |
+
+### Renaming many files
+
+`R` with several items selected opens a dialog in the style of Figma's:
+
+- **Match** (optional): the text to replace; empty means the whole name. With
+  "regex" on (`Alt+R`), `$1`, `$2` refer to its groups.
+- **Rename to**: `$&` is the current name, `$n` a number counting up, `$N` counting down;
+  `$nnn` pads to three digits. `Alt+1/2/3` insert them.
+- **Start numbers at.**
+- "keep extension" (`Alt+E`, on by default): all of it applies to the name without its
+  extension.
+
+The new names are previewed as you type; clashes and duplicates show in red and block
+the rename. `Ctrl+E` opens the names in `$EDITOR` instead, one per line. Numbers follow
+the list order. The whole rename is one undo step.
+
+### Search
+
+`/` lists everything below the shown folder (breadth first, without `.git` and
+`node_modules`) and matches what you type fuzzily against the paths. `Space` adds hits
+to the selection, so you can gather files from many folders and move them at once;
+`Enter` goes to the hit.
+
+## Mouse
+
+| | |
+|---|---|
+| click | Focus; double click opens; in the path panel or worklist: go there |
+| Ctrl+click, right click | Toggle selection |
+| Shift+click | Select a range |
+| wheel | Move |
+
+## Preview
+
+- **Text and code** with syntax highlighting; binary files as a short hex dump.
+- **Images** in the terminal's own graphics (kitty, sixel, iTerm2; otherwise with half
+  blocks), with EXIF facts: camera, lens, exposure, date taken, GPS.
+- **PDFs**: the first page (needs `pdftoppm`), page count and title (`pdfinfo`).
+- **Videos**: a frame (needs `ffmpeg`), duration, codec, resolution, frame rate (`ffprobe`).
+- **Folders**: total size, item counts, kinds of files, the newest item, the contents.
+
+## Files & configuration
+
+| File | |
+|---|---|
+| `~/.config/lazyfile/config.toml` | Settings (optional) |
+| `~/.local/state/lazyfile/undo.json` | The undo stack |
+| `~/.local/state/lazyfile/journal.jsonl` | Every file operation, written before it runs |
+| `~/.local/state/lazyfile/worklist.json` | The worklist |
+| `~/.cache/lazyfile/sizes.json` | Folder sizes |
+
+(On macOS and Windows these live in the platform's usual folders.)
+
+```toml
+# ~/.config/lazyfile/config.toml — every setting is optional
+icons = "nerd"            # "nerd", "emoji" or "ascii"
+show_hidden = false
+keyboard_layout = "us"    # what Shift+1…9 types: "us", "uk", "de", "fr", or nine characters
+folder_sizes = true
+scan_network = false      # also count folders on network and FUSE mounts
+worklist_recent = 6       # unpinned folders kept in the worklist
+preview_max_bytes = 262144
+```
+
+## Development
+
+```sh
+cargo build --release
+cargo test --release
+```
+
+| File | Role |
+|---|---|
+| `src/main.rs` | Arguments, terminal setup, event loop, `$EDITOR` |
+| `src/app.rs` | State, keys, modes, selection, wiring of the workers |
+| `src/ui.rs` | Rendering: panels, list, preview, dialogs, help |
+| `src/ops.rs` | File operations, journal, undo (the trash behind a trait) |
+| `src/listing.rs` | Reading and sorting a folder |
+| `src/filter.rs` | The quick filter |
+| `src/search.rs` | Recursive fuzzy search |
+| `src/rename.rs` | Multi-rename rules |
+| `src/worklist.rs` | The worklist |
+| `src/sizes.rs` | Folder size scanner and cache |
+| `src/preview.rs` | Preview worker |
+| `src/dates.rs` | Date text and fading |
+| `src/input.rs` | One-line text field |
+| `src/config.rs` | Config file |
+| `src/theme.rs` | Colors (Catppuccin Mocha) and icons |
+
+Tests run in temporary folders and use a folder in place of the system trash; they
+never touch your files.
+
+`lazyfile --dump=120x30 [FOLDER] --keys "…"` renders one frame as text (for checking
+layouts without a terminal).
 
 ## License
 
