@@ -1,31 +1,6 @@
 //! Dates in the list: short text, and a brightness that falls with age.
-use chrono::{DateTime, Datelike, Local};
+use chrono::{DateTime, Local};
 use std::time::SystemTime;
-
-/// Short form, at most 10 columns:
-/// `now`, `3m ago` (under 10 minutes), `14:02` (today), `Mon 14:02` (last 6 days),
-/// `12 Mar` (this year), `2024-03-12` (older).
-pub fn short(t: SystemTime, now: SystemTime) -> String {
-    let secs = now.duration_since(t).map(|d| d.as_secs()).unwrap_or(0);
-    if secs < 60 {
-        return "now".into();
-    }
-    if secs < 600 {
-        return format!("{}m ago", secs / 60);
-    }
-    let lt: DateTime<Local> = t.into();
-    let ln: DateTime<Local> = now.into();
-    let days = ln.date_naive().signed_duration_since(lt.date_naive()).num_days();
-    if days == 0 {
-        lt.format("%H:%M").to_string()
-    } else if (1..7).contains(&days) {
-        lt.format("%a %H:%M").to_string()
-    } else if lt.year() == ln.year() {
-        lt.format("%e %b").to_string().trim_start().to_string()
-    } else {
-        lt.format("%Y-%m-%d").to_string()
-    }
-}
 
 /// The list's form: `2026-12-30 12:12`, or `3m ago` for the last ten minutes (16 columns).
 pub fn list(t: SystemTime, now: SystemTime) -> String {
@@ -66,11 +41,9 @@ mod tests {
     #[test]
     fn short_forms() {
         let now = SystemTime::now();
-        assert_eq!(short(now, now), "now");
-        assert_eq!(short(now - Duration::from_secs(185), now), "3m ago");
-        assert_eq!(short(now + Duration::from_secs(5), now), "now");
+        assert_eq!(list(now, now), "now");
+        assert_eq!(list(now + Duration::from_secs(5), now), "now");
         let old = now - Duration::from_secs(3 * 365 * 24 * 3600);
-        assert_eq!(short(old, now).len(), 10);
         assert_eq!(list(old, now).len(), 16);
         assert_eq!(list(now - Duration::from_secs(185), now), "3m ago");
     }

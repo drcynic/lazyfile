@@ -156,43 +156,21 @@ fn folder(path: &Path, p: &mut Preview) {
         p.facts.push(("Error".into(), "can't read this folder".into()));
         return;
     };
-    let (mut files, mut dirs, mut hidden, mut bytes) = (0usize, 0usize, 0usize, 0u64);
-    let mut kinds: HashMap<&'static str, usize> = HashMap::new();
-    let mut newest: Option<(SystemTime, String)> = None;
+    let (mut files, mut dirs, mut bytes) = (0usize, 0usize, 0u64);
     let mut names: Vec<(bool, String)> = Vec::new();
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Ok(m) = e.metadata() else { continue };
-        if name.starts_with('.') {
-            hidden += 1;
-        }
         if m.is_dir() {
             dirs += 1;
         } else {
             files += 1;
             bytes += m.len();
-            *kinds.entry(kind_name(theme::kind_of(&name, false))).or_default() += 1;
-        }
-        if let Ok(t) = m.modified()
-            && newest.as_ref().is_none_or(|(n, _)| t > *n)
-        {
-            newest = Some((t, name.clone()));
         }
         names.push((m.is_dir(), name));
     }
     p.facts.push(("Folders".into(), dirs.to_string()));
     p.facts.push(("Files".into(), if files > 0 { format!("{files} · {}", human_size(bytes)) } else { "0".into() }));
-    if hidden > 0 {
-        p.facts.push(("Hidden".into(), hidden.to_string()));
-    }
-    let mut ks: Vec<(&str, usize)> = kinds.into_iter().collect();
-    ks.sort_by_key(|k| std::cmp::Reverse(k.1));
-    if !ks.is_empty() {
-        p.facts.push(("Kinds".into(), ks.iter().take(4).map(|(k, n)| format!("{n} {k}")).collect::<Vec<_>>().join(", ")));
-    }
-    if let Some((t, n)) = newest {
-        p.facts.push(("Newest".into(), format!("{n} · {}", crate::dates::short(t, SystemTime::now()))));
-    }
     names.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| crate::listing::natural_cmp(&a.1, &b.1)));
     let lines = names
         .into_iter()
@@ -206,22 +184,6 @@ fn folder(path: &Path, p: &mut Preview) {
         })
         .collect();
     p.body = Body::Text(lines);
-}
-
-fn kind_name(k: Kind) -> &'static str {
-    match k {
-        Kind::Dir => "folders",
-        Kind::Image => "images",
-        Kind::Video => "videos",
-        Kind::Audio => "audio",
-        Kind::Pdf => "PDFs",
-        Kind::Archive => "archives",
-        Kind::Code => "code",
-        Kind::Text => "text",
-        Kind::Doc => "documents",
-        Kind::Exec => "programs",
-        Kind::Other => "other",
-    }
 }
 
 // ----- text -----
