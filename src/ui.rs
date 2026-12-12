@@ -94,7 +94,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.hits.path.clear();
     app.hits.worklist.clear();
     draw_sidebar(f, cols[0], app);
-    draw_list(f, cols[1], app);
+    if matches!(app.mode, Mode::Search(_)) {
+        draw_search(f, cols[1], app);
+    } else {
+        draw_list(f, cols[1], app);
+    }
     if show_preview {
         draw_preview(f, cols[2], app);
     }
@@ -411,6 +415,69 @@ fn list_row(app: &App, r: usize, w: usize, now: SystemTime) -> Line<'static> {
     Line::from(spans).style(Style::default().bg(bg))
 }
 
+fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
+    let selecting = !app.selection.is_empty();
+    let Mode::Search(s) = &mut app.mode else { return };
+    let ic = icons();
+    let border = PEACH;
+    let status = if s.done { format!("{} found in {}", s.hits.len(), s.paths.len()) } else { format!("{} · listing {}…", s.hits.len(), s.paths.len()) };
+    let mut bottom = vec![(status, OVERLAY0)];
+    if selecting {
+        bottom.insert(0, (format!("{} selected", app.selection.len()), YELLOW));
+    }
+    let block = panel_block(border)
+        .title(Line::from(vec![Span::styled(format!(" {} Search below ", ic.search), fg(PEACH).bold()), Span::styled(format!("{} ", trunc(&tilde(&s.root), 40)), fg(TEXT))]))
+        .title_bottom(segs(&bottom, border));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    if inner.height < 3 {
+        return;
+    }
+    let w = inner.width as usize;
+    let mut q = vec![Span::styled(format!(" {} ", ic.search), fg(PEACH))];
+    q.extend(input_line(&s.input, w.saturating_sub(4)).spans);
+    f.render_widget(Paragraph::new(Line::from(q)), Rect { height: 1, ..inner });
+    let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
+    let h = list.height as usize;
+    if s.cursor < s.offset {
+        s.offset = s.cursor;
+    } else if s.cursor >= s.offset + h {
+        s.offset = s.cursor + 1 - h;
+    }
+    let mut lines = Vec::new();
+    for (row, (i, idx)) in s.hits.iter().enumerate().skip(s.offset).take(h) {
+        let (path, is_dir) = &s.paths[*i];
+        let full = s.root.join(path);
+        let selected = app.selection.contains(&full);
+        let cursor = row == s.cursor;
+        let bg = match (selected, cursor) {
+            (true, true) => blend(YELLOW, BASE, 0.30),
+            (true, false) => blend(YELLOW, BASE, SELECT_TINT),
+            (false, true) => SURFACE0,
+            _ => BASE,
+        };
+        let name_start = path.rfind('/').map(|i| i + 1).unwrap_or(0);
+        let kind = kind_of(&path[name_start..], *is_dir);
+        let mut spans = vec![Span::styled(if selected { "▌" } else { " " }, fg(YELLOW)), Span::styled(format!("{} ", file_icon(&path[name_start..], kind)), fg(kind_color(kind)))];
+        let shown = trunc_start(path, w.saturating_sub(4));
+        let cut = path.chars().count() - shown.chars().count() + if shown.starts_with('…') { 1 } else { 0 };
+        for (ci, c) in shown.chars().enumerate() {
+            let orig = (ci + cut) as u32;
+            let in_name = (ci + cut) >= path[..name_start].chars().count();
+            let base = if selected { fg(YELLOW) } else if in_name { fg(if *is_dir { BLUE } else { TEXT }) } else { fg(OVERLAY0) };
+            let st = if idx.binary_search(&orig).is_ok() { base.fg(PEACH).underlined() } else { base };
+            spans.push(Span::styled(c.to_string(), st));
+        }
+        lines.push(Line::from(spans).style(Style::default().bg(bg)));
+    }
+    if lines.is_empty() {
+        let msg = if s.done { "  nothing found" } else { "  looking…" };
+        lines.push(Line::styled(msg, fg(OVERLAY0).italic()));
+    }
+    f.render_widget(Paragraph::new(lines), list);
+    app.hits.list = list;
+}
+
 // ----- right: preview -----
 
 fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
@@ -423,7 +490,7 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         let used = draw_selection_summary(f, area, app);
         area = Rect { y: area.y + used, height: area.height.saturating_sub(used), ..area };
     }
-    let Some(e) = app.focused().cloned() else { return };
+    let Some(e) = app.preview_entry() else { return };
     let width = area.width as usize;
     let mut lines = vec![Line::from(vec![
         Span::styled(format!("{} ", file_icon(&e.name, e.kind)), fg(kind_color(e.kind))),
@@ -569,7 +636,9 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else {
         Span::raw("")
     };
-    let hints: &[(&str, &str)] = if let Mode::MultiRename(_) = app.mode {
+    let hints: &[(&str, &str)] = if let Mode::Search(_) = app.mode {
+        &[("type", "fuzzy search"), ("↑↓", "move"), ("enter", "go there"), ("spc", "select"), ("esc", "close")]
+    } else if let Mode::MultiRename(_) = app.mode {
         &[("enter", "rename"), ("tab", "field"), ("alt-1/2/3", "name/number"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
     } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
@@ -770,6 +839,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("→ enter", "Open folder / open file with its app"),
     ("← backspace", "Parent folder (backspace: filter first)"),
     ("~", "Home folder"),
+    ("/  ctrl-f", "Search below this folder (fuzzy; space selects, enter goes)"),
     ("esc", "Clear filter, then selection"),
     ("", "Selection (kept across folders)"),
     ("space ins", "Toggle select and move down"),

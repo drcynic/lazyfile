@@ -22,6 +22,8 @@ pub enum Msg {
     Preview(Arc<crate::preview::Preview>),
     /// A folder total is known.
     Sizes,
+    /// Paths found by a search (generation, paths, done).
+    Found(u64, Vec<(String, bool)>, bool),
 }
 
 /// Where operations keep their state; tests use a temporary folder and a folder trash.
@@ -58,6 +60,8 @@ pub enum Mode {
     Conflict { request: Request, clashes: Vec<PathBuf> },
     /// Renaming several items.
     MultiRename(crate::rename::Dialog),
+    /// Searching below the shown folder.
+    Search(crate::search::Search),
 }
 
 /// Screen areas of the last frame, for the mouse.
@@ -505,12 +509,70 @@ impl App {
             self.resort_due = None;
             self.rebuild(None);
         }
+        if let Mode::Search(s) = &mut self.mode {
+            s.refresh();
+        }
         self.ask_preview();
     }
 
+    pub fn start_search(&mut self) {
+        let tx = self.tx.clone();
+        let mut s = crate::search::Search::start(self.cwd.clone(), self.show_hidden, move |g, b, done| {
+            let _ = tx.send(Msg::Found(g, b, done));
+        });
+        // what was typed in the quick filter carries over
+        s.input.set(&self.filter);
+        self.set_filter(String::new());
+        self.mode = Mode::Search(s);
+    }
+
+    fn on_search_key(&mut self, k: KeyEvent) {
+        let Mode::Search(s) = &mut self.mode else { return };
+        let page = self.hits.list.height.max(2) as usize - 1;
+        match k.code {
+            KeyCode::Esc => {
+                s.cancel();
+                self.mode = Mode::Normal;
+            }
+            KeyCode::Up => s.cursor = s.cursor.saturating_sub(1),
+            KeyCode::Down => s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1)),
+            KeyCode::PageUp => s.cursor = s.cursor.saturating_sub(page),
+            KeyCode::PageDown => s.cursor = (s.cursor + page).min(s.hits.len().saturating_sub(1)),
+            KeyCode::Char(' ') | KeyCode::Insert => {
+                if let Some(p) = s.focused() {
+                    if !self.selection.remove(&p) {
+                        self.selection.insert(p);
+                    }
+                    if let Mode::Search(s) = &mut self.mode {
+                        s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1));
+                    }
+                }
+            }
+            KeyCode::Enter => {
+                if let Some(p) = s.focused() {
+                    s.cancel();
+                    self.mode = Mode::Normal;
+                    self.go_to(&p);
+                }
+            }
+            _ => {
+                s.input.on_key(k);
+                s.refresh();
+            }
+        }
+    }
+
     /// Ask the preview worker for the focused entry, if not asked yet.
+    /// The entry the preview shows: the search hit while searching, else the focused row.
+    pub fn preview_entry(&self) -> Option<Entry> {
+        if let Mode::Search(s) = &self.mode {
+            return s.focused().and_then(|p| Entry::from_path(&p));
+        }
+        self.focused().cloned()
+    }
+
     fn ask_preview(&mut self) {
-        let Some(e) = self.focused() else {
+        let Some(e) = self.preview_entry() else {
             self.preview = None;
             self.image = None;
             return;
@@ -540,9 +602,16 @@ impl App {
                     self.resort_due = Some(Instant::now());
                 }
             }
+            Msg::Found(g, batch, done) => {
+                if let Mode::Search(s) = &mut self.mode
+                    && s.generation == g
+                {
+                    s.add(batch, done);
+                }
+            }
             Msg::Ops(ops::Event::Progress(p)) => self.progress = Some(p),
             Msg::Preview(p) => {
-                if self.focused().is_some_and(|e| e.path == p.path) {
+                if self.preview_entry().is_some_and(|e| e.path == p.path) {
                     self.image = match (&p.body, &self.picker) {
                         (crate::preview::Body::Image(img), Some(picker)) => Some((p.path.clone(), picker.new_resize_protocol(img.clone()))),
                         _ => None,
@@ -856,6 +925,7 @@ impl App {
         match &mut self.mode {
             Mode::Normal => {}
             Mode::MultiRename(_) => self.on_multi_rename_key(k),
+            Mode::Search(_) => self.on_search_key(k),
             Mode::Input { input, .. } => match k.code {
                 KeyCode::Esc => self.mode = Mode::Normal,
                 KeyCode::Enter => self.finish_input(),
@@ -973,6 +1043,7 @@ impl App {
             KeyCode::Char('y') if ctrl => self.redo_last(),
             KeyCode::Char('z') if ctrl => self.undo_last(),
             KeyCode::Char('l') if ctrl => self.start_input(InputKind::GoTo),
+            KeyCode::Char('f') if ctrl => self.start_search(),
             KeyCode::Char('c') if ctrl && self.pending > 0 => {
                 self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
                 self.info("Cancelling…");
@@ -997,6 +1068,7 @@ impl App {
         }
         match c {
             '?' => self.help = true,
+            '/' => self.start_search(),
             '~' => {
                 if let Some(h) = dirs::home_dir() {
                     self.go_to(&h);
@@ -1141,6 +1213,11 @@ impl App {
         }
         if let Mode::MultiRename(d) = &mut self.mode {
             d.input().insert_str(t);
+            return;
+        }
+        if let Mode::Search(s) = &mut self.mode {
+            s.input.insert_str(t);
+            s.refresh();
             return;
         }
         let t = t.trim();
@@ -1506,5 +1583,32 @@ pub mod tests {
         app.on_key(ch('U'));
         settle(&mut app);
         assert!(r.join("beta.rs").exists());
+    }
+
+    #[test]
+    fn search_and_jump() {
+        let (d, mut app) = fixture();
+        app.on_key(ch('/'));
+        assert!(matches!(app.mode, Mode::Search(_)));
+        type_text(&mut app, "main");
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(3) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+            app.tick();
+            if let Mode::Search(s) = &app.mode
+                && s.done
+                && !s.hits.is_empty()
+            {
+                break;
+            }
+        }
+        app.on_key(ch(' '));
+        assert!(app.selection.contains(&root(&d).join("src/main.rs")));
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(app.mode, Mode::Normal));
+        assert_eq!(app.cwd, root(&d).join("src"));
+        assert_eq!(app.focused().unwrap().name, "main.rs");
     }
 }

@@ -7,6 +7,7 @@ mod listing;
 mod ops;
 mod preview;
 mod rename;
+mod search;
 mod sizes;
 mod theme;
 mod ui;
