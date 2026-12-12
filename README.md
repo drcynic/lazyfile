@@ -119,7 +119,7 @@ spaces are never replaced.
 
 A space is like a tab: it remembers where you were inside it. The space you are in is
 the active one (bar on the left, highlighted keycap); the list title then starts at the
-space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸ car`).
+space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸ car/`).
 
 - `Shift+1…9` moves the selection into space 1…9 (`keyboard_layout` in the config says
   which characters Shift+digit makes on your keyboard).

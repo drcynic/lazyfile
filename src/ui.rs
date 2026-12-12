@@ -429,20 +429,21 @@ fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
         }
     };
     let head_w: usize = head.iter().map(|s| s.width()).sum();
+    let sep = || Span::styled("/", fg(dim(0.5)));
     if last_is_head {
+        head.push(sep());
         return head;
     }
     // an absolute path starts with "" for the root
     let absolute = parts.first().is_some_and(|p| p.is_empty());
     let parts: Vec<String> = if absolute { parts.into_iter().skip(1).filter(|p| !p.is_empty()).collect() } else { parts };
     // drop leading folders until it fits: "…/raw"
-    let room = max.saturating_sub(head_w);
+    let room = max.saturating_sub(head_w + 1);
     let width = |ps: &[String]| ps.iter().map(|p| p.width()).sum::<usize>() + ps.len().saturating_sub(1);
     let mut from = 0;
     while from + 1 < parts.len() && width(&parts[from..]) + usize::from(absolute || from > 0) + if from > 0 { 1 } else { 0 } > room {
         from += 1;
     }
-    let sep = || Span::styled("/", fg(dim(0.5)));
     let mut spans = head;
     if from > 0 {
         spans.push(Span::styled("…", fg(dim(0.5))));
@@ -457,6 +458,8 @@ fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
         }
         if from + k + 1 == n {
             spans.push(Span::styled(trunc(p, room), fg(TEXT).bold()));
+            // a trailing slash: it's a folder
+            spans.push(sep());
         } else {
             spans.push(Span::styled(p.clone(), fg(dim(0.8))));
         }
@@ -1126,14 +1129,14 @@ mod tests {
         std::fs::create_dir_all(r.join("src/deep")).unwrap();
         app.go_to(&r.join("src/deep"));
         let t = text(path_title(&app, 500));
-        assert!(t.ends_with("/root/src/deep") && t.starts_with('/'), "{t}");
-        assert_eq!(text(path_title(&app, 12)), "…/src/deep");
+        assert!(t.ends_with("/root/src/deep/") && t.starts_with('/'), "{t}");
+        assert_eq!(text(path_title(&app, 13)), "…/src/deep/");
         app.spaces.touch(&r.join("src"));
         let sp = path_title(&app, 100);
-        assert_eq!(text(sp.clone()), " 1  src ▸ deep");
-        assert!(sp.last().unwrap().style.add_modifier.contains(Modifier::BOLD));
+        assert_eq!(text(sp.clone()), " 1  src ▸ deep/");
+        assert!(sp[sp.len() - 2].style.add_modifier.contains(Modifier::BOLD));
         app.go_to(&r.join("src"));
-        assert_eq!(text(path_title(&app, 100)), " 1  src");
+        assert_eq!(text(path_title(&app, 100)), " 1  src/");
     }
 
     #[test]
