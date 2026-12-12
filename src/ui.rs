@@ -814,7 +814,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     let hints: &[(&str, &str)] = if let Mode::Spaces { .. } = app.mode {
         &[("1-9", "go"), ("m 1-9", "move here"), ("c 1-9", "copy here"), ("↑↓ enter", "pick"), ("p", "pin"), ("x", "remove"), ("esc", "close")]
     } else if let Mode::Search(_) = app.mode {
-        &[("type", "search"), ("ctrl-f", "text/fuzzy"), ("↑↓", "move"), ("enter", "go there"), ("spc", "select"), ("esc", "close")]
+        &[("type", "search"), ("ctrl-f", "text/fuzzy"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there")]
     } else if let Mode::MultiRename(_) = app.mode {
         &[("enter", "rename"), ("tab", "field"), ("alt-1/2/3", "name/number"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
     } else if let Mode::Input { .. } = app.mode {

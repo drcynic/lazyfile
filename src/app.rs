@@ -431,6 +431,17 @@ impl App {
         }
     }
 
+    /// Show the folder holding `p`, with `p` focused (also when `p` is a folder).
+    pub fn go_to_item(&mut self, p: &Path) {
+        match p.parent() {
+            Some(parent) => {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
+                self.load_dir(parent, name.as_deref());
+            }
+            None => self.go_to(p),
+        }
+    }
+
     pub fn go_to(&mut self, dir: &Path) {
         let dir = dir.to_path_buf();
         if dir.is_dir() {
@@ -614,9 +625,14 @@ impl App {
         let Mode::Search(s) = &mut self.mode else { return };
         let page = self.hits.list.height.max(2) as usize - 1;
         match k.code {
+            // Esc: close, at the hit's folder with the hit focused (← goes back)
             KeyCode::Esc => {
+                let hit = s.focused();
                 s.cancel();
                 self.mode = Mode::Normal;
+                if let Some(p) = hit {
+                    self.go_to_item(&p);
+                }
             }
             KeyCode::Char('f') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                 s.fuzzy = !s.fuzzy;
@@ -636,11 +652,16 @@ impl App {
                     }
                 }
             }
+            // Enter: open a file with its app (the search stays), enter a folder
             KeyCode::Enter => {
                 if let Some(p) = s.focused() {
-                    s.cancel();
-                    self.mode = Mode::Normal;
-                    self.go_to(&p);
+                    if p.is_dir() {
+                        s.cancel();
+                        self.mode = Mode::Normal;
+                        self.go_to(&p);
+                    } else {
+                        self.open_external(&p);
+                    }
                 }
             }
             // the search ignores case, so capitals are free for commands: they act on
@@ -650,7 +671,7 @@ impl App {
                 s.cancel();
                 self.mode = Mode::Normal;
                 if let Some(p) = hit.filter(|_| c != 'Q') {
-                    self.go_to(&p);
+                    self.go_to_item(&p);
                 }
                 self.on_list_key(k);
             }
@@ -2011,9 +2032,17 @@ pub mod tests {
         assert!(matches!(app.mode, Mode::Search(_)));
         type_text(&mut app, "main");
         wait_search(&mut app);
+        // Enter opens the file with its app; the search stays
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(app.mode, Mode::Search(_)));
+        assert!(app.message.as_ref().is_some_and(|(t, _, _)| t.starts_with("Opened")));
         app.on_key(ch(' '));
         assert!(app.selection.contains(&root(&d).join("src/main.rs")));
-        app.on_key(key(KeyCode::Enter));
+        // Esc closes it at the hit's folder
+        if let Mode::Search(s) = &mut app.mode {
+            s.cursor = 0;
+        }
+        app.on_key(key(KeyCode::Esc));
         assert!(matches!(app.mode, Mode::Normal));
         assert_eq!(app.cwd, root(&d).join("src"));
         assert_eq!(app.focused().unwrap().name, "main.rs");
