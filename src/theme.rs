@@ -179,7 +179,7 @@ pub struct Icons {
 const NERD: Icons = Icons {
     app: "\u{f07c}",
     search: "\u{f422}",
-    filter: "\u{f0b0}",
+    filter: "\u{f422}",
     link: "\u{f0c1}",
     warn: "\u{f071}",
     pin: "\u{f435}",
