@@ -387,7 +387,7 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         }
     };
     let max_size = app.view.iter().filter_map(|&i| size_of(&app.entries[i])).max().unwrap_or(0);
-    let size_w = if app.cfg.magnitude_sizes() { 7 } else { max_size.to_string().len().max(4) + 1 };
+    let size_w = if app.cfg.magnitude_sizes() { 8 } else { max_size.to_string().len().max(4) + 1 };
     let ctx = RowCtx { now: SystemTime::now(), size_w };
     let w = list.width as usize;
     let mut lines = Vec::with_capacity(h);
@@ -492,7 +492,8 @@ fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
 
 /// A size cell in the configured format.
 fn size_cell(cfg: &crate::config::Config, bytes: u64, estimate: bool, width: usize, k: f32, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
-    if cfg.magnitude_sizes() { size_magnitude(bytes, estimate, width, k, shade) } else { size_spans(bytes, estimate, width, k, cfg.size_underline, shade) }
+    // folders (drawn at half brightness) are bracketed: (12.3G)
+    if cfg.magnitude_sizes() { size_magnitude(bytes, estimate, k < 1.0, width, k, shade) } else { size_spans(bytes, estimate, width, k, cfg.size_underline, shade) }
 }
 
 /// A size with three significant digits and a unit (`942`, `12.3k`, `1.23M`, `456G`).
@@ -529,19 +530,31 @@ fn magnitude_color(unit: usize) -> Color {
 }
 
 /// A size in three significant digits, right aligned in `width`, colored by magnitude;
-/// the unit letter dimmer. `k` scales the brightness (folders: 0.5).
-fn size_magnitude(bytes: u64, estimate: bool, width: usize, k: f32, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
+/// the unit letter dimmer. `k` scales the brightness (folders: 0.5). With `bracket` the
+/// size is put in parentheses, `(12.3G)`, which don't move the number: the last column
+/// is kept for the closing one, and bytes put it where the unit goes.
+fn size_magnitude(bytes: u64, estimate: bool, bracket: bool, width: usize, k: f32, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
     let (num, unit) = magnitude(bytes);
     let letter = ["", "k", "M", "G", "T", "P"][unit];
     let color = blend(magnitude_color(unit), BASE, k);
-    // bytes get a blank where the unit goes, so the numbers line up
-    let text_w = usize::from(estimate) + num.len() + 1;
-    let mut spans = vec![Span::raw(" ".repeat(width.saturating_sub(text_w)))];
+    let faint = fg(shade(blend(color, BASE, 0.6)));
+    // number, unit column, bracket column
+    let text_w = usize::from(estimate) + num.len() + 2;
+    let mut spans = vec![Span::raw(" ".repeat(width.saturating_sub(text_w + usize::from(bracket))))];
+    if bracket {
+        spans.push(Span::styled("(", faint));
+    }
     if estimate {
-        spans.push(Span::styled("~", fg(shade(blend(color, BASE, 0.6)))));
+        spans.push(Span::styled("~", faint));
     }
     spans.push(Span::styled(num, fg(shade(color))));
-    spans.push(Span::styled(if letter.is_empty() { " ".to_string() } else { letter.to_string() }, fg(shade(blend(color, BASE, 0.6)))));
+    let tail = match (letter.is_empty(), bracket) {
+        (true, true) => ") ".to_string(),
+        (true, false) => "  ".to_string(),
+        (false, true) => format!("{letter})"),
+        (false, false) => format!("{letter} "),
+    };
+    spans.push(Span::styled(tail, faint));
     spans
 }
 
@@ -711,7 +724,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(Line::from(q)), Rect { height: 1, ..inner });
     let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
     let h = list.height as usize;
-    let size_w = if app.cfg.magnitude_sizes() { 7 } else { 13 };
+    let size_w = if app.cfg.magnitude_sizes() { 8 } else { 13 };
     if s.follow {
         if s.cursor < s.offset {
             s.offset = s.cursor;
@@ -1199,8 +1212,11 @@ mod tests {
         assert_eq!(magnitude(999_700), ("1.00".into(), 2));
         assert_eq!(magnitude(4_383_060_993), ("4.38".into(), 3));
         let t = |sp: Vec<Span>| sp.iter().map(|s| s.content.to_string()).collect::<String>();
-        assert_eq!(t(size_magnitude(12_345, false, 7, 1.0, |c| c)), "  12.3k");
-        assert_eq!(t(size_magnitude(942, true, 7, 0.5, |c| c)), "  ~942 ");
+        // the numbers end in the same column, brackets or not
+        assert_eq!(t(size_magnitude(12_345, false, false, 8, 1.0, |c| c)), "  12.3k ");
+        assert_eq!(t(size_magnitude(12_345, false, true, 8, 0.5, |c| c)), " (12.3k)");
+        assert_eq!(t(size_magnitude(942, false, false, 8, 1.0, |c| c)), "   942  ");
+        assert_eq!(t(size_magnitude(942, true, true, 8, 0.5, |c| c)), " (~942) ");
     }
 
     #[test]

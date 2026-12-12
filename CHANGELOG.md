@@ -20,7 +20,7 @@ First version.
 - Preview: text with highlighting, images with EXIF, PDF pages, video frames, folders.
 - Dates fade with age; new and changed files flash.
 - Calm list: gray names tinted by kind, dimmer extensions and dates, sizes with three
-  significant digits colored by magnitude (or exact bytes, digits shaded by place), folder sizes at half brightness, full dates.
+  significant digits colored by magnitude (or exact bytes, digits shaded by place), folder sizes at half brightness and in parentheses, full dates.
 - Empty folders are marked `(empty)`.
 - The mouse wheel only scrolls; a scrollbar shows on the list and the search.
 - Hidden files are shown by default (`H` toggles).
