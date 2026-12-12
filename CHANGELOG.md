@@ -4,7 +4,7 @@
 
 First version.
 
-- Three panels: spaces and path, folder list, preview.
+- Three panels: spaces and selection, folder list, preview.
 - Quick filter by typing (non-matching rows fade), commands on Shift, Total Commander
   F-keys as aliases.
 - Selection kept across folders, yellow frame and dots.
@@ -20,7 +20,7 @@ First version.
 - Preview: text with highlighting, images with EXIF, PDF pages, video frames, folders.
 - Dates fade with age; new and changed files flash.
 - Calm list: gray names tinted by kind, dimmer extensions and dates, sizes in bytes with
-  digit groups told apart by brightness, folder sizes at half brightness, full dates.
+  digits shaded by their place in the group (optionally underlined), folder sizes at half brightness, full dates.
 - Search shows file sizes; capitals work as commands there (`Q` quits).
 - `←`/`→` go back and forward through visited folders; `Backspace` goes up, `Enter` opens.
 - The list title shows the space as a keycap, then the folders inside it, dimmed by role.

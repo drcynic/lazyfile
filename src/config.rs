@@ -23,6 +23,8 @@ pub struct Config {
     pub preview_max_bytes: u64,
     /// "auto", "kitty-direct" (Konsole), "kitty", "sixel", "iterm2", "halfblocks" or "none".
     pub image_protocol: String,
+    /// Underline the first digit of each group of three in sizes.
+    pub size_underline: bool,
 }
 
 impl Default for Config {
@@ -36,6 +38,7 @@ impl Default for Config {
             spaces_recent: 6,
             preview_max_bytes: 256 * 1024,
             image_protocol: "auto".into(),
+            size_underline: false,
         }
     }
 }

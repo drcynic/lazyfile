@@ -92,7 +92,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else {
         Layout::horizontal([Constraint::Length(side), Constraint::Min(30)]).split(main)
     };
-    app.hits.path.clear();
+    app.hits.folders.clear();
     app.hits.spaces.clear();
     draw_sidebar(f, cols[0], app);
     if matches!(app.mode, Mode::Search(_)) {
@@ -132,14 +132,71 @@ fn draw_sidebar(f: &mut Frame, area: Rect, app: &mut App) {
     ]);
     f.render_widget(Paragraph::new(header), Rect { height: 1, ..inner });
     let body = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
-    // spaces on top, then the path
+    // spaces on top, then the selection
     let used = app.spaces.used().len() as u16;
-    let spaces_h = (used.max(2) + 1).min(body.height / 2);
+    let spaces_h = if app.selection.is_empty() { body.height } else { (used.max(2) + 1).min(body.height / 2) };
     draw_spaces(f, Rect { height: spaces_h, ..body }, app);
-    let py = body.y + spaces_h + 1;
-    if py < body.y + body.height {
-        draw_path(f, Rect { y: py, height: body.y + body.height - py, ..body }, app);
+    let sy = body.y + spaces_h + 1;
+    if !app.selection.is_empty() && sy < body.y + body.height {
+        draw_selection(f, Rect { y: sy, height: body.y + body.height - sy, ..body }, app);
     }
+}
+
+/// The selection, by folder: how many items in each, the total size. Click a folder to go there.
+fn draw_selection(f: &mut Frame, area: Rect, app: &mut App) {
+    if area.height < 2 {
+        return;
+    }
+    let width = area.width as usize;
+    let mut by_dir: std::collections::BTreeMap<std::path::PathBuf, usize> = Default::default();
+    for p in &app.selection {
+        *by_dir.entry(p.parent().map(|d| d.to_path_buf()).unwrap_or_default()).or_default() += 1;
+    }
+    // sizes of files (folders are counted by the size scanner when it knows them)
+    let mut bytes = 0u64;
+    let mut known = true;
+    for p in app.selection.iter().take(2000) {
+        match std::fs::symlink_metadata(p) {
+            Ok(m) if m.is_dir() => match app.sizes.get(p) {
+                crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => bytes += b,
+                _ => known = false,
+            },
+            Ok(m) => bytes += m.len(),
+            Err(_) => {}
+        }
+    }
+    known &= app.selection.len() <= 2000;
+    // the count is in the list's frame; here the total size
+    let total = format!(" {}{}", if known { "" } else { "≥" }, human_size(bytes));
+    let title = "Selection";
+    let rule = width.saturating_sub(title.width() + total.width() + 1);
+    let mut lines = vec![Line::from(vec![
+        Span::styled(title, fg(YELLOW).bold()),
+        Span::styled(format!(" {}", "─".repeat(rule)), fg(SURFACE1)),
+        Span::styled(total, fg(YELLOW)),
+    ])];
+    let room = area.height as usize - 1;
+    let n = by_dir.len();
+    for (k, (dir, count)) in by_dir.iter().enumerate() {
+        if lines.len() > room || (lines.len() == room && k + 1 < n) {
+            lines.push(Line::styled(format!(" … {} more folders", n - k), fg(OVERLAY0).italic()));
+            break;
+        }
+        let y = area.y + lines.len() as u16;
+        let here = *dir == app.cwd;
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| tilde(dir));
+        let num = format!(" {count}");
+        let shown = trunc(&name, width.saturating_sub(1 + num.width()));
+        let pad = width.saturating_sub(1 + shown.width() + num.width());
+        lines.push(Line::from(vec![
+            Span::styled(if here { "▌" } else { " " }, fg(YELLOW)),
+            Span::styled(shown, if here { fg(TEXT).bold() } else { fg(SUBTEXT) }),
+            Span::raw(" ".repeat(pad)),
+            Span::styled(num, fg(YELLOW)),
+        ]));
+        app.hits.folders.push((Rect { x: area.x, y, width: area.width, height: 1 }, dir.clone()));
+    }
+    f.render_widget(Paragraph::new(lines), area);
 }
 
 fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
@@ -253,61 +310,6 @@ fn section_title(name: &str, width: u16, count: Option<usize>) -> Line<'static> 
         Span::styled(format!(" {}", "─".repeat(rule)), fg(SURFACE1)),
         Span::styled(right, fg(OVERLAY0)),
     ])
-}
-
-fn draw_path(f: &mut Frame, area: Rect, app: &mut App) {
-    if area.height < 2 {
-        return;
-    }
-    // inside a space the path starts at the space's folder
-    let space_root = app.spaces.containing(&app.cwd).and_then(|i| app.spaces.get(i)).map(|s| s.root.clone());
-    let mut chain: Vec<std::path::PathBuf> = app.cwd.ancestors().filter(|p| space_root.as_ref().is_none_or(|r| p.starts_with(r))).map(|p| p.to_path_buf()).collect();
-    chain.reverse();
-    let room = area.height.saturating_sub(1) as usize;
-    // too deep: the first third, "⋯ N more", then the rest up to the current folder
-    let shown: Vec<Option<usize>> = if chain.len() <= room {
-        (0..chain.len()).map(Some).collect()
-    } else if room < 4 {
-        (chain.len() - room..chain.len()).map(Some).collect()
-    } else {
-        let head = (room / 3).max(1);
-        let tail = room - head - 1;
-        let mut v: Vec<Option<usize>> = (0..head).map(Some).collect();
-        v.push(None);
-        v.extend((chain.len() - tail..chain.len()).map(Some));
-        v
-    };
-    let mut lines = vec![section_title("Path", area.width, None)];
-    let sel_dirs = app.selection_dirs();
-    let last = chain.len() - 1;
-    let width = area.width as usize;
-    for (row, item) in shown.iter().enumerate() {
-        let y = area.y + 1 + row as u16;
-        match item {
-            None => {
-                let hidden = chain.len() - (shown.len() - 1);
-                lines.push(Line::styled(format!("  ⋯ {hidden} more"), fg(OVERLAY0).italic()));
-            }
-            Some(i) => {
-                let p = &chain[*i];
-                let name = if *i == 0 && space_root.is_none() {
-                    p.display().to_string()
-                } else {
-                    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-                };
-                let dot = sel_dirs.contains(p);
-                let current = *i == last;
-                let (bar, style) = if current { ("▌", fg(LAVENDER).bold()) } else { (" ", fg(SUBTEXT)) };
-                let mut spans = vec![Span::styled(bar, fg(LAVENDER)), Span::styled(trunc(&name, width.saturating_sub(3)), style)];
-                if dot {
-                    spans.push(Span::styled(" ●", fg(YELLOW)));
-                }
-                lines.push(Line::from(spans));
-                app.hits.path.push((Rect { x: area.x, y, width: area.width, height: 1 }, p.clone()));
-            }
-        }
-    }
-    f.render_widget(Paragraph::new(lines), area);
 }
 
 // ----- center: list -----
@@ -462,26 +464,27 @@ fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
     spans
 }
 
-/// A size in bytes, right aligned in `width`, without separators: the groups of three
-/// digits are told apart by brightness, from 80 % for the last group up 5 % per group
-/// (`1234567` → `1` 90 %, `234` 85 %, `567` 80 %). `k` scales it all (folders: 0.5).
-fn size_spans(bytes: u64, estimate: bool, width: usize, k: f32, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
+/// A size in bytes, right aligned in `width`, without separators. Each digit's brightness
+/// is its place in its group of three (hundreds 100 %, tens 80 %, ones 70 %), times the
+/// group's (80 % for the last group, 5 % more per group towards the front), times `k`
+/// (folders: 0.5). With `underline`, the hundreds digit of each group is underlined.
+fn size_spans(bytes: u64, estimate: bool, width: usize, k: f32, underline: bool, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
     let digits = bytes.to_string();
     let n = digits.len();
     let mut spans = Vec::new();
-    let text_w = n + usize::from(estimate);
-    spans.push(Span::raw(" ".repeat(width.saturating_sub(text_w))));
+    spans.push(Span::raw(" ".repeat(width.saturating_sub(n + usize::from(estimate)))));
     if estimate {
         spans.push(Span::styled("~", fg(shade(blend(TEXT, BASE, 0.6 * k)))));
     }
-    let mut i = 0;
-    while i < n {
-        // the first group may be shorter
-        let len = if i == 0 { (n - 1) % 3 + 1 } else { 3 };
-        let group = (n - i - 1) / 3; // 0 for the last group
-        let a = (0.8 + 0.05 * group as f32).min(1.0) * k;
-        spans.push(Span::styled(digits[i..i + len].to_string(), fg(shade(blend(TEXT, BASE, a)))));
-        i += len;
+    for (i, c) in digits.chars().enumerate() {
+        let pos = n - 1 - i; // 0 for the ones
+        let place = [0.7, 0.8, 1.0][pos % 3];
+        let group = (0.8 + 0.05 * (pos / 3) as f32).min(1.0);
+        let mut st = fg(shade(blend(TEXT, BASE, place * group * k)));
+        if underline && pos % 3 == 2 {
+            st = st.underlined();
+        }
+        spans.push(Span::styled(c.to_string(), st));
     }
     spans
 }
@@ -532,10 +535,11 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     let name_color = shade(if e.hidden && !selected { blend(name_base, BASE, 0.55) } else { name_base });
 
     let size_w = ctx.size_w;
+    let ul = app.cfg.size_underline;
     // folder sizes at half brightness: files stand out
     let size = match if e.is_dir { app.sizes.get(&e.path) } else { crate::sizes::Size::Exact(e.size) } {
-        crate::sizes::Size::Exact(b) => size_spans(b, false, size_w, if e.is_dir { 0.5 } else { 1.0 }, shade),
-        crate::sizes::Size::Estimate(b) => size_spans(b, true, size_w, 0.5, shade),
+        crate::sizes::Size::Exact(b) => size_spans(b, false, size_w, if e.is_dir { 0.5 } else { 1.0 }, ul, shade),
+        crate::sizes::Size::Estimate(b) => size_spans(b, true, size_w, 0.5, ul, shade),
         crate::sizes::Size::Scanning => vec![Span::styled(format!("{:>size_w$}", "…"), fg(shade(blend(TEXT, BASE, 0.3))))],
         crate::sizes::Size::Unknown => vec![Span::raw(" ".repeat(size_w))],
     };
@@ -648,13 +652,13 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         // the size: files stat'ed once when shown, folders when counted already
         let size = if *is_dir {
             match app.sizes.get(&full) {
-                crate::sizes::Size::Exact(b) => size_spans(b, false, size_w, 0.5, |c| c),
-                crate::sizes::Size::Estimate(b) => size_spans(b, true, size_w, 0.5, |c| c),
+                crate::sizes::Size::Exact(b) => size_spans(b, false, size_w, 0.5, app.cfg.size_underline, |c| c),
+                crate::sizes::Size::Estimate(b) => size_spans(b, true, size_w, 0.5, app.cfg.size_underline, |c| c),
                 _ => Vec::new(),
             }
         } else {
             match *s.sizes.entry(*i).or_insert_with(|| std::fs::symlink_metadata(&full).ok().map(|m| m.len())) {
-                Some(b) => size_spans(b, false, size_w, 1.0, |c| c),
+                Some(b) => size_spans(b, false, size_w, 1.0, app.cfg.size_underline, |c| c),
                 None => Vec::new(),
             }
         };
@@ -702,11 +706,7 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         let fs = p.font_size();
         app.preview_px = (inner.width as u32 * fs.width as u32, inner.height as u32 * fs.height as u32);
     }
-    let mut area = inner;
-    if !app.selection.is_empty() {
-        let used = draw_selection_summary(f, area, app);
-        area = Rect { y: area.y + used, height: area.height.saturating_sub(used), ..area };
-    }
+    let area = inner;
     let Some(e) = app.preview_entry() else { return };
     let width = area.width as usize;
     let mut lines = vec![Line::from(vec![
@@ -784,51 +784,6 @@ pub fn group_digits(n: u64) -> String {
         out.push(c);
     }
     out
-}
-
-/// The selection, grouped by folder, at the top of the preview. Returns rows used.
-fn draw_selection_summary(f: &mut Frame, area: Rect, app: &App) -> u16 {
-    let max_rows = (area.height / 2).max(4) as usize;
-    let width = area.width as usize;
-    let mut by_dir: std::collections::BTreeMap<std::path::PathBuf, Vec<String>> = Default::default();
-    let mut bytes = 0u64;
-    let mut dirs = 0usize;
-    for p in &app.selection {
-        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        by_dir.entry(p.parent().map(|d| d.to_path_buf()).unwrap_or_default()).or_default().push(name);
-        match std::fs::symlink_metadata(p) {
-            Ok(m) if m.is_dir() => dirs += 1,
-            Ok(m) => bytes += m.len(),
-            Err(_) => {}
-        }
-    }
-    let files = app.selection.len() - dirs;
-    let mut summary = format!("{files} file{}", if files == 1 { "" } else { "s" });
-    if dirs > 0 {
-        summary.push_str(&format!(", {dirs} folder{}", if dirs == 1 { "" } else { "s" }));
-    }
-    let mut lines = vec![Line::from(vec![
-        Span::styled(format!("{} Selection ", icons().selected), fg(YELLOW).bold()),
-        Span::styled(format!("{summary} · {}", human_size(bytes)), fg(SUBTEXT)),
-    ])];
-    'outer: for (dir, names) in &by_dir {
-        if lines.len() >= max_rows {
-            break;
-        }
-        lines.push(Line::styled(trunc_start(&tilde(dir), width), fg(BLUE)));
-        for n in names {
-            if lines.len() >= max_rows {
-                let rest = app.selection.len().saturating_sub(lines.len() - by_dir.len().min(lines.len()));
-                lines.push(Line::styled(format!("  … {rest} more"), fg(OVERLAY0)));
-                break 'outer;
-            }
-            lines.push(Line::styled(format!("  {}", trunc(n, width.saturating_sub(2))), fg(YELLOW)));
-        }
-    }
-    lines.push(Line::styled("─".repeat(width), fg(SURFACE1)));
-    let h = lines.len() as u16;
-    f.render_widget(Paragraph::new(lines), area);
-    h
 }
 
 // ----- footer, toast, help -----
@@ -1148,14 +1103,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn size_digit_groups_by_brightness() {
-        let spans = size_spans(1234567, false, 9, 1.0, |c| c);
-        let texts: Vec<String> = spans.iter().map(|s| s.content.to_string()).collect();
-        assert_eq!(texts, ["  ", "1", "234", "567"]);
-        let colors: Vec<Option<Color>> = spans[1..].iter().map(|s| s.style.fg).collect();
-        assert_eq!(colors, [Some(blend(TEXT, BASE, 0.9)), Some(blend(TEXT, BASE, 0.85)), Some(blend(TEXT, BASE, 0.8))]);
-        // folders at half brightness
-        assert_eq!(size_spans(942, false, 3, 0.5, |c| c)[1].style.fg, Some(blend(TEXT, BASE, 0.4)));
+    fn size_digits_by_place_and_group() {
+        // 12 345 678: 3 and 6 are hundreds, 1 4 7 tens, 2 5 8 ones
+        let spans = size_spans(12345678, false, 10, 1.0, false, |c| c);
+        assert_eq!(spans[0].content, "  ");
+        let a = |s: &Span| s.style.fg;
+        assert_eq!(a(&spans[8]), Some(blend(TEXT, BASE, 0.7 * 0.8)), "8: ones, last group");
+        assert_eq!(a(&spans[7]), Some(blend(TEXT, BASE, 0.8 * 0.8)), "7: tens");
+        assert_eq!(a(&spans[6]), Some(blend(TEXT, BASE, 0.8)), "6: hundreds");
+        assert_eq!(a(&spans[5]), Some(blend(TEXT, BASE, 0.7 * 0.85)), "5: ones, second group");
+        assert!(spans.iter().all(|s| !s.style.add_modifier.contains(Modifier::UNDERLINED)));
+        let ul = size_spans(12345678, false, 10, 1.0, true, |c| c);
+        let underlined: String = ul.iter().filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED)).map(|s| s.content.to_string()).collect();
+        assert_eq!(underlined, "36");
     }
 
     #[test]

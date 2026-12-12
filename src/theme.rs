@@ -171,7 +171,6 @@ pub struct Icons {
     pub app: &'static str,
     pub search: &'static str,
     pub filter: &'static str,
-    pub selected: &'static str,
     pub link: &'static str,
     pub warn: &'static str,
     pub pin: &'static str,
@@ -181,13 +180,12 @@ const NERD: Icons = Icons {
     app: "\u{f07c}",
     search: "\u{f422}",
     filter: "\u{f0b0}",
-    selected: "●",
     link: "\u{f0c1}",
     warn: "\u{f071}",
     pin: "\u{f435}",
 };
 
-const PLAIN: Icons = Icons { app: "#", search: "/", filter: ">", selected: "*", link: "@", warn: "!", pin: "^" };
+const PLAIN: Icons = Icons { app: "#", search: "/", filter: ">", link: "@", warn: "!", pin: "^" };
 
 pub fn icons() -> &'static Icons {
     if icon_style() == IconStyle::Nerd { &NERD } else { &PLAIN }

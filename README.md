@@ -53,28 +53,26 @@ into other apps).
 ## Layout
 
 ```
- lazyfile 0.1.0      ╭ ~/dev/project ▸ car ───────────────╮╭──────────────────────────╮
-                     │  src/                 2.1M  10:31  ││  Cargo.toml              │
- Spaces ──────────── │  target/            ~1.9G   4m ago ││                          │
- ▌project ▸ car    1 │  Cargo.toml            942  10:12  ││ Size      942 bytes      │
-  Pictures 📌 ●    2 │  README.md (faded)    2.1K  2024…  ││ Modified  2026-12-12 …   │
+ lazyfile 0.1.0      ╭ 1 project ▸ car ───────────────────╮╭──────────────────────────╮
+                     │  src/               2148903  10:31 ││  Cargo.toml              │
+ Spaces ──────────── │  target/        ~1903217664  4m ago││                          │
+ ▌project ▸ car    1 │  Cargo.toml             942  10:12 ││ Size      942 bytes      │
+  Pictures 📌 ●    2 │  README.md (faded)     2104  2024… ││ Modified  2026-12-12 …   │
   exports          3 │                                    ││                          │
                      │                                    ││ [package]                │
- Path ────────────── │                                    ││ name = "project"         │
-  project            │                                    ││ …                        │
- ▌car                │                                    ││                          │
+ Selection ─── 4.2M  │                                    ││ name = "project"         │
+ ▌car              2 │                                    ││ …                        │
+  Pictures         1 │                                    ││                          │
                      ╰──────── 3 selected in 2 folders ───╯╰──────────────────────────╯
  M move here  C copy here  ⇧1-9 move to space  spc select  esc clear selection  ? help
 ```
 
-- **Left:** the [spaces](#spaces), and below them the path to the shown folder: from the
-  active space's folder, or from `/` outside any space (click to jump; when it is too
-  deep, the middle folds into "⋯ N more"). A yellow dot marks folders that hold selected
-  items.
+- **Left:** the [spaces](#spaces), and below them, while anything is selected, the
+  selection: each folder holding selected items with their count, and the total size
+  (click a folder to go there).
 - **Center:** the folder: folders first, then files, with icon, size and date.
   The frame turns yellow while anything is selected.
-- **Right:** the [preview](#preview) of the focused item; while something is selected,
-  the selection is listed on top.
+- **Right:** the [preview](#preview) of the focused item.
 - **Footer:** the keys that matter right now, and the last undoable action or the
   progress of a running copy.
 
@@ -94,8 +92,8 @@ Ctrl keys. Total Commander's F2/F5/F6/F7/F8 work too.
 
 `Space` (or `Insert`) selects. The selection is a set of paths and **stays when you
 change folders**: select a few files here, a few there, then act on all of them. Folders
-that hold selected items get a yellow dot, in the list and in the path panel; the
-bottom of the list says "N selected in M folders". `Esc` clears the filter first, then
+that hold selected items get a yellow dot in the list and in the spaces; the selection
+panel at the bottom left lists them with their counts; the bottom of the list says "N selected in M folders". `Esc` clears the filter first, then
 the selection. Actions use the selection, or the focused item when nothing is selected.
 
 ### Moving and copying with one panel
@@ -120,9 +118,8 @@ new space takes a free slot or the one of the least recently used unpinned space
 spaces are never replaced.
 
 A space is like a tab: it remembers where you were inside it. The space you are in is
-the active one (bar on the left, highlighted keycap); the path panel and the list title
-(keycap, space name, `▸`, the folders inside it)
-then start at the space's folder (`1 project ▸ car`).
+the active one (bar on the left, highlighted keycap); the list title then starts at the
+space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸ car`).
 
 - `Shift+1…9` moves the selection into space 1…9 (`keyboard_layout` in the config says
   which characters Shift+digit makes on your keyboard).
@@ -153,9 +150,12 @@ aren't entered, hard links count once. Sort by size (`S`) re-sorts as totals arr
 ### Sizes and dates
 
 Names are gray with a faint hint of the kind's color (folders bold and plain gray);
-extensions are a little dimmer. Sizes are in bytes, without separators: the groups of
-three digits get brighter towards the front (`1` `234` `567`), so the magnitude shows at a
-glance. Folder sizes are half as bright, so files stand out.
+extensions are a little dimmer. Sizes are in bytes, without separators; brightness
+groups the digits instead: in each group of three the hundreds digit is brightest
+(100 %), then tens (80 %) and ones (70 %), and groups get brighter towards the front
+(80 %, 85 %, 90 % …), so the magnitude shows at a glance. `size_underline = true`
+underlines the hundreds digits as well. Folder sizes are half as bright, so files
+stand out.
 
 Dates are dimmer and read `2026-12-30 12:12`; changes of the last ten minutes read `3m ago`. Dates fade
 with age on a log scale: today's files stand out, files older than two years are dim.
@@ -232,7 +232,7 @@ quits, and `D`, `R`, `E`, `O`, … go to the hit first and act on it.
 
 | | |
 |---|---|
-| click | Focus; double click opens; in the path or spaces panel: go there |
+| click | Focus; double click opens; on a space or a selection folder: go there |
 | Ctrl+click, right click | Toggle selection |
 | Shift+click | Select a range |
 | wheel | Move |
@@ -271,6 +271,7 @@ scan_network = false      # also count folders on network and FUSE mounts
 spaces_recent = 6         # unpinned spaces kept
 preview_max_bytes = 262144
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
+size_underline = false    # underline the first digit of each group of three
 ```
 
 ## Development

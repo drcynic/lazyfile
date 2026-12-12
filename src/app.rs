@@ -83,7 +83,8 @@ pub struct Hits {
     /// First visible row of the list.
     pub list_offset: usize,
     /// (row rect, folder) in the path panel.
-    pub path: Vec<(Rect, PathBuf)>,
+    /// Folder rows of the selection panel.
+    pub folders: Vec<(Rect, PathBuf)>,
     /// (row rect, slot) of the spaces panel.
     pub spaces: Vec<(Rect, usize)>,
 }
@@ -1525,7 +1526,7 @@ impl App {
                     }
                     return;
                 }
-                if let Some((_, p)) = self.hits.path.iter().find(|(r, _)| inside(*r)) {
+                if let Some((_, p)) = self.hits.folders.iter().find(|(r, _)| inside(*r)) {
                     let p = p.clone();
                     self.go_to(&p);
                 } else if let Some(&(_, slot)) = self.hits.spaces.iter().find(|(r, _)| inside(*r)) {

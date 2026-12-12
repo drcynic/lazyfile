@@ -34,7 +34,7 @@ Written 2026-12-12 from the user's first idea notes.
 | Keys: commands | Commands are **Shift+letter** (and a few Ctrl keys). The filter is case-insensitive, so uppercase is free | User's idea; avoids a vim-style mode |
 | Keys: navigation | `↑↓ PgUp PgDn Home End`, `Enter`/`→` open, `←`/`Backspace` go up (Backspace first deletes filter text), `Esc` clears filter, then selection | |
 | Selection | `Space` / `Insert` toggle (Space is not a filter character), `Shift+↑↓` extend, `Shift+A` all visible, mouse click / ctrl-click | Total Commander habits |
-| Selection scope | **Kept across folders**: a set of absolute paths. Folders holding selected items get a yellow dot in the path panel; footer shows "N selected in M dirs"; frame turns yellow while anything is selected; `Esc` clears | A single panel needs this: select here, walk elsewhere, `Shift+M` |
+| Selection scope | **Kept across folders**: a set of absolute paths. Folders holding selected items get a yellow dot; the selection panel (bottom left) lists them with counts; footer shows "N selected in M dirs"; frame turns yellow while anything is selected; `Esc` clears | A single panel needs this: select here, walk elsewhere, `Shift+M` |
 | Move / copy | `Shift+M` moves the selection into the current folder, `Shift+C` copies; `Shift+1…9` moves the selection straight into space N | Replaces the second panel of a commander |
 | Undo | `Shift+U` undoes, `Shift+Y`/`Ctrl+R` redo. Every operation is journaled (`~/.local/state/lazyfile/journal`) **before** it runs, and the journal survives restarts. Undo checks that the target is unchanged (size + mtime) and refuses otherwise | The user called this important; file ops are the riskiest thing the tool does |
 | Delete | Only to the system trash (`trash` crate: freedesktop / Windows recycle bin / macOS). Undo restores from trash. Permanent delete is a separate, confirmed action, not undoable | Makes delete safe to undo |
@@ -48,10 +48,11 @@ Written 2026-12-12 from the user's first idea notes.
 | Rename in editor | `Ctrl+E` inside the rename dialog: open the names in `$EDITOR`, vidir-style | Power users expect it; cheap |
 | Clipboard | `Shift+P`: copy paths of the selection (newline-separated). `Ctrl+C`: copy the files themselves (`text/uri-list` / `CF_HDROP`) so they paste into Figma, Claude, Finder, … | Covers most "drag into another app" use cases |
 | Drag and drop | Terminals can't start a drag. Optional helper: if `ripdrag` or `dragon-drop` is installed, `Shift+D` opens a small drag window with the selection | Real DnD without a GUI dependency in lazyfile |
-| Path panel | Root → current, one folder per line, current highlighted; yellow dot for folders with selections; when too deep, a "⋯ 12 more" line at one third; click or `Alt+↑` + digits to jump | User's idea |
+| Path panel | Removed: the list title shows the path (space keycap, name, folders) | Not useful enough on the side; the user asked to remove it |
+| Selection panel | Bottom left, only while something is selected: folders with counts, total size; click to go there | Frees the preview for the focused file; also visible without the preview panel |
 | Spaces (was: worklist) | Above the path: folders created, moved/copied into, or added with `W`. Max 9, keycap on the right. Like tabs: each remembers where you were inside it; the space containing the shown folder is active and roots the path. `Tab` opens a picker: digit goes, `m`/`c`+digit moves/copies, `p` pins, `x` removes. `Shift+1…9` moves straight there. No key overwrites a slot | Konsole eats Alt+digit; digits are filter keys; the user overwrote slots by accident with Ctrl+digit. Spaces change only "by using them" |
 | Holding Shift | Highlights the space keycaps, **only where the terminal reports bare modifier presses** (kitty keyboard protocol with "report all keys"); otherwise the keycaps are always shown | Most terminals can't report a held Shift |
-| Preview | Text with syntax highlighting (`syntect`), images through `ratatui-image` (kitty / sixel / iTerm2, halfblocks fallback), PDFs via `pdftoppm` (first page), videos via `ffmpeg` (one frame) + `ffprobe` (duration, codec), EXIF via `kamadak-exif`, folders: size, file count, newest file, type breakdown; when a selection exists: the selection list and total size | External tools are optional; missing ones only reduce the preview |
+| Preview | Text with syntax highlighting (`syntect`), images through `ratatui-image` (kitty / sixel / iTerm2, halfblocks fallback), PDFs via `pdftoppm` (first page), videos via `ffmpeg` (one frame) + `ffprobe` (duration, codec), EXIF via `kamadak-exif`, folders: size, file count, newest file, type breakdown | External tools are optional; missing ones only reduce the preview |
 | Icons | Nerd Font icons by default (like lazyissue), emoji or plain ASCII as config options | Not every terminal font has Nerd Font glyphs |
 | Config | `~/.config/lazyfile/config.toml`: icons, colors, keys, spaces, size scanner limits. Every setting has a default | |
 | Platforms | Linux first, then macOS and Windows with the same release workflow as lazyissue | |
@@ -128,7 +129,7 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 | Sizes cache | Only folders that were shown are saved (max 20 000) | Keeps the file small |
 | Search | Breadth first, skips `.git` and `node_modules`, max 500 000 entries, hidden files only when shown | Noise and memory |
 | Filter characters | Lowercase letters, digits and punctuation except `/ ? ~` and the Shift-digit characters | Those are commands |
-| Preview of a selection | Selection list on top of the preview, the focused item below | Keeps the preview while selecting |
+| Preview of a selection | Moved to the selection panel on the left | The user's choice |
 | `--dump` | Hidden flag rendering one frame as text | No tmux on the build machine; useful for tests of the layout |
 
 ## Later
