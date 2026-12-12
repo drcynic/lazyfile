@@ -7,7 +7,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState};
 use std::path::Path;
 use std::time::SystemTime;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -363,15 +363,18 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     }
 
     let h = list.height as usize;
-    // keep the cursor in view with a margin of 2 rows
+    // keep the cursor in view with a margin of 2 rows (unless the wheel scrolled away)
     let margin = 2.min(h / 4);
-    if app.cursor < app.offset + margin {
-        app.offset = app.cursor.saturating_sub(margin);
-    } else if app.cursor + margin >= app.offset + h {
-        app.offset = (app.cursor + margin + 1).saturating_sub(h);
+    if app.follow {
+        if app.cursor < app.offset + margin {
+            app.offset = app.cursor.saturating_sub(margin);
+        } else if app.cursor + margin >= app.offset + h {
+            app.offset = (app.cursor + margin + 1).saturating_sub(h);
+        }
     }
     app.offset = app.offset.min(app.view.len().saturating_sub(h));
     app.hits.list_offset = app.offset;
+    scrollbar(f, Rect { y: list.y, height: list.height, ..area }, app.view.len(), h, app.offset, border);
 
     // sizes in bytes, shaded by size relative to the biggest item in this folder
     let size_of = |e: &crate::listing::Entry| -> Option<u64> {
@@ -391,6 +394,25 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         lines.push(list_row(app, r, w, &ctx));
     }
     f.render_widget(Paragraph::new(lines), list);
+}
+
+/// A scrollbar on the right border of `area`, only when `total` rows overflow `view`.
+fn scrollbar(f: &mut Frame, area: Rect, total: usize, view: usize, offset: usize, border: Color) {
+    if total <= view {
+        return;
+    }
+    let mut sb = ScrollbarState::new(total.saturating_sub(view)).position(offset).viewport_content_length(view);
+    f.render_stateful_widget(
+        Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .begin_symbol(None)
+            .end_symbol(None)
+            .track_symbol(Some("│"))
+            .thumb_symbol("┃")
+            .track_style(fg(border))
+            .thumb_style(fg(border).bold()),
+        area,
+        &mut sb,
+    );
 }
 
 struct RowCtx {
@@ -635,11 +657,15 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
     let h = list.height as usize;
     let size_w = 13;
-    if s.cursor < s.offset {
-        s.offset = s.cursor;
-    } else if s.cursor >= s.offset + h {
-        s.offset = s.cursor + 1 - h;
+    if s.follow {
+        if s.cursor < s.offset {
+            s.offset = s.cursor;
+        } else if s.cursor >= s.offset + h {
+            s.offset = s.cursor + 1 - h;
+        }
     }
+    s.offset = s.offset.min(s.hits.len().saturating_sub(h));
+    scrollbar(f, Rect { y: list.y, height: list.height, ..area }, s.hits.len(), h, s.offset, border);
     let mut lines = Vec::new();
     for (row, (i, idx)) in s.hits.iter().enumerate().skip(s.offset).take(h) {
         let (path, is_dir) = &s.paths[*i];

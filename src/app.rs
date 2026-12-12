@@ -109,6 +109,8 @@ pub struct App {
     pub sort: Sort,
     /// The focused name per folder, to come back to it.
     remembered: HashMap<PathBuf, String>,
+    /// The list scrolls to keep the cursor in view; off after the mouse wheel scrolled.
+    pub follow: bool,
     /// Folders visited before / after the shown one (Left / Right).
     back: Vec<PathBuf>,
     forward: Vec<PathBuf>,
@@ -231,6 +233,7 @@ impl App {
             anchor: None,
             sort: Sort::default(),
             remembered: HashMap::new(),
+            follow: true,
             back: Vec::new(),
             forward: Vec::new(),
             error: None,
@@ -265,6 +268,7 @@ impl App {
         }
         self.cwd = dir.to_path_buf();
         if changed {
+            self.follow = true;
             self.filter.clear();
             self.offset = 0;
             self.anchor = None;
@@ -1235,6 +1239,11 @@ impl App {
     // ----- keys -----
 
     pub fn on_key(&mut self, k: KeyEvent) {
+        // a key brings the cursor back into view
+        self.follow = true;
+        if let Mode::Search(s) = &mut self.mode {
+            s.follow = true;
+        }
         if self.help {
             self.help = false;
             return;
@@ -1489,12 +1498,21 @@ impl App {
         let (x, y) = (m.column, m.row);
         if let Mode::Search(s) = &mut self.mode {
             match m.kind {
-                MouseEventKind::ScrollDown => s.cursor = (s.cursor + 3).min(s.hits.len().saturating_sub(1)),
-                MouseEventKind::ScrollUp => s.cursor = s.cursor.saturating_sub(3),
+                // the wheel scrolls; the focused hit stays
+                MouseEventKind::ScrollDown => {
+                    s.follow = false;
+                    let h = self.hits.list.height as usize;
+                    s.offset = (s.offset + 3).min(s.hits.len().saturating_sub(h));
+                }
+                MouseEventKind::ScrollUp => {
+                    s.follow = false;
+                    s.offset = s.offset.saturating_sub(3);
+                }
                 MouseEventKind::Down(MouseButton::Left) => {
                     let l = self.hits.list;
                     if x >= l.x && x < l.x + l.width && y >= l.y && y < l.y + l.height {
                         s.cursor = (s.offset + (y - l.y) as usize).min(s.hits.len().saturating_sub(1));
+                        s.follow = true;
                     }
                 }
                 _ => {}
@@ -1514,8 +1532,16 @@ impl App {
         }
         let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
         match m.kind {
-            MouseEventKind::ScrollDown => self.move_cursor(3),
-            MouseEventKind::ScrollUp => self.move_cursor(-3),
+            // the wheel scrolls; the focused file stays
+            MouseEventKind::ScrollDown => {
+                self.follow = false;
+                let h = self.hits.list.height as usize;
+                self.offset = (self.offset + 3).min(self.view.len().saturating_sub(h));
+            }
+            MouseEventKind::ScrollUp => {
+                self.follow = false;
+                self.offset = self.offset.saturating_sub(3);
+            }
             MouseEventKind::Down(MouseButton::Left) => {
                 if self.help {
                     self.help = false;
@@ -1908,6 +1934,26 @@ pub mod tests {
         let base = format!("{}/", d.path().display());
         assert_eq!(complete_path(&format!("{base}Pi")), Some(format!("{base}Pictures/")));
         assert_eq!(complete_path(&format!("{base}p")), Some(format!("{base}P")));
+    }
+
+    #[test]
+    fn wheel_scrolls_without_moving_the_cursor() {
+        let (d, mut app) = fixture();
+        for i in 0..50 {
+            std::fs::write(root(&d).join(format!("f{i:02}")), "x").unwrap();
+        }
+        app.reload();
+        app.hits.list = Rect::new(0, 0, 40, 10);
+        let wheel = |kind| MouseEvent { kind, column: 5, row: 5, modifiers: KeyModifiers::NONE };
+        app.on_mouse(wheel(MouseEventKind::ScrollDown));
+        app.on_mouse(wheel(MouseEventKind::ScrollDown));
+        assert_eq!(app.cursor, 0);
+        assert_eq!(app.offset, 6);
+        assert!(!app.follow);
+        // a key brings the cursor back into view
+        app.on_key(key(KeyCode::Down));
+        assert!(app.follow);
+        assert_eq!(app.cursor, 1);
     }
 
     #[test]

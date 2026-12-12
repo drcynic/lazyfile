@@ -26,6 +26,8 @@ pub struct Search {
     pub sizes: std::collections::HashMap<usize, Option<u64>>,
     pub cursor: usize,
     pub offset: usize,
+    /// Scroll to keep the cursor in view; off after the mouse wheel scrolled.
+    pub follow: bool,
     /// Identifies the listing, so batches of an older search are ignored.
     pub generation: u64,
     /// Set to stop this search's listing.
@@ -52,6 +54,7 @@ impl Search {
             sizes: Default::default(),
             cursor: 0,
             offset: 0,
+            follow: true,
             generation,
             stop,
             fuzzy: false,

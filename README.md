@@ -234,10 +234,10 @@ quits, and `D`, `R`, `E`, `O`, … go to the hit first and act on it.
 
 | | |
 |---|---|
+| wheel | Scroll (the focused item stays; the next key brings it back into view) |
 | click | Focus; double click opens; on a space or a selection folder: go there |
 | Ctrl+click, right click | Toggle selection |
 | Shift+click | Select a range |
-| wheel | Move |
 
 ## Preview
 
