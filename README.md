@@ -261,7 +261,9 @@ quits, and `D`, `R`, `E`, `O`, … go to the hit first and act on it.
   pictures doesn't flash.
 - **PDFs**: the first page (needs `pdftoppm`), page count and title (`pdfinfo`).
 - **Videos**: a frame (needs `ffmpeg`), duration, codec, resolution, frame rate (`ffprobe`).
-- **Folders**: total size, item counts, the contents.
+- **Folders**: total size, item counts, what everything below is made of (file
+  extensions as a bar, a histogram of file sizes; collected by the folder size scanner on
+  the same walk), the contents.
 
 ## Files & configuration
 

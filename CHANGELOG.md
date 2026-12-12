@@ -21,6 +21,8 @@ First version.
 - Dates fade with age; new and changed files flash.
 - Calm list: gray names tinted by kind, dimmer extensions and dates, sizes with one
   decimal, colored by magnitude (or exact bytes, digits shaded by place), folder sizes in parentheses, full dates.
+- Folder preview: extensions and a size histogram of everything below, from the size
+  scanner's walk.
 - Empty folders are marked `(empty)`.
 - The mouse wheel only scrolls; a scrollbar shows on the list and the search.
 - Hidden files are shown by default (`H` toggles).

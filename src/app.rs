@@ -168,6 +168,8 @@ pub struct App {
     pub preview: Option<Arc<crate::preview::Preview>>,
     /// Asked for a preview that hasn't come yet.
     pub preview_waiting: bool,
+    /// The folder whose stats were last asked of the size scanner.
+    stats_asked: Option<PathBuf>,
     /// The preview panel in pixels (images are scaled to it).
     pub preview_px: (u32, u32),
     /// The terminal's image protocol (None: no images, e.g. in tests).
@@ -228,6 +230,7 @@ impl App {
             preview_asked: None,
             preview: None,
             preview_waiting: false,
+            stats_asked: None,
             preview_px: (0, 0),
             picker: None,
             image_mode: ImageMode::None,
@@ -741,6 +744,12 @@ impl App {
             self.preview = None;
             return;
         };
+        // a folder's stats come from the size scanner, which collects them on request
+        // (once per focus: a folder it skips, like a network mount, isn't asked again)
+        if e.is_dir && self.stats_asked.as_ref() != Some(&e.path) {
+            self.sizes.want_stats(&e.path);
+            self.stats_asked = Some(e.path.clone());
+        }
         let key = (e.path.clone(), e.modified, self.preview_px);
         if self.preview_asked.as_ref() == Some(&key) {
             return;

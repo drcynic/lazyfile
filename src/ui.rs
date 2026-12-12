@@ -155,36 +155,39 @@ const EXT_COLORS: [Color; 6] = [BLUE, PEACH, GREEN, MAUVE, TEAL, PINK];
 
 /// While searching: what the matches are made of. Extensions and size rows are
 /// filters: click to narrow the list, click again to widen it. Returns the rows used.
-fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
-    let Mode::Search(s) = &app.mode else { return 0 };
-    if area.height < 3 {
-        return 0;
-    }
-    let sum = &s.summary;
-    let width = area.width as usize;
+/// (row, columns or the whole row, what a click does)
+type Click = (u16, Option<(u16, u16)>, Facet);
+
+/// What files are made of, to draw: extensions (most first) and size buckets.
+struct StatsView<'a> {
+    exts: &'a [(String, usize, u64)],
+    sizes: [usize; crate::search::SIZE_BUCKETS],
+    ext_active: Option<&'a str>,
+    size_active: Option<usize>,
+    /// List every extension, not only the most common.
+    all_exts: bool,
+    /// Offer "show N more" / "show less".
+    more: bool,
+}
+
+/// The extension bar and list, and the size histogram, in at most `height` rows of
+/// `width` columns; with the clickable rows.
+fn stats_lines(v: &StatsView, width: usize, height: usize) -> (Vec<Line<'static>>, Vec<Click>) {
     let dim = |a: f32| fg(blend(TEXT, BASE, a));
-    // (row, columns or the whole row, what a click does)
-    type Click = (u16, Option<(u16, u16)>, Facet);
+    let mut lines: Vec<Line<'static>> = Vec::new();
     let mut clicks: Vec<Click> = Vec::new();
-    let mut lines = vec![section_title("Matches", area.width, None)];
-    lines.push(Line::from(vec![Span::styled(sum.files.to_string(), fg(TEXT).bold()), Span::styled(" files · ", dim(0.6)), Span::styled(human_size(sum.bytes), fg(TEXT).bold())]));
-    if s.ext_filter.is_none() && s.size_filter.is_none() {
-        lines.push(Line::from(vec![Span::styled(sum.dirs.to_string(), fg(TEXT).bold()), Span::styled(" folders", dim(0.6))]));
-    } else {
-        lines.push(Line::styled("filtered: click to widen", fg(PEACH)));
-    }
-    let ext_total: usize = sum.exts.iter().map(|e| e.1).sum();
+    let ext_total: usize = v.exts.iter().map(|e| e.1).sum();
     if let Some(total) = std::num::NonZeroUsize::new(ext_total) {
         let color_of = |k: usize| if k < EXT_COLORS.len() { blend(EXT_COLORS[k], BASE, 0.8) } else { blend(TEXT, BASE, 0.3) };
         let label = |e: &str| if e.is_empty() { "(none)".to_string() } else { format!(".{e}") };
         lines.push(Line::raw(""));
-        lines.push(section_title("Extensions", area.width, None));
+        lines.push(section_title("Extensions", width as u16, None));
         // the bar: each extension's share of the files, like GitHub's language bar
-        let colored = sum.exts.len().min(EXT_COLORS.len());
+        let colored = v.exts.len().min(EXT_COLORS.len());
         let mut cells: Vec<Span> = Vec::new();
         let (mut used, mut acc) = (0usize, 0usize);
         let bar_y = lines.len() as u16;
-        for (k, e) in sum.exts.iter().take(colored).enumerate() {
+        for (k, e) in v.exts.iter().take(colored).enumerate() {
             acc += e.1;
             let end = (acc * width + ext_total / 2) / total;
             if end > used {
@@ -198,23 +201,23 @@ fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
         }
         lines.push(Line::from(cells));
         // the rows: the most common, or all of them; the active one always
-        let buckets = match (sum.sizes.iter().position(|&n| n > 0), sum.sizes.iter().rposition(|&n| n > 0)) {
+        let buckets = match (v.sizes.iter().position(|&n| n > 0), v.sizes.iter().rposition(|&n| n > 0)) {
             (Some(a), Some(b)) => b - a + 1,
             _ => 0,
         };
-        let room = (area.height as usize).saturating_sub(lines.len() + 1 + 3 + buckets).max(3);
-        let limit = if s.all_exts { room } else { colored.min(room) };
-        let mut rows: Vec<usize> = (0..sum.exts.len().min(limit)).collect();
-        if let Some(k) = s.ext_filter.as_ref().and_then(|x| sum.exts.iter().position(|e| e.0 == *x))
+        let room = height.saturating_sub(lines.len() + 1 + 3 + buckets).max(3);
+        let limit = if v.all_exts { room } else { colored.min(room) };
+        let mut rows: Vec<usize> = (0..v.exts.len().min(limit)).collect();
+        if let Some(k) = v.ext_active.and_then(|x| v.exts.iter().position(|e| e.0 == x))
             && !rows.contains(&k)
         {
             rows.pop();
             rows.push(k);
         }
-        let count_w = rows.iter().map(|&k| sum.exts[k].1.to_string().width()).max().unwrap_or(1);
+        let count_w = rows.iter().map(|&k| v.exts[k].1.to_string().width()).max().unwrap_or(1);
         for k in rows.iter().copied() {
-            let e = &sum.exts[k];
-            let active = s.ext_filter.as_deref() == Some(e.0.as_str());
+            let e = &v.exts[k];
+            let active = v.ext_active == Some(e.0.as_str());
             let pct = format!("{:>3}%", (e.1 * 100 + ext_total / 2) / total);
             let count = format!("{:>count_w$}", e.1);
             let room = width.saturating_sub(2 + pct.width() + 1 + count.width() + 1);
@@ -233,25 +236,25 @@ fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
             clicks.push((lines.len() as u16, None, Facet::Ext(e.0.clone())));
             lines.push(line);
         }
-        let hidden = sum.exts.len().saturating_sub(rows.len());
-        if hidden > 0 || s.all_exts {
+        let hidden = v.exts.len().saturating_sub(rows.len());
+        if v.more && (hidden > 0 || v.all_exts) {
             let text = if hidden > 0 { format!("  show {hidden} more") } else { "  show less".to_string() };
             clicks.push((lines.len() as u16, None, Facet::MoreExts));
             lines.push(Line::styled(text, fg(blend(PEACH, BASE, 0.8))));
         }
         // file sizes, a bar per factor of ten
         lines.push(Line::raw(""));
-        lines.push(section_title("Sizes", area.width, None));
-        let mut first = sum.sizes.iter().position(|&n| n > 0).unwrap_or(0);
-        let mut last = sum.sizes.iter().rposition(|&n| n > 0).unwrap_or(0);
-        if let Some(b) = s.size_filter {
+        lines.push(section_title("Sizes", width as u16, None));
+        let mut first = v.sizes.iter().position(|&n| n > 0).unwrap_or(0);
+        let mut last = v.sizes.iter().rposition(|&n| n > 0).unwrap_or(0);
+        if let Some(b) = v.size_active {
             first = first.min(b);
             last = last.max(b);
         }
-        let max = sum.sizes.iter().copied().max().unwrap_or(1).max(1);
-        let count_w = sum.sizes.iter().map(|&n| n.to_string().width()).max().unwrap_or(1);
-        for (b, &n) in sum.sizes.iter().enumerate().take(last + 1).skip(first) {
-            let active = s.size_filter == Some(b);
+        let max = v.sizes.iter().copied().max().unwrap_or(1).max(1);
+        let count_w = v.sizes.iter().map(|&n| n.to_string().width()).max().unwrap_or(1);
+        for (b, &n) in v.sizes.iter().enumerate().take(last + 1).skip(first) {
+            let active = v.size_active == Some(b);
             let count = format!("{:>count_w$}", n);
             let bar_w = width.saturating_sub(6 + 1 + count_w);
             let eighths = (n * bar_w * 8).div_ceil(max);
@@ -271,6 +274,39 @@ fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
             lines.push(line);
         }
     }
+    lines.truncate(height);
+    clicks.retain(|c| (c.0 as usize) < lines.len());
+    (lines, clicks)
+}
+
+fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
+    let Mode::Search(s) = &app.mode else { return 0 };
+    if area.height < 3 {
+        return 0;
+    }
+    let sum = &s.summary;
+    let width = area.width as usize;
+    let dim = |a: f32| fg(blend(TEXT, BASE, a));
+    let mut clicks: Vec<Click> = Vec::new();
+    let mut lines = vec![section_title("Matches", area.width, None)];
+    lines.push(Line::from(vec![Span::styled(sum.files.to_string(), fg(TEXT).bold()), Span::styled(" files · ", dim(0.6)), Span::styled(human_size(sum.bytes), fg(TEXT).bold())]));
+    if s.ext_filter.is_none() && s.size_filter.is_none() {
+        lines.push(Line::from(vec![Span::styled(sum.dirs.to_string(), fg(TEXT).bold()), Span::styled(" folders", dim(0.6))]));
+    } else {
+        lines.push(Line::styled("filtered: click to widen", fg(PEACH)));
+    }
+    let view = StatsView {
+        exts: &sum.exts,
+        sizes: sum.sizes,
+        ext_active: s.ext_filter.as_deref(),
+        size_active: s.size_filter,
+        all_exts: s.all_exts,
+        more: true,
+    };
+    let top = lines.len() as u16;
+    let (more_lines, more_clicks) = stats_lines(&view, width, (area.height as usize).saturating_sub(lines.len()));
+    lines.extend(more_lines);
+    clicks.extend(more_clicks.into_iter().map(|(r, x, f)| (r + top, x, f)));
     lines.truncate(area.height as usize);
     let h = lines.len() as u16;
     f.render_widget(Paragraph::new(lines), area);
@@ -1006,6 +1042,21 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         for (k, v) in &p.facts {
             lines.push(kv(k, v.clone()));
         }
+    }
+    // a folder: what everything below it is made of (collected by the size scanner)
+    if e.is_dir
+        && let Some(st) = app.sizes.stats(&e.path)
+        && st.sizes.iter().any(|&n| n > 0)
+    {
+        let exts = st.sorted_exts();
+        let mut sizes = [0usize; crate::search::SIZE_BUCKETS];
+        for (a, b) in sizes.iter_mut().zip(st.sizes) {
+            *a = b as usize;
+        }
+        let view = StatsView { exts: &exts, sizes, ext_active: None, size_active: None, all_exts: false, more: false };
+        // the room it needs, leaving a few rows for the folder's contents
+        let room = (area.height as usize).saturating_sub(lines.len() + 6);
+        lines.extend(stats_lines(&view, width, room).0);
     }
     lines.push(Line::raw(""));
     let head = lines.len() as u16;

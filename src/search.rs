@@ -41,7 +41,7 @@ pub fn size_bucket(bytes: u64) -> usize {
 }
 
 /// The extension of a file name, lowercase; "" for none (also ".bashrc").
-fn extension(name: &str) -> std::borrow::Cow<'_, str> {
+pub fn extension(name: &str) -> std::borrow::Cow<'_, str> {
     match name.rfind('.') {
         Some(i) if i > 0 && i + 1 < name.len() => {
             let e = &name[i + 1..];

@@ -6,6 +6,8 @@
 //!   mtime hasn't changed) is reused for a while instead of rescanned.
 //! - Totals loaded from disk are estimates and shown with `~`: a folder's mtime doesn't
 //!   change when a file deep inside grows, so only a rescan confirms them.
+//! - Folders scanned as roots (shown in a list, or focused) also get [`Stats`]: their
+//!   files by extension and by size, collected on the same walk.
 //! - Never follows symlinks, stays on one file system, counts hard links once, and
 //!   skips network and pseudo file systems unless asked.
 use serde::{Deserialize, Serialize};
@@ -25,6 +27,51 @@ pub struct Node {
     mtime: i64,
     /// When this session's scan confirmed it; None: loaded from disk (an estimate).
     confirmed: Option<Instant>,
+    /// What the folder holds, for folders scanned as roots.
+    stats: Option<Box<Stats>>,
+}
+
+/// The files below a folder by extension and by size.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stats {
+    /// extension ("" for none) → (files, bytes)
+    pub exts: HashMap<String, (u64, u64)>,
+    /// Files per size bucket (see `search::size_bucket`).
+    pub sizes: [u64; crate::search::SIZE_BUCKETS],
+}
+
+impl Stats {
+    fn add(&mut self, name: &str, bytes: u64) {
+        let e = crate::search::extension(name);
+        match self.exts.get_mut(e.as_ref()) {
+            Some(c) => {
+                c.0 += 1;
+                c.1 += bytes;
+            }
+            None => {
+                self.exts.insert(e.into_owned(), (1, bytes));
+            }
+        }
+        self.sizes[crate::search::size_bucket(bytes)] += 1;
+    }
+
+    fn merge(&mut self, o: &Stats) {
+        for (k, (n, b)) in &o.exts {
+            let c = self.exts.entry(k.clone()).or_default();
+            c.0 += n;
+            c.1 += b;
+        }
+        for (a, b) in self.sizes.iter_mut().zip(o.sizes) {
+            *a += b;
+        }
+    }
+
+    /// Extensions by number of files, most first: (extension, files, bytes).
+    pub fn sorted_exts(&self) -> Vec<(String, usize, u64)> {
+        let mut v: Vec<(String, usize, u64)> = self.exts.iter().map(|(k, (n, b))| (k.clone(), *n as usize, *b)).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        v
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -75,7 +122,7 @@ impl Sizes {
         if let Some(saved) = cache_file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Vec<Saved>>(&b).ok()) {
             for s in saved {
                 st.asked.insert(s.path.clone());
-                st.nodes.insert(s.path, Node { bytes: s.bytes, files: s.files, mtime: s.mtime, confirmed: None });
+                st.nodes.insert(s.path, Node { bytes: s.bytes, files: s.files, mtime: s.mtime, confirmed: None, stats: None });
             }
         }
         let state = Arc::new((Mutex::new(st), Condvar::new()));
@@ -141,6 +188,29 @@ impl Sizes {
         }
     }
 
+    /// What a folder holds, once a scan of it as a root collected it.
+    pub fn stats(&self, p: &Path) -> Option<Stats> {
+        let (m, _) = &*self.state;
+        m.lock().unwrap().nodes.get(p).and_then(|n| n.stats.as_deref().cloned())
+    }
+
+    /// Collect a folder's stats soon (the focused folder): scanned before the queue,
+    /// without cancelling the running scan.
+    pub fn want_stats(&self, p: &Path) {
+        if !self.enabled {
+            return;
+        }
+        let (m, cv) = &*self.state;
+        let mut st = m.lock().unwrap();
+        if st.nodes.get(p).is_some_and(|n| n.stats.is_some()) || st.scanning.as_deref() == Some(p) {
+            return;
+        }
+        st.queue.retain(|q| q != p);
+        st.queue.insert(0, p.to_path_buf());
+        st.asked.insert(p.to_path_buf());
+        cv.notify_all();
+    }
+
     pub fn files(&self, p: &Path) -> Option<u64> {
         let (m, _) = &*self.state;
         m.lock().unwrap().nodes.get(p).map(|n| n.files)
@@ -196,7 +266,8 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
         let Ok(meta) = std::fs::symlink_metadata(&root) else { continue };
         let mut seen = HashSet::new();
         let mut ctx = Scan { state: &state, generation: &generation, my_gen, dev: dev_of(&meta), seen: &mut seen };
-        let finished = ctx.dir(&root, &meta).is_some();
+        let mut stats = Stats::default();
+        let finished = ctx.dir(&root, &meta, Some(&mut stats), true).is_some();
         if finished {
             done();
         }
@@ -212,18 +283,24 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
-    /// Total of one folder (bytes, files); None when cancelled.
-    fn dir(&mut self, path: &Path, meta: &std::fs::Metadata) -> Option<(u64, u64)> {
+    /// Total of one folder (bytes, files); None when cancelled. With `stats`, its files
+    /// are also counted by extension and size; `root` stores them with the folder.
+    fn dir(&mut self, path: &Path, meta: &std::fs::Metadata, mut stats: Option<&mut Stats>, root: bool) -> Option<(u64, u64)> {
         if self.generation.load(Ordering::Relaxed) != self.my_gen {
             return None;
         }
         let mtime = dir_mtime(meta);
         {
             let st = self.state.0.lock().unwrap();
+            // a fresh total is reused; when stats are wanted, only if it has them
             if let Some(n) = st.nodes.get(path)
                 && n.mtime == mtime
                 && n.confirmed.is_some_and(|c| c.elapsed() < REUSE)
+                && (stats.is_none() || n.stats.is_some())
             {
+                if let (Some(acc), Some(own)) = (stats.as_deref_mut(), n.stats.as_deref()) {
+                    acc.merge(own);
+                }
                 return Some((n.bytes, n.files));
             }
         }
@@ -238,7 +315,7 @@ impl Scan<'_> {
                     if dev_of(&m) != self.dev {
                         continue; // another file system
                     }
-                    let (b, f) = self.dir(&e.path(), &m)?;
+                    let (b, f) = self.dir(&e.path(), &m, stats.as_deref_mut(), false)?;
                     bytes += b;
                     files += f;
                 } else {
@@ -249,11 +326,15 @@ impl Scan<'_> {
                     }
                     bytes += m.len();
                     files += 1;
+                    if let Some(s) = stats.as_deref_mut() {
+                        s.add(&e.file_name().to_string_lossy(), m.len());
+                    }
                 }
             }
         }
+        let own = if root { stats.map(|s| Box::new(s.clone())) } else { None };
         let mut st = self.state.0.lock().unwrap();
-        st.nodes.insert(path.to_path_buf(), Node { bytes, files, mtime, confirmed: Some(Instant::now()) });
+        st.nodes.insert(path.to_path_buf(), Node { bytes, files, mtime, confirmed: Some(Instant::now()), stats: own });
         Some((bytes, files))
     }
 }
@@ -347,6 +428,17 @@ mod tests {
         // subfolders are known too
         assert_eq!(s.get(&root.join("a/b")), Size::Exact(500));
         assert_eq!(s.files(&root.join("a")), Some(2));
+        // the root has stats; a folder whose total came along has none until asked
+        let st = s.stats(&root.join("a")).expect("stats of a root");
+        assert_eq!(st.exts.get("").copied(), Some((2, 1500)));
+        assert_eq!(st.sizes[crate::search::size_bucket(1000)], 1);
+        assert!(s.stats(&root.join("a/b")).is_none());
+        s.want_stats(&root.join("a/b"));
+        let t = Instant::now();
+        while s.stats(&root.join("a/b")).is_none() && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(s.stats(&root.join("a/b")).unwrap().sizes.iter().sum::<u64>(), 1);
         s.save();
         // a new session: an estimate until rescanned
         let s2 = Sizes::start(false, false, Some(cache), || {});
