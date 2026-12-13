@@ -17,8 +17,15 @@ Goals, in the user's words:
 - `du -s` over a 420 GB folder of ~270 000 files on that drive: 233 s, of which 228 s
   were system time (one core at 100 %). The cost is the exFAT driver looking up every file,
   not USB and not lazyfile. Reading file contents is fast; per-file metadata is slow.
-- So the only big win is to **look up fewer files**: reuse what is known about folders
-  whose date hasn't changed.
+- ~~So the only big win is to look up fewer files.~~ Measured the same day: `find`
+  reading only the names (no lookups) over the same folder took 204 s for 325 000
+  entries; `find -type d` (52 856 folders) 201 s. A second run right after was as slow:
+  the kernel doesn't keep it. **Reading the folder listings themselves is the cost** on
+  this drive, not looking up files. Skipping unchanged folders still needs every
+  folder's listing to see the dates, so it saves almost nothing here.
+- So the index has to be **used without checking it first**: answers come from the
+  index at once (marked with its date), and a full check is a slow background walk
+  that corrects them. Only the shown folder is read at once, as now.
 
 ## Research: formats that already exist
 
@@ -54,7 +61,8 @@ Looked up on 2026-12-13.
 | Where the cache lives | On this computer, `~/.cache/lazyfile/index/<filesystem id>`, keyed by the filesystem's UUID, not the mount path | Nothing written onto a backup; same speed; matches wherever the drive is mounted |
 | Opt-in | Config `index = ["/run/media/*", …]` (globs). Off by default | Costs disk space and a full first walk; only worth it for big drives |
 | Cache format | lazyfile's own compact binary (zstd), loaded lazily per drive | Speed; never shared, so nothing to piggyback on. ~300 000 files is tens of MB in memory (the user: ~100 MB is fine) |
-| Faster rescans | Read each folder's name list (cheap); look up only subfolders; a folder whose date is unchanged keeps its files' totals without looking them up. Those totals are shown as estimates (`~`) until a full count confirms them | Adding, removing, renaming changes the folder's date; a file changed in place doesn't. The design in `lazyfile.md` (Folder sizes) already said this |
+| Trusting the index | Sizes, stats and search answer from the index at once, shown as estimates with the index's age; the background walk (as now, low priority) confirms and corrects, then saves the index | Measured: a check of the whole tree costs as much as a full scan on exFAT |
+| Faster rescans (where it helps) | Read each folder's name list (cheap); look up only subfolders; a folder whose date is unchanged keeps its files' totals without looking them up. Those totals are shown as estimates (`~`) until a full count confirms them | Adding, removing, renaming changes the folder's date; a file changed in place doesn't. The design in `lazyfile.md` (Folder sizes) already said this |
 | Snapshot format | ncdu JSON, extended (with `mtime`), optionally zstd. File name `<label>-<date>.ncdu.json` | A standard: readable by ncdu and gdu without lazyfile |
 | Audit format | mtree with `size time sha256digest`, written by the "verify" step | Hashes; checkable with mtree tools, independently of lazyfile |
 | Recognizing snapshots | By content (first bytes), not only by extension: ncdu JSON (also zstd), later ncdu binary, mtree (`#mtree`), the user's script format | Files renamed or written by other tools still open |
@@ -115,9 +123,10 @@ In lazyfile:
       Built: `State.partial` in `sizes.rs`: `want` sums the known direct subfolders of
       queued folders; a root's scan raises it after each subfolder; the preview reads
       "~1.5G so far, counting…".
-- [ ] 1. Faster rescans and the per-drive index: per folder its date, its files' sums,
-      its subfolders; rescans look up only subfolders and reuse unchanged folders; saved
-      per filesystem UUID for `index` drives; loaded when the drive appears.
+- [ ] 1. The per-drive index: every folder with its files (name, size, date), written
+      after a complete walk (size scan or search) of an `index` drive, per filesystem
+      UUID; loaded when the drive appears; folder sizes and stats from it at once
+      (estimates with the index's age) while the walk confirms them.
 - [ ] 2. Search from the index: results at once, then corrected by the real walk
       (new ones appear, gone ones disappear); the index is updated by that walk.
 - [ ] 3. Named commands (command-line stage 1b); `:snapshot`, `:compare`, `:verify` use them.
