@@ -92,7 +92,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.hits.panel = Rect::default();
     // the target panel sits between the sidebar and the list (not while reading a file
     // or searching): the sidebar and the list each give it a fifth of their width
-    let panel = app.panel.is_some() && !app.reading && app.search().is_none() && main.width >= 80;
+    // the history list (Alt+↓) takes the same column
+    let history = matches!(app.mode, Mode::History { .. });
+    let panel = (app.panel.is_some() || history) && !app.reading && app.search().is_none() && main.width >= 80;
     let show_preview = main.width >= 100;
     let side = (main.width / 5).clamp(22, 34);
     let preview = if show_preview && !app.reading { main.width as u32 * 30 / 100 + 6 } else { 0 } as u16;
@@ -122,7 +124,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.hits.facets.clear();
     app.hits.summary = Rect::default();
     draw_sidebar(f, cols[0], app);
-    if panel {
+    if panel && history {
+        draw_history(f, split[1], app);
+    } else if panel {
         draw_panel(f, split[1], app);
     }
     if app.search().is_some() {
@@ -227,6 +231,48 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         .collect();
     f.render_widget(Paragraph::new(lines), rows);
     scrollbar(f, Rect { x: area.x, width: area.width, y: rows.y, height: rows.height }, p.entries.len(), h, offset, line_c);
+}
+
+/// Alt+↓: the folders visited, newest first, in the target panel's column. Name, and
+/// the folder it is in (shaded); the preview shows the one under the cursor.
+fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
+    let Mode::History { cursor, filter } = &app.mode else { return };
+    let (cursor, filter) = (*cursor, filter.clone());
+    let items = app.history_shown();
+    let line_c = blend(LAVENDER, BASE, 0.55);
+    let lx = area.x;
+    let buf = f.buffer_mut();
+    for y in area.y..area.y + area.height {
+        if let Some(c) = buf.cell_mut((lx, y)) {
+            c.set_symbol("│").set_fg(line_c);
+        }
+    }
+    let inner = Rect { x: lx + 2, y: area.y, width: area.width.saturating_sub(3), height: area.height };
+    let w = inner.width as usize;
+    let mut title = vec![Span::styled("History", fg(LAVENDER).bold())];
+    if !filter.is_empty() {
+        title.push(Span::styled(format!(" {}", filter), fg(if items.is_empty() { RED } else { PEACH }).bold()));
+    }
+    f.render_widget(Paragraph::new(Line::from(title)), Rect { height: 1, ..inner });
+    f.render_widget(Paragraph::new(Line::styled("─".repeat(w), fg(blend(LAVENDER, BASE, 0.35)))), Rect { y: inner.y + 1, height: 1, ..inner });
+    let rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
+    if items.is_empty() {
+        f.render_widget(Paragraph::new(Line::styled("no match", fg(OVERLAY0))), rows);
+        return;
+    }
+    // two rows each: the name, then where it is (shaded)
+    let per = 2usize;
+    let h = (rows.height as usize / per).max(1);
+    let offset = cursor.saturating_sub(h - 1);
+    let mut lines: Vec<Line> = Vec::new();
+    for (i, p) in items.iter().enumerate().skip(offset).take(h) {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+        let parent = p.parent().map(|q| tilde(q)).unwrap_or_default();
+        let bg = if i == cursor { cursor_bg() } else { BASE };
+        lines.push(Line::styled(format!("{:<w$}", trunc(&format!("{name}/"), w)), fg(if i == cursor { TEXT } else { SUBTEXT }).bold().bg(bg)));
+        lines.push(Line::styled(format!("{:<w$}", trunc_start(&parent, w)), fg(blend(OVERLAY0, bg, 0.9)).bg(bg)));
+    }
+    f.render_widget(Paragraph::new(lines), rows);
 }
 
 /// Files flying from the list into a space: a yellow label easing out along the way.
@@ -1688,7 +1734,9 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else {
         Span::raw("")
     };
-    let hints: &[(&str, &str)] = if let Mode::Spaces { .. } = app.mode {
+    let hints: &[(&str, &str)] = if let Mode::History { .. } = app.mode {
+        &[("type", "filter"), ("↑↓", "pick (the preview shows it)"), ("enter", "go there"), ("esc", "close")]
+    } else if let Mode::Spaces { .. } = app.mode {
         &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("→", "target panel"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         // what ↑↓ do depends on what's shown: scroll text, turn pages, seek in a video

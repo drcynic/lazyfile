@@ -246,6 +246,8 @@ New or changed files **flash** green for a moment, also when another program wri
 | `Backspace` | Parent folder (with a filter: delete its last character first) |
 | `←` `→` | `←` goes to the parent folder; `→` enters the focused folder, or on a file starts [reading](#reading-a-file) it (it never opens a file) |
 | `~` | Home folder |
+| `Alt+←` `Alt+→` | Back / forward in the folders visited |
+| `Alt+↓` | The history list (in the target panel's column): newest first, typing filters, `↑↓` previews the folder, `Enter` goes there, `Esc` closes |
 | `/` `Ctrl+F` | Search below this folder |
 | `G` `Ctrl+L` | Go to a path (Tab completes) |
 | `Space` `Insert` | Select and move down |

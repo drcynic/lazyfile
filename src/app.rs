@@ -72,6 +72,9 @@ pub enum Mode {
     Spaces { cursor: usize, then: Option<char> },
     /// Quick edit of a text file in the preview.
     Edit(Box<crate::editor::Editor>),
+    /// Alt+↓: the folders visited, newest first, in the panel column; typing filters,
+    /// the preview shows the one under the cursor.
+    History { cursor: usize, filter: String },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +157,8 @@ pub struct Flight {
 /// How long the flight takes, and the landing glow after it.
 pub const FLIGHT: Duration = Duration::from_millis(420);
 pub const LANDING: Duration = Duration::from_millis(500);
+/// Folders kept in the history.
+const HISTORY: usize = 100;
 /// How long a new space's row pulses.
 pub const BORN: Duration = Duration::from_millis(1800);
 
@@ -188,7 +193,11 @@ pub struct App {
     remembered: HashMap<PathBuf, String>,
     /// The list scrolls to keep the cursor in view; off after the mouse wheel scrolled.
     pub follow: bool,
-    /// Folders visited before / after the shown one (Left / Right).
+    /// Folders visited before / after the shown one (Alt+← / Alt+→).
+    pub back: Vec<PathBuf>,
+    pub forward: Vec<PathBuf>,
+    /// Going back or forward: the move isn't recorded as a new visit.
+    stepping: bool,
     pub error: Option<String>,
     pub message: Option<(String, bool, Instant)>,
     pub help: bool,
@@ -296,6 +305,9 @@ impl App {
             preview_scroll: None,
             reading: false,
             panel: None,
+            back: Vec::new(),
+            forward: Vec::new(),
+            stepping: false,
             parked_search: None,
             listed: None,
             watcher: None,
@@ -373,6 +385,15 @@ impl App {
         let changed = dir != self.cwd;
         if changed {
             self.reading = false;
+            // history: where we were (not on the first listing, nor when stepping in it)
+            if self.listed.is_some() && !self.stepping {
+                self.back.retain(|p| p != &self.cwd);
+                self.back.push(self.cwd.clone());
+                if self.back.len() > HISTORY {
+                    self.back.remove(0);
+                }
+                self.forward.clear();
+            }
         }
         self.cwd = dir.to_path_buf();
         if changed {
@@ -1060,6 +1081,9 @@ impl App {
     }
 
     pub fn preview_entry(&self) -> Option<Entry> {
+        if matches!(self.mode, Mode::History { .. }) {
+            return self.history_focused().and_then(|p| Entry::from_path(&p));
+        }
         if let Some(s) = self.search() {
             return s.focused().and_then(|p| Entry::from_path(&p));
         }
@@ -1693,6 +1717,7 @@ impl App {
             Mode::Search(_) => self.on_search_key(k),
             Mode::Spaces { .. } => self.on_spaces_key(k),
             Mode::Edit(_) => self.on_edit_key(k),
+            Mode::History { .. } => self.on_history_key(k),
             Mode::Input { input, .. } => match k.code {
                 KeyCode::Esc => self.mode = Mode::Normal,
                 KeyCode::Enter => self.finish_input(),
@@ -1752,6 +1777,14 @@ impl App {
                 self.unpark_search();
             }
             return;
+        }
+        if k.modifiers == KeyModifiers::ALT {
+            match k.code {
+                KeyCode::Left => return self.step_history(true),
+                KeyCode::Right => return self.step_history(false),
+                KeyCode::Down => return self.open_history(),
+                _ => {}
+            }
         }
         if k.modifiers.contains(KeyModifiers::CONTROL) && !k.modifiers.contains(KeyModifiers::SHIFT) {
             match k.code {
@@ -1990,6 +2023,97 @@ impl App {
             let res = crate::drives::eject(&d);
             let _ = tx.send(Msg::Ejected(d.label.clone(), d.root.clone(), res));
         });
+    }
+
+    // ----- history -----
+
+    /// Alt+← / Alt+→: the folder before (or after) in the history.
+    fn step_history(&mut self, back: bool) {
+        let (from, to) = if back { (&mut self.back, &mut self.forward) } else { (&mut self.forward, &mut self.back) };
+        // folders gone since are skipped
+        while let Some(p) = from.pop() {
+            if p.is_dir() {
+                to.push(self.cwd.clone());
+                self.stepping = true;
+                self.go_to(&p);
+                self.stepping = false;
+                return;
+            }
+        }
+        self.info(if back { "Nothing before this in the history" } else { "Nothing after this in the history" });
+    }
+
+    /// The history list: newest first, each folder once, not the shown one.
+    pub fn history_items(&self) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = Vec::new();
+        for p in self.back.iter().rev().chain(self.forward.iter().rev()) {
+            if *p != self.cwd && !out.contains(p) && p.is_dir() {
+                out.push(p.clone());
+            }
+        }
+        out
+    }
+
+    /// What the history list shows with its filter (matched on the path, `~` for home).
+    pub fn history_shown(&self) -> Vec<PathBuf> {
+        let Mode::History { filter, .. } = &self.mode else { return Vec::new() };
+        self.history_items().into_iter().filter(|p| filter::matches(&crate::ui::tilde(p), filter).is_some()).collect()
+    }
+
+    /// The folder under the history list's cursor.
+    pub fn history_focused(&self) -> Option<PathBuf> {
+        let Mode::History { cursor, .. } = &self.mode else { return None };
+        self.history_shown().get(*cursor).cloned()
+    }
+
+    fn open_history(&mut self) {
+        if self.history_items().is_empty() {
+            return self.info("No history yet: the folders you visit gather here");
+        }
+        self.reading = false;
+        self.mode = Mode::History { cursor: 0, filter: String::new() };
+        self.want_history_size();
+    }
+
+    /// Count the folder under the cursor, for its preview.
+    fn want_history_size(&mut self) {
+        if let Some(p) = self.history_focused() {
+            self.sizes.want(vec![p]);
+        }
+    }
+
+    fn on_history_key(&mut self, k: KeyEvent) {
+        let n = self.history_shown().len();
+        let Mode::History { cursor, filter } = &mut self.mode else { return };
+        match k.code {
+            KeyCode::Esc if !filter.is_empty() => {
+                filter.clear();
+                *cursor = 0;
+            }
+            KeyCode::Esc => self.mode = Mode::Normal,
+            KeyCode::Up => *cursor = cursor.saturating_sub(1),
+            KeyCode::Down if k.modifiers == KeyModifiers::ALT => self.mode = Mode::Normal,
+            KeyCode::Down => *cursor = (*cursor + 1).min(n.saturating_sub(1)),
+            KeyCode::PageUp | KeyCode::Home => *cursor = 0,
+            KeyCode::PageDown | KeyCode::End => *cursor = n.saturating_sub(1),
+            KeyCode::Enter | KeyCode::Right => {
+                let p = self.history_focused();
+                self.mode = Mode::Normal;
+                if let Some(p) = p {
+                    self.go_to(&p);
+                }
+            }
+            KeyCode::Backspace => {
+                filter.pop();
+                *cursor = 0;
+            }
+            KeyCode::Char(c) if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) && c != ' ' => {
+                filter.push(c);
+                *cursor = 0;
+            }
+            _ => {}
+        }
+        self.want_history_size();
     }
 
     // ----- the target panel -----
@@ -3347,6 +3471,43 @@ pub mod tests {
         app.on_key(ch('U'));
         settle(&mut app);
         assert_eq!(std::fs::read_to_string(r.join("alpha.txt")).unwrap(), "one\ntwo\n");
+    }
+
+    #[test]
+    fn history_back_forward_and_list() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let a = d.path().join("archive");
+        std::fs::create_dir_all(a.join("2024")).unwrap();
+        let alt = |c| KeyEvent::new(c, KeyModifiers::ALT);
+        app.go_to(&a);
+        app.go_to(&a.join("2024"));
+        // Alt+←: back the way we came, Alt+→ forward again
+        app.on_key(alt(KeyCode::Left));
+        assert_eq!(app.cwd, a);
+        app.on_key(alt(KeyCode::Left));
+        assert_eq!(app.cwd, r);
+        app.on_key(alt(KeyCode::Right));
+        assert_eq!(app.cwd, a);
+        // Alt+↓: the list, newest first, not the shown folder
+        app.on_key(alt(KeyCode::Down));
+        assert!(matches!(app.mode, Mode::History { .. }));
+        assert_eq!(app.history_shown(), [r.clone(), a.join("2024")]);
+        // the preview shows the folder under the cursor
+        assert_eq!(app.preview_entry().unwrap().path, r);
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.preview_entry().unwrap().path, a.join("2024"));
+        // typing filters
+        type_text(&mut app, "roo");
+        assert_eq!(app.history_shown(), [r.clone()]);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("History roo") && screen.contains("root/"));
+        // Enter goes there
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(app.mode, Mode::Normal));
+        assert_eq!(app.cwd, r);
     }
 
     #[test]
