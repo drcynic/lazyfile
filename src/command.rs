@@ -20,6 +20,8 @@ pub struct CmdLine {
     pub back: Option<usize>,
     pub draft: String,
     pub run: Option<Run>,
+    /// Long output lines wrap (Alt+Z); else they run past the edge, marked with ›.
+    pub wrap: bool,
     next_id: u64,
 }
 

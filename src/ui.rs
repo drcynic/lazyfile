@@ -102,9 +102,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // the history list (Alt+↓) takes the same column
     let history = matches!(app.mode, Mode::History(_));
     let panel = (app.panel.is_some() || history) && !app.reading && app.search().is_none() && main.width >= 80;
+    let panel = panel && !(matches!(app.mode, Mode::Command) && app.cmd.run.is_some());
     let show_preview = main.width >= 100;
+    // the command output takes the room a file being read gets
+    let wide = app.reading || (matches!(app.mode, Mode::Command) && app.cmd.run.is_some());
     let side = (main.width / 5).clamp(22, 34);
-    let preview = if show_preview && !app.reading { main.width as u32 * 30 / 100 + 6 } else { 0 } as u16;
+    let preview = if show_preview && !wide { main.width as u32 * 30 / 100 + 6 } else { 0 } as u16;
     let mut cons = vec![];
     if panel {
         // the sidebar and the list each give the panel a fifth; the history (a short
@@ -116,7 +119,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else {
         cons.push(Constraint::Length(side));
     }
-    if show_preview && app.reading {
+    if show_preview && wide {
         // reading: a narrow list (names only), the rest for the file
         let list = (main.width.saturating_sub(side) / 3).max(28);
         cons.extend([Constraint::Length(list), Constraint::Min(40)]);
@@ -245,9 +248,26 @@ fn draw_command_output(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(Line::styled("─".repeat(area.width as usize), fg(SURFACE1))), rule);
     let body = Rect { y: area.y + 2, height: area.height.saturating_sub(2), ..area };
     let h = body.height as usize;
+    let w = body.width.max(1) as usize;
     let end = r.lines.len().saturating_sub(r.scroll);
-    let start = end.saturating_sub(h);
+    // wrapping (Alt+Z): as many lines from the end as fill the rows when wrapped
+    let start = if app.cmd.wrap {
+        let mut rows = 0;
+        let mut i = end;
+        while i > 0 {
+            let need = r.lines[i - 1].width().div_ceil(w).max(1);
+            if rows + need > h {
+                break;
+            }
+            rows += need;
+            i -= 1;
+        }
+        i
+    } else {
+        end.saturating_sub(h)
+    };
     let mut lines: Vec<Line> = r.lines[start..end].iter().map(|l| Line::styled(l.clone(), fg(SUBTEXT))).collect();
+    let widths: Vec<usize> = lines.iter().map(|l| l.width()).collect();
     if r.lines.is_empty() {
         let note = match &r.status {
             crate::command::Status::Running => "running…".to_string(),
@@ -256,8 +276,18 @@ fn draw_command_output(f: &mut Frame, area: Rect, app: &mut App) {
         };
         lines.push(Line::styled(note, fg(OVERLAY0).italic()));
     }
-    f.render_widget(Paragraph::new(lines), body);
-    scrollbar(f, body, r.lines.len(), h, start, SURFACE1);
+    let para = Paragraph::new(lines);
+    f.render_widget(if app.cmd.wrap { para.wrap(ratatui::widgets::Wrap { trim: false }) } else { para }, body);
+    if !app.cmd.wrap {
+        // a faint › where a line goes on past the edge
+        for (i, _) in widths.iter().enumerate().filter(|(_, lw)| **lw > w) {
+            if let Some(c) = f.buffer_mut().cell_mut((body.x + body.width - 1, body.y + i as u16)) {
+                c.set_symbol("›").set_fg(OVERLAY0);
+            }
+        }
+    }
+    // on the panel's edge, as for a file
+    scrollbar(f, Rect { x: body.x.saturating_sub(2), width: body.width + 4, ..body }, r.lines.len(), h, start, SURFACE1);
     app.hits.preview = body;
 }
 
@@ -1424,8 +1454,8 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
         (Some(_), _) => 0.6,
         _ => 0.3,
     };
-    // reading a file: names only
-    let right_w = if app.reading { 0 } else { size_w + 2 + 16 + 1 };
+    // reading a file (or too narrow for the columns, beside command output): names only
+    let right_w = if app.reading || w < size_w + 2 + 16 + 1 + 24 { 0 } else { size_w + 2 + 16 + 1 };
 
     let icon = file_icon(&e.name, e.kind);
     let mut spans = vec![
@@ -1936,9 +1966,9 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         &[("enter", "rename"), ("tab", "field"), ("pgup pgdn", "scroll"), ("alt-e", "extension"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
     } else if let Mode::Command = app.mode {
         if app.cmd.running() {
-            &[("ctrl-c", "stop"), ("pgup pgdn", "scroll"), ("!cmd alt-enter", "in the terminal"), ("esc", "back to the list")]
+            &[("ctrl-c", "stop"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("!cmd alt-enter", "in the terminal"), ("esc", "back to the list")]
         } else {
-            &[("enter", "run here"), ("!cmd alt-enter", "in the terminal"), ("↑↓", "history"), ("pgup pgdn", "scroll"), ("esc", "back to the list")]
+            &[("enter", "run here"), ("!cmd alt-enter", "in the terminal"), ("↑↓", "history"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("esc", "back to the list")]
         }
     } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]

@@ -402,8 +402,9 @@ on it.
 
 `:` opens a command line above the footer: type a shell command and `Enter` runs it in
 the shown folder (the prompt shows which), in the background. Its output fills the
-preview area (the wheel or `PgUp`/`PgDn` scroll it), the row shows how it went (`✓`,
-or the exit code), and the folder is read again afterwards. `↑↓` bring back earlier
+preview area, widened as for reading a file (the wheel or `PgUp`/`PgDn` scroll it;
+long lines run past the edge, marked `›`, `Alt+Z` wraps them), the row shows how it
+went (`✓`, or the exit code), and the folder is read again afterwards. `↑↓` bring back earlier
 commands; `Ctrl+C` stops a running one.
 
 For programs that need the whole terminal (`vim`, `htop`, a shell), start the command

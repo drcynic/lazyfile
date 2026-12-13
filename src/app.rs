@@ -2225,6 +2225,10 @@ impl App {
                     });
                 }
             }
+            KeyCode::Char('z') if alt => {
+                self.cmd.wrap = !self.cmd.wrap;
+                self.info(if self.cmd.wrap { "Output lines wrap" } else { "Output lines run on" });
+            }
             KeyCode::Up => self.cmd.browse(true),
             KeyCode::Down => self.cmd.browse(false),
             KeyCode::PageUp | KeyCode::PageDown => {

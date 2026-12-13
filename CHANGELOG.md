@@ -5,7 +5,7 @@
 First version.
 
 - Command line (`:`): run a shell command in the shown folder; its output in the preview
-  area (wheel, `PgUp`/`PgDn`), the folder in the prompt, the folder read again after, `↑↓` for earlier commands, `Ctrl+C` stops it.
+  area, widened (wheel, `PgUp`/`PgDn`, `Alt+Z` wraps), the folder in the prompt, the folder read again after, `↑↓` for earlier commands, `Ctrl+C` stops it.
   `!cmd` or `Alt+Enter` hands the terminal over (vim, htop, a shell). Commands can't be
   undone.
 - `--cwd-file FILE`: on quit, lazyfile writes its last folder there; with the shell
