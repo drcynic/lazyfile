@@ -2,6 +2,7 @@ mod app;
 mod archive;
 mod config;
 mod dates;
+mod drives;
 mod filter;
 mod input;
 mod kitty;
@@ -52,7 +53,10 @@ fn main() -> Result<()> {
     let start = if start.is_dir() { start } else { start.parent().map(PathBuf::from).unwrap_or(start) };
     let (cfg, warning) = config::load();
     theme::set_icon_style(cfg.icons);
+    let drive_roots = if cfg.drive_roots.is_empty() { drives::default_roots() } else { cfg.drive_roots.clone() };
     let mut app = App::new(cfg, start, app::Env::system());
+    // drives at once, then watched
+    app.drives = drives::scan(&drive_roots);
     if let Some(w) = warning {
         app.fail(w);
     }
@@ -96,6 +100,10 @@ fn main() -> Result<()> {
 
     let mut terminal = init_terminal();
     setup_images(&mut app);
+    let tx = app.tx.clone();
+    drives::watch(drive_roots, move |d| {
+        let _ = tx.send(app::Msg::Drives(d));
+    });
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if std::thread::current().name() == Some("main") {

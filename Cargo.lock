@@ -1073,6 +1073,7 @@ dependencies = [
  "flate2",
  "image",
  "kamadak-exif",
+ "libc",
  "notify",
  "nucleo-matcher",
  "ratatui",

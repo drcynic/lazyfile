@@ -22,6 +22,7 @@ undo for everything.
   - [Selection across folders](#selection-across-folders)
   - [Moving and copying with one panel](#moving-and-copying-with-one-panel)
   - [Spaces](#spaces)
+  - [Drives](#drives)
   - [Undo](#undo)
   - [Folder sizes](#folder-sizes)
   - [Sizes and dates](#sizes-and-dates)
@@ -135,6 +136,17 @@ space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸
     the slot there, also an empty one, so its number changes;
   - `x` removes it, `u` brings it back (this session).
 - Click a space to go there.
+
+### Drives
+
+USB sticks, SD cards and external disks that your desktop mounts show up by themselves
+in a **Drives** section below the spaces, and leave it when they're unmounted. Each
+shows its name and its free space; the free space turns peach when less than 15 % is
+left and red below 5 % (`drive_low_free`). Click a drive to go there.
+
+lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/media` and
+`/mnt` (set `drive_roots` to change that). Network mounts aren't drives. Keys to go to
+and send files to a drive come next (see `agentic/plans/drives.md`).
 
 ### Undo
 
@@ -341,6 +353,8 @@ preview_max_bytes = 262144
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
 size_format = "magnitude" # or "bytes"
 search_max_entries = 2000000   # paths the search lists at most
+drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /media, /mnt
+drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
 size_underline = true     # bytes: underline the first digit of each group of three
 ```
 

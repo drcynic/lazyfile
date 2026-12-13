@@ -15,6 +15,7 @@ flate2 = "1.1.11"
 # image formats lazyfile reads (the defaults add an AVIF *encoder*, ~2 MB, never used)
 image = { version = "0.25", default-features = false, features = ["bmp", "exr", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
 kamadak-exif = "0.6.2"
+libc = "0.2.191"
 notify = "9.0.0"
 nucleo-matcher = "0.3.1"
 ratatui = "0.30.2"

@@ -26,6 +26,8 @@ pub enum Msg {
     Found(u64, Vec<crate::search::Item>, bool),
     /// Content search batches: generation, hits, done.
     Grep(u64, Vec<crate::search::GrepHit>, bool),
+    /// The mounted drives changed.
+    Drives(Vec<crate::drives::Drive>),
 }
 
 /// Where operations keep their state; tests use a temporary folder and a folder trash.
@@ -98,6 +100,8 @@ pub struct Hits {
     pub folders: Vec<(Rect, PathBuf)>,
     /// (row rect, slot) of the spaces panel.
     pub spaces: Vec<(Rect, usize)>,
+    /// Rows of the Drives section: (row, drive index).
+    pub drives: Vec<(Rect, usize)>,
     /// Clickable rows of the search summary.
     pub facets: Vec<(Rect, Facet)>,
     /// The search summary in the sidebar (the wheel there scrolls its extensions).
@@ -192,6 +196,8 @@ pub struct App {
     /// Name to focus when the next operation finishes.
     focus_after: Option<PathBuf>,
     pub spaces: Spaces,
+    /// Removable drives mounted now (from the drives watcher).
+    pub drives: Vec<crate::drives::Drive>,
     /// Folder to make a space when the next operation finishes.
     touch_after: Option<PathBuf>,
     preview_tx: Sender<crate::preview::Job>,
@@ -254,6 +260,7 @@ impl App {
             rename_in_editor: None,
             focus_after: None,
             spaces: Spaces::load(env.spaces.clone(), cfg.spaces_recent),
+            drives: Vec::new(),
             touch_after: None,
             preview_tx: {
                 let ptx = tx.clone();
@@ -929,6 +936,7 @@ impl App {
                     self.reload_due = Some(Instant::now());
                 }
             }
+            Msg::Drives(d) => self.drives = d,
             Msg::Sizes => {
                 if self.sort.key == listing::SortKey::Size && self.resort_due.is_none() {
                     self.resort_due = Some(Instant::now());
@@ -1934,6 +1942,8 @@ impl App {
                     self.go_to(&p);
                 } else if let Some(&(_, slot)) = self.hits.spaces.iter().find(|(r, _)| inside(*r)) {
                     self.activate_space(slot);
+                } else if let Some(root) = self.hits.drives.iter().find(|(r, _)| inside(*r)).and_then(|&(_, i)| self.drives.get(i)).map(|d| d.root.clone()) {
+                    self.go_to(&root);
                 }
             }
             MouseEventKind::Down(MouseButton::Right)
@@ -2673,6 +2683,25 @@ pub mod tests {
         assert_eq!(app.preview_offset(&path), 2, "stops at the last page");
         app.ask_preview();
         assert_eq!(app.preview_asked.as_ref().map(|k| k.3), Some(2), "asks for page 3");
+    }
+
+    #[test]
+    fn drives_in_the_sidebar() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        // a "drive" that is just a folder of the fixture; low on space
+        app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), free: 1_000_000, total: 100_000_000 }];
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("Drives"), "section shown");
+        assert!(text.contains("1.0M free"), "free space shown");
+        let row = app.hits.drives[0].0;
+        let cell = term.backend().buffer()[(row.x + row.width - 2, row.y)].clone();
+        assert_eq!(cell.fg, crate::theme::RED, "critical free space is red");
+        // a click goes there
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: row.x + 3, row: row.y, modifiers: KeyModifiers::NONE });
+        assert_eq!(app.cwd, r.join("src"));
     }
 
     #[test]

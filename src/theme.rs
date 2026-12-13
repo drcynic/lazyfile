@@ -174,6 +174,7 @@ pub struct Icons {
     pub link: &'static str,
     pub warn: &'static str,
     pub pin: &'static str,
+    pub drive: &'static str,
 }
 
 const NERD: Icons = Icons {
@@ -183,9 +184,10 @@ const NERD: Icons = Icons {
     link: "\u{f0c1}",
     warn: "\u{f071}",
     pin: "\u{f435}",
+    drive: "\u{f287}",
 };
 
-const PLAIN: Icons = Icons { app: "#", search: "/", filter: ">", link: "@", warn: "!", pin: "^" };
+const PLAIN: Icons = Icons { app: "#", search: "/", filter: ">", link: "@", warn: "!", pin: "^", drive: "=" };
 
 pub fn icons() -> &'static Icons {
     if icon_style() == IconStyle::Nerd { &NERD } else { &PLAIN }

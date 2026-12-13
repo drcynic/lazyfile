@@ -173,9 +173,18 @@ fn draw_sidebar(f: &mut Frame, area: Rect, app: &mut App) {
     // spaces on top, then the summary of a search, then the selection
     let used = app.spaces.used().len() as u16;
     let searching = app.search().is_some();
-    let spaces_h = if app.selection.is_empty() && !searching { body.height } else { (used.max(2) + 1).min(body.height / 3) };
+    // drives below the spaces: a gap, the heading, one row each
+    let drives_h = if app.drives.is_empty() { 0 } else { (app.drives.len() as u16 + 2).min(body.height / 3) };
+    let spaces_h = if app.selection.is_empty() && !searching { body.height - drives_h } else { (used.max(2) + 1).min(body.height / 3) };
     draw_spaces(f, Rect { height: spaces_h, ..body }, app);
-    let mut y = body.y + spaces_h + 1;
+    app.hits.drives.clear();
+    if drives_h > 0 {
+        let used_h = (used.max(if used == 0 { 2 } else { 0 }) + 1).min(spaces_h);
+        let y = body.y + used_h + 1;
+        let h = drives_h.min((body.y + body.height).saturating_sub(y));
+        draw_drives(f, Rect { y, height: h, ..body }, app);
+    }
+    let mut y = body.y + spaces_h + drives_h + 1;
     let bottom = body.y + body.height;
     if searching && y < bottom {
         let sel_h = if app.selection.is_empty() { 0 } else { (app.selection_dirs().len() as u16 + 2).min((bottom - y) / 3) };
@@ -563,6 +572,46 @@ fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
         }
         lines.push(line);
         app.hits.spaces.push((Rect { x: area.x, y, width: area.width, height: 1 }, i));
+    }
+    f.render_widget(Paragraph::new(lines), area);
+}
+
+/// Removable drives: name and free space, colored when it runs low. A click goes there.
+fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
+    if area.height < 2 {
+        return;
+    }
+    let width = area.width as usize;
+    let rule = width.saturating_sub(7);
+    let mut lines = vec![Line::from(vec![Span::styled("Drives", fg(BLUE)), Span::styled(format!(" {}", "─".repeat(rule)), fg(SURFACE1))])];
+    let low = app.cfg.drive_low_free;
+    for (i, d) in app.drives.iter().enumerate() {
+        let y = area.y + lines.len() as u16;
+        if y >= area.y + area.height {
+            break;
+        }
+        let here = app.cwd.starts_with(&d.root);
+        let share = d.free_share();
+        let free_color = if share < low / 3.0 {
+            RED
+        } else if share < low {
+            PEACH
+        } else {
+            OVERLAY0
+        };
+        let free = format!(" {} free", crate::listing::human_size(d.free));
+        let icon = format!("{} ", icons().drive);
+        let room = width.saturating_sub(1 + icon.width() + free.width());
+        let name = trunc(&d.label, room);
+        let pad = room.saturating_sub(name.width());
+        lines.push(Line::from(vec![
+            Span::styled(if here { "▌" } else { " " }, fg(LAVENDER)),
+            Span::styled(icon, fg(if here { LAVENDER } else { TEAL })),
+            Span::styled(name, if here { fg(LAVENDER).bold() } else { fg(SUBTEXT) }),
+            Span::raw(" ".repeat(pad)),
+            Span::styled(free, if free_color == OVERLAY0 { fg(free_color) } else { fg(free_color).bold() }),
+        ]));
+        app.hits.drives.push((Rect { x: area.x, y, width: area.width, height: 1 }, i));
     }
     f.render_widget(Paragraph::new(lines), area);
 }

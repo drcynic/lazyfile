@@ -29,6 +29,12 @@ pub struct Config {
     pub size_format: String,
     /// The search (`/`) lists at most this many paths below the folder.
     pub search_max_entries: usize,
+    /// Folders where removable drives get mounted; empty: /run/media/$USER, /media/$USER,
+    /// /media, /mnt.
+    pub drive_roots: Vec<PathBuf>,
+    /// Free space on a drive is drawn as low (peach) below this share, critical (red)
+    /// below a third of it.
+    pub drive_low_free: f64,
 }
 
 impl Default for Config {
@@ -45,6 +51,8 @@ impl Default for Config {
             size_underline: true,
             size_format: "magnitude".into(),
             search_max_entries: 2_000_000,
+            drive_roots: Vec::new(),
+            drive_low_free: 0.15,
         }
     }
 }

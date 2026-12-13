@@ -21,8 +21,12 @@ Written 2026-12-13 from the user's use case ("copy files to a USB stick").
 
 ## Stages
 
-- [ ] 1. Detection worker and the Drives section: label, free space (statvfs), low-space
+- [x] 1. Detection worker and the Drives section: label, free space (statvfs), low-space
       colors; drives appear and disappear while lazyfile runs.
+      Built: `src/drives.rs` (`parse` of /proc/mounts, `/dev/` sources below the roots;
+      `space` via statvfs; `watch` polls every 2 s and sends `Msg::Drives` on change).
+      Config `drive_roots`, `drive_low_free` (0.15; red below a third of it). A click on
+      a drive goes there. Network mounts are left out (open question settled).
 - [ ] 2. Drives as temporary spaces (keycaps, `Shift+digit`, picker); send = move or copy
       by file system, for spaces and drives alike; the flight and message say which.
 - [ ] 3. Free space check and FAT checks before copying.
