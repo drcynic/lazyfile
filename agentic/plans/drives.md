@@ -49,9 +49,14 @@ Written 2026-12-13 from the user's use case ("copy files to a USB stick").
       operations pending, `eject_after` defers it to the moment they're all done.
       Leaves the drive first when it's the shown folder.
 
-## Open questions
+## Settled questions
 
-- Network mounts (smb, sshfs) under `/mnt`: show as drives too, or only local block
-  devices? Proposal: only `/dev/…` sources by default.
-- Should a drive keep its slot number across plug-ins (same label → same number)?
-  Proposal: yes while lazyfile runs, so muscle memory works when re-plugging.
+- Network mounts: not drives; only `/dev/…` sources count.
+- A drive keeps its number across plug-ins while lazyfile runs (remembered by mount
+  point), when that number is still free.
+
+## Later, if missed
+
+- A skip option for files a FAT stick can't take (now: refuse and name them).
+- Drives in the picker's list with the cursor (now: digits, `m`/`c`/`e` + digit).
+- macOS (`/Volumes`, `diskutil eject`).
