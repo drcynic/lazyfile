@@ -16,6 +16,7 @@ undo for everything.
 ## Contents
 
 - [Install & run](#install--run)
+  - [Staying in the folder you left](#staying-in-the-folder-you-left)
 - [Layout](#layout)
 - [Concepts](#concepts)
   - [Typing filters, Shift commands](#typing-filters-shift-commands)
@@ -51,6 +52,37 @@ A [Nerd Font](https://www.nerdfonts.com/) gives the file icons; without one, set
 Optional tools make the preview richer: `ffmpeg`/`ffprobe` (video frames and facts),
 `pdftoppm`/`pdfinfo` from poppler (PDF pages), `ripdrag` or `dragon-drop` (drag and drop
 into other apps).
+
+### Staying in the folder you left
+
+A program can't change its shell's folder, so lazyfile writes its last folder to a file
+when you quit (`--cwd-file FILE`), and a small shell function goes there. Add one to
+your shell's startup file and start lazyfile with `lzf` (any name will do):
+
+```sh
+# bash, zsh (~/.bashrc, ~/.zshrc)
+lzf() {
+    local tmp dir
+    tmp="$(mktemp -t lazyfile-cwd.XXXXXX)"
+    command lazyfile --cwd-file "$tmp" "$@"
+    dir="$(cat -- "$tmp")"
+    rm -f -- "$tmp"
+    [ -n "$dir" ] && [ -d "$dir" ] && [ "$dir" != "$PWD" ] && cd -- "$dir"
+}
+```
+
+```fish
+# fish (~/.config/fish/functions/lzf.fish)
+function lzf
+    set tmp (mktemp -t lazyfile-cwd.XXXXXX)
+    command lazyfile --cwd-file $tmp $argv
+    set dir (cat -- $tmp)
+    rm -f -- $tmp
+    if test -n "$dir" -a -d "$dir" -a "$dir" != "$PWD"
+        cd -- $dir
+    end
+end
+```
 
 ## Layout
 

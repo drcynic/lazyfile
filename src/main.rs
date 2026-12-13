@@ -43,12 +43,15 @@ fn main() -> Result<()> {
     }
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("lazyfile {VERSION}: a keyboard-driven file manager");
-        println!("usage: lazyfile [FOLDER]");
+        println!("usage: lazyfile [--cwd-file FILE] [FOLDER]");
+        println!("  --cwd-file FILE  on quit, write the folder lazyfile was in to FILE");
+        println!("                   (for a shell function that goes there; see the README)");
         println!("config: {}", config::path().display());
         println!("LF_NO_ICONS=1 disables Nerd Font icons");
         return Ok(());
     }
-    let start = match args.iter().skip(1).find(|a| !a.starts_with('-')) {
+    let cli = Cli::parse(&args);
+    let start = match &cli.folder {
         Some(p) => std::fs::canonicalize(p).map_err(|e| anyhow::anyhow!("{p}: {e}"))?,
         None => std::env::current_dir()?,
     };
@@ -118,7 +121,72 @@ fn main() -> Result<()> {
     let res = run(&mut terminal, &mut app);
     restore_terminal();
     app.sizes.save();
+    if let Some(f) = &cli.cwd_file {
+        write_cwd(f, &app.cwd);
+    }
     res
+}
+
+/// The command line: the folder to start in, and where to write the last folder.
+#[derive(Debug, Default, PartialEq)]
+struct Cli {
+    folder: Option<String>,
+    cwd_file: Option<PathBuf>,
+}
+
+impl Cli {
+    fn parse(args: &[String]) -> Cli {
+        let mut cli = Cli::default();
+        let mut it = args.iter().skip(1);
+        while let Some(a) = it.next() {
+            if let Some(v) = a.strip_prefix("--cwd-file=") {
+                cli.cwd_file = Some(PathBuf::from(v));
+            } else if a == "--cwd-file" {
+                cli.cwd_file = it.next().map(PathBuf::from);
+            } else if a == "--keys" {
+                it.next();
+            } else if !a.starts_with('-') && cli.folder.is_none() {
+                cli.folder = Some(a.clone());
+            }
+        }
+        cli
+    }
+}
+
+/// The last folder, for the shell to go to (the path as it is, no newline).
+fn write_cwd(file: &std::path::Path, cwd: &std::path::Path) {
+    #[cfg(unix)]
+    let bytes = std::os::unix::ffi::OsStrExt::as_bytes(cwd.as_os_str()).to_vec();
+    #[cfg(not(unix))]
+    let bytes = cwd.to_string_lossy().into_owned().into_bytes();
+    let _ = std::fs::write(file, bytes);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(a: &[&str]) -> Vec<String> {
+        std::iter::once("lazyfile").chain(a.iter().copied()).map(String::from).collect()
+    }
+
+    #[test]
+    fn command_line() {
+        assert_eq!(Cli::parse(&args(&["photos"])), Cli { folder: Some("photos".into()), cwd_file: None });
+        let c = Cli::parse(&args(&["--cwd-file", "/tmp/x", "photos"]));
+        assert_eq!((c.folder.as_deref(), c.cwd_file), (Some("photos"), Some(PathBuf::from("/tmp/x"))), "the file isn't the folder");
+        let c = Cli::parse(&args(&["--cwd-file=/tmp/y"]));
+        assert_eq!((c.folder, c.cwd_file), (None, Some(PathBuf::from("/tmp/y"))));
+        assert_eq!(Cli::parse(&args(&["--dump=80x20", "--keys", "READ", "dir"])).folder.as_deref(), Some("dir"));
+    }
+
+    #[test]
+    fn writes_the_last_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("cwd");
+        write_cwd(&f, &d.path().join("some folder"));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), d.path().join("some folder").to_string_lossy());
+    }
 }
 
 /// Which image protocol the terminal speaks (kitty, sixel, iTerm2; else half blocks).
