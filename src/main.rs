@@ -18,6 +18,7 @@ mod preview;
 mod rename;
 mod search;
 mod sizes;
+mod taken;
 mod spaces;
 mod theme;
 mod ui;

@@ -890,6 +890,9 @@ impl App {
     pub fn tick(&mut self) {
         // spaces may have taken a drive's number
         self.number_drives();
+        if let Mode::MultiRename(d) = &mut self.mode {
+            d.poll();
+        }
         self.flights.retain(|f| f.start.elapsed() < FLIGHT + LANDING);
         if self.space_born.is_some_and(|(_, t)| t.elapsed() >= BORN) {
             self.space_born = None;
@@ -1873,10 +1876,11 @@ impl App {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         match k.code {
             KeyCode::Esc => self.mode = Mode::Normal,
-            KeyCode::Tab | KeyCode::Down => d.field = (d.field + 1) % 3,
-            KeyCode::BackTab | KeyCode::Up => d.field = (d.field + 2) % 3,
+            KeyCode::Tab | KeyCode::Down => d.next_field(false),
+            KeyCode::BackTab | KeyCode::Up => d.next_field(true),
             KeyCode::PageUp => d.scroll = d.scroll.saturating_sub(10),
             KeyCode::PageDown => d.scroll += 10,
+            KeyCode::Char('t') if alt => d.insert_time(),
             KeyCode::Char('r') if alt => d.regex = !d.regex,
             KeyCode::Char('e') if alt => d.keep_ext = !d.keep_ext,
             KeyCode::Char('e') if ctrl => {
@@ -1885,6 +1889,10 @@ impl App {
                 self.rename_in_editor = Some(items);
             }
             KeyCode::Enter => {
+                if d.reading_dates() {
+                    self.info("Still reading the dates…");
+                    return;
+                }
                 let preview = d.preview();
                 if let Some((p, _, Some(problem))) = preview.iter().find(|(_, _, pr)| pr.is_some()) {
                     let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -1897,6 +1905,7 @@ impl App {
             }
             _ => {
                 d.input().on_key(k);
+                d.want_dates();
             }
         }
     }
@@ -3137,7 +3146,7 @@ impl App {
                 && let Some(&(rect, n)) = self.hits.rename_fields.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
             {
                 match n {
-                    0..=2 => {
+                    0..=3 => {
                         d.field = n;
                         // on the input line: the cursor goes where clicked
                         if y == rect.y + 1 {
@@ -3145,7 +3154,7 @@ impl App {
                             inp.cursor = (x.saturating_sub(rect.x + 1) as usize).min(inp.chars.len());
                         }
                     }
-                    3 => d.keep_ext = !d.keep_ext,
+                    10 => d.keep_ext = !d.keep_ext,
                     _ => d.regex = !d.regex,
                 }
                 return;
@@ -3289,6 +3298,7 @@ impl App {
         }
         if let Mode::MultiRename(d) = &mut self.mode {
             d.input().insert_str(t);
+            d.want_dates();
             return;
         }
         if let Mode::Search(s) = &mut self.mode {
@@ -4392,7 +4402,7 @@ pub mod tests {
             app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: rect.x + 3, row: rect.y + 1.min(rect.height - 1), modifiers: KeyModifiers::NONE });
         };
         click(&mut app, 0);
-        click(&mut app, 4);
+        click(&mut app, 11);
         let Mode::MultiRename(dlg) = &app.mode else { panic!() };
         assert_eq!(dlg.field, 0, "Match focused");
         assert!(dlg.regex, "regex switched on");
@@ -4742,6 +4752,34 @@ pub mod tests {
         app.transfer_paths(vec![r.join("alpha.txt")], out.clone(), false);
         settle(&mut app);
         assert!(out.join("alpha.txt").exists());
+    }
+
+    #[test]
+    fn alt_t_renames_by_date_and_shows_the_date_row() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.on_key(ch('A'));
+        let n = app.selection.len();
+        app.on_key(ch('R'));
+        assert!(matches!(app.mode, Mode::MultiRename(_)));
+        app.on_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::ALT));
+        let t = Instant::now();
+        while matches!(&app.mode, Mode::MultiRename(dl) if dl.reading_dates()) && t.elapsed() < Duration::from_secs(5) {
+            app.tick();
+        }
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("Date  YYYY MM DD hh mm ss") && screen.contains("file date"), "the date row and the fallback are shown");
+        // just the year: all the same, so numbered
+        if let Mode::MultiRename(dl) = &mut app.mode {
+            dl.date.set("YYYY");
+        }
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        let year = chrono::Local::now().format("%Y").to_string();
+        let names: Vec<String> = std::fs::read_dir(&r).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names.iter().filter(|n| n.starts_with(&year)).count(), n, "{names:?}");
     }
 
     #[test]

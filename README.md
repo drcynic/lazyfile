@@ -426,15 +426,26 @@ click), or a switch to flip it.
 - **Match** (optional): the text to replace; empty means the whole name. With
   "regex" on (`Alt+R`), `$1`, `$2` refer to its groups.
 - **Rename to**: `$&` is the current name, `$n` a number counting up, `$N` counting down;
-  `$nnn` pads to three digits.
+  `$nnn` pads to three digits; `$T` when the photo or video was taken.
+- **Date** (shown while `$T` is used): how `$T` is written. `YYYY YY MM DD hh mm ss`
+  are replaced, anything else is kept: `YYYY-MM-DD hhmmss` (the default), `YYYY-MM`,
+  `YYMMDD_hhmmss`.
 - **Start numbers at.**
 - "keep extension" (`Alt+E`, on by default): all of it applies to the name without its
   extension.
 
 Colors show where each part comes from, the same in the inputs, the legend and the
 preview: the match in the old names (peach), the current name `$&` (green), numbers
-(sapphire), regex groups (mauve), typed text (yellow). Clashes and duplicates show in red
-and block the rename.
+(sapphire), regex groups (mauve), dates (orange), typed text (yellow). Clashes and
+duplicates show in red and block the rename.
+
+**Renaming photos and videos by date.** `Alt+T` puts `$T` into "Rename to", so
+`IMG_4711.JPG` becomes `2026-08-27 140355.JPG` with one key and Enter. The date comes
+from the photo's EXIF data (JPEG, HEIC, TIFF, PNG, WebP) or, for MP4, MOV and 3GP
+videos, from the creation time inside the file; no other tools are needed. Files
+without it fall back to their modification date, shown shaded with "file date" in the
+preview. Dates repeat (burst shots), so with `$T` a name that is taken gets ` (2)`,
+` (3)` instead of blocking the rename.
 
 `Ctrl+E` instead opens all the names in `$EDITOR`, one per line: change the lines, save
 and quit, and lazyfile renames each item to its line (lines can't be added or removed).

@@ -2219,6 +2219,7 @@ fn seg_color(seg: crate::rename::Seg) -> Color {
         Seg::Literal => YELLOW,
         Seg::Group => MAUVE,
         Seg::Ext => blend(TEXT, BASE, 0.8),
+        Seg::Time => PEACH,
     }
 }
 
@@ -2297,15 +2298,43 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
         }
         styles
     };
-    let fields: [(&str, &crate::input::TextInput, &str, Vec<Style>); 3] = [
-        ("Match (optional)", &d.find, "the whole name", vec![fg(MATCH_COLOR); d.find.chars.len()]),
-        ("Rename to", &d.to, "$& keeps the name", to_styles(&d.to.chars, d.regex)),
-        ("Start numbers at", &d.start, "1", vec![fg(seg_color(Seg::Number)); d.start.chars.len()]),
-    ];
-    // clickable rows: the fields (0-2), keep extension (3), regex (4)
+    // the date format: its codes like the pattern's
+    let date_styles = |text: &[char]| -> Vec<Style> {
+        let s: String = text.iter().collect();
+        let mut styles = vec![fg(SUBTEXT); text.len()];
+        let mut i = 0;
+        let cs: Vec<char> = s.chars().collect();
+        while i < cs.len() {
+            let rest: String = cs[i..].iter().collect();
+            let n = if rest.starts_with("YYYY") {
+                4
+            } else if ["YY", "MM", "DD", "hh", "mm", "ss"].iter().any(|c| rest.starts_with(c)) {
+                2
+            } else {
+                1
+            };
+            if n > 1 {
+                for st in &mut styles[i..i + n] {
+                    *st = fg(seg_color(Seg::Time)).bg(blend(seg_color(Seg::Time), BASE, 0.18));
+                }
+            }
+            i += n;
+        }
+        styles
+    };
+    let field = |i: usize| -> (&str, &crate::input::TextInput, &str, Vec<Style>) {
+        match i {
+            0 => ("Match (optional)", &d.find, "the whole name", vec![fg(MATCH_COLOR); d.find.chars.len()]),
+            1 => ("Rename to", &d.to, "$& keeps the name", to_styles(&d.to.chars, d.regex)),
+            3 => ("Date  YYYY MM DD hh mm ss", &d.date, crate::taken::DEFAULT_FORMAT, date_styles(&d.date.chars)),
+            _ => ("Start numbers at", &d.start, "1", vec![fg(seg_color(Seg::Number)); d.start.chars.len()]),
+        }
+    };
+    // clickable rows: the fields (0-3), keep extension (10), regex (11)
     let mut clickable: Vec<(Rect, usize)> = Vec::new();
     let row = |n: usize| Rect { x: left.x, y: left.y + n as u16, width: left.width, height: 1 };
-    for (i, (label, inp, ph, colors)) in fields.into_iter().enumerate() {
+    for i in d.fields() {
+        let (label, inp, ph, colors) = field(i);
         clickable.push((Rect { height: 2, ..row(lines.len()) }, i));
         let focused = d.field == i;
         let color = if focused { LAVENDER } else { OVERLAY0 };
@@ -2337,14 +2366,15 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
         Line::from(spans)
     };
     lines.push(legend("$&", seg_color(Seg::Name), "the current name", false));
+    lines.push(legend("$T", seg_color(Seg::Time), "when taken (alt-t)", false));
     lines.push(legend("$n $nnn", seg_color(Seg::Number), "number counting up, padded", false));
     lines.push(legend("$N $NNN", seg_color(Seg::Number), "number counting down", false));
     lines.push(legend("$1 $2", seg_color(Seg::Group), "regex groups", !d.regex));
     lines.push(Line::raw(""));
     let check = |on: bool| if on { "[x]" } else { "[ ]" };
-    clickable.push((row(lines.len()), 3));
+    clickable.push((row(lines.len()), 10));
     lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.keep_ext)), fg(LAVENDER)), Span::styled("keep extension  ", fg(SUBTEXT)), Span::styled("alt-e", fg(OVERLAY0))]));
-    clickable.push((row(lines.len()), 4));
+    clickable.push((row(lines.len()), 11));
     lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.regex)), fg(LAVENDER)), Span::styled("regex  ", fg(SUBTEXT)), Span::styled("alt-r", fg(OVERLAY0))]));
     lines.push(Line::raw(""));
     let key = |k: &str, t: &str| vec![Span::styled(k.to_string(), fg(LAVENDER).bold()), Span::styled(format!(" {t}  "), fg(OVERLAY0))];
@@ -2362,7 +2392,12 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
     let preview = d.preview_parts();
     let rows = (right.height as usize).saturating_sub(1);
     d.scroll = d.scroll.min(preview.len().saturating_sub(rows));
-    let mut out = vec![Line::from(vec![Span::styled(format!("{:<half$}   ", "Old"), fg(OVERLAY0)), Span::styled("New", fg(OVERLAY0))])];
+    let reading = d.reading_dates();
+    let mut out = vec![Line::from(vec![
+        Span::styled(format!("{:<half$}   ", "Old"), fg(OVERLAY0)),
+        Span::styled("New", fg(OVERLAY0)),
+        Span::styled(if reading { "  reading dates…" } else { "" }, fg(PEACH).italic()),
+    ])];
     for (p, applied, problem) in preview.iter().skip(d.scroll).take(rows) {
         let old = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let new = applied.name();
@@ -2384,7 +2419,18 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
         let new_parts: Vec<(String, Style)> = match problem {
             Some(pr) => vec![(if new.is_empty() { old.clone() } else { new.clone() }, fg(RED)), (format!("  {pr}"), fg(RED).italic())],
             None if same => vec![(new.clone(), fg(OVERLAY0))],
-            None => applied.parts.iter().map(|(t, seg)| (t.clone(), fg(seg_color(*seg)))).collect(),
+            None => {
+                // a date that's only the file's modification date: shaded, and said
+                let mut v: Vec<(String, Style)> = applied
+                    .parts
+                    .iter()
+                    .map(|(t, seg)| (t.clone(), if *seg == Seg::Time && applied.file_date { fg(blend(seg_color(*seg), BASE, 0.5)) } else { fg(seg_color(*seg)) }))
+                    .collect();
+                if applied.file_date {
+                    v.push(("  file date".to_string(), fg(OVERLAY0).italic()));
+                }
+                v
+            }
         };
         spans.extend(fit_parts(new_parts, (right.width as usize).saturating_sub(half + 3)));
         out.push(Line::from(spans));

@@ -4,6 +4,10 @@
 
 First version.
 
+- Renaming by date: `$T` in the multi-rename dialog (`Alt+T` puts it in) is when the
+  photo or video was taken (EXIF, or the creation time inside MP4/MOV files; else the
+  file date, shaded). A Date row sets the format (`YYYY-MM-DD hhmmss`, `YYYY-MM`, …);
+  equal dates get ` (2)`, ` (3)`.
 - Read-only drives say so in the sidebar instead of their free space, and changes on
   them (rename, trash, move, …) are refused at once with a message naming the drive.
 - Copying or moving several items: each shows up in the target panel (or the list,
