@@ -26,6 +26,9 @@ First version.
   (powers of 1000, one decimal): `105.0M` everywhere, no longer `100M` (MiB) beside it.
 - Folder preview: "Total 105.0M in 8 files below" and "Directly 2 folders"
   (was "Folders"/"Files", which read like a contradiction of the total).
+- Rename dialog: fields left, every item right (old name muted beside the new one,
+  scrollable); colors show matches, `$&`, numbers, regex groups and typed text, in the
+  inputs, a legend and the preview. `Alt+1/2/3` are gone (type the codes).
 - The cursor row stands out more: a lavender tint and a bar on its left.
 - Reading a file: `→` on a file widens the preview; `↑↓`/`PgUp`/`PgDn` scroll it,
   `Shift+↑↓` go to the previous / next file, `←` goes back.

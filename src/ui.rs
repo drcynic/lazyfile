@@ -110,11 +110,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         draw_preview(f, cols[2], app);
     }
     draw_footer(f, footer, app);
+    app.hits.rename_preview = Rect::default();
     match &app.mode {
         Mode::Input { .. } => draw_input(f, if show_preview { cols[1] } else { main }, app),
         Mode::Conflict { .. } => draw_conflict(f, main, app),
-        Mode::MultiRename(_) => draw_multi_rename(f, main, app),
+        Mode::MultiRename(_) => {}
         _ => {}
+    }
+    if matches!(app.mode, Mode::MultiRename(_)) {
+        draw_multi_rename(f, main, app);
     }
     draw_toast(f, main, app);
     draw_flights(f, app);
@@ -1263,7 +1267,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else if let Mode::Search(_) = app.mode {
         &[("type", "search"), ("ctrl-f", "text/fuzzy"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {
-        &[("enter", "rename"), ("tab", "field"), ("alt-1/2/3", "name/number"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
+        &[("enter", "rename"), ("tab", "field"), ("pgup pgdn", "scroll"), ("alt-e", "extension"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
     } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
     } else if let Mode::Conflict { .. } = app.mode {
@@ -1337,80 +1341,173 @@ fn draw_input(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Paragraph::new(input_line(input, inner.width as usize)), Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner });
 }
 
-fn draw_multi_rename(f: &mut Frame, area: Rect, app: &App) {
-    let Mode::MultiRename(d) = &app.mode else { return };
-    let w = area.width.saturating_sub(4).min(110);
-    let h = area.height.saturating_sub(2).min((d.items.len() as u16 + 4).max(19));
+/// The colors of the rename dialog: the same in the inputs, the legend and the preview.
+fn seg_color(seg: crate::rename::Seg) -> Color {
+    use crate::rename::Seg;
+    match seg {
+        Seg::Kept => TEXT,
+        Seg::Name => GREEN,
+        Seg::Number => SAPPHIRE,
+        Seg::Literal => YELLOW,
+        Seg::Group => MAUVE,
+        Seg::Ext => blend(TEXT, BASE, 0.8),
+    }
+}
+
+/// Matched text in the old names (and the Match input).
+const MATCH_COLOR: Color = PEACH;
+
+/// An input with a color per character, the cursor shown when `cursor` is set.
+fn colored_input(chars: &[char], colors: &[Color], cursor: Option<usize>, width: usize) -> Line<'static> {
+    let at = cursor.unwrap_or(0);
+    let start = at.saturating_sub(width.saturating_sub(2));
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    for (i, c) in chars.iter().enumerate().skip(start) {
+        let style = if Some(i) == cursor { Style::default().fg(BASE).bg(LAVENDER) } else { fg(colors.get(i).copied().unwrap_or(TEXT)) };
+        spans.push(Span::styled(c.to_string(), style));
+    }
+    if cursor.is_some_and(|c| c >= chars.len()) {
+        spans.push(Span::styled(" ", Style::default().fg(BASE).bg(LAVENDER)));
+    }
+    Line::from(spans)
+}
+
+/// Pieces of text in `width` columns, cut with "…".
+fn fit_parts(parts: Vec<(String, Style)>, width: usize) -> Vec<Span<'static>> {
+    let total: usize = parts.iter().map(|p| p.0.width()).sum();
+    let mut out = Vec::new();
+    if total <= width {
+        return parts.into_iter().map(|(t, st)| Span::styled(t, st)).collect();
+    }
+    let mut room = width.saturating_sub(1);
+    for (t, st) in parts {
+        if room == 0 {
+            break;
+        }
+        let mut piece = String::new();
+        for c in t.chars() {
+            let w = c.to_string().width();
+            if w > room {
+                room = 0;
+                break;
+            }
+            room -= w;
+            piece.push(c);
+        }
+        out.push(Span::styled(piece, st));
+    }
+    out.push(Span::styled("…", fg(OVERLAY0)));
+    out
+}
+
+fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
+    let Mode::MultiRename(d) = &mut app.mode else { return };
+    use crate::rename::Seg;
+    let w = area.width.saturating_sub(4).min(130);
+    let max_h = (area.height.saturating_sub(2) as u32 * 4 / 5) as u16;
+    let h = (d.items.len() as u16 + 4).clamp(24, max_h.max(24)).min(area.height.saturating_sub(2));
     let r = centered(area, w, h);
     f.render_widget(Clear, r);
     let block = panel_block(LAVENDER).style(Style::default().bg(BASE)).title(Span::styled(format!(" Rename {} items ", d.items.len()), fg(BLUE).bold()));
     let inner = block.inner(r);
     f.render_widget(block, r);
-    let cols = Layout::horizontal([Constraint::Percentage(50), Constraint::Length(1), Constraint::Percentage(50)]).split(inner);
+    let form_w = (inner.width * 2 / 5).clamp(40, 52).min(inner.width);
+    let cols = Layout::horizontal([Constraint::Length(form_w), Constraint::Length(1), Constraint::Min(10)]).split(inner);
 
-    // left: the new names, problems in red
-    let preview = d.preview();
-    let lw = cols[0].width as usize;
-    let mut left = vec![Line::styled(" Preview", fg(OVERLAY0))];
-    let room = cols[0].height.saturating_sub(1) as usize;
-    for (i, (p, new, problem)) in preview.iter().enumerate() {
-        if left.len() >= room && i + 1 < preview.len() {
-            left.push(Line::styled(format!(" … {} more", preview.len() - i), fg(OVERLAY0)));
-            break;
-        }
-        let old = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let line = match problem {
-            Some(pr) => Line::from(vec![Span::styled(format!(" {}", trunc(if new.is_empty() { &old } else { new }, lw.saturating_sub(pr.len() + 4))), fg(RED)), Span::styled(format!("  {pr}"), fg(RED).italic())]),
-            None if *new == old => Line::styled(format!(" {}", trunc(new, lw - 1)), fg(OVERLAY0)),
-            None => Line::styled(format!(" {}", trunc(new, lw - 1)), fg(TEXT)),
-        };
-        left.push(line);
-    }
-    f.render_widget(Paragraph::new(left), cols[0]);
-    f.render_widget(Paragraph::new(vec![Line::styled("│", fg(SURFACE1)); cols[1].height as usize]), cols[1]);
-
-    // right: fields and buttons
-    let right = Rect { x: cols[2].x + 1, width: cols[2].width.saturating_sub(2), ..cols[2] };
-    let fw = right.width as usize;
+    // left: fields, the color legend, switches, keys
+    let left = Rect { x: cols[0].x + 1, width: cols[0].width.saturating_sub(2), ..cols[0] };
+    let fw = left.width as usize;
     let mut lines = Vec::new();
-    for (i, (label, inp, ph)) in [("Match (optional)", &d.find, "whole name"), ("Rename to", &d.to, "$& keeps the name"), ("Start numbers at", &d.start, "1")].into_iter().enumerate() {
+    let to_colors = |text: &[char], regex: bool| -> Vec<Color> {
+        let s: String = text.iter().collect();
+        let mut colors = vec![seg_color(Seg::Literal); text.len()];
+        for (rg, seg) in crate::rename::tokens(&s, regex) {
+            for c in &mut colors[rg] {
+                *c = seg_color(seg);
+            }
+        }
+        colors
+    };
+    let fields: [(&str, &crate::input::TextInput, &str, Vec<Color>); 3] = [
+        ("Match (optional)", &d.find, "the whole name", vec![MATCH_COLOR; d.find.chars.len()]),
+        ("Rename to", &d.to, "$& keeps the name", to_colors(&d.to.chars, d.regex)),
+        ("Start numbers at", &d.start, "1", vec![seg_color(Seg::Number); d.start.chars.len()]),
+    ];
+    for (i, (label, inp, ph, colors)) in fields.into_iter().enumerate() {
         let focused = d.field == i;
         let color = if focused { LAVENDER } else { OVERLAY0 };
         lines.push(Line::styled(label.to_string(), fg(color)));
         let mut spans = vec![Span::styled("▏", fg(color))];
-        if focused {
-            spans.extend(input_line(inp, fw.saturating_sub(2)).spans);
-        } else if inp.chars.is_empty() {
+        if inp.chars.is_empty() && !focused {
             spans.push(Span::styled(ph.to_string(), fg(SURFACE1).italic()));
         } else {
-            spans.push(Span::styled(trunc(&inp.text(), fw.saturating_sub(2)), fg(SUBTEXT)));
+            spans.extend(colored_input(&inp.chars, &colors, focused.then_some(inp.cursor), fw.saturating_sub(2)).spans);
         }
         lines.push(Line::from(spans));
         lines.push(Line::raw(""));
     }
-    let button = |k: &str, t: &str| vec![Span::styled(format!(" {k} "), Style::default().fg(BASE).bg(SURFACE1)), Span::styled(format!(" {t}  "), fg(SUBTEXT))];
-    let mut b = button("alt-1", "Current name $&");
-    b.extend(button("alt-2", "Number ↑ $n"));
-    lines.push(Line::from(b));
-    let mut b = button("alt-3", "Number ↓ $N");
-    b.extend(button("$nnn", "pads"));
-    lines.push(Line::from(b));
+    // the legend: code first, then what it means
+    let legend = |code: &str, color: Color, text: &str, dim: bool| {
+        let k = if dim { 0.45 } else { 1.0 };
+        Line::from(vec![Span::styled(format!(" {code:<8}"), fg(blend(color, BASE, k)).bold()), Span::styled(text.to_string(), fg(blend(SUBTEXT, BASE, k)))])
+    };
+    lines.push(legend("$&", seg_color(Seg::Name), "the current name", false));
+    lines.push(legend("$n $nnn", seg_color(Seg::Number), "number counting up, padded", false));
+    lines.push(legend("$N $NNN", seg_color(Seg::Number), "number counting down", false));
+    lines.push(legend("$1 $2", seg_color(Seg::Group), "regex groups", !d.regex));
+    lines.push(legend("text", seg_color(Seg::Literal), "typed text", false));
+    lines.push(legend("abc", MATCH_COLOR, "matched in the old name", false));
     lines.push(Line::raw(""));
     let check = |on: bool| if on { "[x]" } else { "[ ]" };
     lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.keep_ext)), fg(LAVENDER)), Span::styled("keep extension  ", fg(SUBTEXT)), Span::styled("alt-e", fg(OVERLAY0))]));
-    lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.regex)), fg(LAVENDER)), Span::styled("regex (match $1, $2…)  ", fg(SUBTEXT)), Span::styled("alt-r", fg(OVERLAY0))]));
+    lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.regex)), fg(LAVENDER)), Span::styled("regex  ", fg(SUBTEXT)), Span::styled("alt-r", fg(OVERLAY0))]));
     lines.push(Line::raw(""));
-    lines.push(Line::from(vec![
-        Span::styled("enter", fg(LAVENDER).bold()),
-        Span::styled(" rename  ", fg(OVERLAY0)),
-        Span::styled("tab", fg(LAVENDER).bold()),
-        Span::styled(" next field  ", fg(OVERLAY0)),
-        Span::styled("ctrl-e", fg(LAVENDER).bold()),
-        Span::styled(" $EDITOR  ", fg(OVERLAY0)),
-        Span::styled("esc", fg(LAVENDER).bold()),
-        Span::styled(" cancel", fg(OVERLAY0)),
-    ]));
-    f.render_widget(Paragraph::new(lines), right);
+    let key = |k: &str, t: &str| vec![Span::styled(k.to_string(), fg(LAVENDER).bold()), Span::styled(format!(" {t}  "), fg(OVERLAY0))];
+    let mut keys = key("enter", "rename");
+    keys.extend(key("tab", "next field"));
+    keys.extend(key("esc", "cancel"));
+    lines.push(Line::from(keys));
+    lines.push(Line::from(key("ctrl-e", "edit all names as text in $EDITOR")));
+    f.render_widget(Paragraph::new(lines), left);
+    f.render_widget(Paragraph::new(vec![Line::styled("│", fg(SURFACE1)); cols[1].height as usize]), cols[1]);
+
+    // right: every item, old name (muted, matches marked) beside the new one; scrolls
+    let right = Rect { x: cols[2].x + 1, width: cols[2].width.saturating_sub(2), ..cols[2] };
+    let half = (right.width as usize).saturating_sub(3) / 2;
+    let preview = d.preview_parts();
+    let rows = (right.height as usize).saturating_sub(1);
+    d.scroll = d.scroll.min(preview.len().saturating_sub(rows));
+    let mut out = vec![Line::from(vec![Span::styled(format!("{:<half$}   ", "Old"), fg(OVERLAY0)), Span::styled("New", fg(OVERLAY0))])];
+    for (p, applied, problem) in preview.iter().skip(d.scroll).take(rows) {
+        let old = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let new = applied.name();
+        let same = problem.is_none() && new == old;
+        // the old name: muted, matched parts in the match color
+        let mut old_parts: Vec<(String, Style)> = Vec::new();
+        for (i, c) in old.char_indices() {
+            let hit = applied.matched.iter().any(|m| m.contains(&i));
+            let st = if hit && !same { fg(MATCH_COLOR) } else { fg(OVERLAY0) };
+            match old_parts.last_mut() {
+                Some((t, s)) if *s == st => t.push(c),
+                _ => old_parts.push((c.to_string(), st)),
+            }
+        }
+        let mut spans = fit_parts(old_parts, half);
+        let used: usize = spans.iter().map(|s| s.width()).sum();
+        spans.push(Span::raw(" ".repeat(half.saturating_sub(used))));
+        spans.push(Span::styled(" → ", fg(SURFACE1)));
+        let new_parts: Vec<(String, Style)> = match problem {
+            Some(pr) => vec![(if new.is_empty() { old.clone() } else { new.clone() }, fg(RED)), (format!("  {pr}"), fg(RED).italic())],
+            None if same => vec![(new.clone(), fg(OVERLAY0))],
+            None => applied.parts.iter().map(|(t, seg)| (t.clone(), fg(seg_color(*seg)))).collect(),
+        };
+        spans.extend(fit_parts(new_parts, (right.width as usize).saturating_sub(half + 3)));
+        out.push(Line::from(spans));
+    }
+    f.render_widget(Paragraph::new(out), right);
+    let body = Rect { y: right.y + 1, height: right.height.saturating_sub(1), ..right };
+    scrollbar(f, Rect { y: body.y, height: body.height, ..r }, preview.len(), rows, d.scroll, LAVENDER);
+    app.hits.rename_preview = body;
 }
 
 fn draw_conflict(f: &mut Frame, area: Rect, app: &App) {

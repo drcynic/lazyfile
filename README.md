@@ -215,19 +215,26 @@ New or changed files **flash** green for a moment, also when another program wri
 
 ### Renaming many files
 
-`R` with several items selected opens a dialog in the style of Figma's:
+`R` with several items selected opens a dialog in the style of Figma's: the fields on
+the left, every item on the right (old name muted, then the new one; it scrolls with the
+mouse wheel or `PgUp`/`PgDn`).
 
 - **Match** (optional): the text to replace; empty means the whole name. With
   "regex" on (`Alt+R`), `$1`, `$2` refer to its groups.
 - **Rename to**: `$&` is the current name, `$n` a number counting up, `$N` counting down;
-  `$nnn` pads to three digits. `Alt+1/2/3` insert them.
+  `$nnn` pads to three digits.
 - **Start numbers at.**
 - "keep extension" (`Alt+E`, on by default): all of it applies to the name without its
   extension.
 
-The new names are previewed as you type; clashes and duplicates show in red and block
-the rename. `Ctrl+E` opens the names in `$EDITOR` instead, one per line. Numbers follow
-the list order. The whole rename is one undo step.
+Colors show where each part comes from, the same in the inputs, the legend and the
+preview: the match in the old names (peach), the current name `$&` (green), numbers
+(sapphire), regex groups (mauve), typed text (yellow). Clashes and duplicates show in red
+and block the rename.
+
+`Ctrl+E` instead opens all the names in `$EDITOR`, one per line: change the lines, save
+and quit, and lazyfile renames each item to its line (lines can't be added or removed).
+Numbers follow the list order. The whole rename is one undo step.
 
 ### Search
 

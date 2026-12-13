@@ -2,7 +2,9 @@
 //!
 //! *Match* (optional) picks the text to replace; empty means the whole name.
 //! *Rename to* may contain tokens: `$&` the current name, `$n` a number counting up,
-//! `$N` counting down; `$nnn` / `$NNN` pad the number to three digits.
+//! `$N` counting down; `$nnn` / `$NNN` pad the number to three digits; with regex,
+//! `$1`, `$2`… the match's groups. A new name comes out in pieces ([`Seg`]) so the
+//! dialog can color where each part came from.
 //! With "keep extension" (the default) all of this applies to the name without its
 //! extension, and the extension is put back.
 use crate::input::TextInput;
@@ -18,11 +20,13 @@ pub struct Dialog {
     pub field: usize,
     pub regex: bool,
     pub keep_ext: bool,
+    /// First preview row shown.
+    pub scroll: usize,
 }
 
 impl Dialog {
     pub fn new(items: Vec<PathBuf>) -> Dialog {
-        Dialog { items, find: TextInput::default(), to: TextInput::new("$&"), start: TextInput::new("1"), field: 1, regex: false, keep_ext: true }
+        Dialog { items, find: TextInput::default(), to: TextInput::new("$&"), start: TextInput::new("1"), field: 1, regex: false, keep_ext: true, scroll: 0 }
     }
 
     pub fn input(&mut self) -> &mut TextInput {
@@ -45,13 +49,18 @@ impl Dialog {
 
     /// (old path, new name, problem) for every item.
     pub fn preview(&self) -> Vec<(PathBuf, String, Option<String>)> {
+        self.preview_parts().into_iter().map(|(p, a, pr)| (p, a.name(), pr)).collect()
+    }
+
+    /// Like [`Dialog::preview`], with the new names in pieces.
+    pub fn preview_parts(&self) -> Vec<(PathBuf, Applied, Option<String>)> {
         let rule = self.rule();
         let n = self.items.len();
-        let names: Vec<Result<String, String>> = self
+        let names: Vec<Result<Applied, String>> = self
             .items
             .iter()
             .enumerate()
-            .map(|(i, p)| rule.apply(&p.file_name().unwrap_or_default().to_string_lossy(), i, n))
+            .map(|(i, p)| rule.apply_parts(&p.file_name().unwrap_or_default().to_string_lossy(), i, n))
             .collect();
         let mut seen: HashSet<PathBuf> = HashSet::new();
         let sources: HashSet<&PathBuf> = self.items.iter().collect();
@@ -59,8 +68,9 @@ impl Dialog {
             .iter()
             .zip(names)
             .map(|(p, r)| match r {
-                Err(e) => (p.clone(), String::new(), Some(e)),
-                Ok(name) => {
+                Err(e) => (p.clone(), Applied::default(), Some(e)),
+                Ok(applied) => {
+                    let name = applied.name();
                     let target = p.with_file_name(&name);
                     let problem = if name.is_empty() {
                         Some("empty name".to_string())
@@ -73,7 +83,7 @@ impl Dialog {
                     } else {
                         None
                     };
-                    (p.clone(), name, problem)
+                    (p.clone(), applied, problem)
                 }
             })
             .collect()
@@ -89,58 +99,156 @@ pub struct Rule {
     pub keep_ext: bool,
 }
 
+/// Where a piece of a new name comes from (the dialog colors them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seg {
+    /// Unchanged text of the old name.
+    Kept,
+    /// `$&`: the current name.
+    Name,
+    /// `$n`, `$N`: a number.
+    Number,
+    /// Typed text.
+    Literal,
+    /// `$1`, `$2`…: a regex group.
+    Group,
+    /// The extension, put back.
+    Ext,
+}
+
+/// A rule applied to one name: the matched ranges of the old name (byte ranges) and
+/// the new name in pieces.
+#[derive(Debug, Default)]
+pub struct Applied {
+    pub matched: Vec<std::ops::Range<usize>>,
+    pub parts: Vec<(String, Seg)>,
+}
+
+impl Applied {
+    pub fn name(&self) -> String {
+        self.parts.iter().map(|p| p.0.as_str()).collect()
+    }
+
+    fn push(&mut self, text: &str, seg: Seg) {
+        if text.is_empty() {
+            return;
+        }
+        match self.parts.last_mut() {
+            Some((t, s)) if *s == seg => t.push_str(text),
+            _ => self.parts.push((text.to_string(), seg)),
+        }
+    }
+}
+
 impl Rule {
     /// The new name of item `index` of `count`.
+    #[cfg(test)]
     pub fn apply(&self, name: &str, index: usize, count: usize) -> Result<String, String> {
+        self.apply_parts(name, index, count).map(|a| a.name())
+    }
+
+    /// The new name of item `index` of `count`, in pieces, and what matched.
+    pub fn apply_parts(&self, name: &str, index: usize, count: usize) -> Result<Applied, String> {
         let (stem, ext) = match name.rfind('.') {
             Some(i) if self.keep_ext && i > 0 => (&name[..i], &name[i..]),
             _ => (name, ""),
         };
         let up = self.start + index as i64;
         let down = self.start + (count - 1 - index) as i64;
-        let to = expand(&self.to, stem, up, down);
-        let new_stem = if self.find.is_empty() {
-            to
+        let mut out = Applied::default();
+        if self.find.is_empty() {
+            expand_into(&mut out, &self.to, stem, up, down, &[]);
         } else if self.regex {
             let re = regex::Regex::new(&self.find).map_err(|e| format!("regex: {}", e.to_string().lines().last().unwrap_or("")))?;
-            // $1… from the regex; our own tokens are already expanded
-            re.replace_all(stem, to.replace("$&", "$0").as_str()).into_owned()
+            let mut last = 0;
+            for caps in re.captures_iter(stem) {
+                let m = caps.get(0).expect("group 0");
+                out.push(&stem[last..m.start()], Seg::Kept);
+                let groups: Vec<&str> = caps.iter().map(|g| g.map_or("", |g| g.as_str())).collect();
+                expand_into(&mut out, &self.to, stem, up, down, &groups);
+                out.matched.push(m.range());
+                last = m.end();
+            }
+            out.push(&stem[last..], Seg::Kept);
         } else {
-            stem.replace(&self.find, &to)
-        };
-        Ok(format!("{new_stem}{ext}"))
+            let mut last = 0;
+            for (i, m) in stem.match_indices(self.find.as_str()) {
+                out.push(&stem[last..i], Seg::Kept);
+                expand_into(&mut out, &self.to, stem, up, down, &[]);
+                out.matched.push(i..i + m.len());
+                last = i + m.len();
+            }
+            out.push(&stem[last..], Seg::Kept);
+        }
+        out.push(ext, Seg::Ext);
+        Ok(out)
     }
 }
 
-/// `$&` → name, `$n…` / `$N…` → numbers padded to the count of n's.
-fn expand(pattern: &str, name: &str, up: i64, down: i64) -> String {
+/// The tokens of a "Rename to" pattern, for coloring the input: (char range, kind).
+/// `regex` also marks `$1`, `$2`….
+pub fn tokens(pattern: &str, regex: bool) -> Vec<(std::ops::Range<usize>, Seg)> {
     let chars: Vec<char> = pattern.chars().collect();
-    let mut out = String::new();
+    let mut out = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         if chars[i] == '$' && i + 1 < chars.len() {
             let c = chars[i + 1];
-            if c == '&' {
-                out.push_str(name);
-                i += 2;
-                continue;
-            }
-            if c == 'n' || c == 'N' {
-                let mut j = i + 1;
-                while j < chars.len() && chars[j] == c {
+            let mut j = i + 1;
+            let seg = match c {
+                '&' => {
                     j += 1;
+                    Some(Seg::Name)
                 }
-                let width = j - i - 1;
-                let v = if c == 'n' { up } else { down };
-                out.push_str(&format!("{v:0width$}"));
+                'n' | 'N' => {
+                    while j < chars.len() && chars[j] == c {
+                        j += 1;
+                    }
+                    Some(Seg::Number)
+                }
+                '0'..='9' if regex => {
+                    while j < chars.len() && chars[j].is_ascii_digit() {
+                        j += 1;
+                    }
+                    Some(Seg::Group)
+                }
+                _ => None,
+            };
+            if let Some(seg) = seg {
+                out.push((i..j, seg));
                 i = j;
                 continue;
             }
         }
-        out.push(chars[i]);
         i += 1;
     }
     out
+}
+
+/// Expand a pattern: `$&` → name, `$n…` / `$N…` → numbers padded to the count of n's,
+/// `$1`… → regex groups (when given).
+fn expand_into(out: &mut Applied, pattern: &str, name: &str, up: i64, down: i64, groups: &[&str]) {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut last = 0;
+    for (r, seg) in tokens(pattern, !groups.is_empty()) {
+        out.push(&chars[last..r.start].iter().collect::<String>(), Seg::Literal);
+        let tok: String = chars[r.clone()].iter().collect();
+        match seg {
+            Seg::Name => out.push(name, Seg::Name),
+            Seg::Number => {
+                let width = tok.len() - 1;
+                let v = if tok.as_bytes()[1] == b'n' { up } else { down };
+                out.push(&format!("{v:0width$}"), Seg::Number);
+            }
+            Seg::Group => {
+                let k: usize = tok[1..].parse().unwrap_or(usize::MAX);
+                out.push(groups.get(k).copied().unwrap_or(""), Seg::Group);
+            }
+            _ => {}
+        }
+        last = r.end;
+    }
+    out.push(&chars[last..].iter().collect::<String>(), Seg::Literal);
 }
 
 /// Names edited in $EDITOR, one per line → (old, new) pairs.
@@ -228,6 +336,23 @@ mod tests {
         let mut dlg2 = Dialog::new(vec![d.path().join("a.txt")]);
         dlg2.to.set("b");
         assert_eq!(dlg2.preview()[0].2.as_deref(), Some("exists"));
+    }
+
+    #[test]
+    fn pieces_and_matches() {
+        let r = rule("06", "x$nn");
+        let a = r.apply_parts("female_06ya.jpg", 0, 1).unwrap();
+        assert_eq!(a.matched, vec![7..9]);
+        let segs: Vec<Seg> = a.parts.iter().map(|p| p.1).collect();
+        assert_eq!(segs, vec![Seg::Kept, Seg::Literal, Seg::Number, Seg::Kept, Seg::Ext]);
+        assert_eq!(a.name(), "female_x01ya.jpg");
+        let mut r = rule(r"_(\d+)", "-$1");
+        r.regex = true;
+        let a = r.apply_parts("female_06ya.jpg", 0, 1).unwrap();
+        assert_eq!(a.name(), "female-06ya.jpg");
+        assert!(a.parts.iter().any(|p| p == &("06".to_string(), Seg::Group)));
+        assert_eq!(tokens("$& $nnn $1", true).iter().map(|t| t.1).collect::<Vec<_>>(), vec![Seg::Name, Seg::Number, Seg::Group]);
+        assert_eq!(tokens("$1", false).len(), 0);
     }
 
     #[test]

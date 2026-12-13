@@ -85,6 +85,8 @@ pub struct Hits {
     /// The text body of the preview (the wheel there scrolls it), and its line count.
     pub preview: Rect,
     pub preview_lines: usize,
+    /// The preview list of the rename dialog (the wheel scrolls it).
+    pub rename_preview: Rect,
     /// (row rect, folder) in the path panel.
     /// Folder rows of the selection panel.
     pub folders: Vec<(Rect, PathBuf)>,
@@ -1183,9 +1185,8 @@ impl App {
             KeyCode::Esc => self.mode = Mode::Normal,
             KeyCode::Tab | KeyCode::Down => d.field = (d.field + 1) % 3,
             KeyCode::BackTab | KeyCode::Up => d.field = (d.field + 2) % 3,
-            KeyCode::Char('1') if alt => d.input().insert_str("$&"),
-            KeyCode::Char('2') if alt => d.input().insert_str("$n"),
-            KeyCode::Char('3') if alt => d.input().insert_str("$N"),
+            KeyCode::PageUp => d.scroll = d.scroll.saturating_sub(10),
+            KeyCode::PageDown => d.scroll += 10,
             KeyCode::Char('r') if alt => d.regex = !d.regex,
             KeyCode::Char('e') if alt => d.keep_ext = !d.keep_ext,
             KeyCode::Char('e') if ctrl => {
@@ -1676,6 +1677,17 @@ impl App {
                     }
                 }
                 _ => {}
+            }
+            return;
+        }
+        if let Mode::MultiRename(d) = &mut self.mode {
+            let r = self.hits.rename_preview;
+            if x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height {
+                match m.kind {
+                    MouseEventKind::ScrollDown => d.scroll += 3,
+                    MouseEventKind::ScrollUp => d.scroll = d.scroll.saturating_sub(3),
+                    _ => {}
+                }
             }
             return;
         }
@@ -2391,8 +2403,7 @@ pub mod tests {
         app.on_key(ch('R'));
         assert!(matches!(app.mode, Mode::MultiRename(_)));
         app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
-        type_text(&mut app, "file-");
-        app.on_key(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::ALT));
+        type_text(&mut app, "file-$n");
         app.on_key(key(KeyCode::Enter));
         settle(&mut app);
         // list order: alpha.txt, beta.rs, Cargo.toml
