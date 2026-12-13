@@ -62,7 +62,8 @@ Looked up on 2026-12-13.
 | Moves | A file gone in one place and new in another with the same name, size and date is shown as "moved?" (a guess); hashes confirm it | Good enough for backups; honest about being a guess |
 | Hashes | Separate and optional ("verify"); incremental (only new or changed files after the first run) | Catches silent corruption, which matters for a backup; reading contents is fast even on exFAT (~1 GB/s → ~7 min per 400 GB) |
 | Opening a snapshot | `Enter` (`l`) on a snapshot file opens it like a drive: a read-only virtual drive in the sidebar's Drives section, dimmed, with its date. Browsing, sorting, search, folder stats work; previews and file operations don't (with a message) | Answers "is that file on the backup?" without fetching the drive |
-| Actions without keys | A **command palette**: the help (`?`) becomes filterable and runnable, listing every action, also those without a key (export snapshot, compare, verify) | See "Actions without keys" below |
+| Actions without keys | Named commands on `:` (`:snapshot`, `:compare`, `:verify`); the list of matching commands while typing is the palette | Decided 2026-12-13, see "Actions without keys" below |
+| Path lists | Plain path lists (`find .` output: one path per line, `./` first) open like snapshots, as a list without sizes and dates; compared with a snapshot they show added and removed files only | The user's existing listings; the same reader as piped lists (command-line stage 0) |
 | Sync | Total Commander's "Synchronize directories", rebuilt: compare two trees, show the differences as one list with directions, let the user change directions, then run the copies through the normal journaled operations | See "Sync" below |
 
 ### Actions without keys
@@ -77,11 +78,11 @@ Other tools solve this in three ways:
 - **Runnable help** (lazygit: `?` lists the keys of the current view, filterable, Enter
   runs the chosen one): help and palette in one.
 
-Proposed: lazygit's way. `?` already lists every action; typing filters it, `Enter`
-runs the focused row. Key-less actions appear there without a keycap. Their names are
-the same as in `[bindings]` (`keymap::ACTIONS`), so a user who uses one often can bind a
-key to it. `Ctrl+P` could open the same list for VS Code habits. One place to look up,
-learn and run actions; no menu.
+First proposed: lazygit's runnable help. **Decided (2026-12-13): named commands**, with
+`:` becoming lazyfile's command line and shell commands moving to `:!cmd`. While typing,
+the matching commands are listed with their keys: that list is the palette, and commands
+take arguments, which a palette can't. Details in
+[command-line.md](command-line.md#named-commands).
 
 ### Sync
 
@@ -116,11 +117,11 @@ In lazyfile:
       per filesystem UUID for `index` drives; loaded when the drive appears.
 - [ ] 2. Search from the index: results at once, then corrected by the real walk
       (new ones appear, gone ones disappear); the index is updated by that walk.
-- [ ] 3. Command palette: runnable, filterable help; key-less actions.
+- [ ] 3. Named commands (command-line stage 1b); `:snapshot`, `:compare`, `:verify` use them.
 - [ ] 4. Snapshots: "Write snapshot" (ncdu JSON) for a drive or folder; opening a snapshot
       file (`Enter`) mounts it as a read-only virtual drive. Read ncdu/gdu exports too.
 - [ ] 5. Compare and sync: two live folders (main list and target panel) first.
-- [ ] 6. Compare against snapshots ("what's new since …"); read the user's script format.
+- [ ] 6. Compare against snapshots ("what's new since …"); plain path lists too.
 - [ ] 7. Unplugged drives stay in the sidebar (dimmed) from their index.
 - [ ] 8. Verify: hashes (incremental), mtree export, "corrupted?" in comparisons.
 - [ ] 9. Planned copies to an unplugged drive: a queue, reviewed and run when the drive
@@ -128,11 +129,9 @@ In lazyfile:
 
 ## Open questions
 
-- The user's existing listing format (`<date>-contents.txt`): what does a line look like?
-  (Example with made-up names; the repo is public.)
+- ~~The user's existing listing format?~~ Plain `find .` output (paths only).
 - Where do written snapshots go by default: the drive's top folder (travels with the
   backup, readable everywhere), or a folder on this computer? Maybe ask on writing.
 - Is `index` opt-in by globs right, or should every removable drive over N files get one?
-- Palette key: `?` only, or also `Ctrl+P`?
 - Sync: conflict detection needs a common base (the last snapshot); without one, newer
   wins. Is that acceptable?

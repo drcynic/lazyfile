@@ -35,11 +35,30 @@ Written 2026-12-13 from the user's request ("support for archives as virtual fol
       entries, a bomb).
 - [ ] 4. More formats through `bsdtar`/`7z` when installed.
 - [ ] 5. `/` search inside an archive (the index is already in memory).
+- [ ] 6. Move to zip (`:zip`) and back (`:unzip`); needs named commands
+      (command-line stage 1b) and stage 3's checks.
+
+## Move to zip
+
+Added 2026-12-13 from the user's backup drive: of ~300 000 files, maybe 100 000 belong to
+old packages and builds that can't run anyway. Packing such folders into one zip each
+takes the noise out of the drive (counts, search, scans) without losing anything.
+
+| Topic | Decision | Why |
+|---|---|---|
+| Command | `:zip` (key-less, a named command) on the selection or the focused folder: one zip per folder, next to it (`name.zip`) | Rare and heavy: a command, not a key |
+| Format | Zip (zip64 for large ones), deflate; files already compressed (jpg, mp4, zip, …) stored | Zip keeps a central directory: its file list (names, sizes, dates, CRC-32) is read in one go from the end of the file, so browsing it doesn't touch 50 000 files. Opens on Windows and macOS without tools. tar.gz has no index (the whole archive must be read) |
+| No extra index | The zip's central directory *is* the index; the drive index and snapshots list the zip as a file, and browsing it uses stage 2 | Nothing to keep in step |
+| Safety | Write `name.zip.part`, read it back and check every entry (size, CRC-32) against the source, rename to `name.zip`, then trash the folder. Journaled before it runs; stops at the first error and leaves the folder untouched | "Copy, verify, then trash the source", as for cross-device moves |
+| Undo | Restore the folder from the trash, trash the zip | Everything undoable |
+| What isn't kept | Symlinks are stored as links, never followed; empty folders kept; owners and permissions on unix stored in the zip's extra fields as far as the crate allows. A message names anything that couldn't be stored | No silent loss |
+| Space | The trash on an external drive is on that drive: the space comes back only when the trash is emptied. The message says so | Otherwise "zipped, but the drive isn't emptier" is a surprise |
+| Unzip | `:unzip` on a zip: extract next to it (stage 3's copy-out with its safety checks), then trash the zip | The way back, also undoable |
 
 ## Later
 
 - Nested archives (an archive inside an archive: extract to a temp file).
-- Writing into archives; creating one from the selection (`Z`).
+- Writing into archives (adding to an existing zip).
 - Password prompt for encrypted zips.
 
 ## Answered
