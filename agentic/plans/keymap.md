@@ -50,4 +50,8 @@ lazyfile has two key schemes, and step 2 lets anyone bind keys to actions in the
 - User-defined actions: a binding that runs a command, as if typed into the command line
   (see [command-line.md](command-line.md)): `"ctrl-t" = "!tig"` hands the terminal to
   tig, `"alt-s" = ":du -sh *"` runs in the background with the output in the preview.
-  An extension of stage 3, not needed for it.
+  An extension of stage 3, not needed for it. Safe by default (decided 2026-12-13):
+  no command bindings ship with lazyfile; a binding only fills the command line, and
+  `Enter` runs it (`Esc` cancels), so you always see what is about to run; running at
+  once needs `run = true` on that binding. Commands can't be undone, so the README
+  says so next to the feature.
