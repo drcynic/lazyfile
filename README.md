@@ -218,7 +218,8 @@ New or changed files **flash** green for a moment, also when another program wri
 
 `R` with several items selected opens a dialog in the style of Figma's: the fields on
 the left, every item on the right (old name muted, then the new one; it scrolls with the
-mouse wheel or `PgUp`/`PgDn`).
+mouse wheel or `PgUp`/`PgDn`). Click a field to type in it (the cursor goes where you
+click), or a switch to flip it.
 
 - **Match** (optional): the text to replace; empty means the whole name. With
   "regex" on (`Alt+R`), `$1`, `$2` refer to its groups.

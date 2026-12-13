@@ -1527,7 +1527,11 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
         ("Rename to", &d.to, "$& keeps the name", to_styles(&d.to.chars, d.regex)),
         ("Start numbers at", &d.start, "1", vec![fg(seg_color(Seg::Number)); d.start.chars.len()]),
     ];
+    // clickable rows: the fields (0-2), keep extension (3), regex (4)
+    let mut clickable: Vec<(Rect, usize)> = Vec::new();
+    let row = |n: usize| Rect { x: left.x, y: left.y + n as u16, width: left.width, height: 1 };
     for (i, (label, inp, ph, colors)) in fields.into_iter().enumerate() {
+        clickable.push((Rect { height: 2, ..row(lines.len()) }, i));
         let focused = d.field == i;
         let color = if focused { LAVENDER } else { OVERLAY0 };
         lines.push(Line::styled(label.to_string(), fg(color)));
@@ -1563,7 +1567,9 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
     lines.push(legend("$1 $2", seg_color(Seg::Group), "regex groups", !d.regex));
     lines.push(Line::raw(""));
     let check = |on: bool| if on { "[x]" } else { "[ ]" };
+    clickable.push((row(lines.len()), 3));
     lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.keep_ext)), fg(LAVENDER)), Span::styled("keep extension  ", fg(SUBTEXT)), Span::styled("alt-e", fg(OVERLAY0))]));
+    clickable.push((row(lines.len()), 4));
     lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.regex)), fg(LAVENDER)), Span::styled("regex  ", fg(SUBTEXT)), Span::styled("alt-r", fg(OVERLAY0))]));
     lines.push(Line::raw(""));
     let key = |k: &str, t: &str| vec![Span::styled(k.to_string(), fg(LAVENDER).bold()), Span::styled(format!(" {t}  "), fg(OVERLAY0))];
@@ -1612,6 +1618,7 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
     let body = Rect { y: right.y + 1, height: right.height.saturating_sub(1), ..right };
     scrollbar(f, Rect { y: body.y, height: body.height, ..r }, preview.len(), rows, d.scroll, LAVENDER);
     app.hits.rename_preview = body;
+    app.hits.rename_fields = clickable;
 }
 
 fn draw_conflict(f: &mut Frame, area: Rect, app: &App) {

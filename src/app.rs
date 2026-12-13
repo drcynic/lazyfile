@@ -91,6 +91,8 @@ pub struct Hits {
     pub preview_facets: Vec<(Rect, Facet)>,
     /// The preview list of the rename dialog (the wheel scrolls it).
     pub rename_preview: Rect,
+    /// Clickable rows of the rename dialog: fields 0-2, keep extension 3, regex 4.
+    pub rename_fields: Vec<(Rect, usize)>,
     /// (row rect, folder) in the path panel.
     /// Folder rows of the selection panel.
     pub folders: Vec<(Rect, PathBuf)>,
@@ -1820,6 +1822,24 @@ impl App {
             return;
         }
         if let Mode::MultiRename(d) = &mut self.mode {
+            // a click on a field focuses it, on a switch flips it
+            if matches!(m.kind, MouseEventKind::Down(MouseButton::Left))
+                && let Some(&(rect, n)) = self.hits.rename_fields.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
+            {
+                match n {
+                    0..=2 => {
+                        d.field = n;
+                        // on the input line: the cursor goes where clicked
+                        if y == rect.y + 1 {
+                            let inp = d.input();
+                            inp.cursor = (x.saturating_sub(rect.x + 1) as usize).min(inp.chars.len());
+                        }
+                    }
+                    3 => d.keep_ext = !d.keep_ext,
+                    _ => d.regex = !d.regex,
+                }
+                return;
+            }
             let r = self.hits.rename_preview;
             if x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height {
                 match m.kind {
@@ -2584,6 +2604,26 @@ pub mod tests {
         assert_eq!(app.cwd, r.join("src"));
         let Mode::Search(s) = &app.mode else { panic!("searching") };
         assert_eq!(s.ext_filter.as_deref(), Some("rs"));
+    }
+
+    #[test]
+    fn click_focuses_rename_fields() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.selection.insert(r.join("alpha.txt"));
+        app.selection.insert(r.join("beta.rs"));
+        app.on_key(ch('R'));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let click = |app: &mut App, n: usize| {
+            let (rect, _) = *app.hits.rename_fields.iter().find(|(_, k)| *k == n).expect("drawn");
+            app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: rect.x + 3, row: rect.y + 1.min(rect.height - 1), modifiers: KeyModifiers::NONE });
+        };
+        click(&mut app, 0);
+        click(&mut app, 4);
+        let Mode::MultiRename(dlg) = &app.mode else { panic!() };
+        assert_eq!(dlg.field, 0, "Match focused");
+        assert!(dlg.regex, "regex switched on");
     }
 
     #[test]
