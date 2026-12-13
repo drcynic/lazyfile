@@ -34,7 +34,8 @@ First version.
 - Search inside files: `Tab` in the search switches to a "containing" field; hits show
   their first matching line and the preview starts there. Folders in the results end in `/`.
 - Reading a file also works in the search: `→` on a hit (cursor at the end of the query).
-- `R` in the search renames the hit (or the selection) and returns to the search.
+- In the search `A` selects every hit and `R` renames the hit (or the selection); both
+  stay in the search.
 - Rename dialog: codes in the inputs and the legend sit on a faint background of their
   color; matches in the old names are dimmed.
 - Dates are shaded relative to the folder: its newest item 60 %, its oldest 30 % (on a

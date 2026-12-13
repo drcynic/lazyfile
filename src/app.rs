@@ -726,6 +726,17 @@ impl App {
             }
             // the search ignores case, so capitals are free for commands: they act on
             // the hit as if Enter went there first (Q just quits)
+            // A: select every hit (again: unselect them); the search stays
+            KeyCode::Char('A') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                let hits: Vec<PathBuf> = s.hits.iter().map(|&i| s.root.join(&s.paths[i].0)).collect();
+                if hits.iter().all(|p| self.selection.contains(p)) {
+                    for p in &hits {
+                        self.selection.remove(p);
+                    }
+                } else {
+                    self.selection.extend(hits);
+                }
+            }
             // R renames and comes back to the search
             KeyCode::Char('R') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 let hit = s.focused();
@@ -2430,9 +2441,10 @@ pub mod tests {
         app.on_key(ch('/'));
         type_text(&mut app, "rs");
         wait_search(&mut app);
-        // select two hits (in different folders), Shift+R opens the dialog
-        app.on_key(ch(' '));
-        app.on_key(ch(' '));
+        // Shift+A selects every hit (two .rs files in different folders), the search
+        // stays; Shift+R opens the dialog
+        app.on_key(ch('A'));
+        assert!(matches!(app.mode, Mode::Search(_)));
         assert_eq!(app.selection.len(), 2);
         app.on_key(ch('R'));
         assert!(matches!(app.mode, Mode::MultiRename(_)));
