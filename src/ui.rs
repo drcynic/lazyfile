@@ -1726,6 +1726,11 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             // a content search hit: its line marked
             let mark = app.grep_line(&e.path).map(|l| p.shown_line(l.saturating_sub(1) as usize));
             let mut shown: Vec<Line> = t.iter().enumerate().skip(at).take(h).map(|(n, l)| if Some(n) == mark { l.clone().style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { l.clone() }).collect();
+            // ... and the searched text, wherever it shows, as in the paths
+            let grep = app.search().filter(|_| mark.is_some()).map(|s| s.grep.text().to_string()).filter(|g| !g.is_empty());
+            if let Some(re) = grep.and_then(|g| regex::RegexBuilder::new(&regex::escape(&g)).case_insensitive(true).build().ok()) {
+                shown = shown.into_iter().map(|l| mark_matches(l, &re)).collect();
+            }
             // Markdown: list items and quotes wrap under their text, rules span the width
             if p.line_map.is_some() && app.wrap {
                 shown = crate::markdown::hang_wrap(shown, body.width as usize);
@@ -1763,6 +1768,35 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         },
         crate::preview::Body::None => {}
     }
+}
+
+/// The parts of `line` that `re` matches in peach, underlined (across span borders).
+fn mark_matches(line: Line<'static>, re: &regex::Regex) -> Line<'static> {
+    let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+    let found: Vec<(usize, usize)> = re.find_iter(&text).map(|m| (m.start(), m.end())).filter(|(a, b)| a < b).collect();
+    if found.is_empty() {
+        return line;
+    }
+    let mut spans = Vec::new();
+    let mut at = 0;
+    for span in line.spans {
+        let end = at + span.content.len();
+        // cut the span where matches start and end
+        let mut cuts = vec![at, end];
+        for &(a, b) in &found {
+            cuts.extend([a, b].into_iter().filter(|&c| c > at && c < end));
+        }
+        cuts.sort_unstable();
+        cuts.dedup();
+        for w in cuts.windows(2) {
+            let piece = &span.content[w[0] - at..w[1] - at];
+            let hit = found.iter().any(|&(a, b)| w[0] >= a && w[1] <= b);
+            let style = if hit { span.style.fg(PEACH).underlined() } else { span.style };
+            spans.push(Span::styled(piece.to_string(), style));
+        }
+        at = end;
+    }
+    Line { spans, ..line }
 }
 
 /// 1234567 → "1 234 567".
@@ -2318,6 +2352,18 @@ mod tests {
         let ul = size_spans(12345678, false, 10, 1.0, true, |c| c);
         let underlined: String = ul.iter().filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED)).map(|s| s.content.to_string()).collect();
         assert_eq!(underlined, "36");
+    }
+
+    #[test]
+    fn searched_text_is_marked_in_the_preview() {
+        let re = regex::RegexBuilder::new("garden").case_insensitive(true).build().unwrap();
+        let line = Line::from(vec![Span::raw("My Gar"), Span::styled("den and ", Style::default().bold()), Span::raw("garden")]);
+        let out = mark_matches(line, &re);
+        let text: String = out.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(text, "My Garden and garden", "nothing lost or doubled");
+        let marked: String = out.spans.iter().filter(|s| s.style.fg == Some(PEACH)).map(|s| s.content.as_ref()).collect();
+        assert_eq!(marked, "Gardengarden", "both, the first across two spans");
+        assert!(out.spans.iter().any(|s| s.content == "den" && s.style.add_modifier.contains(Modifier::BOLD)), "the span's own style stays");
     }
 
     #[test]

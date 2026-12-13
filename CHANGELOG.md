@@ -10,6 +10,7 @@ First version.
   placeholder files for screenshots.
 - Fix: in the search list, a shortened path ("…/folder/name") underlined its matches one
   character too early; the focused row's slashes were nearly invisible.
+- Searching inside files: the searched text is underlined in peach in the preview, too.
 - The list's bottom border says "by name" ("by date", …) instead of just the key.
 - Fix: trashing a trash folder (a drive's `.Trash-1000`) is refused up front with a
   clear message instead of failing halfway through a batch.

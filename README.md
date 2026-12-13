@@ -381,7 +381,7 @@ combine; each part keeps counting as if its own filter weren't set (the sizes of
 there): text to look for inside the files the
 name query matches (any case; binary files and files over 32 MB are skipped). It runs in
 the background on all cores; each hit shows its first matching line, and the preview
-starts at that line with it marked. `Tab` goes back to the name query, as does
+starts at that line with it marked, the searched text underlined in peach. `Tab` goes back to the name query, as does
 `Backspace` in the empty field.
 
 `Enter` opens a file with its app (the search stays open) or enters a folder; `Esc`
