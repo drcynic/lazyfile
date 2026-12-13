@@ -4,11 +4,11 @@ lazyfile has two key schemes, and step 2 lets anyone bind keys to actions in the
 
 ## Where it stands
 
-- `keys = "commander"` (the default): typing filters, commands on Shift, Total
-  Commander's F-keys. The name says where it comes from: Total and Double Commander's
-  quick filter and F-keys.
-- `keys = "vim"` (done): `h j k l` move, `gg` `G`, `J` `K` extend the selection, `H` `L`
-  history back and forward (ranger), `Alt+h l j` as `Alt+← → ↓`, `/` types into the
+- `keys = "commander"`: typing filters, commands on Shift, Total Commander's F-keys.
+  The name says where it comes from: Total and Double Commander's quick filter and
+  F-keys.
+- `keys = "vim"` (the default since 2026-12-13, for now): `h j k l` move, `gg` `G`, `J`
+  `K` extend the selection, `H` `L` history back and forward (ranger), `Alt+h l j` as `Alt+← → ↓`, `/` types into the
   quick filter. Commands are the Shift letters without Shift (`.` hidden files instead
   of `h`, go to a path only `Ctrl+L` instead of `g`); `1`…`9` go to a space. Built as a
   translation layer (`App::vim_key`) in front of the normal key handling, so every key
@@ -27,6 +27,8 @@ lazyfile has two key schemes, and step 2 lets anyone bind keys to actions in the
 | Key syntax | `x`, `X`, `ctrl-x`, `alt-x`, `shift-x`, `F1`…`F12`, `enter`, `esc`, `tab`, `space`, `del`, `left` … | What the footer and help already write |
 | Conflicts | A key bound twice, or a binding on a key the scheme uses for something else (`j` in vim): a warning at start, in the same place as a broken config; the binding wins | Visible, never silent |
 | Shown keys | The footer and help show the user's key for an action, not the built-in one | Otherwise the hints lie |
+| Default scheme | `vim` (2026-12-13, "for now") | The author and the first tester kept pressing `j` `k`; Shift commands felt odd |
+| Unbinding | Allowed: `unbind = ["d", "D"]` takes built-in keys away (the action keeps its other keys and any binding) | No reason against it; a separate list keeps `[bindings]` purely additive |
 
 ## Stages
 
@@ -34,8 +36,8 @@ lazyfile has two key schemes, and step 2 lets anyone bind keys to actions in the
       to spaces; footer and help relabelled. The scheme `"default"` renamed `"commander"`.
 - [ ] 2. Actions with names: a table of action → built-in key (`rename` → `R`, `trash` → `D`,
       `hidden` → `H`, `search` → `Ctrl+F`, …), covering the list commands first.
-- [ ] 3. `[bindings]` in the config: parsing keys, the translation, the conflict warning,
-      tests.
+- [ ] 3. `[bindings]` and `unbind` in the config: parsing keys, the translation, the
+      conflict warning, tests.
 - [ ] 4. The footer and help built from the action table, showing the bound keys (they
       are fixed text now: that is most of the work).
 - [ ] 5. Bindings in the modes that have their own keys (spaces picker, search, quick edit,
@@ -43,10 +45,9 @@ lazyfile has two key schemes, and step 2 lets anyone bind keys to actions in the
 
 ## Open questions
 
-- Which scheme is the default? `commander` suits people coming from Total Commander and
-  needs nothing learned; `vim` suits people from ranger, lf and yazi (and the author and
-  the first tester kept pressing `j` `k`). Could ask at the first start instead (one
-  question, saved to the config).
-- Should a binding also be able to run a shell command (`[bindings] "ctrl-t" = "!tig"`)?
-  That joins this with the command line (see [command-line.md](command-line.md)).
-- Do bindings need a way to unbind a built-in key (`trash = []`)?
+- ~~Which scheme is the default?~~ `vim`, for now. Asking at the first start (one
+  question, saved to the config) stays an option.
+- User-defined actions: a binding that runs a command, as if typed into the command line
+  (see [command-line.md](command-line.md)): `"ctrl-t" = "!tig"` hands the terminal to
+  tig, `"alt-s" = ":du -sh *"` runs in the background with the output in the preview.
+  An extension of stage 3, not needed for it.
