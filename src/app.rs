@@ -724,6 +724,27 @@ impl App {
         self.mode = Mode::Search(Box::new(s));
     }
 
+    /// List again (hidden files toggled), keeping what was typed, the filters and the
+    /// order.
+    fn restart_search(&mut self) {
+        let Mode::Search(old) = &mut self.mode else { return };
+        old.cancel();
+        let tx = self.tx.clone();
+        let mut s = crate::search::Search::start(old.root.clone(), self.show_hidden, self.cfg.search_max_entries.max(1), move |g, b, done| {
+            let _ = tx.send(Msg::Found(g, b, done));
+        });
+        s.input = std::mem::take(&mut old.input);
+        s.grep = std::mem::take(&mut old.grep);
+        s.in_grep = old.in_grep;
+        s.fuzzy = old.fuzzy;
+        s.regex = old.regex;
+        s.ext_filter = old.ext_filter.take();
+        s.size_filter = old.size_filter;
+        s.sort = old.sort;
+        s.all_exts = old.all_exts;
+        self.mode = Mode::Search(Box::new(s));
+    }
+
     /// A click on an extension or size in a folder's preview: into that folder, and
     /// search it for those files.
     fn search_folder_for(&mut self, facet: Facet) {
@@ -826,6 +847,13 @@ impl App {
                 } else {
                     self.selection.extend(hits);
                 }
+            }
+            // H: hidden files in or out; the search lists again and stays
+            KeyCode::Char('H') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                self.show_hidden = !self.show_hidden;
+                self.restart_search();
+                self.rebuild(None);
+                self.info(if self.show_hidden { "Showing hidden files" } else { "Hiding hidden files" });
             }
             // S: how the hits are ordered; the search stays
             KeyCode::Char('S') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
@@ -3401,6 +3429,21 @@ pub mod tests {
         app.on_key(ch('D'));
         settle(&mut app);
         assert_eq!(app.focused().unwrap().name, next);
+    }
+
+    #[test]
+    fn shift_h_in_the_search_lists_hidden_files_too() {
+        let (_d, mut app) = fixture();
+        app.on_key(ch('/'));
+        wait_search(&mut app);
+        type_text(&mut app, "hid");
+        app.on_key(ch('H'));
+        assert!(app.show_hidden && matches!(app.mode, Mode::Search(_)), "still searching");
+        wait_search(&mut app);
+        let Mode::Search(s) = &mut app.mode else { panic!() };
+        s.refresh();
+        assert_eq!(s.input.text(), "hid", "the query stays");
+        assert!(s.hits.iter().any(|&i| s.paths[i].0 == ".hidden"));
     }
 
     #[test]
