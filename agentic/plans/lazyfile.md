@@ -135,11 +135,10 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 ## Later
 
 - Holding Shift highlights space keycaps (kitty "report all keys").
-- Archives: list contents in the preview; browse into zip/tar.
+- Archives: see [archives.md](archives.md).
 - Content search (ripgrep) next to name search.
 - Folder merge on copy.
 - Remember sort and hidden setting per folder.
-- Scrolling in the preview.
 - A config switch `selection = "per-folder"` if the global selection feels wrong.
 
 ## Open questions
