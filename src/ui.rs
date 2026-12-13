@@ -685,7 +685,11 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     };
     let max_size = app.view.iter().filter_map(|&i| size_of(&app.entries[i])).max().unwrap_or(0);
     let size_w = if app.cfg.magnitude_sizes() { 9 } else { max_size.to_string().len().max(4) + 1 };
-    let ctx = RowCtx { now: SystemTime::now(), size_w };
+    let now = SystemTime::now();
+    // dates are shaded by age relative to this folder: its newest item brightest
+    let ages = app.view.iter().filter_map(|&i| app.entries[i].modified).map(|t| dates::log_age(t, now));
+    let ages = ages.fold(None, |acc: Option<(f64, f64)>, a| Some(acc.map_or((a, a), |(lo, hi)| (lo.min(a), hi.max(a)))));
+    let ctx = RowCtx { now, size_w, ages };
     let w = list.width as usize;
     let mut lines = Vec::with_capacity(h);
     for r in app.offset..(app.offset + h).min(app.view.len()) {
@@ -717,6 +721,8 @@ struct RowCtx {
     now: SystemTime,
     /// Width of the size column.
     size_w: usize,
+    /// The newest and oldest item of the folder, as [`dates::log_age`].
+    ages: Option<(f64, f64)>,
 }
 
 /// The list's title: where you are. In a space: its keycap and name, then the folders
@@ -939,7 +945,12 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     };
     let date = e.modified.map(|t| dates::list(t, now)).unwrap_or_default();
     // dates at 60 %, fading with age down to 30 %
-    let fresh = e.modified.map(|t| 0.3 + (dates::freshness(t, now) - 0.3) / 0.7 * 0.3).unwrap_or(0.3);
+    // newest in the folder 60 %, oldest 30 %
+    let fresh = match (e.modified, ctx.ages) {
+        (Some(t), Some((lo, hi))) if hi > lo => 0.6 - 0.3 * ((dates::log_age(t, now) - lo) / (hi - lo)) as f32,
+        (Some(_), _) => 0.6,
+        _ => 0.3,
+    };
     // reading a file: names only
     let right_w = if app.reading { 0 } else { size_w + 2 + 16 + 1 };
 

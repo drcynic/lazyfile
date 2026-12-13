@@ -21,16 +21,10 @@ pub fn long(t: SystemTime) -> String {
     lt.format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
-/// Brightness 1.0 (this hour) … 0.3 (two years or older), on a log scale of the age:
-/// a day old ≈ 0.78, a month ≈ 0.53, a year ≈ 0.35.
-pub fn freshness(t: SystemTime, now: SystemTime) -> f32 {
-    let hours = now.duration_since(t).map(|d| d.as_secs_f64() / 3600.0).unwrap_or(0.0);
-    if hours <= 1.0 {
-        return 1.0;
-    }
-    let two_years = 2.0 * 365.0 * 24.0;
-    let k = (hours.ln() / f64::ln(two_years)).clamp(0.0, 1.0);
-    (1.0 - 0.7 * k) as f32
+/// Age on a log scale (hours, an hour or less counts as an hour): for shading dates
+/// relative to each other.
+pub fn log_age(t: SystemTime, now: SystemTime) -> f64 {
+    now.duration_since(t).map(|d| d.as_secs_f64() / 3600.0).unwrap_or(0.0).max(1.0).ln()
 }
 
 #[cfg(test)]
@@ -49,15 +43,10 @@ mod tests {
     }
 
     #[test]
-    fn fading() {
+    fn log_ages_order() {
         let now = SystemTime::now();
         let h = |n: u64| now - Duration::from_secs(n * 3600);
-        assert_eq!(freshness(now, now), 1.0);
-        let day = freshness(h(24), now);
-        let month = freshness(h(24 * 30), now);
-        let year = freshness(h(24 * 365), now);
-        assert!(day > month && month > year);
-        assert!((0.7..0.85).contains(&day), "{day}");
-        assert!((freshness(h(24 * 365 * 5), now) - 0.3).abs() < 1e-6);
+        assert_eq!(log_age(now, now), 0.0);
+        assert!(log_age(h(24), now) < log_age(h(24 * 30), now));
     }
 }

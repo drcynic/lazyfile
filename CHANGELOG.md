@@ -29,6 +29,8 @@ First version.
 - Rename dialog: fields left, every item right (old name muted beside the new one,
   scrollable); colors show matches, `$&`, numbers, regex groups and typed text, in the
   inputs, a legend and the preview. `Alt+1/2/3` are gone (type the codes).
+- Dates are shaded relative to the folder: its newest item 60 %, its oldest 30 % (on a
+  log scale of age), so a folder of old files still shows which are newer.
 - The cursor row stands out more: a lavender tint and a bar on its left.
 - Reading a file: `→` on a file widens the preview; `↑↓`/`PgUp`/`PgDn` scroll it,
   `Shift+↑↓` go to the previous / next file, `←` goes back.
