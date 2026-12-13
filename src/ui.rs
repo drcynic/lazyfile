@@ -987,7 +987,13 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
         let icon = format!("{} ", icons().drive);
         // its borrowed space number, as a keycap like the spaces'
         let key = d.slot.map(|n| format!(" {} ", n + 1)).unwrap_or_default();
-        let free = format!(" {}{}", crate::listing::human_size(d.free), if say_free { " free" } else { "" });
+        // read-only: free space doesn't matter, that it can't be written does
+        let free = if d.read_only {
+            (if say_free { " read-only" } else { " ro" }).to_string()
+        } else {
+            format!(" {}{}", crate::listing::human_size(d.free), if say_free { " free" } else { "" })
+        };
+        let free_color = if d.read_only { OVERLAY0 } else { free_color };
         let room = width.saturating_sub(1 + icon.width() + free.width() + key.width());
         let name = trunc(&d.label, room);
         let pad = room.saturating_sub(name.width());

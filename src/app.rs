@@ -1452,9 +1452,28 @@ impl App {
     // ----- operations -----
 
     fn send(&mut self, req: Request) {
+        // nothing is tried on a read-only drive: said at once, not as a failure later
+        if let Some(d) = self.read_only_drive(&req) {
+            let hint = if d.fs == "hfsplus" { " (Linux mounts journaled Mac drives read-only)" } else { "" };
+            return self.fail(format!("{} is read-only ({}): nothing can be changed there{hint}", d.label, d.fs));
+        }
         self.pending += 1;
         self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
         let _ = self.worker.tx.send(req);
+    }
+
+    /// The read-only drive a request would change something on, if any.
+    fn read_only_drive(&self, req: &Request) -> Option<&crate::drives::Drive> {
+        let paths: Vec<&Path> = match req {
+            Request::Copy { dest, .. } => vec![dest],
+            Request::Move { sources, dest, .. } => sources.iter().map(PathBuf::as_path).chain([dest.as_path()]).collect(),
+            Request::Trash { paths } | Request::Delete { paths } => paths.iter().map(PathBuf::as_path).collect(),
+            Request::Rename { pairs } => pairs.iter().map(|(a, _)| a.as_path()).collect(),
+            Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
+            Request::Zip { folders } => folders.iter().map(PathBuf::as_path).collect(),
+            Request::Undo(_) | Request::Redo(_) => vec![],
+        };
+        self.drives.iter().find(|d| d.read_only && paths.iter().any(|p| p.starts_with(&d.root)))
     }
 
     /// Copy or move into `dest`; asks first when names exist there.
@@ -3519,7 +3538,7 @@ pub mod tests {
     fn a_folder_on_a_drive_has_the_drive_as_tab_in_its_title() {
         let (d, mut app) = fixture();
         let r = root(&d);
-        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None }]));
+        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
         app.go_to(&r.join("src"));
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 20)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
@@ -4416,7 +4435,7 @@ pub mod tests {
         let (d, mut app) = fixture();
         let r = root(&d);
         // a "drive" that is just a folder of the fixture; low on space
-        app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1_000_000, total: 100_000_000, slot: None }];
+        app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1_000_000, total: 100_000_000, slot: None, read_only: false }];
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
@@ -4438,7 +4457,7 @@ pub mod tests {
         let stick = d.path().join("stick");
         // a space in slot 1; the drive takes the next free number
         app.on_key(ch('W'));
-        let drive = |slot| crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot };
+        let drive = |slot| crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot, read_only: false };
         app.on_msg(Msg::Drives(vec![drive(None)]));
         assert_eq!(app.drives[0].slot, Some(8), "from 9 down");
         // Shift+9 goes there
@@ -4470,7 +4489,7 @@ pub mod tests {
         let (d, mut app) = fixture();
         let stick = d.path().join("stick");
         std::fs::create_dir(&stick).unwrap();
-        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None }]));
+        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
         app.on_key(ch('W')); // a space, so the cursor can be off the drive
         // a copy still running: ejecting only notes it (no unmount command runs here)
         app.pending = 1;
@@ -4504,7 +4523,7 @@ pub mod tests {
         let stick = d.path().join("stick");
         std::fs::create_dir(&stick).unwrap();
         app.on_key(ch('W')); // one space
-        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None }]));
+        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
         app.on_key(key(KeyCode::Tab));
         // from the space we're in, the cursor starts on the next: the drive
         assert_eq!(app.picker_slots(), vec![0, 8]);
@@ -4682,6 +4701,47 @@ pub mod tests {
         assert!(app.flash.keys().any(|p| p.starts_with(&out)), "they glow as they land");
         assert_eq!(app.panel.as_ref().unwrap().entries.len(), 4, "all there at the end");
         let _ = r;
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rename_that_fails_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::set_permissions(&r, std::fs::Permissions::from_mode(0o555)).unwrap();
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch('R'));
+        if let Mode::Input { input, .. } = &mut app.mode {
+            input.set("renamed.txt");
+        }
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        std::fs::set_permissions(&r, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(r.join("alpha.txt").exists());
+        let msg = app.message.clone();
+        assert!(matches!(&msg, Some((_, true, _))), "an error is shown: {msg:?}");
+    }
+
+    #[test]
+    fn nothing_is_tried_on_a_read_only_drive() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "OLD".into(), fs: "hfsplus".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: true }]));
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch('D'));
+        assert_eq!(app.pending, 0, "not sent");
+        let (text, err, _) = app.message.clone().unwrap();
+        assert!(err && text.contains("OLD is read-only"), "{text}");
+        assert!(r.join("alpha.txt").exists());
+        // copying from it elsewhere is fine
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        app.transfer_paths(vec![r.join("alpha.txt")], out.clone(), false);
+        settle(&mut app);
+        assert!(out.join("alpha.txt").exists());
     }
 
     #[test]
@@ -5008,7 +5068,7 @@ pub mod tests {
             return;
         }
         let stick = other.path().to_path_buf();
-        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), dev: String::new(), free: 1, total: 2, slot: None }]));
+        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
         type_text(&mut app, "alpha");
         app.on_key(KeyEvent::new(KeyCode::Char('('), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
         settle(&mut app);

@@ -265,6 +265,10 @@ cached) and powers the stick off, through `udisksctl` when installed (else `gio`
 lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/media` and
 `/mnt` (set `drive_roots` to change that). Network mounts aren't drives.
 
+A drive mounted read-only says `read-only` instead of its free space, and lazyfile
+refuses to change anything on it right away, with a message (Linux mounts Mac drives
+formatted with journaled HFS+ read-only). Copying from it works as usual.
+
 ### Target panel
 
 Sorting into one place is easier when you can see it. `Ctrl+←` on a folder opens it as a

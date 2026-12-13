@@ -17,6 +17,8 @@ pub struct Drive {
     pub total: u64,
     /// The space number it borrows (0-based) while plugged in: set by the app.
     pub slot: Option<usize>,
+    /// Mounted read-only (`ro`): nothing can be written there.
+    pub read_only: bool,
 }
 
 impl Drive {
@@ -50,18 +52,20 @@ pub fn default_roots() -> Vec<PathBuf> {
 
 /// The drives in a mount table (the text of /proc/mounts): block devices mounted below
 /// one of `roots` (not a root itself), in mount order.
-pub fn parse(mounts: &str, roots: &[PathBuf]) -> Vec<(PathBuf, String, String)> {
-    let mut out: Vec<(PathBuf, String, String)> = Vec::new();
+/// Drives in the mount table: (mount point, file system, device, read-only).
+pub fn parse(mounts: &str, roots: &[PathBuf]) -> Vec<(PathBuf, String, String, bool)> {
+    let mut out: Vec<(PathBuf, String, String, bool)> = Vec::new();
     for l in mounts.lines() {
         let mut it = l.split_whitespace();
         let (Some(dev), Some(mp), Some(fs)) = (it.next(), it.next(), it.next()) else { continue };
+        let ro = it.next().is_some_and(|o| o.split(',').any(|o| o == "ro"));
         // local disks only: network mounts aren't drives to plug out
         if !dev.starts_with("/dev/") {
             continue;
         }
         let mp = PathBuf::from(unescape(mp));
-        if roots.iter().any(|r| mp.starts_with(r) && mp != *r) && !out.iter().any(|(p, _, _)| *p == mp) {
-            out.push((mp, fs.to_string(), dev.to_string()));
+        if roots.iter().any(|r| mp.starts_with(r) && mp != *r) && !out.iter().any(|(p, ..)| *p == mp) {
+            out.push((mp, fs.to_string(), dev.to_string(), ro));
         }
     }
     out
@@ -216,10 +220,10 @@ pub fn scan(roots: &[PathBuf]) -> Vec<Drive> {
     let text = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
     parse(&text, roots)
         .into_iter()
-        .filter_map(|(root, fs, dev)| {
+        .filter_map(|(root, fs, dev, read_only)| {
             let (free, total) = space(&root)?;
             let label = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.display().to_string());
-            Some(Drive { root, label, fs, dev, free, total, slot: None })
+            Some(Drive { root, label, fs, dev, free, total, slot: None, read_only })
         })
         .collect()
 }
@@ -253,7 +257,7 @@ mod tests {
         let mounts = "\
 /dev/nvme0n1p2 / ext4 rw 0 0
 /dev/sdb1 /run/media/me/STICK vfat rw 0 0
-/dev/sdc1 /run/media/me/My\\040Card exfat rw 0 0
+/dev/sdc1 /run/media/me/My\\040Card exfat ro,nosuid 0 0
 //server/share /mnt/share cifs rw 0 0
 tmpfs /run/media/me/tmp tmpfs rw 0 0
 /dev/sdd1 /mnt ext4 rw 0 0
@@ -262,8 +266,8 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
         assert_eq!(
             found,
             vec![
-                (PathBuf::from("/run/media/me/STICK"), "vfat".to_string(), "/dev/sdb1".to_string()),
-                (PathBuf::from("/run/media/me/My Card"), "exfat".to_string(), "/dev/sdc1".to_string())
+                (PathBuf::from("/run/media/me/STICK"), "vfat".to_string(), "/dev/sdb1".to_string(), false),
+                (PathBuf::from("/run/media/me/My Card"), "exfat".to_string(), "/dev/sdc1".to_string(), true)
             ],
             "block devices below a root only"
         );
@@ -286,7 +290,7 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
 
     #[test]
     fn eject_tries_udisks_then_gio_then_umount() {
-        let d = Drive { root: PathBuf::from("/run/media/me/STICK"), label: "STICK".into(), fs: "vfat".into(), dev: "/dev/sdb1".into(), free: 0, total: 0, slot: None };
+        let d = Drive { root: PathBuf::from("/run/media/me/STICK"), label: "STICK".into(), fs: "vfat".into(), dev: "/dev/sdb1".into(), free: 0, total: 0, slot: None, read_only: false };
         let all = eject_commands(&d, |_| true);
         assert_eq!(all.iter().map(|c| c[0].as_str()).collect::<Vec<_>>(), ["udisksctl", "gio", "umount"]);
         assert!(all[0].contains(&"/dev/sdb1".to_string()));

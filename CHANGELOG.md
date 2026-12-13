@@ -4,6 +4,8 @@
 
 First version.
 
+- Read-only drives say so in the sidebar instead of their free space, and changes on
+  them (rename, trash, move, …) are refused at once with a message naming the drive.
 - Copying or moving several items: each shows up in the target panel (or the list,
   when it's the destination) as soon as it's done, with the landing glow, not all at
   the end.
