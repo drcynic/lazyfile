@@ -753,7 +753,8 @@ fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
         let (kf, kb) = if under_cursor {
             (BASE, PEACH)
         } else if is_active {
-            (BASE, LAVENDER)
+            // the line to the list marks it: not inverted
+            (LAVENDER, BASE)
         } else if target {
             (PEACH, BASE)
         } else if picking.is_some() {
@@ -831,7 +832,7 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
         let (kf, kb) = if under_cursor {
             (BASE, PEACH)
         } else if here {
-            (BASE, LAVENDER)
+            (LAVENDER, BASE)
         } else if target {
             (PEACH, BASE)
         } else if picking {
@@ -1129,7 +1130,7 @@ fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
             let rel: Vec<String> = app.cwd.strip_prefix(&sp.root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
             // the space's name as a tab: dark on its color, with a pointed end (its
             // number is in the sidebar, joined to this panel by a line)
-            let tab = if app.reading { SURFACE1 } else { LAVENDER };
+            let tab = if app.reading { SURFACE1 } else { blend(LAVENDER, BASE, 0.75) };
             let _ = i;
             head.push(Span::styled(format!(" {} ", sp.name()), Style::default().fg(BASE).bg(tab).bold()));
             head.push(Span::styled(icons().point, fg(tab)));
@@ -2323,7 +2324,7 @@ mod tests {
         let pt = icons().point;
         let sp = path_title(&app, 100);
         assert_eq!(text(sp.clone()), format!(" src {pt} deep/"));
-        assert_eq!(sp[0].style.bg, Some(LAVENDER));
+        assert_eq!(sp[0].style.bg, Some(blend(LAVENDER, BASE, 0.75)));
         assert!(sp[sp.len() - 2].style.add_modifier.contains(Modifier::BOLD));
         app.go_to(&r.join("src"));
         assert_eq!(text(path_title(&app, 100)), format!(" src {pt}"));
