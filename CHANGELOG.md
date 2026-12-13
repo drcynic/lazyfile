@@ -56,6 +56,9 @@ First version.
   spaces with their free space (peach when low, red when nearly full); click to go there.
 - Messages after an operation say how to take it back ("· U to undo", after an undo
   "· Y to redo").
+- Quick edit: selection (keyboard keys that work in Konsole, and the mouse), copy/cut/
+  paste, undo/redo inside the editor, `Alt+↑↓` moves lines, `Tab`/`Shift+Tab` indent
+  lines; lines cut off at the edge are marked `‹ ›` when not wrapping (the preview too).
 - Quick edit outlines the preview panel (the focus color), so the editing state stands out.
 - The text preview wraps long lines too; `Alt+Z` switches wrapping for the preview and
   quick edit (config `wrap`).

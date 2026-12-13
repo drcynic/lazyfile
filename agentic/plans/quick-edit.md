@@ -44,8 +44,15 @@ Written 2026-12-13 from the user's note. Stage 1 built.
       `wrap`, shared with the text preview, which wraps too); wrapped rows break after the last space; ↑↓ move by screen rows.
       From a content search hit the editor starts on the match (if the preview showed
       it) with the preview's view, and marks the searched text (case ignored).
-- [ ] 2. Selection (mouse, Shift+↑↓, Alt+Shift+arrows, Ctrl+L/A), clipboard, undo/redo
+- [x] 2. Selection (mouse, Shift+↑↓, Alt+Shift+arrows, Ctrl+L/A), clipboard, undo/redo
       inside the editor, moving lines with Alt+↑↓.
+      Built: `anchor` + cursor; `begin(Edit)` snapshots the lines before an edit (typing
+      or deleting in a row is one step, at most 300 steps); Ctrl+C/X copy the line when
+      nothing is selected (VS Code); clipboard through arboard, an internal copy when
+      there is none, bracketed paste inserted as text; mouse via a per-frame screen map
+      (`origin`, `screen`), the wheel scrolls without moving the cursor (`follow`).
+      Also: Tab/Shift+Tab indent selected lines (most of stage 4), `‹ ›` marks for cut
+      lines when not wrapping (editor and preview).
 - [ ] 3. Ctrl+D word selection and multiple cursors.
 - [ ] 4. Markdown list indent with Tab / Shift+Tab; indentation detection.
 - [ ] 5. Find in file (Ctrl+F).

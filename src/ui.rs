@@ -682,6 +682,7 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
     let digits = ed.lines.len().to_string().len().max(2);
     let gutter = 1 + digits + 1;
     let text_w = (text_area.width as usize).saturating_sub(gutter);
+    ed.origin = (text_area.x + gutter as u16, text_area.y);
     let (rows, (cx, cy)) = ed.view(text_area.height as usize, text_w);
     let row = ed.row;
     let (marks, removed) = ed.marks();
@@ -708,10 +709,12 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
         .collect();
     f.render_widget(Paragraph::new(out), text_area);
     app.hits.preview = text_area;
-    let x = text_area.x as usize + gutter + cx;
-    let y = text_area.y as usize + cy;
+    let x = (text_area.x as usize + gutter).saturating_add(cx);
+    let y = (text_area.y as usize).saturating_add(cy);
     if !ask {
-        f.set_cursor_position((x as u16, y as u16));
+        if cy != usize::MAX {
+            f.set_cursor_position((x as u16, y as u16));
+        }
     } else {
         let q = Line::from(vec![
             Span::styled("Save changes? ", fg(PEACH).bold()),
@@ -1462,9 +1465,18 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             let mark = app.grep_line(&e.path).map(|l| l as usize - 1);
             let shown: Vec<Line> = t.iter().enumerate().skip(at).take(h).map(|(n, l)| if Some(n) == mark { l.clone().style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { l.clone() }).collect();
             // long lines wrap, like in quick edit (Alt+Z switches both)
+            let widths: Vec<usize> = shown.iter().map(|l| l.width()).collect();
             let para = Paragraph::new(shown);
             let para = if app.wrap { para.wrap(ratatui::widgets::Wrap { trim: false }) } else { para };
             f.render_widget(para, body);
+            // not wrapping: a faint › where a line goes on past the edge
+            if !app.wrap && body.width > 0 {
+                for (i, _) in widths.iter().enumerate().filter(|(i, w)| **w > body.width as usize && (*i as u16) < body.height) {
+                    if let Some(c) = f.buffer_mut().cell_mut((body.x + body.width - 1, body.y + i as u16)) {
+                        c.set_symbol("›").set_fg(OVERLAY0);
+                    }
+                }
+            }
             scrollbar(f, Rect { y: body.y, height: body.height, ..panel }, t.len(), h, at, SURFACE1);
         }
         crate::preview::Body::Image(img) => match app.image_mode {
@@ -1535,7 +1547,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
             None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
         }
     } else if let Mode::Edit(_) = app.mode {
-        &[("ctrl-s", "save"), ("esc", "done"), ("↑↓←→ home end", "move"), ("ctrl-←→", "word"), ("alt-z", "wrap")]
+        &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
     } else if let Mode::Search(_) = app.mode {
         &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {

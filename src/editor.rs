@@ -19,7 +19,29 @@ pub enum Action {
     Save,
     /// Leave editing (changes saved or discarded).
     Leave,
+    /// Put this text on the clipboard.
+    Copy(String),
+    /// Insert the clipboard's text.
+    Paste,
 }
+
+/// Kinds of edits, for grouping undo steps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Edit {
+    Typing,
+    Deleting,
+    Other,
+}
+
+/// The text and cursor before an edit.
+struct Snap {
+    lines: Vec<String>,
+    row: usize,
+    col: usize,
+}
+
+/// Undo steps kept.
+const UNDO_STEPS: usize = 300;
 
 /// How a line differs from the file as loaded.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,6 +82,18 @@ pub struct Editor {
     width: usize,
     /// Text marked where it occurs (case ignored): what the content search looked for.
     pub find: Option<String>,
+    /// Where the selection started (it runs to the cursor).
+    pub anchor: Option<(usize, usize)>,
+    undo: Vec<Snap>,
+    redo: Vec<Snap>,
+    last_edit: Option<Edit>,
+    /// The view follows the cursor (not after the wheel scrolled it).
+    follow: bool,
+    /// From the last drawing, for the mouse: top-left of the text, and per screen row
+    /// its line and the characters it shows.
+    pub origin: (u16, u16),
+    screen: Vec<(usize, usize, usize)>,
+    last_click: Option<(std::time::Instant, (usize, usize))>,
     hl: Hl,
 }
 
@@ -127,6 +161,14 @@ impl Editor {
             wrap: true,
             width: 80,
             find: None,
+            anchor: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            last_edit: None,
+            follow: true,
+            origin: (0, 0),
+            screen: Vec::new(),
+            last_click: None,
             hl: Hl { syntax: None, states: Vec::new(), done: Vec::new() },
         }
     }
@@ -175,6 +217,9 @@ impl Editor {
 
     pub fn on_key(&mut self, k: KeyEvent, page: usize) -> Action {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = k.modifiers.contains(KeyModifiers::ALT);
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        self.follow = true;
         if self.leaving {
             self.leaving = false;
             return match k.code {
@@ -190,27 +235,90 @@ impl Editor {
         if !vertical {
             self.want = None;
         }
+        // movement: with Shift (or Alt+Shift, as Konsole keeps Shift+←→) it selects
+        let moving = matches!(k.code, KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End | KeyCode::PageUp | KeyCode::PageDown);
+        if moving && !(alt && !shift && vertical) {
+            self.last_edit = None;
+            if shift {
+                self.anchor.get_or_insert((self.row, self.col));
+            } else {
+                self.anchor = None;
+            }
+        }
         match k.code {
             KeyCode::Char('s') if ctrl => return Action::Save,
-            KeyCode::Char('z') if k.modifiers.contains(KeyModifiers::ALT) => {
+            KeyCode::Char('z') if alt => {
                 self.wrap = !self.wrap;
                 self.left = 0;
             }
+            KeyCode::Char('z') if ctrl && shift => self.redo(),
+            KeyCode::Char('Z') if ctrl => self.redo(),
+            KeyCode::Char('z') if ctrl => self.undo(),
+            KeyCode::Char('y') if ctrl => self.redo(),
+            KeyCode::Char('a') if ctrl => {
+                self.anchor = Some((0, 0));
+                self.row = self.lines.len() - 1;
+                self.col = self.len(self.row);
+            }
+            KeyCode::Char('l') if ctrl => self.select_line(),
+            KeyCode::Char('c') if ctrl => return Action::Copy(self.copy_text()),
+            KeyCode::Char('x') if ctrl => {
+                let text = self.copy_text();
+                self.begin(Edit::Other);
+                if self.selection().is_none() {
+                    self.select_whole_lines(self.row, self.row);
+                }
+                self.delete_selection();
+                return Action::Copy(text);
+            }
+            KeyCode::Char('v') if ctrl => return Action::Paste,
             KeyCode::Esc => {
-                if self.dirty() {
+                if self.anchor.take().is_some_and(|a| a != (self.row, self.col)) {
+                    // first Esc drops the selection
+                } else if self.dirty() {
                     self.leaving = true;
                 } else {
                     return Action::Leave;
                 }
             }
-            KeyCode::Char(c) if !ctrl && !k.modifiers.contains(KeyModifiers::ALT) => self.insert(&c.to_string()),
-            KeyCode::Tab => {
-                let unit = self.indent.clone();
-                self.insert(&unit);
+            KeyCode::Char(c) if !ctrl && !alt => {
+                self.begin(if c == ' ' { Edit::Other } else { Edit::Typing });
+                self.delete_selection();
+                self.insert(&c.to_string());
             }
-            KeyCode::Enter => self.newline(),
-            KeyCode::Backspace => self.backspace(),
-            KeyCode::Delete => self.delete(),
+            KeyCode::Tab => {
+                match self.selection() {
+                    // several lines selected: indent them
+                    Some((a, b)) if a.0 != b.0 => self.indent_lines(true),
+                    _ => {
+                        self.begin(Edit::Other);
+                        self.delete_selection();
+                        let unit = self.indent.clone();
+                        self.insert(&unit);
+                    }
+                }
+            }
+            KeyCode::BackTab => self.indent_lines(false),
+            KeyCode::Enter => {
+                self.begin(Edit::Other);
+                self.delete_selection();
+                self.newline();
+            }
+            KeyCode::Backspace => {
+                self.begin(Edit::Deleting);
+                if !self.delete_selection() {
+                    self.backspace();
+                }
+            }
+            KeyCode::Delete => {
+                self.begin(Edit::Deleting);
+                if !self.delete_selection() {
+                    self.delete();
+                }
+            }
+            // Alt+↑↓: move the line (or the selected lines)
+            KeyCode::Up if alt && !shift => self.move_lines(-1),
+            KeyCode::Down if alt && !shift => self.move_lines(1),
             KeyCode::Left if ctrl => self.word_left(),
             KeyCode::Right if ctrl => self.word_right(),
             KeyCode::Left => {
@@ -247,6 +355,250 @@ impl Editor {
             _ => {}
         }
         Action::None
+    }
+
+    // ----- selection, clipboard, undo -----
+
+    /// The selection, start before end (character positions), if anything is selected.
+    pub fn selection(&self) -> Option<((usize, usize), (usize, usize))> {
+        let a = self.anchor?;
+        let b = (self.row, self.col);
+        match a.cmp(&b) {
+            std::cmp::Ordering::Less => Some((a, b)),
+            std::cmp::Ordering::Greater => Some((b, a)),
+            std::cmp::Ordering::Equal => None,
+        }
+    }
+
+    fn text_between(&self, a: (usize, usize), b: (usize, usize)) -> String {
+        if a.0 == b.0 {
+            return self.lines[a.0].chars().skip(a.1).take(b.1 - a.1).collect();
+        }
+        let mut s: String = self.lines[a.0].chars().skip(a.1).collect();
+        for l in &self.lines[a.0 + 1..b.0] {
+            s.push('\n');
+            s.push_str(l);
+        }
+        s.push('\n');
+        s.extend(self.lines[b.0].chars().take(b.1));
+        s
+    }
+
+    /// What Ctrl+C copies: the selection, or else the whole line (with its line break).
+    fn copy_text(&self) -> String {
+        match self.selection() {
+            Some((a, b)) => self.text_between(a, b),
+            None => format!("{}\n", self.lines[self.row]),
+        }
+    }
+
+    /// Remove the selection (the cursor goes to its start). Returns whether there was one.
+    fn delete_selection(&mut self) -> bool {
+        let Some((a, b)) = self.selection() else {
+            self.anchor = None;
+            return false;
+        };
+        let head: String = self.lines[a.0].chars().take(a.1).collect();
+        let tail: String = self.lines[b.0].chars().skip(b.1).collect();
+        self.lines.splice(a.0..=b.0, [format!("{head}{tail}")]);
+        (self.row, self.col) = a;
+        self.anchor = None;
+        self.changed(a.0);
+        true
+    }
+
+    /// Insert text that may span lines (a paste), replacing the selection.
+    pub fn insert_text(&mut self, t: &str) {
+        self.begin(Edit::Other);
+        self.delete_selection();
+        let t = t.replace("\r\n", "\n").replace('\r', "\n");
+        let mut parts = t.split('\n');
+        if let Some(first) = parts.next() {
+            self.insert(first);
+        }
+        for p in parts {
+            // a plain line break, without carrying indentation (the text has its own)
+            let b = self.byte(self.row, self.col);
+            let rest = self.lines[self.row].split_off(b);
+            self.lines.insert(self.row + 1, rest);
+            self.row += 1;
+            self.col = 0;
+            self.insert(p);
+        }
+        self.changed(0);
+        self.last_edit = None;
+    }
+
+    /// Lines `a..=b` selected whole: from the start of `a` to the start of the line after
+    /// `b` (or the end of the last line).
+    fn select_whole_lines(&mut self, a: usize, b: usize) {
+        self.anchor = Some((a, 0));
+        if b + 1 < self.lines.len() {
+            (self.row, self.col) = (b + 1, 0);
+        } else {
+            (self.row, self.col) = (b, self.len(b));
+        }
+    }
+
+    /// Ctrl+L: select the line; again: the next one too.
+    fn select_line(&mut self) {
+        match self.selection() {
+            Some(((ar, 0), (br, 0))) if self.anchor == Some((ar, 0)) && br > ar => self.select_whole_lines(ar, br),
+            _ => self.select_whole_lines(self.row, self.row),
+        }
+    }
+
+    /// The lines the selection touches (a selection ending at a line's start leaves that
+    /// line out), or the cursor's line.
+    fn selected_lines(&self) -> (usize, usize) {
+        match self.selection() {
+            Some((a, b)) if b.1 == 0 && b.0 > a.0 => (a.0, b.0 - 1),
+            Some((a, b)) => (a.0, b.0),
+            None => (self.row, self.row),
+        }
+    }
+
+    /// Tab / Shift+Tab on lines: indent or outdent them by one step.
+    fn indent_lines(&mut self, more: bool) {
+        self.begin(Edit::Other);
+        let (a, b) = self.selected_lines();
+        let unit = self.indent.clone();
+        let n = unit.chars().count();
+        for r in a..=b {
+            let delta: isize = if more {
+                if self.lines[r].is_empty() {
+                    continue;
+                }
+                self.lines[r].insert_str(0, &unit);
+                n as isize
+            } else {
+                let line = &self.lines[r];
+                let k = if line.starts_with('\t') { 1 } else { line.chars().take(n.max(1)).take_while(|c| *c == ' ').count() };
+                self.lines[r].replace_range(..k, "");
+                -(k as isize)
+            };
+            if self.row == r {
+                self.col = self.col.saturating_add_signed(delta).min(self.len(r));
+            }
+            if let Some(an) = self.anchor.as_mut().filter(|an| an.0 == r) {
+                an.1 = an.1.saturating_add_signed(delta).min(self.lines[r].chars().count());
+            }
+        }
+        self.changed(a);
+    }
+
+    /// Alt+↑↓: move the cursor's line, or the selected lines, up or down by one.
+    fn move_lines(&mut self, d: isize) {
+        let (a, b) = self.selected_lines();
+        if (d < 0 && a == 0) || (d > 0 && b + 1 >= self.lines.len()) {
+            return;
+        }
+        self.begin(Edit::Other);
+        if d < 0 {
+            let above = self.lines.remove(a - 1);
+            self.lines.insert(b, above);
+        } else {
+            let below = self.lines.remove(b + 1);
+            self.lines.insert(a, below);
+        }
+        self.row = self.row.saturating_add_signed(d);
+        if let Some(an) = self.anchor.as_mut() {
+            an.0 = an.0.saturating_add_signed(d);
+        }
+        self.changed(a.saturating_sub(1));
+    }
+
+    /// Before an edit: remember the text for undo. Typing (or deleting) in a row is one
+    /// step; anything else starts a new one.
+    fn begin(&mut self, kind: Edit) {
+        if self.last_edit == Some(kind) && kind != Edit::Other {
+            return;
+        }
+        self.undo.push(Snap { lines: self.lines.clone(), row: self.row, col: self.col });
+        if self.undo.len() > UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.last_edit = Some(kind);
+    }
+
+    fn undo(&mut self) {
+        let Some(s) = self.undo.pop() else { return };
+        self.redo.push(Snap { lines: std::mem::replace(&mut self.lines, s.lines), row: self.row, col: self.col });
+        (self.row, self.col) = (s.row, s.col);
+        self.after_restore();
+    }
+
+    fn redo(&mut self) {
+        let Some(s) = self.redo.pop() else { return };
+        self.undo.push(Snap { lines: std::mem::replace(&mut self.lines, s.lines), row: self.row, col: self.col });
+        (self.row, self.col) = (s.row, s.col);
+        self.after_restore();
+    }
+
+    fn after_restore(&mut self) {
+        self.anchor = None;
+        self.last_edit = None;
+        self.row = self.row.min(self.lines.len() - 1);
+        self.col = self.col.min(self.len(self.row));
+        self.changed(0);
+    }
+
+    // ----- mouse -----
+
+    /// The text position under screen cell (x, y), from the last drawing.
+    fn pos_at(&self, x: u16, y: u16) -> (usize, usize) {
+        let (ox, oy) = self.origin;
+        let r = (y.saturating_sub(oy)) as usize;
+        let Some(&(line, start, end)) = self.screen.get(r).or(self.screen.last()) else { return (self.row, self.col) };
+        if r >= self.screen.len() {
+            return (line, self.len(line));
+        }
+        let want = x.saturating_sub(ox) as usize;
+        (line, col_in_row(&self.lines[line], start, end, want))
+    }
+
+    /// A click: the cursor goes there (Shift: the selection runs there); a second click
+    /// on the same place soon after selects the word.
+    pub fn click(&mut self, x: u16, y: u16, shift: bool) {
+        let p = self.pos_at(x, y);
+        let double = self.last_click.is_some_and(|(t, q)| q == p && t.elapsed() < std::time::Duration::from_millis(400));
+        self.last_click = Some((std::time::Instant::now(), p));
+        self.follow = true;
+        self.want = None;
+        self.last_edit = None;
+        if shift {
+            self.anchor.get_or_insert((self.row, self.col));
+        } else {
+            self.anchor = None;
+        }
+        (self.row, self.col) = p;
+        if double {
+            let chars: Vec<char> = self.lines[p.0].chars().collect();
+            let word = |c: char| c.is_alphanumeric() || c == '_';
+            let (mut a, mut b) = (p.1, p.1);
+            while a > 0 && chars.get(a - 1).is_some_and(|&c| word(c)) {
+                a -= 1;
+            }
+            while chars.get(b).is_some_and(|&c| word(c)) {
+                b += 1;
+            }
+            self.anchor = Some((p.0, a));
+            self.col = b;
+        }
+    }
+
+    /// Dragging with the button down: the selection runs from where it went down.
+    pub fn drag(&mut self, x: u16, y: u16) {
+        self.anchor.get_or_insert((self.row, self.col));
+        (self.row, self.col) = self.pos_at(x, y);
+        self.follow = true;
+    }
+
+    /// The wheel: scroll the view, the cursor stays where it is.
+    pub fn scroll(&mut self, d: isize) {
+        self.follow = false;
+        self.top = self.top.saturating_add_signed(d).min(self.lines.len().saturating_sub(1));
     }
 
     fn len(&self, row: usize) -> usize {
@@ -349,15 +701,9 @@ impl Editor {
         }
         // the column in that row: up to its last character (the next row starts there)
         let line = &self.lines[row];
-        let start = starts[sub];
-        let end = starts.get(sub + 1).map_or(line.chars().count(), |&e| e.saturating_sub(1).max(start));
-        let x0 = display_col(line, start);
-        let mut col = start;
-        while col < end && display_col(line, col + 1) - x0 <= want {
-            col += 1;
-        }
+        let end = starts.get(sub + 1).copied().unwrap_or(usize::MAX);
+        self.col = col_in_row(line, starts[sub], end, want);
         self.row = row;
-        self.col = col;
     }
 
     fn word_left(&mut self) {
@@ -404,6 +750,9 @@ impl Editor {
     pub fn scroll_into_view(&mut self, height: usize, width: usize) {
         let height = height.max(1);
         self.width = width.max(4);
+        if !self.follow {
+            return;
+        }
         if self.row < self.top {
             self.top = self.row;
         } else if self.wrap {
@@ -483,7 +832,11 @@ impl Editor {
         self.scroll_into_view(height, width);
         let width = self.width;
         let mut rows = Vec::new();
-        let mut cursor = (0, 0);
+        self.screen.clear();
+        // off screen (the wheel scrolled away): no cursor shown
+        let mut cursor = (usize::MAX, usize::MAX);
+        let sel = self.selection();
+        let sel_bg = crate::theme::blend(crate::theme::LAVENDER, crate::theme::BASE, 0.3);
         let mut i = self.top;
         while rows.len() < height && i < self.lines.len() {
             let hl = self.highlighted(i, i + 1).pop().unwrap_or_default();
@@ -496,6 +849,18 @@ impl Editor {
                     }
                 }
             }
+            if let Some((a, b)) = sel.filter(|(a, b)| a.0 <= i && i <= b.0) {
+                let from = if a.0 == i { a.1 } else { 0 };
+                let to = if b.0 == i { b.1 } else { usize::MAX };
+                for c in cells.iter_mut().filter(|c| c.2 >= from && c.2 < to) {
+                    c.1 = c.1.bg(sel_bg);
+                }
+                // a selected line break: one cell after the text
+                if b.0 > i {
+                    let x = cells.last().map_or(0, |c| c.3 + 1);
+                    cells.push((" ".into(), Style::default().bg(sel_bg), usize::MAX - 1, x));
+                }
+            }
             let line = &self.lines[i];
             if self.wrap {
                 let starts = wrap_starts(line, width);
@@ -505,7 +870,10 @@ impl Editor {
                         cursor = (display_col(line, self.col) - display_col(line, s), rows.len());
                     }
                     if rows.len() < height {
-                        rows.push(Row { line: i, first: sub == 0, text: group(cells.iter().filter(|c| c.2 >= s && c.2 < e)) });
+                        // the selected line break goes with the last row
+                        let last = sub + 1 == starts.len();
+                        self.screen.push((i, s, e));
+                        rows.push(Row { line: i, first: sub == 0, text: group(cells.iter().filter(|c| (c.2 >= s && c.2 < e && c.2 != usize::MAX - 1) || (last && c.2 == usize::MAX - 1))) });
                     }
                 }
             } else {
@@ -513,7 +881,26 @@ impl Editor {
                     cursor = (display_col(line, self.col).saturating_sub(self.left), rows.len());
                 }
                 let (l, w) = (self.left, width);
-                rows.push(Row { line: i, first: true, text: group(cells.iter().filter(|c| c.3 >= l && c.3 < l + w)) });
+                self.screen.push((i, col_at(line, l), usize::MAX));
+                let mut text = group(cells.iter().filter(|c| c.3 >= l && c.3 < l + w));
+                // cut off: a faint mark at the edge where the line goes on
+                let faint = Style::default().fg(crate::theme::OVERLAY0);
+                if l > 0 && !line.is_empty() {
+                    if let Some(first) = text.spans.first_mut() {
+                        let rest: String = first.content.chars().skip(1).collect();
+                        first.content = rest.into();
+                    }
+                    text.spans.insert(0, Span::styled("‹", faint));
+                }
+                if cells.last().is_some_and(|c| c.3 >= l + w) {
+                    if let Some(last) = text.spans.last_mut() {
+                        let mut t = last.content.to_string();
+                        t.pop();
+                        last.content = t.into();
+                    }
+                    text.spans.push(Span::styled("›", faint));
+                }
+                rows.push(Row { line: i, first: true, text });
             }
             i += 1;
         }
@@ -614,6 +1001,19 @@ pub fn display_col(s: &str, col: usize) -> usize {
         x += if c == '\t' { TAB - x % TAB } else { c.width().unwrap_or(0) };
     }
     x
+}
+
+/// The character in a row (characters `start..end` of `line`) at display column `want`
+/// from the row's start; at most the row's last character (the next row starts at `end`).
+fn col_in_row(line: &str, start: usize, end: usize, want: usize) -> usize {
+    let n = line.chars().count();
+    let last = if end >= n { n } else { end.saturating_sub(1).max(start) };
+    let x0 = display_col(line, start);
+    let mut col = start;
+    while col < last && display_col(line, col + 1) - x0 <= want {
+        col += 1;
+    }
+    col
 }
 
 /// The character at display column `x` in `s` (or the end).
@@ -747,6 +1147,133 @@ mod tests {
         // Alt+Z: no wrap, one row per line
         e.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::ALT), 10);
         assert_eq!(e.view(10, 5).0.len(), 2);
+    }
+
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    fn with(c: KeyCode, m: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(c, m)
+    }
+
+    #[test]
+    fn selecting_and_replacing() {
+        let mut e = ed("hello world\nsecond\n");
+        // Alt+Shift+→ selects (Konsole keeps Shift+→)
+        for _ in 0..5 {
+            e.on_key(with(KeyCode::Right, KeyModifiers::ALT | KeyModifiers::SHIFT), 10);
+        }
+        assert_eq!(e.selection(), Some(((0, 0), (0, 5))));
+        typ(&mut e, "bye");
+        assert_eq!(e.lines[0], "bye world", "typing replaces the selection");
+        // Shift+↓ selects to the next line; Backspace removes it
+        e.on_key(key(KeyCode::Home), 10);
+        e.on_key(key(KeyCode::Home), 10);
+        e.on_key(with(KeyCode::Down, KeyModifiers::SHIFT), 10);
+        e.on_key(key(KeyCode::Backspace), 10);
+        assert_eq!(e.lines, ["second"]);
+        // Esc drops a selection first, without leaving
+        e.on_key(ctrl('a'), 10);
+        assert_eq!(e.on_key(key(KeyCode::Esc), 10), Action::None);
+        assert!(e.selection().is_none() && !e.leaving);
+    }
+
+    #[test]
+    fn copy_cut_paste() {
+        let mut e = ed("one\ntwo\nthree\n");
+        // nothing selected: Ctrl+C copies the line
+        assert_eq!(e.on_key(ctrl('c'), 10), Action::Copy("one\n".into()));
+        // Ctrl+X cuts it
+        assert_eq!(e.on_key(ctrl('x'), 10), Action::Copy("one\n".into()));
+        assert_eq!(e.lines, ["two", "three"]);
+        // Ctrl+L, Ctrl+L: two lines
+        e.on_key(ctrl('l'), 10);
+        e.on_key(ctrl('l'), 10);
+        assert_eq!(e.on_key(ctrl('c'), 10), Action::Copy("two\nthree".into()));
+        assert_eq!(e.on_key(ctrl('v'), 10), Action::Paste);
+        // a paste of several lines
+        let mut e = ed("ab\n");
+        e.on_key(key(KeyCode::Right), 10);
+        e.insert_text("1\n2\r\n3");
+        assert_eq!(e.lines, ["a1", "2", "3b"]);
+        assert_eq!((e.row, e.col), (2, 1));
+    }
+
+    #[test]
+    fn undo_and_redo() {
+        let mut e = ed("x\n");
+        typ(&mut e, "abc");
+        typ(&mut e, " def");
+        assert_eq!(e.lines[0], "abc defx");
+        e.on_key(ctrl('z'), 10);
+        assert_eq!(e.lines[0], "abc x", "the last word typed is one step");
+        e.on_key(ctrl('z'), 10);
+        e.on_key(ctrl('z'), 10);
+        assert_eq!(e.lines[0], "x");
+        assert!(!e.dirty());
+        e.on_key(ctrl('y'), 10);
+        assert_eq!(e.lines[0], "abcx");
+        e.on_key(with(KeyCode::Char('z'), KeyModifiers::CONTROL | KeyModifiers::SHIFT), 10);
+        assert_eq!(e.lines[0], "abc x");
+    }
+
+    #[test]
+    fn moving_and_indenting_lines() {
+        let mut e = ed("a\nb\nc\n");
+        e.on_key(key(KeyCode::Down), 10);
+        e.on_key(with(KeyCode::Up, KeyModifiers::ALT), 10);
+        assert_eq!(e.lines, ["b", "a", "c"]);
+        assert_eq!(e.row, 0, "the cursor goes with the line");
+        // two lines selected move together (a selection ending at a line's start
+        // leaves that line out, as in VS Code)
+        e.on_key(with(KeyCode::Down, KeyModifiers::SHIFT), 10);
+        e.on_key(with(KeyCode::Down, KeyModifiers::SHIFT), 10);
+        e.on_key(with(KeyCode::Down, KeyModifiers::ALT), 10);
+        assert_eq!(e.lines, ["c", "b", "a"]);
+        // Tab on several lines indents them, Shift+Tab outdents
+        let mut e = ed("- a\n- b\n");
+        e.on_key(ctrl('a'), 10);
+        e.on_key(key(KeyCode::Tab), 10);
+        assert_eq!(e.lines, ["    - a", "    - b"]);
+        e.on_key(key(KeyCode::BackTab), 10);
+        assert_eq!(e.lines, ["- a", "- b"]);
+        // one undo step each
+        e.on_key(ctrl('z'), 10);
+        assert_eq!(e.lines, ["    - a", "    - b"]);
+    }
+
+    #[test]
+    fn mouse_click_drag_and_double_click() {
+        let mut e = ed("hello world\nline two\n");
+        e.origin = (10, 5);
+        e.view(10, 40);
+        e.click(16, 5, false);
+        assert_eq!((e.row, e.col), (0, 6));
+        e.drag(14, 6);
+        assert_eq!(e.selection(), Some(((0, 6), (1, 4))));
+        // a click past the end of the text: the last line's end
+        e.click(12, 9, false);
+        assert_eq!((e.row, e.col), (1, 8));
+        // double click: the word
+        e.click(17, 5, false);
+        e.click(17, 5, false);
+        assert_eq!(e.selection(), Some(((0, 6), (0, 11))));
+        // the wheel scrolls without moving the cursor
+        e.scroll(1);
+        e.view(10, 40);
+        assert_eq!(e.top, 1);
+    }
+
+    #[test]
+    fn cut_off_lines_are_marked() {
+        let mut e = ed("0123456789abcdef\n");
+        e.wrap = false;
+        let (rows, _) = e.view(5, 8);
+        assert_eq!(rows[0].text.to_string(), "0123456›");
+        e.on_key(key(KeyCode::End), 10);
+        let (rows, _) = e.view(5, 8);
+        assert!(rows[0].text.to_string().starts_with('‹'));
     }
 
     #[test]

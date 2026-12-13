@@ -377,9 +377,16 @@ changed (peach), were added (green) or removed (red `▔`) since it was opened.
 | `Home` / `End` | First non-blank, again: line start / line end |
 | `Ctrl+←` `Ctrl+→` | By word |
 | `Ctrl+Home` `Ctrl+End` | Start / end of the file |
+| `Shift+↑↓`, `Alt+Shift+←→↑↓`, `Shift+Home/End` | Select (Konsole keeps `Shift+←→` for its tabs; where they get through, they select too) |
+| `Ctrl+L` / `Ctrl+A` | Select the line (again: the next one too) / everything |
+| mouse | Click places the cursor, drag selects, double-click selects a word, the wheel scrolls |
+| `Ctrl+C` `Ctrl+X` `Ctrl+V` | Copy, cut, paste (nothing selected: the whole line); the terminal's paste works too |
+| `Ctrl+Z` / `Ctrl+Y` `Ctrl+Shift+Z` | Undo / redo inside the editor (a word typed is one step) |
+| `Alt+↑↓` | Move the line (or the selected lines) up or down |
+| `Tab` / `Shift+Tab` | With several lines selected: indent them; `Shift+Tab` outdents the line(s) |
 | `Ctrl+S` | Save (and keep editing) |
 | `Alt+Z` | Wrap long lines / scroll sideways |
-| `Esc` | Done; with unsaved changes it asks: `y` save, `n` discard, other keys keep editing |
+| `Esc` | Drops a selection; else done; with unsaved changes it asks: `y` save, `n` discard, other keys keep editing |
 
 Saving is safe: it refuses when the file changed on disk since you opened it, keeps line
 endings (LF or CRLF), a missing last newline and a BOM as they were, writes a new file

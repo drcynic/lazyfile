@@ -247,6 +247,8 @@ pub struct App {
     pub sizes: crate::sizes::Sizes,
     /// Kept alive: on Linux the clipboard content belongs to this process.
     clipboard: Option<arboard::Clipboard>,
+    /// What quick edit copied last (used when there's no system clipboard, and in tests).
+    edit_clip: String,
     /// Re-sort by size once new totals came in (throttled).
     resort_due: Option<Instant>,
 }
@@ -300,6 +302,7 @@ impl App {
             },
             resort_due: None,
             clipboard: None,
+            edit_clip: String::new(),
             preview_asked: None,
             preview: None,
             preview_waiting: false,
@@ -930,6 +933,22 @@ impl App {
         match ed.on_key(k, page) {
             crate::editor::Action::None => {}
             crate::editor::Action::Leave => self.leave_edit(),
+            crate::editor::Action::Copy(text) => {
+                self.edit_clip = text.clone();
+                if !cfg!(test)
+                    && let Some(c) = self.clipboard()
+                {
+                    let _ = c.set_text(text);
+                }
+            }
+            crate::editor::Action::Paste => {
+                // the system clipboard, else what quick edit copied
+                let sys = if cfg!(test) { None } else { self.clipboard().and_then(|c| c.get_text().ok()) };
+                let text = sys.unwrap_or_else(|| self.edit_clip.clone());
+                if let Mode::Edit(ed) = &mut self.mode {
+                    ed.insert_text(&text);
+                }
+            }
             crate::editor::Action::Save => {
                 if ed.saving {
                     return;
@@ -2058,6 +2077,19 @@ impl App {
 
     pub fn on_mouse(&mut self, m: MouseEvent) {
         let (x, y) = (m.column, m.row);
+        // quick edit: click, drag, double-click, wheel in the text
+        if let Mode::Edit(ed) = &mut self.mode {
+            let r = self.hits.preview;
+            let inside = x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+            match m.kind {
+                MouseEventKind::Down(MouseButton::Left) if inside => ed.click(x, y, m.modifiers.contains(KeyModifiers::SHIFT)),
+                MouseEventKind::Drag(MouseButton::Left) => ed.drag(x, y),
+                MouseEventKind::ScrollDown if inside => ed.scroll(3),
+                MouseEventKind::ScrollUp if inside => ed.scroll(-3),
+                _ => {}
+            }
+            return;
+        }
         if let Mode::Search(s) = &mut self.mode {
             match m.kind {
                 // the wheel scrolls; the focused hit stays
@@ -2216,6 +2248,10 @@ impl App {
     }
 
     pub fn on_paste(&mut self, t: &str) {
+        if let Mode::Edit(ed) = &mut self.mode {
+            ed.insert_text(t);
+            return;
+        }
         if let Mode::Input { input, .. } = &mut self.mode {
             input.insert_str(t);
             return;
