@@ -24,6 +24,8 @@ pub enum Msg {
     Sizes,
     /// Paths found by a search (generation, paths, done).
     Found(u64, Vec<crate::search::Item>, bool),
+    /// Content search batches: generation, hits, done.
+    Grep(u64, Vec<crate::search::GrepHit>, bool),
 }
 
 /// Where operations keep their state; tests use a temporary folder and a folder trash.
@@ -628,6 +630,10 @@ impl App {
         }
         if let Mode::Search(s) = &mut self.mode {
             s.refresh();
+            let tx = self.tx.clone();
+            s.update_grep(move |g, b, done| {
+                let _ = tx.send(Msg::Grep(g, b, done));
+            });
         }
         self.ask_preview();
     }
@@ -651,7 +657,9 @@ impl App {
         let page = self.hits.list.height.max(2) as usize - 1;
         match k.code {
             // → at the end of the query on a file: read it in a wide preview
-            KeyCode::Right if s.input.cursor >= s.input.chars.len() && s.focused().is_some_and(|p| !p.is_dir()) => self.reading = true,
+            // Tab: type the name query, or text to look for inside the files
+            KeyCode::Tab | KeyCode::BackTab => s.in_grep = !s.in_grep,
+            KeyCode::Right if s.typing().cursor >= s.typing().chars.len() && s.focused().is_some_and(|p| !p.is_dir()) => self.reading = true,
             // Esc: close, at the hit's folder with the hit focused (← goes back)
             KeyCode::Esc => {
                 let hit = s.focused();
@@ -681,7 +689,9 @@ impl App {
             }
             // Backspace with nothing typed: drop the sidebar filters, then leave the
             // search where it started (like stepping back out)
-            KeyCode::Backspace if s.input.text().is_empty() => {
+            // Backspace in an empty content field: back to the name query
+            KeyCode::Backspace if s.in_grep && s.grep.text().is_empty() => s.in_grep = false,
+            KeyCode::Backspace if !s.in_grep && s.input.text().is_empty() => {
                 if s.ext_filter.is_some() || s.size_filter.is_some() {
                     s.ext_filter = None;
                     s.size_filter = None;
@@ -726,7 +736,7 @@ impl App {
                 self.on_list_key(k);
             }
             _ => {
-                s.input.on_key(k);
+                s.typing().on_key(k);
                 s.refresh();
             }
         }
@@ -736,7 +746,18 @@ impl App {
     /// The entry the preview shows: the search hit while searching, else the focused row.
     /// First shown line of the preview text (0 when another file was scrolled).
     pub fn preview_offset(&self, path: &Path) -> usize {
-        self.preview_scroll.as_ref().filter(|(p, _)| p == path).map_or(0, |s| s.1)
+        match self.preview_scroll.as_ref().filter(|(p, _)| p == path) {
+            Some(s) => s.1,
+            // a content search hit: start a few lines above the match
+            None => self.grep_line(path).map_or(0, |l| (l as usize).saturating_sub(4)),
+        }
+    }
+
+    /// The line (1-based) where the content search matched in the focused hit `path`.
+    pub fn grep_line(&self, path: &Path) -> Option<u32> {
+        let s = self.search()?;
+        let i = *s.hits.get(s.cursor)?;
+        (s.root.join(&s.paths[i].0) == path).then(|| s.grep_hits.get(&i).map(|h| h.0)).flatten()
     }
 
     /// The wheel over the preview text: scroll it by `delta` lines. Returns whether it was there.
@@ -864,6 +885,18 @@ impl App {
                     && s.generation == g
                 {
                     s.add(batch, done);
+                }
+            }
+            Msg::Grep(g, batch, done) => {
+                let s = match (&mut self.mode, &mut self.parked_search) {
+                    (Mode::Search(s), _) => Some(s),
+                    (_, Some(s)) => Some(s),
+                    _ => None,
+                };
+                if let Some(s) = s
+                    && s.grep_gen == g
+                {
+                    s.add_grep(batch, done);
                 }
             }
             Msg::Ops(ops::Event::Progress(p)) => self.progress = Some(p),
@@ -1842,7 +1875,7 @@ impl App {
             return;
         }
         if let Mode::Search(s) = &mut self.mode {
-            s.input.insert_str(t);
+            s.typing().insert_str(t);
             s.refresh();
             return;
         }
@@ -2397,6 +2430,45 @@ pub mod tests {
         settle(&mut app);
         assert!(r.join("beta-x.rs").exists());
         assert!(r.join("src/main-x.rs").exists());
+    }
+
+    #[test]
+    fn tab_in_the_search_looks_inside_files() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.on_key(ch('/'));
+        wait_search(&mut app);
+        app.on_key(key(KeyCode::Tab));
+        type_text(&mut app, "main");
+        // the scan runs in the background
+        let t = Instant::now();
+        loop {
+            app.tick();
+            while let Ok(m) = app.rx.try_recv() {
+                app.on_msg(m);
+            }
+            if let Mode::Search(s) = &app.mode
+                && s.grep_done
+                && s.grepping()
+                && !s.hits.is_empty()
+            {
+                break;
+            }
+            assert!(t.elapsed() < Duration::from_secs(5), "content search timed out");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let Mode::Search(s) = &app.mode else { panic!() };
+        // only src/main.rs contains "main" ("fn main() {}")
+        assert_eq!(s.hits.len(), 1);
+        assert_eq!(s.focused(), Some(r.join("src/main.rs")));
+        assert_eq!(app.grep_line(&r.join("src/main.rs")), Some(1));
+        // Backspace in the empty field: back to names
+        for _ in 0..4 {
+            app.on_key(key(KeyCode::Backspace));
+        }
+        app.on_key(key(KeyCode::Backspace));
+        let Mode::Search(s) = &app.mode else { panic!() };
+        assert!(!s.in_grep && !s.grepping());
     }
 
     #[test]

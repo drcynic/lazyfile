@@ -140,7 +140,25 @@ pub struct Search {
     pub fuzzy: bool,
     matched_query: Option<(String, usize, bool)>,
     matched_at: Instant,
+    /// Text to look for inside the files (Tab switches to it).
+    pub grep: crate::input::TextInput,
+    /// Typing goes into `grep` instead of the name query.
+    pub in_grep: bool,
+    /// Files whose content matches `grep_for`: path index → (line number, the line).
+    pub grep_hits: HashMap<usize, (u32, String)>,
+    /// What the content scan looks for, and over which name query (empty: none).
+    grep_for: (String, String, usize),
+    pub grep_done: bool,
+    /// Identifies the content scan, so batches of an older one are ignored.
+    pub grep_gen: u64,
+    grep_stop: Arc<AtomicBool>,
 }
+
+/// A file whose content matches: path index, line number (1-based), the line.
+pub type GrepHit = (usize, u32, String);
+
+/// Files bigger than this aren't searched inside.
+const GREP_MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
@@ -172,11 +190,63 @@ impl Search {
             fuzzy: false,
             matched_query: None,
             matched_at: Instant::now(),
+            grep: Default::default(),
+            in_grep: false,
+            grep_hits: HashMap::new(),
+            grep_for: Default::default(),
+            grep_done: true,
+            grep_gen: 0,
+            grep_stop: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// The text being typed: the name query or the content query.
+    pub fn typing(&mut self) -> &mut crate::input::TextInput {
+        if self.in_grep { &mut self.grep } else { &mut self.input }
+    }
+
+    /// Content search wanted: something typed in its field.
+    pub fn grepping(&self) -> bool {
+        !self.grep.text().is_empty()
+    }
+
+    /// Start (or restart) the content scan when its text, the name query or the listing
+    /// changed. The scan covers the files the name query matches.
+    pub fn update_grep(&mut self, out: impl Fn(u64, Vec<GrepHit>, bool) + Send + 'static) {
+        let want = (self.grep.text(), self.input.text(), if self.done { self.paths.len() } else { 0 });
+        if want == self.grep_for {
+            return;
+        }
+        self.grep_stop.store(true, Ordering::Relaxed);
+        self.grep_hits.clear();
+        self.grep_for = want.clone();
+        self.positions.clear();
+        if want.0.is_empty() {
+            self.grep_done = true;
+            self.apply_filters();
+            return;
+        }
+        self.grep_gen = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+        self.grep_stop = Arc::new(AtomicBool::new(false));
+        self.grep_done = false;
+        let files: Vec<(usize, PathBuf)> = self.ranked.iter().filter(|&&i| !self.paths[i].1).map(|&i| (i, self.root.join(&self.paths[i].0))).collect();
+        let (g, stop, text) = (self.grep_gen, self.grep_stop.clone(), want.0);
+        std::thread::Builder::new().name("grep".into()).spawn(move || grep_files(files, &text, g, &stop, out)).expect("spawn grep");
+        self.apply_filters();
+    }
+
+    /// Batches of the content scan.
+    pub fn add_grep(&mut self, batch: Vec<GrepHit>, done: bool) {
+        for (i, line, text) in batch {
+            self.grep_hits.insert(i, (line, text));
+        }
+        self.grep_done = done;
+        self.apply_filters();
     }
 
     pub fn cancel(&self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.grep_stop.store(true, Ordering::Relaxed);
     }
 
     pub fn add(&mut self, batch: Vec<Item>, done: bool) {
@@ -229,7 +299,9 @@ impl Search {
     }
 
     fn apply_filters(&mut self) {
-        (self.hits, self.summary) = facet(&self.paths, &self.ranked, self.ext_filter.as_deref(), self.size_filter);
+        // with a content query: only files whose content matched
+        let base: Vec<usize> = if self.grepping() { self.ranked.iter().copied().filter(|i| self.grep_hits.contains_key(i)).collect() } else { self.ranked.clone() };
+        (self.hits, self.summary) = facet(&self.paths, &base, self.ext_filter.as_deref(), self.size_filter);
         self.cursor = self.cursor.min(self.hits.len().saturating_sub(1));
     }
 
@@ -423,8 +495,82 @@ fn walk(root: &Path, show_hidden: bool, max: usize, generation: u64, stop: &Atom
     out(generation, batch, true);
 }
 
+/// Look for `text` (any case) inside `files`, on all cores; report matches in batches.
+fn grep_files(files: Vec<(usize, PathBuf)>, text: &str, generation: u64, stop: &AtomicBool, out: impl Fn(u64, Vec<GrepHit>, bool) + Send) {
+    let Ok(re) = regex::bytes::RegexBuilder::new(&regex::escape(text)).case_insensitive(true).build() else {
+        out(generation, Vec::new(), true);
+        return;
+    };
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(16);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let (tx, rx) = std::sync::mpsc::channel::<GrepHit>();
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            let (tx, re, next, files) = (tx.clone(), &re, &next, &files);
+            sc.spawn(move || {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if k >= files.len() || stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let (i, path) = &files[k];
+                    if let Some((line, text)) = grep_file(path, re) {
+                        let _ = tx.send((*i, line, text));
+                    }
+                }
+            });
+        }
+        drop(tx);
+        // batches every 100 ms, so the list fills while it runs
+        let mut batch = Vec::new();
+        let mut sent = Instant::now();
+        while let Ok(h) = rx.recv() {
+            batch.push(h);
+            if sent.elapsed() > Duration::from_millis(100) {
+                out(generation, std::mem::take(&mut batch), false);
+                sent = Instant::now();
+            }
+        }
+        if !stop.load(Ordering::Relaxed) {
+            out(generation, batch, true);
+        }
+    });
+}
+
+/// The first line of a text file that matches: (line number, the line, trimmed).
+fn grep_file(path: &Path, re: &regex::bytes::Regex) -> Option<(u32, String)> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > GREP_MAX_BYTES {
+        return None;
+    }
+    let data = std::fs::read(path).ok()?;
+    // binary files: skipped
+    if data[..data.len().min(8192)].contains(&0) {
+        return None;
+    }
+    let m = re.find(&data)?;
+    let start = data[..m.start()].iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1);
+    let end = data[m.start()..].iter().position(|&b| b == b'\n').map_or(data.len(), |p| m.start() + p);
+    let line = data[..m.start()].iter().filter(|&&b| b == b'\n').count() as u32 + 1;
+    let text: String = String::from_utf8_lossy(&data[start..end]).trim().chars().take(300).collect();
+    Some((line, text))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn grep_finds_lines() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.txt"), "one\ntwo Needle here\nthree").unwrap();
+        std::fs::write(d.path().join("b.bin"), b"needle\0binary").unwrap();
+        std::fs::write(d.path().join("c.txt"), "nothing").unwrap();
+        let files = vec![(0, d.path().join("a.txt")), (1, d.path().join("b.bin")), (2, d.path().join("c.txt"))];
+        let found = std::sync::Mutex::new(Vec::new());
+        super::grep_files(files, "needle", 1, &std::sync::atomic::AtomicBool::new(false), |_, b, _| found.lock().unwrap().extend(b));
+        let found = found.into_inner().unwrap();
+        assert_eq!(found, vec![(0, 2, "two Needle here".to_string())], "text files only, any case");
+    }
+
     use super::*;
 
     #[test]

@@ -43,7 +43,7 @@ Written 2026-12-12 from the user's first idea notes.
 | Dates | < 10 min relative (`3m ago`), today `HH:MM`, this year `12 Mar`, older `2024-03`. Brightness falls with log(age): 100 % today → ~30 % at ≥ 2 years | User's idea; a log scale matches how relevance decays |
 | Folder sizes | Background scanner, see [Folder sizes](#folder-sizes). Uncertain values are prefixed `~` | |
 | Live updates | Filesystem watcher (`notify`) on the shown folder; new or changing files flash briefly (same animation code as lazyissue) | |
-| Recursive search | `/` searches below the current folder by name (fuzzy, `nucleo` matcher), results stream in as relative paths; `Enter` jumps to the file's folder with it focused. Content search later | |
+| Recursive search | `/` searches below the current folder by name (fuzzy, `nucleo` matcher), results stream in as relative paths; `Enter` jumps to the file's folder with it focused. `Tab` adds a "containing" field: a built-in content search (regex crate, all cores) over the files the name query matches | Built in rather than ripgrep: no tool needed, and the file set is already known |
 | Rename | `Shift+R`. One item: inline edit, stem selected without extension. Several: Figma-style dialog: *Match* (optional, plain or regex), *Rename to* with tokens `[name]`, `[n]` ascending, `[N]` descending, *start from*, padding; live preview of every new name; clash check before running. Tokens are inserted with buttons, so their spelling hardly matters (user, 2026-12-12) | Matches the screenshot the user liked |
 | Rename in editor | `Ctrl+E` inside the rename dialog: open the names in `$EDITOR`, vidir-style | Power users expect it; cheap |
 | Clipboard | `Shift+P`: copy paths of the selection (newline-separated). `Ctrl+C`: copy the files themselves (`text/uri-list` / `CF_HDROP`) so they paste into Figma, Claude, Finder, … | Covers most "drag into another app" use cases |
@@ -136,7 +136,6 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 
 - Holding Shift highlights space keycaps (kitty "report all keys").
 - Archives: see [archives.md](archives.md).
-- Content search (ripgrep) next to name search.
 - Folder merge on copy.
 - Remember sort and hidden setting per folder.
 - A config switch `selection = "per-folder"` if the global selection feels wrong.

@@ -1023,7 +1023,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let border = PEACH;
     let filters: Vec<String> = s.ext_filter.iter().map(|e| if e.is_empty() { "no extension".to_string() } else { format!(".{e}") }).chain(s.size_filter.map(|b| format!("{}–{}", crate::search::SIZE_LABELS[b], crate::search::SIZE_LABELS.get(b + 1).unwrap_or(&"")))).collect();
     // "12345 files" before narrowing, "123/12345 files" after
-    let narrowed = !s.input.text().trim().is_empty() || !filters.is_empty();
+    let narrowed = !s.input.text().trim().is_empty() || !filters.is_empty() || s.grepping();
     let count = if narrowed { format!("{}/{} files", s.hits.len(), s.paths.len()) } else { format!("{} files", s.paths.len()) };
     let mut bottom = if !s.done {
         vec![(format!("{count} · listing…"), OVERLAY0)]
@@ -1032,6 +1032,9 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     } else {
         vec![(count, OVERLAY0)]
     };
+    if s.grepping() && !s.grep_done {
+        bottom.push(("searching inside…".to_string(), PEACH));
+    }
     if !filters.is_empty() {
         bottom.insert(0, (filters.join(" · "), PEACH));
     }
@@ -1051,9 +1054,21 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
     let w = inner.width as usize;
-    let mut q = vec![Span::styled(format!(" {} ", ic.search), fg(PEACH))];
-    q.extend(input_line(&s.input, w.saturating_sub(4)).spans);
+    // the name query, and under it the text to look for inside files (Tab switches)
+    let field = |inp: &crate::input::TextInput, focused: bool, room: usize| -> Vec<Span<'static>> {
+        if focused { input_line(inp, room).spans } else { vec![Span::styled(trunc(&inp.text(), room), fg(SUBTEXT))] }
+    };
+    let mut q = vec![Span::styled(format!(" {} ", ic.search), fg(if s.in_grep { OVERLAY0 } else { PEACH }))];
+    q.extend(field(&s.input, !s.in_grep, w.saturating_sub(4)));
     f.render_widget(Paragraph::new(Line::from(q)), Rect { height: 1, ..inner });
+    let content = if s.in_grep || s.grepping() {
+        let mut c = vec![Span::styled(" ≡ ", fg(if s.in_grep { PEACH } else { OVERLAY0 })), Span::styled("containing ", fg(OVERLAY0))];
+        c.extend(field(&s.grep, s.in_grep, w.saturating_sub(15)));
+        Line::from(c)
+    } else {
+        Line::from(vec![Span::styled("   tab", fg(blend(LAVENDER, BASE, 0.6)).bold()), Span::styled(" search inside the files", fg(blend(OVERLAY0, BASE, 0.7)))])
+    };
+    f.render_widget(Paragraph::new(content), Rect { y: inner.y + 1, height: 1, ..inner });
     let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
     let h = list.height as usize;
     let size_w = if app.cfg.magnitude_sizes() { 9 } else { 13 };
@@ -1098,7 +1113,14 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         } else {
             size_cell(&app.cfg, file_size, false, false, size_w, |c| c)
         };
-        let room = if size.is_empty() { w.saturating_sub(4) } else { w.saturating_sub(4 + size_w + 1) };
+        let mut room = if size.is_empty() { w.saturating_sub(4) } else { w.saturating_sub(4 + size_w + 1) };
+        // the matching line of a content search, after the path
+        let snippet = s.grep_hits.get(i).map(|(line, text)| (format!("  {line}: "), text.clone()));
+        if snippet.is_some() {
+            room = room.min((path.chars().count()).max(room / 2));
+        }
+        // folders end in "/" like in the list
+        let room = room.saturating_sub(usize::from(*is_dir));
         let shown = trunc_start(path, room);
         let cut = path.chars().count() - shown.chars().count() + if shown.starts_with('…') { 1 } else { 0 };
         for (ci, c) in shown.chars().enumerate() {
@@ -1121,6 +1143,17 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
             };
             let st = if idx.binary_search(&orig).is_ok() { base.fg(PEACH).underlined() } else { base };
             spans.push(Span::styled(c.to_string(), st));
+        }
+        if *is_dir {
+            spans.push(Span::styled("/", fg(blend(if selected { YELLOW } else { TEXT }, BASE, 0.5))));
+        }
+        if let Some((num, text)) = snippet {
+            let used: usize = spans.iter().map(|s| s.width()).sum();
+            let left = w.saturating_sub(used + if size.is_empty() { 0 } else { size_w + 1 } + 1);
+            if left > num.width() + 3 {
+                spans.push(Span::styled(num.clone(), fg(blend(TEXT, BASE, 0.4))));
+                spans.push(Span::styled(trunc(&text, left - num.width()), fg(blend(TEXT, BASE, 0.75))));
+            }
         }
         if !size.is_empty() {
             let used: usize = spans.iter().map(|s| s.width()).sum();
@@ -1224,7 +1257,10 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             let at = app.preview_offset(&e.path).min(t.len().saturating_sub(h));
             app.hits.preview = body;
             app.hits.preview_lines = t.len();
-            f.render_widget(Paragraph::new(t.iter().skip(at).take(h).cloned().collect::<Vec<_>>()), body);
+            // a content search hit: its line marked
+            let mark = app.grep_line(&e.path).map(|l| l as usize - 1);
+            let shown: Vec<Line> = t.iter().enumerate().skip(at).take(h).map(|(n, l)| if Some(n) == mark { l.clone().style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { l.clone() }).collect();
+            f.render_widget(Paragraph::new(shown), body);
             scrollbar(f, Rect { y: body.y, height: body.height, ..panel }, t.len(), h, at, SURFACE1);
         }
         crate::preview::Body::Image(img) => match app.image_mode {
@@ -1285,7 +1321,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")]
     } else if let Mode::Search(_) = app.mode {
-        &[("type", "search"), ("ctrl-f", "text/fuzzy"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
+        &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "text/fuzzy"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {
         &[("enter", "rename"), ("tab", "field"), ("pgup pgdn", "scroll"), ("alt-e", "extension"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
     } else if let Mode::Input { .. } = app.mode {
