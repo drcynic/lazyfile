@@ -175,7 +175,18 @@ pub const LANDING: Duration = Duration::from_millis(500);
 /// Whether the history list's filter matches `p`: its short form (~/…) or its full
 /// path (home itself is just "~" in short).
 fn history_match(p: &Path, f: &str) -> bool {
-    filter::matches(&crate::ui::tilde(p), f).is_some() || filter::matches(&p.to_string_lossy(), f).is_some()
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    filter::matches(&format!("{}{name}/", history_parent(p)), f).is_some() || filter::matches(&p.to_string_lossy(), f).is_some()
+}
+
+/// Where a history row's folder is, as shown: `~/dev/` (ends in `/`).
+pub fn history_parent(p: &Path) -> String {
+    p.parent()
+        .map(|q| {
+            let t = crate::ui::tilde(q);
+            if t.ends_with('/') { t } else { format!("{t}/") }
+        })
+        .unwrap_or_default()
 }
 
 /// Folders kept in the history.
@@ -3613,6 +3624,15 @@ pub mod tests {
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(screen.contains("History roo") && screen.contains("root/"));
+        // the matched letters are underlined in orange
+        let buf = term.backend().buffer();
+        // in the history column (left of the file list)
+        let col = app.hits.list.x.saturating_sub(1);
+        let row = (2..30).find(|&y| (0..col).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>().contains("root/")).unwrap();
+        let line: String = (0..col).map(|x| buf[(x, row)].symbol().to_string()).collect();
+        let x = line.find("root/").map(|b| line[..b].chars().count()).unwrap() as u16;
+        assert_eq!(buf[(x, row)].fg, crate::theme::PEACH);
+        assert_ne!(buf[(x + 3, row)].fg, crate::theme::PEACH, "t isn't part of the match");
         assert!(!screen.contains("Spaces"), "the sidebar steps aside");
         // Esc (twice: the filter, then the list): back where it was opened
         app.on_key(key(KeyCode::Esc));

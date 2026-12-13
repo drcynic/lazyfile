@@ -284,16 +284,29 @@ fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let bg = if i == cursor { cursor_bg() } else { BASE };
         let here = if *p == origin { " here" } else { "" };
         let name = trunc(&name, w.saturating_sub(here.width()));
-        let parent = p.parent().map(|q| { let t = tilde(q); if t.ends_with('/') { t } else { format!("{t}/") } }).unwrap_or_default();
+        let parent_full = crate::app::history_parent(p);
         let room = w.saturating_sub(name.width() + here.width());
-        let parent = if room > 2 { trunc_start(&parent, room) } else { String::new() };
+        let parent = if room > 2 { trunc_start(&parent_full, room) } else { String::new() };
         let pad = w.saturating_sub(parent.width() + name.width() + here.width());
-        lines.push(Line::from(vec![
-            Span::styled(parent, fg(blend(OVERLAY0, bg, 0.85))),
-            Span::styled(name, fg(if i == cursor { TEXT } else { SUBTEXT }).bold()),
-            Span::styled(here, fg(blend(OVERLAY0, bg, 0.85)).italic()),
-            Span::raw(" ".repeat(pad)),
-        ]).style(Style::default().bg(bg)));
+        // the filter's matches in the shown text, underlined in orange (as in the list)
+        let full = format!("{parent_full}{name}");
+        let ranges = crate::filter::matches(&full, &filter).unwrap_or_default();
+        let cut = parent_full.chars().count() - parent.chars().count();
+        let dim = fg(blend(OVERLAY0, bg, 0.85));
+        let bright = fg(if i == cursor { TEXT } else { SUBTEXT }).bold();
+        let mut spans: Vec<Span> = Vec::new();
+        for (j, c) in parent.chars().chain(name.chars()).enumerate() {
+            let at = if j < parent.chars().count() && cut > 0 && j == 0 { usize::MAX } else { j + cut };
+            let base = if j < parent.chars().count() { dim } else { bright };
+            let st = if ranges.iter().any(|&(a, b)| at >= a && at < b) { base.fg(PEACH).underlined() } else { base };
+            match spans.last_mut() {
+                Some(l) if l.style == st => l.content.to_mut().push(c),
+                _ => spans.push(Span::styled(c.to_string(), st)),
+            }
+        }
+        spans.push(Span::styled(here, dim.italic()));
+        spans.push(Span::raw(" ".repeat(pad)));
+        lines.push(Line::from(spans).style(Style::default().bg(bg)));
     }
     f.render_widget(Paragraph::new(lines), rows);
 }

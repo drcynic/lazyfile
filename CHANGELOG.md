@@ -32,7 +32,7 @@ First version.
   each target, `Enter` moves or copies there and brings you back.
 - History: `Alt+←`/`Alt+→` go back and forward through the folders visited (passing
   through quickly, under 0.7 s, doesn't count); `Alt+↓` lists them in place of the
-  sidebar, one row each (the path, ending in the folder), `↑↓` shows each folder in the list right away, typing filters, `Enter` stays,
+  sidebar, one row each (the path, ending in the folder), `↑↓` shows each folder in the list right away, typing filters (matches underlined), `Enter` stays,
   `Esc` goes back.
 - Gaps between space numbers stay: a slot you emptied (removing or moving a space) isn't
   filled by spaces that come from use, only by `W` (the lowest free number) or moving a
