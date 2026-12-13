@@ -1459,7 +1459,10 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             // a content search hit: its line marked
             let mark = app.grep_line(&e.path).map(|l| l as usize - 1);
             let shown: Vec<Line> = t.iter().enumerate().skip(at).take(h).map(|(n, l)| if Some(n) == mark { l.clone().style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { l.clone() }).collect();
-            f.render_widget(Paragraph::new(shown), body);
+            // long lines wrap, like in quick edit (Alt+Z switches both)
+            let para = Paragraph::new(shown);
+            let para = if app.wrap { para.wrap(ratatui::widgets::Wrap { trim: false }) } else { para };
+            f.render_widget(para, body);
             scrollbar(f, Rect { y: body.y, height: body.height, ..panel }, t.len(), h, at, SURFACE1);
         }
         crate::preview::Body::Image(img) => match app.image_mode {
@@ -1527,7 +1530,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
             Some(crate::theme::Kind::Video) => &[("↑↓ pgup pgdn", "seek"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
             Some(_) => &[("↑↓ pgup pgdn", "turn pages"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
-            None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("←", "back to the list"), ("enter", "open")],
+            None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("↑↓←→ home end", "move"), ("ctrl-←→", "word"), ("alt-z", "wrap")]

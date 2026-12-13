@@ -351,6 +351,7 @@ names, the file gets the rest.
 | Key | Action |
 |---|---|
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll the file |
+| `Alt+Z` | Wrap long lines or not (also in the list and in quick edit) |
 | `Shift+↑` `Shift+↓` | The previous / next file, still reading |
 | `→` | Edit it ([quick edit](#quick-edit)) |
 | `←` `Esc` | Back to the list |
@@ -363,8 +364,9 @@ opens).
 For small changes to small text files, without leaving lazyfile: while reading a file,
 `→` again edits it, from the top line shown. Coming from a content search (`/`, `Tab`,
 a word), the cursor starts on the word where the preview showed it, and the word is
-marked wherever it occurs. Long lines wrap; `Alt+Z` turns that off and on (the choice
-holds for the session; `edit_wrap` sets the start). Text files up to 1 MB (`edit_max_bytes`),
+marked wherever it occurs. Long lines wrap, here and in the preview; `Alt+Z` turns that
+off and on for both (the choice holds for the session; `wrap` in the config sets the
+start). Text files up to 1 MB (`edit_max_bytes`),
 UTF-8 only. Colors as in the preview; line numbers on the left, and a bar where lines
 changed (peach), were added (green) or removed (red `▔`) since it was opened.
 
@@ -412,7 +414,7 @@ search_max_entries = 2000000   # paths the search lists at most
 drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /media, /mnt
 drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
-edit_wrap = true          # quick edit wraps long lines (Alt+Z toggles)
+wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
 size_underline = true     # bytes: underline the first digit of each group of three
 ```
 

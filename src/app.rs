@@ -217,8 +217,8 @@ pub struct App {
     drive_memory: HashMap<PathBuf, usize>,
     /// Eject this drive when the running operations are done.
     eject_after: Option<PathBuf>,
-    /// Quick edit wraps lines (the last Alt+Z choice, for this session).
-    edit_wrap: bool,
+    /// Long lines wrap in the preview and in quick edit (Alt+Z, for this session).
+    pub wrap: bool,
     /// Folder to make a space when the next operation finishes.
     touch_after: Option<PathBuf>,
     preview_tx: Sender<crate::preview::Job>,
@@ -284,7 +284,7 @@ impl App {
             drives: Vec::new(),
             drive_memory: HashMap::new(),
             eject_after: None,
-            edit_wrap: cfg.edit_wrap,
+            wrap: cfg.wrap,
             touch_after: None,
             preview_tx: {
                 let ptx = tx.clone();
@@ -883,6 +883,10 @@ impl App {
             KeyCode::End => self.scroll_preview_by(isize::MAX / 2),
             // → again: edit it
             KeyCode::Right => self.start_edit(),
+            KeyCode::Char('z') if k.modifiers.contains(KeyModifiers::ALT) => {
+                self.wrap = !self.wrap;
+                self.info(if self.wrap { "Long lines wrap" } else { "Long lines run on (scroll sideways in quick edit)" });
+            }
             KeyCode::Left | KeyCode::Esc => self.reading = false,
             _ => {
                 self.reading = false;
@@ -902,7 +906,7 @@ impl App {
                 return;
             }
         };
-        ed.wrap = self.edit_wrap;
+        ed.wrap = self.wrap;
         // from a content search hit: the cursor on the match (when it's in view), the word
         // marked, the view where the preview was
         let top = self.preview_offset(&e.path);
@@ -950,7 +954,7 @@ impl App {
     fn leave_edit(&mut self) {
         let Mode::Edit(ed) = &self.mode else { return };
         let (path, top) = (ed.path.clone(), ed.top);
-        self.edit_wrap = ed.wrap;
+        self.wrap = ed.wrap;
         self.mode = Mode::Normal;
         self.unpark_search();
         self.reading = true;
@@ -1721,6 +1725,10 @@ impl App {
                 self.info("Reloaded");
             }
             KeyCode::Char('u') if ctrl => self.set_filter(String::new()),
+            KeyCode::Char('z') if alt => {
+                self.wrap = !self.wrap;
+                self.info(if self.wrap { "Long lines wrap" } else { "Long lines run on" });
+            }
             // Ctrl+Shift+digit (or Alt+Shift+digit, for terminals that don't report the
             // former): send the selection there (moved on the same disk, else copied)
             KeyCode::Char(c) if (ctrl || alt) && self.space_digit(c, shift).is_some() => {

@@ -56,6 +56,8 @@ First version.
   spaces with their free space (peach when low, red when nearly full); click to go there.
 - Messages after an operation say how to take it back ("· U to undo", after an undo
   "· Y to redo").
+- The text preview wraps long lines too; `Alt+Z` switches wrapping for the preview and
+  quick edit (config `wrap`).
 - Quick edit wraps long lines (`Alt+Z` toggles); from a content search it starts on the
   word, which is marked.
 - Fix: in the search's "containing" field, uppercase letters are text, not commands.

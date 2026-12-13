@@ -18,6 +18,7 @@ Written 2026-12-13 from the user's note. Stage 1 built.
 | Line endings | Keep what the file has (LF or CRLF), its trailing newline or lack of it, and a BOM | A quick edit must not rewrite the whole file |
 | Keys | Arrows, Home/End, PgUp/PgDn, Ctrl+←→ by word, Shift+arrows select, Ctrl+C/X/V (clipboard via `wl-copy`/`xclip` when there, else internal), Ctrl+Z / Ctrl+Shift+Z, Ctrl+A | What everyone expects from a text field; no modes |
 | Selecting | Konsole takes `Shift+←→` (switch tab) and `Ctrl+Shift+←→` (move tab), so selection can't rely on them. Instead: **mouse** (click places the cursor, drag selects, double-click selects a word); `Shift+↑↓` (works in Konsole) and `Alt+Shift+←→↑↓` select by character / line; `Shift+Home/End` to line start/end; `Ctrl+L` selects the line (again: the next one too); `Ctrl+A` all; `Ctrl+D` the word. `Shift+←→` still work in terminals that pass them through | The user: Shift+←/→ switch tabs in Konsole. Mouse and word/line keys cover most selections without arrow combos |
+| Moving lines | `Alt+↑↓` moves the line (or the selected lines) up or down, as in VS Code | The user's favorite; Konsole leaves Alt+↑↓ to the program |
 | Ctrl+D | Selects the word at the cursor; again: the next occurrence too, with a cursor there (multi-cursor typing) | As in VS Code / Sublime |
 | Tab | In a Markdown list item: indent / Shift+Tab outdent the item (and its selection). Elsewhere: insert indentation (spaces, as the file uses: detected from its first indented lines) | The user's request; detecting keeps files consistent |
 | Find | `Ctrl+F` finds in the file (highlights all, Enter / Shift+Enter next/previous); `/` stays text while editing | `/` must be typeable in an editor |
@@ -40,10 +41,11 @@ Written 2026-12-13 from the user's note. Stage 1 built.
       Only `→` starts editing: `E` keeps opening the file in `$EDITOR`. Word movement
       (Ctrl+←→) and indentation detection for Tab are already in.
 - [x] 1b. (from testing) Soft wrap by default, `Alt+Z` toggles (session memory, config
-      `edit_wrap`); wrapped rows break after the last space; ↑↓ move by screen rows.
+      `wrap`, shared with the text preview, which wraps too); wrapped rows break after the last space; ↑↓ move by screen rows.
       From a content search hit the editor starts on the match (if the preview showed
       it) with the preview's view, and marks the searched text (case ignored).
-- [ ] 2. Selection, clipboard, undo/redo inside the editor, word movement.
+- [ ] 2. Selection (mouse, Shift+↑↓, Alt+Shift+arrows, Ctrl+L/A), clipboard, undo/redo
+      inside the editor, moving lines with Alt+↑↓.
 - [ ] 3. Ctrl+D word selection and multiple cursors.
 - [ ] 4. Markdown list indent with Tab / Shift+Tab; indentation detection.
 - [ ] 5. Find in file (Ctrl+F).
