@@ -902,7 +902,7 @@ impl App {
             max_bytes: self.cfg.preview_max_bytes,
             max_px: self.preview_px,
             png: self.image_mode == ImageMode::Direct,
-            page: if e.kind == crate::theme::Kind::Pdf { self.preview_offset(&e.path) as u32 } else { 0 },
+            page: if matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) { self.preview_offset(&e.path) as u32 } else { 0 },
         }
     }
 
@@ -930,11 +930,18 @@ impl App {
         } else {
             Vec::new()
         };
-        // a PDF: the next page too, so turning pages is quick
-        if e.kind == crate::theme::Kind::Pdf {
+        // a PDF or video: the next page / position too, and the one before, so turning
+        // and scrubbing are quick both ways
+        if matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) {
             let mut next = main.clone();
             next.page += 1;
+            let at = main.page;
             prefetch.insert(0, next);
+            if at > 0 {
+                let mut prev = main.clone();
+                prev.page = at - 1;
+                prefetch.insert(1, prev);
+            }
         }
         self.preview_asked = Some(key);
         self.preview_waiting = true;
@@ -1000,7 +1007,7 @@ impl App {
             Msg::Ops(ops::Event::Progress(p)) => self.progress = Some(p),
             Msg::Preview(p) => {
                 // the shown entry (for a PDF: the page wanted now)
-                if self.preview_entry().is_some_and(|e| e.path == p.path && (e.kind != crate::theme::Kind::Pdf || self.preview_offset(&e.path) as u32 == p.page)) {
+                if self.preview_entry().is_some_and(|e| e.path == p.path && (!matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) || self.preview_offset(&e.path) as u32 == p.page)) {
                     if let (crate::preview::Body::Image(img), Some(picker), ImageMode::Protocol) = (&p.body, &self.picker, self.image_mode) {
                         // a few encoded images are kept: moving back and forth costs nothing
                         self.images.retain(|(q, _)| *q != p.path);

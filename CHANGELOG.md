@@ -54,6 +54,8 @@ First version.
   `Ctrl+Shift+digit` copies onto it; plugged in again, a drive gets its number back.
 - Drives: USB sticks, SD cards and external disks appear in a Drives section below the
   spaces with their free space (peach when low, red when nearly full); click to go there.
+- Video preview scrubs: the wheel or `↑↓` while reading steps through 50 positions, with
+  a small timeline and the time.
 - PDF preview turns pages: the mouse wheel over it, or `↑↓`/`PgUp`/`PgDn` while reading
   it; "Page 2 / 14" shows where you are.
 - Pressing a space's key again while in it goes to the space's root.

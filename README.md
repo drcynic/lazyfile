@@ -333,6 +333,10 @@ on it.
   The mouse wheel over it turns pages, as do `↑↓`/`PgUp`/`PgDn` while
   [reading](#reading-a-file) it (`→`); the next page is prepared ahead.
 - **Videos**: a frame (needs `ffmpeg`), duration, codec, resolution, frame rate (`ffprobe`).
+  Scrub through it: the mouse wheel over the frame, or `↑↓`/`PgUp`/`PgDn` while
+  [reading](#reading-a-file) it, steps through 50 positions; a little timeline shows where
+  (`━━━━●──── 1:23 / 12:40`). Each step takes ffmpeg a moment (around 0.2 s for HD); the
+  next and previous steps are prepared ahead.
 - **Folders**: total size and file count of everything below, what is directly inside, what everything below is made of (file
   extensions as a bar, a histogram of file sizes; collected by the folder size scanner on
   the same walk; click an extension or a size to go into the folder and search it for

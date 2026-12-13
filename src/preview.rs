@@ -33,7 +33,8 @@ pub struct Preview {
     /// An archive's contents: extensions (name, count, most first) and file sizes by
     /// factor of ten, drawn like a folder's.
     pub stats: Option<ArchiveStats>,
-    /// A PDF: the page shown (0-based) and how many there are.
+    /// A PDF: the page shown (0-based) and how many there are. A video: the position
+    /// shown, of `VIDEO_STEPS`.
     pub page: u32,
     pub pages: Option<u32>,
 }
@@ -148,8 +149,10 @@ fn make(req: &Request) -> Preview {
     }
     match req.kind {
         Kind::Image => image_file(&req.path, &mut p),
-        Kind::Video => video(&req.path, &mut p),
-        Kind::Audio => media_facts(&req.path, &mut p),
+        Kind::Video => video(&req.path, req.page, &mut p),
+        Kind::Audio => {
+            media_facts(&req.path, &mut p);
+        }
         Kind::Pdf => pdf(&req.path, req.page, &mut p),
         _ => text(&req.path, req.max_bytes, &mut p),
     }
@@ -463,15 +466,17 @@ fn pdf(path: &Path, page: u32, p: &mut Preview) {
     }
 }
 
-fn media_facts(path: &Path, p: &mut Preview) {
+/// Duration, codecs, size… from ffprobe; returns the duration in seconds.
+fn media_facts(path: &Path, p: &mut Preview) -> Option<f64> {
     if !have("ffprobe") {
-        return;
+        return None;
     }
     let Ok(o) = Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height,r_frame_rate", "-of", "json"]).arg(path).output() else {
-        return;
+        return None;
     };
-    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout) else { return };
-    if let Some(d) = v["format"]["duration"].as_str().and_then(|d| d.parse::<f64>().ok()) {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout) else { return None };
+    let duration = v["format"]["duration"].as_str().and_then(|d| d.parse::<f64>().ok());
+    if let Some(d) = duration {
         let s = d as u64;
         p.facts.push(("Duration".into(), if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }));
     }
@@ -487,19 +492,50 @@ fn media_facts(path: &Path, p: &mut Preview) {
             _ => {}
         }
     }
+    duration
 }
 
-fn video(path: &Path, p: &mut Preview) {
-    media_facts(path, p);
+/// Positions a video can be scrubbed to (the wheel moves one, like PDF pages).
+pub const VIDEO_STEPS: u32 = 50;
+
+fn clock(s: f64) -> String {
+    let s = s.max(0.0) as u64;
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+}
+
+/// Where step `step` of a video `duration` seconds long is: step 0 a little in (the first
+/// frame is often black), the last just before the end.
+fn video_time(step: u32, duration: f64) -> f64 {
+    if step == 0 {
+        return 3.0f64.min(duration / 10.0);
+    }
+    (duration * step as f64 / (VIDEO_STEPS - 1) as f64).min((duration - 0.5).max(0.0))
+}
+
+fn video(path: &Path, step: u32, p: &mut Preview) {
+    let duration = media_facts(path, p);
     if !have("ffmpeg") {
         p.facts.push(("Preview".into(), "install ffmpeg for a picture".into()));
         return;
     }
     let out = tmp_png("video");
-    // a frame a little in (the first is often black); fall back to the first
-    for at in ["3", "0"] {
+    // scrubbing: where we are, as a little timeline
+    let mut times = vec!["3".to_string(), "0".to_string()];
+    if let Some(d) = duration.filter(|d| *d > 1.0) {
+        let step = step.min(VIDEO_STEPS - 1);
+        p.pages = Some(VIDEO_STEPS);
+        p.page = step;
+        let t = video_time(step, d);
+        const BAR: usize = 24;
+        let at = ((step as usize * (BAR - 1)) / (VIDEO_STEPS as usize - 1)).min(BAR - 1);
+        let bar: String = (0..BAR).map(|i| if i == at { '●' } else if i < at { '━' } else { '─' }).collect();
+        p.facts.insert(0, ("At".into(), format!("{bar} {} / {}", clock(t), clock(d))));
+        times = vec![format!("{t:.2}"), "0".to_string()];
+    }
+    // the frame there; fall back to the first
+    for at in &times {
         let ok = Command::new("ffmpeg")
-            .args(["-v", "error", "-y", "-ss", at, "-i"])
+            .args(["-v", "error", "-y", "-ss", at.as_str(), "-i"])
             .arg(path)
             .args(["-frames:v", "1", "-vf", "scale='min(1200,iw)':-2"])
             .arg(&out)
@@ -525,6 +561,29 @@ mod tests {
         }
         out.push_str("trailer << /Root 1 0 R >>\n%%EOF\n");
         out
+    }
+
+    #[test]
+    fn video_scrubbing() {
+        assert_eq!(video_time(0, 100.0), 3.0);
+        assert_eq!(video_time(VIDEO_STEPS - 1, 100.0), 99.5);
+        assert!((video_time(VIDEO_STEPS / 2, 100.0) - 51.0).abs() < 1.5);
+        if !have("ffmpeg") || !have("ffprobe") {
+            return; // ffmpeg is optional
+        }
+        // a 4 second test pattern, made here
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("clip.mp4");
+        let ok = Command::new("ffmpeg").args(["-v", "error", "-f", "lavfi", "-i", "testsrc=duration=4:size=64x48:rate=10", "-pix_fmt", "yuv420p"]).arg(&f).output().is_ok_and(|o| o.status.success());
+        if !ok {
+            return;
+        }
+        let mut r = req(&f, false);
+        r.page = 30;
+        let p = make(&r);
+        assert_eq!(p.pages, Some(VIDEO_STEPS));
+        assert!(p.facts.iter().any(|(k, v)| k == "At" && v.contains("/ 0:04")), "{:?}", p.facts);
+        assert!(matches!(p.body, Body::Image(_)), "the frame there");
     }
 
     #[test]
