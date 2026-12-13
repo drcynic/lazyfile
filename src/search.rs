@@ -149,6 +149,8 @@ pub struct Search {
     /// What the content scan looks for, and over which name query (empty: none).
     grep_for: (String, String, usize),
     pub grep_done: bool,
+    /// A new scan started: the old hits stay shown until its first batch.
+    grep_stale: bool,
     /// Identifies the content scan, so batches of an older one are ignored.
     pub grep_gen: u64,
     grep_stop: Arc<AtomicBool>,
@@ -195,6 +197,7 @@ impl Search {
             grep_hits: HashMap::new(),
             grep_for: Default::default(),
             grep_done: true,
+            grep_stale: false,
             grep_gen: 0,
             grep_stop: Arc::new(AtomicBool::new(false)),
         }
@@ -218,25 +221,30 @@ impl Search {
             return;
         }
         self.grep_stop.store(true, Ordering::Relaxed);
-        self.grep_hits.clear();
         self.grep_for = want.clone();
         self.positions.clear();
         if want.0.is_empty() {
+            self.grep_hits.clear();
             self.grep_done = true;
             self.apply_filters();
             return;
         }
+        // the old hits stay until the new scan reports (no blank list while typing)
+        self.grep_stale = true;
         self.grep_gen = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
         self.grep_stop = Arc::new(AtomicBool::new(false));
         self.grep_done = false;
         let files: Vec<(usize, PathBuf)> = self.ranked.iter().filter(|&&i| !self.paths[i].1).map(|&i| (i, self.root.join(&self.paths[i].0))).collect();
         let (g, stop, text) = (self.grep_gen, self.grep_stop.clone(), want.0);
         std::thread::Builder::new().name("grep".into()).spawn(move || grep_files(files, &text, g, &stop, out)).expect("spawn grep");
-        self.apply_filters();
     }
 
     /// Batches of the content scan.
     pub fn add_grep(&mut self, batch: Vec<GrepHit>, done: bool) {
+        if self.grep_stale {
+            self.grep_stale = false;
+            self.grep_hits.clear();
+        }
         for (i, line, text) in batch {
             self.grep_hits.insert(i, (line, text));
         }

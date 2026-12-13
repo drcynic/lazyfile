@@ -834,7 +834,9 @@ impl App {
     /// Ask the preview worker for the focused entry (and to prepare its neighbors).
     pub fn ask_preview(&mut self) {
         let Some(e) = self.preview_entry() else {
+            // nothing focused (e.g. a search restarting): ask again when something is
             self.preview = None;
+            self.preview_asked = None;
             return;
         };
         // a folder's stats come from the size scanner, which collects them on request
@@ -2498,6 +2500,24 @@ pub mod tests {
             assert!(t.elapsed() < Duration::from_secs(5), "no hint: {text}");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn preview_comes_back_after_the_list_was_empty() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        type_text(&mut app, "alpha");
+        app.ask_preview();
+        let asked = app.preview_asked.clone();
+        assert!(asked.is_some());
+        // the list goes empty for a moment (a filter matching nothing), then back
+        app.set_filter("zzz".into());
+        app.cursor = usize::MAX;
+        app.ask_preview();
+        assert!(app.preview.is_none());
+        app.set_filter("alpha".into());
+        app.ask_preview();
+        assert_eq!(app.preview_asked.as_ref().map(|k| k.0.clone()), Some(r.join("alpha.txt")), "asked again");
     }
 
     #[test]
