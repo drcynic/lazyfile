@@ -1258,7 +1258,8 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         let room = (area.height as usize).saturating_sub(lines.len() + 6);
         lines.extend(stats_lines(&view, width, room).0);
     }
-    lines.push(Line::raw(""));
+    // a thin rule between the facts and the content
+    lines.push(Line::styled("─".repeat(width), fg(SURFACE1)));
     let head = lines.len() as u16;
     f.render_widget(Paragraph::new(lines), area);
     let body = Rect { y: area.y + head, height: area.height.saturating_sub(head), ..area };

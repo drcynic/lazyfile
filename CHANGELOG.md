@@ -40,6 +40,7 @@ First version.
   color; matches in the old names are dimmed.
 - Dates are shaded relative to the folder: its newest item 60 %, its oldest 30 % (on a
   log scale of age), so a folder of old files still shows which are newer.
+- A thin rule in the preview between the facts and the content.
 - The status in the list's bottom border reads `13 selected · name · 1/13`, without
   the bracket lines.
 - The cursor row stands out more: a lavender tint and a bar on its left.
