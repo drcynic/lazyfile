@@ -113,14 +113,14 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let split = Layout::horizontal(cons).split(main);
     let p = usize::from(panel);
     let cols = [split[0], split[1 + p], split.get(2 + p).copied().unwrap_or_default()];
-    if panel {
-        draw_panel(f, split[1], app);
-    }
     app.hits.folders.clear();
     app.hits.spaces.clear();
     app.hits.facets.clear();
     app.hits.summary = Rect::default();
     draw_sidebar(f, cols[0], app);
+    if panel {
+        draw_panel(f, split[1], app);
+    }
     if app.search().is_some() {
         draw_search(f, cols[1], app);
     } else {
@@ -151,38 +151,60 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 }
 
-/// The target panel: the folder M and C send to, names only, no cursor.
+/// The target panel: the folder M and C send to, names only, no cursor. No frame: a
+/// line on its left, joined to its space's row in the sidebar.
 fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let name = app.panel_name();
+    let slot = app.panel_slot();
     let Some(p) = &app.panel else { return };
     let ic = icons();
-    let title = Line::from(vec![Span::styled(" → ", fg(PEACH).bold()), Span::styled(format!("{name} "), fg(PEACH))]);
-    let block = panel_block(blend(PEACH, BASE, 0.7)).title(title);
-    let inner = block.inner(area);
-    f.render_widget(block, area);
-    app.hits.panel = inner;
-    let rows = Rect { width: inner.width.saturating_sub(1), ..inner };
+    let line_c = blend(PEACH, BASE, 0.55);
+    let lx = area.x;
+    let buf = f.buffer_mut();
+    for y in area.y..area.y + area.height {
+        if let Some(c) = buf.cell_mut((lx, y)) {
+            c.set_symbol("│").set_fg(line_c);
+        }
+    }
+    // the connection: from the space's (or drive's) number to the line
+    let row = slot.and_then(|s| {
+        app.hits.spaces.iter().find(|(_, n)| *n == s).map(|(r, _)| *r).or_else(|| {
+            let d = app.drives.iter().position(|d| d.slot == Some(s))?;
+            app.hits.drives.iter().find(|(_, i)| *i == d).map(|(r, _)| *r)
+        })
+    });
+    if let Some(r) = row.filter(|r| r.y >= area.y && r.y < area.y + area.height) {
+        for x in r.x + r.width..lx {
+            if let Some(c) = buf.cell_mut((x, r.y)) {
+                c.set_symbol("─").set_fg(line_c);
+            }
+        }
+        if let Some(c) = buf.cell_mut((lx, r.y)) {
+            c.set_symbol("┤").set_fg(line_c);
+        }
+    }
+    let inner = Rect { x: lx + 2, y: area.y, width: area.width.saturating_sub(3), height: area.height };
+    let w = inner.width as usize;
+    f.render_widget(Paragraph::new(Line::styled(trunc(&name, w), fg(PEACH).bold())), Rect { height: 1, ..inner });
+    let rows = Rect { y: inner.y + 1, height: inner.height.saturating_sub(1), ..inner };
+    app.hits.panel = Rect { x: lx, width: area.width, ..area };
     if let Some(e) = &p.error {
-        f.render_widget(Paragraph::new(Line::styled(format!(" {} {e}", ic.warn), fg(RED))), rows);
+        f.render_widget(Paragraph::new(Line::styled(format!("{} {e}", ic.warn), fg(RED))), rows);
         return;
     }
     if p.entries.is_empty() {
-        f.render_widget(Paragraph::new(Line::styled(" empty", fg(OVERLAY0))), rows);
+        f.render_widget(Paragraph::new(Line::styled("empty", fg(OVERLAY0))), rows);
         return;
     }
     let h = rows.height as usize;
     let offset = p.offset.min(p.entries.len().saturating_sub(h));
-    let w = rows.width as usize;
     let lines: Vec<Line> = p
         .entries
         .iter()
         .skip(offset)
         .take(h)
         .map(|e| {
-            let mut name = if e.is_dir { format!(" {}/", e.name) } else { format!(" {}", e.name) };
-            if name.width() > w {
-                name = format!("{}…", name.chars().take(w.saturating_sub(1)).collect::<String>());
-            }
+            let name = trunc(&if e.is_dir { format!("{}/", e.name) } else { e.name.clone() }, w);
             let color = if e.is_dir { SUBTEXT } else { name_tint(e.kind) };
             let color = if e.hidden { blend(color, BASE, 0.55) } else { color };
             let mut style = fg(color);
@@ -198,7 +220,7 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         })
         .collect();
     f.render_widget(Paragraph::new(lines), rows);
-    scrollbar(f, Rect { y: inner.y, height: inner.height, ..area }, p.entries.len(), h, offset, blend(PEACH, BASE, 0.7));
+    scrollbar(f, Rect { x: area.x, width: area.width, y: rows.y, height: rows.height }, p.entries.len(), h, offset, line_c);
 }
 
 /// Files flying from the list into a space: a yellow label easing out along the way.
@@ -427,13 +449,13 @@ fn size_lines(v: &StatsView, width: usize) -> (Vec<Line<'static>>, Vec<Click>) {
         let active = v.size_active == Some(b);
         let count = format!("{:>count_w$}", n);
         let bar_w = width.saturating_sub(6 + 1 + count_w);
-        let eighths = (n * bar_w * 8).div_ceil(max);
-        let part = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"][eighths % 8];
-        let bar = format!("{}{part}", "█".repeat(eighths / 8));
+        // dotted (braille), two steps per column: lighter than solid blocks
+        let halves = (n * bar_w * 2).div_ceil(max);
+        let bar = format!("{}{}", "⣿".repeat(halves / 2), if halves % 2 == 1 { "⡇" } else { "" });
         let pad = width.saturating_sub(6 + bar.width() + count.width());
         let mut line = Line::from(vec![
             Span::styled(format!("{:>5} ", crate::search::SIZE_LABELS[b]), if active { fg(PEACH).bold() } else { dim(0.6) }),
-            Span::styled(bar, fg(blend(magnitude_color((b + 1) / 3), BASE, 0.85))),
+            Span::styled(bar, fg(blend(magnitude_color((b + 1) / 3), BASE, 0.7))),
             Span::raw(" ".repeat(pad)),
             Span::styled(count, fg(TEXT)),
         ]);
@@ -619,10 +641,13 @@ fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
         // the keycap on the right, like the panel numbers in lazyissue
         let pad = width.saturating_sub(used_w + key.width());
         spans.push(Span::raw(" ".repeat(pad)));
+        let target = app.panel_slot() == Some(i) && app.panel_shown();
         let (kf, kb) = if under_cursor {
             (BASE, PEACH)
         } else if is_active {
             (BASE, LAVENDER)
+        } else if target {
+            (PEACH, BASE)
         } else if picking.is_some() {
             (TEXT, SURFACE1)
         } else {
@@ -694,10 +719,13 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
         let name = trunc(&d.label, room);
         let pad = room.saturating_sub(name.width());
         let under_cursor = cursor_slot.is_some() && d.slot == cursor_slot;
+        let target = d.slot.is_some() && app.panel_slot() == d.slot && app.panel_shown();
         let (kf, kb) = if under_cursor {
             (BASE, PEACH)
         } else if here {
             (BASE, LAVENDER)
+        } else if target {
+            (PEACH, BASE)
         } else if picking {
             (TEXT, SURFACE1)
         } else {
@@ -1481,8 +1509,14 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                     // nothing below: no "0 in 0 files"
                     Some(0) => lines.push(kv("Total", "no files below".into())),
                     files => {
-                        let files = files.map(|n| format!(" in {n} {} below", if n == 1 { "file" } else { "files" })).unwrap_or_default();
-                        lines.push(kv("Total", format!("{}{files}", crate::sizes::label(app.sizes.get(&e.path)))));
+                        // "7.0G in 10561 files", the little words shaded
+                        let mut spans = vec![Span::styled(format!("{:<10}", "Total"), fg(OVERLAY0)), Span::styled(crate::sizes::label(app.sizes.get(&e.path)), fg(SUBTEXT))];
+                        if let Some(n) = files {
+                            spans.push(Span::styled(" in ", fg(OVERLAY0)));
+                            spans.push(Span::styled(n.to_string(), fg(SUBTEXT)));
+                            spans.push(Span::styled(if n == 1 { " file" } else { " files" }, fg(OVERLAY0)));
+                        }
+                        lines.push(Line::from(spans));
                     }
                 }
                 let _ = b;
@@ -1492,7 +1526,12 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         }
     }
     if let Some(t) = e.modified {
-        lines.push(kv("Modified", dates::long(t)));
+        let ago = dates::ago(t, std::time::SystemTime::now());
+        let mut l = kv("Modified", dates::long(t));
+        if width > 10 + 19 + ago.width() + 3 {
+            l.spans.push(Span::styled(format!(" ({ago})"), fg(OVERLAY0)));
+        }
+        lines.push(l);
     }
     if e.is_symlink {
         let target = std::fs::read_link(&e.path).map(|t| t.display().to_string()).unwrap_or_default();
@@ -1667,7 +1706,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
         let to = app.panel_name();
         hints.retain(|(k, _)| k != "M" && k != "C");
-        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("^←".into(), "swap".into()), ("esc".into(), "close panel".into())]);
+        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("^→".into(), "swap".into()), ("^←".into(), "folder there".into()), ("esc".into(), "close panel".into())]);
         if !app.selection.is_empty() {
             // Esc clears the selection first
             hints.retain(|(k, d)| !(k == "esc" && d == "close panel"));

@@ -17,6 +17,7 @@ place after some days of use, it goes again.
 
 | Topic | Decision | Why |
 |-------|----------|-----|
+| Look | No frame: a line on its left, joined (`─┤`) to its space's number in the sidebar, which turns orange (no background) | After trying it: a full frame was heavy; the line shows which space it is |
 | Where | Its own column between the sidebar and the list; the sidebar, list and preview give up width | The sidebar keeps the spaces and the selection list in view |
 | Narrow terminals | The preview gives way first (below ~110 columns), then the panel doesn't open (with a message) | The list must stay usable; the preview is still there in reading mode |
 | Contents | Names only (folders with `/`), scrolling with the wheel, a scrollbar; no sizes or dates | Thin; it shows where things go, not what they are |
@@ -29,11 +30,12 @@ place after some days of use, it goes again.
 
 ## Keys (proposed, to try)
 
-- `Ctrl+←` opens the panel with the last target (first time: the spaces picker asks
-  which). With the panel open, `Ctrl+←` swaps it with the main list.
+- `Ctrl+←` on a folder puts it in the panel (opens it, or replaces what it shows; no
+  swap). On a file: the last target, or (open already, or the first time) the picker.
+- `Ctrl+→` swaps the panel and the list (changed after trying it, 2026-12-13).
 - `Esc` closes it: it's a mode. Esc first clears what it clears now (the filter, then
   the selection), then closes the panel, so one Esc never throws away a selection and
-  the target at once. `Ctrl+→` closes it too.
+  the target at once.
 - In the spaces picker: `←` on a space or drive opens it as the panel (anchors it).
 - A click on the panel swaps; the wheel scrolls it.
 

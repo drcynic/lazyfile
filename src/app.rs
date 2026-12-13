@@ -1728,7 +1728,7 @@ impl App {
         if k.modifiers.contains(KeyModifiers::CONTROL) && !k.modifiers.contains(KeyModifiers::SHIFT) {
             match k.code {
                 KeyCode::Left => return self.panel_key(),
-                KeyCode::Right if self.panel.is_some() => return self.close_panel(),
+                KeyCode::Right if self.panel.is_some() => return self.swap_panel(),
                 _ => {}
             }
         }
@@ -1971,13 +1971,15 @@ impl App {
         self.panel.as_ref().map_or_else(|| self.cwd.clone(), |p| p.dir.clone())
     }
 
-    /// Ctrl+←: open the panel (with the last target, else the picker asks which), or
-    /// with it open, swap it with the list.
+    /// Ctrl+←: on a folder, it goes into the panel (opening it, or in place of what
+    /// it showed). Elsewhere: open the panel with the last target; open already (or the
+    /// first time), the picker asks which.
     fn panel_key(&mut self) {
-        if self.panel.is_some() {
-            return self.swap_panel();
+        if let Some(d) = self.focused().filter(|e| e.is_dir).map(|e| e.path.clone()) {
+            return self.open_panel(&d);
         }
-        match self.panel_last.clone().filter(|d| d.is_dir() && *d != self.cwd) {
+        let last = self.panel_last.clone().filter(|d| self.panel.is_none() && d.is_dir() && *d != self.cwd);
+        match last {
             Some(d) => self.open_panel(&d),
             None => {
                 self.open_spaces();
@@ -2048,6 +2050,17 @@ impl App {
             }
         }
         p.offset = p.offset.min(p.entries.len().saturating_sub(1));
+    }
+
+    /// The space or drive the panel's folder belongs to.
+    pub fn panel_slot(&self) -> Option<usize> {
+        let p = self.panel.as_ref()?;
+        self.spaces.containing(&p.dir).or_else(|| self.drives.iter().find(|d| p.dir.starts_with(&d.root)).and_then(|d| d.slot))
+    }
+
+    /// Whether the panel is on screen (it steps aside while reading or searching).
+    pub fn panel_shown(&self) -> bool {
+        self.panel.is_some() && !self.reading && self.search().is_none()
     }
 
     /// The panel's name: its space's or drive's, else the folder's.
@@ -3323,14 +3336,17 @@ pub mod tests {
         std::fs::create_dir(&out).unwrap();
         std::fs::write(out.join("old.txt"), "o").unwrap();
         let ctrl = |c| KeyEvent::new(c, KeyModifiers::CONTROL);
-        // the first time, the picker asks; with no spaces it says so
+        // Ctrl+← on a folder: it goes into the panel
+        assert!(app.focused().unwrap().is_dir);
         app.on_key(ctrl(KeyCode::Left));
-        assert!(app.panel.is_none());
+        assert_eq!(app.panel.as_ref().unwrap().dir, r.join("src"));
+        // another one takes its place (not a swap)
         app.open_panel(&out);
+        assert_eq!(app.cwd, r);
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-        assert!(screen.contains("→ out") && screen.contains("old.txt"), "the panel shows the folder");
+        assert!(screen.contains("out") && screen.contains("old.txt"), "the panel shows the folder");
         assert!(screen.contains("move → out"), "the footer says where M goes");
         assert!(app.hits.panel.width > 0);
         // M moves the focused file into the panel's folder
@@ -3342,9 +3358,9 @@ pub mod tests {
         let p = app.panel.as_ref().unwrap();
         assert!(p.entries.iter().any(|e| e.name == "alpha.txt"), "the panel shows it");
         assert!(app.flash.contains_key(&out.join("alpha.txt")), "and it glows");
-        // Ctrl+← swaps: the list shows the panel's folder, the panel the old one
+        // Ctrl+→ swaps: the list shows the panel's folder, the panel the old one
         app.selection.insert(r.join("beta.rs"));
-        app.on_key(ctrl(KeyCode::Left));
+        app.on_key(ctrl(KeyCode::Right));
         assert_eq!(app.cwd, out);
         assert_eq!(app.panel.as_ref().unwrap().dir, r);
         assert_eq!(app.selection.len(), 1, "the selection stays");
@@ -3359,12 +3375,13 @@ pub mod tests {
         assert!(app.selection.is_empty() && app.panel.is_some());
         app.on_key(key(KeyCode::Esc));
         assert!(app.panel.is_none());
-        // without the panel, M is "here" again; Ctrl+← brings the last one back
+        // without the panel, M is "here" again; Ctrl+← on a file brings the last one back
+        assert_eq!(app.target_dir(), r);
+        type_text(&mut app, "beta");
+        app.on_key(key(KeyCode::Esc));
+        assert!(!app.focused().unwrap().is_dir);
         app.on_key(ctrl(KeyCode::Left));
         assert_eq!(app.panel.as_ref().unwrap().dir, out);
-        app.on_key(ctrl(KeyCode::Right));
-        assert!(app.panel.is_none());
-        assert_eq!(app.target_dir(), r);
     }
 
     #[test]

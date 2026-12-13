@@ -21,6 +21,22 @@ pub fn long(t: SystemTime) -> String {
     lt.format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
+/// How long ago, roughly: `now`, `5m ago`, `3h ago`, `2d ago`, `3w ago`, `4mo ago`,
+/// `2y ago`.
+pub fn ago(t: SystemTime, now: SystemTime) -> String {
+    let s = now.duration_since(t).map(|d| d.as_secs()).unwrap_or(0);
+    let (m, h, d) = (60, 3600, 86400);
+    match s {
+        _ if s < m => "now".into(),
+        _ if s < h => format!("{}m ago", s / m),
+        _ if s < d => format!("{}h ago", s / h),
+        _ if s < 14 * d => format!("{}d ago", s / d),
+        _ if s < 60 * d => format!("{}w ago", s / (7 * d)),
+        _ if s < 365 * d => format!("{}mo ago", s / (30 * d)),
+        _ => format!("{}y ago", s / (365 * d)),
+    }
+}
+
 /// Age on a log scale (hours, an hour or less counts as an hour): for shading dates
 /// relative to each other.
 pub fn log_age(t: SystemTime, now: SystemTime) -> f64 {
@@ -40,6 +56,17 @@ mod tests {
         let old = now - Duration::from_secs(3 * 365 * 24 * 3600);
         assert_eq!(list(old, now).len(), 16);
         assert_eq!(list(now - Duration::from_secs(185), now), "3m ago");
+    }
+
+    #[test]
+    fn ages() {
+        let now = SystemTime::now();
+        let ago_s = |s: u64| ago(now - Duration::from_secs(s), now);
+        assert_eq!(ago_s(5), "now");
+        assert_eq!(ago_s(20 * 3600), "20h ago");
+        assert_eq!(ago_s(3 * 86400), "3d ago");
+        assert_eq!(ago_s(30 * 86400), "4w ago");
+        assert_eq!(ago_s(800 * 86400), "2y ago");
     }
 
     #[test]

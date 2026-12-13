@@ -175,18 +175,17 @@ lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/med
 
 ### Target panel
 
-Sorting into one place is easier when you can see it. `Ctrl+←` opens a second, thin
-panel between the sidebar and the list: another folder, names only, with its own
-scrolling. The first time, the spaces picker asks which space (in the picker, `←` on a
-space or drive opens it as the panel any time); after that `Ctrl+←` brings back the
-last one.
+Sorting into one place is easier when you can see it. `Ctrl+←` on a folder puts it in a
+second, thin column between the sidebar and the list (or in place of what that column
+showed): names only, with its own scrolling. A line joins it to its space's number in
+the sidebar, which turns orange. `Ctrl+←` on a file brings back the last target, or the
+spaces picker asks which; in the picker, `←` on a space or drive opens it there.
 
 While it is open, **it is where `M` and `C` go**: the selection, or else the focused
 item, moves or copies into the panel's folder, and what arrives glows there. The footer
-says where (`M move → exports`). The panel has no cursor of its own: `Ctrl+←` again, or
-a click on it, swaps the two (the selection stays), so you can work over there and send
-things back. `Esc` closes it, after clearing the filter and the selection first;
-`Ctrl+→` closes it too. It steps aside while reading a file or searching, and the
+says where (`M move → exports`). The panel has no cursor of its own: `Ctrl+→`, or a click
+on it, swaps the two (the selection stays), so you can work over there and send things
+back. `Esc` closes it, after clearing the filter and the selection first. It steps aside while reading a file or searching, and the
 preview gives way to it on narrow screens.
 
 This is an experiment: see `agentic/plans/target-panel.md`.
@@ -248,7 +247,8 @@ New or changed files **flash** green for a moment, also when another program wri
 | `Esc` | Clear the filter, then the selection, then close the target panel |
 | `M` `F6` | Move the selection here (with the [target panel](#target-panel) open: there) |
 | `C` `F5` | Copy the selection here (with the target panel open: there) |
-| `Ctrl+←` `Ctrl+→` | Open the target panel, or swap it with the list / close it |
+| `Ctrl+←` | The focused folder into the target panel (on a file: the last target, or pick one) |
+| `Ctrl+→` | Swap the target panel and the list |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
 | `Ctrl+Shift+1…9` `Alt+Shift+1…9` | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another |
 | `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |

@@ -201,29 +201,12 @@ fn folder(path: &Path, p: &mut Preview) {
         p.facts.push(("Error".into(), "can't read this folder".into()));
         return;
     };
-    let (mut files, mut dirs, mut bytes) = (0usize, 0usize, 0u64);
     let mut names: Vec<(bool, String)> = Vec::new();
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Ok(m) = e.metadata() else { continue };
-        if m.is_dir() {
-            dirs += 1;
-        } else {
-            files += 1;
-            bytes += m.len();
-        }
         names.push((m.is_dir(), name));
     }
-    // only what is directly inside ("Total" above counts everything below)
-    let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-    let mut here = Vec::new();
-    if dirs > 0 {
-        here.push(plural(dirs, "folder", "folders"));
-    }
-    if files > 0 {
-        here.push(format!("{} · {}", plural(files, "file", "files"), human_size(bytes)));
-    }
-    p.facts.push(("Directly".into(), if here.is_empty() { "nothing".into() } else { here.join(", ") }));
     names.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| crate::listing::natural_cmp(&a.1, &b.1)));
     let lines = names
         .into_iter()
@@ -667,14 +650,15 @@ mod tests {
     }
 
     #[test]
-    fn folder_counts() {
+    fn folder_preview_has_no_directly_row() {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir(d.path().join("sub")).unwrap();
         std::fs::write(d.path().join("a.png"), "x").unwrap();
         std::fs::write(d.path().join("b.txt"), "xy").unwrap();
         let p = make(&req(d.path(), true));
         let get = |k: &str| p.facts.iter().find(|(kk, _)| kk == k).map(|(_, v)| v.clone()).unwrap();
-        assert!(get("Directly").starts_with("1 folder, 2 files · "), "{}", get("Directly"));
+        assert!(p.facts.iter().all(|(k, _)| k != "Directly"), "the counts are in Total and the histograms");
+        let _ = get;
     }
 
     #[test]
