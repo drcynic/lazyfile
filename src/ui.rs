@@ -267,7 +267,7 @@ fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let mut lines: Vec<Line> = Vec::new();
     for (i, p) in items.iter().enumerate().skip(offset).take(h) {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
-        let parent = p.parent().map(|q| tilde(q)).unwrap_or_default();
+        let parent = p.parent().map(tilde).unwrap_or_default();
         let bg = if i == cursor { cursor_bg() } else { BASE };
         lines.push(Line::styled(format!("{:<w$}", trunc(&format!("{name}/"), w)), fg(if i == cursor { TEXT } else { SUBTEXT }).bold().bg(bg)));
         lines.push(Line::styled(format!("{:<w$}", trunc_start(&parent, w)), fg(blend(OVERLAY0, bg, 0.9)).bg(bg)));
