@@ -451,6 +451,10 @@ staying in the search; `R` renames the hit (or the selection) and comes
 back to the search, showing the new name; `D`, `E`, `O`, … go to the hit first and act
 on it.
 
+On a drive with an [index](#folder-sizes) the search's list is there at once, from the
+index (the frame says "from the index, checking…"); the listing runs as usual, adds
+what's new and, when done, removes what's gone.
+
 ### Key bindings
 
 Any action can get keys of your own in the config. The built-in keys keep working

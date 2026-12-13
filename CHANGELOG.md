@@ -7,7 +7,8 @@ First version.
 - Drive index (`index = ["Backup*"]`): for big, slow drives lazyfile keeps a list of
   every folder and file on this computer; next time, folder sizes and stats show at once
   (marked `~`, with the index's age) while counting confirms them. `:index_drive` starts
-  one for the drive you're on and counts the whole drive in the background.
+  one for the drive you're on and counts the whole drive in the background. The search
+  on such a drive shows results from the index at once, corrected by the listing.
 - Folders are read in the background: on a slow drive (a big folder on exFAT, a
   network share) the list says "reading…" and lazyfile stays responsive instead of
   freezing until the folder is read.

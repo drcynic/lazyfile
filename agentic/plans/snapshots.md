@@ -141,8 +141,15 @@ In lazyfile:
       queue after the shown folders, resumed when navigation interrupts it; totals
       confirmed before the index was attached aren't reused). A drive with an index file
       is indexed whenever plugged in; the config isn't written (the file is the record).
-- [ ] 2. Search from the index: results at once, then corrected by the real walk
+- [x] 2. Search from the index: results at once, then corrected by the real walk
       (new ones appear, gone ones disappear); the index is updated by that walk.
+      Built: `Index::items` (folder by folder, as the search lists; hidden and
+      `.git`/`node_modules` left out), `Sizes::index_items`; `Search::start` takes them as
+      a seed: the listing confirms seeded paths (and their sizes) and appends new ones;
+      when done, unconfirmed ones are removed (not if it stopped at the limit) and
+      everything keyed by path index starts over. Frame: "from the index, checking…".
+      Changed from the plan: the search's own walk doesn't update the index (the size
+      scanner does); could be added if searches turn out to be the usual full walk.
 - [ ] 3. Named commands (command-line stage 1b); `:snapshot`, `:compare`, `:verify` use them.
 - [ ] 4. Snapshots: "Write snapshot" (ncdu JSON) for a drive or folder; opening a snapshot
       file (`Enter`) mounts it as a read-only virtual drive. Read ncdu/gdu exports too.
