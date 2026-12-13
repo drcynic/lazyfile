@@ -3473,6 +3473,19 @@ pub mod tests {
     }
 
     #[test]
+    fn a_folder_on_a_drive_has_the_drive_as_tab_in_its_title() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None }]));
+        app.go_to(&r.join("src"));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let top: String = term.backend().buffer().content.iter().take(120).map(|c| c.symbol()).collect();
+        assert!(top.contains(" STICK ") && top.contains("src"), "{top}");
+        assert!(!top.contains(&r.to_string_lossy().into_owned()), "not the mount path: {top}");
+    }
+
+    #[test]
     fn bang_opens_the_command_line_for_a_shell_command_in_vim() {
         let (_d, mut app) = fixture_with(Config::default());
         app.on_key(ch('!'));

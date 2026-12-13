@@ -1300,14 +1300,20 @@ struct RowCtx {
 fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
     let dim = |a: f32| blend(TEXT, BASE, a);
     let mut head: Vec<Span<'static>> = Vec::new();
-    let (parts, last_is_head): (Vec<String>, bool) = match app.spaces.containing(&app.cwd).and_then(|i| app.spaces.get(i).map(|s| (i, s.clone()))) {
-        Some((i, sp)) => {
-            let rel: Vec<String> = app.cwd.strip_prefix(&sp.root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    // the space or drive the folder is in (the deeper one, when a space is on a drive)
+    let space = app.spaces.containing(&app.cwd).and_then(|i| app.spaces.get(i)).map(|s| (s.root.clone(), s.name()));
+    let drive = app.drives.iter().filter(|d| app.cwd.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len()).map(|d| (d.root.clone(), d.label.clone()));
+    let place = match (space, drive) {
+        (Some(s), Some(d)) => Some(if d.0.as_os_str().len() > s.0.as_os_str().len() { d } else { s }),
+        (s, d) => s.or(d),
+    };
+    let (parts, last_is_head): (Vec<String>, bool) = match place {
+        Some((root, name)) => {
+            let rel: Vec<String> = app.cwd.strip_prefix(&root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
             // the space's name as a tab: dark on its color, with a pointed end (its
             // number is in the sidebar, joined to this panel by a line)
             let tab = if app.reading || matches!(app.mode, Mode::Spaces { .. }) { SURFACE1 } else { blend(LAVENDER, BASE, 0.75) };
-            let _ = i;
-            head.push(Span::styled(format!(" {} ", sp.name()), Style::default().fg(BASE).bg(tab).bold()));
+            head.push(Span::styled(format!(" {name} "), Style::default().fg(BASE).bg(tab).bold()));
             head.push(Span::styled(icons().point, fg(tab)));
             if !rel.is_empty() {
                 head.push(Span::raw(" "));

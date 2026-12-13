@@ -4,6 +4,8 @@
 
 First version.
 
+- A folder on a drive shows the drive's name as a tab at the start of the path, as
+  spaces do (`Backup ▸ photos/2026`), instead of where it's mounted.
 - Drive index (`index = ["Backup*"]`): for big, slow drives lazyfile keeps a list of
   every folder and file on this computer; next time, folder sizes and stats show at once
   (marked `~`, with the index's age) while counting confirms them. `:index_drive` starts
