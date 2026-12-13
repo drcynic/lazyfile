@@ -35,6 +35,12 @@ pub fn trunc(s: &str, max: usize) -> String {
     out
 }
 
+/// Where the characters of `shown` (a path cut at the start by `trunc_start`) begin in
+/// the full path, and whether it starts with "…" (which stands for the cut part).
+fn shown_offset(path: &str, shown: &str) -> (usize, bool) {
+    (path.chars().count() - shown.chars().count(), shown != path)
+}
+
 /// Cut `s` to `max` columns in the middle ("long…name.txt"), keeping the extension visible.
 pub fn trunc_middle(s: &str, max: usize) -> String {
     if s.width() <= max || max < 6 {
@@ -1534,10 +1540,14 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         // folders end in "/" like in the list
         let room = room.saturating_sub(usize::from(*is_dir));
         let shown = trunc_start(path, room);
-        let cut = path.chars().count() - shown.chars().count() + if shown.starts_with('…') { 1 } else { 0 };
+        let (cut, dots) = shown_offset(path, &shown);
         for (ci, c) in shown.chars().enumerate() {
             let orig = (ci + cut) as u32;
             let in_name = (ci + cut) >= path[..name_start].chars().count();
+            if dots && ci == 0 {
+                spans.push(Span::styled("…", fg(blend(OVERLAY0, bg, 0.6))));
+                continue;
+            }
             let color = if selected {
                 YELLOW
             } else if in_name {
@@ -1545,9 +1555,10 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
             } else {
                 OVERLAY0
             };
-            // separators at half of their part's color
+            // separators at about half of their part's color (on the row's own background,
+            // or they vanish in the cursor bar)
             let base = if c == '/' {
-                fg(blend(color, BASE, 0.5))
+                fg(blend(color, bg, 0.6))
             } else if in_name && *is_dir && !selected {
                 fg(TEXT).bold()
             } else {
@@ -2307,6 +2318,23 @@ mod tests {
         let ul = size_spans(12345678, false, 10, 1.0, true, |c| c);
         let underlined: String = ul.iter().filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED)).map(|s| s.content.to_string()).collect();
         assert_eq!(underlined, "36");
+    }
+
+    #[test]
+    fn a_cut_path_keeps_its_match_positions() {
+        let path = "photos/2024/trip/photo-001.jpg";
+        for (max, p) in [(15, path), (40, path), (20, "pics/👉photo-001.jpg"), (10, "pics/👉photo-001.jpg")] {
+            let shown = trunc_start(p, max);
+            let (cut, dots) = shown_offset(p, &shown);
+            let full: Vec<char> = p.chars().collect();
+            for (ci, c) in shown.chars().enumerate() {
+                if dots && ci == 0 {
+                    assert_eq!(c, '…');
+                    continue;
+                }
+                assert_eq!(full[ci + cut], c, "{p} cut to {max}: column {ci}");
+            }
+        }
     }
 
     #[test]
