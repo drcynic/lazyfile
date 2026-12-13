@@ -210,8 +210,13 @@ fn draw_command_row(f: &mut Frame, area: Rect, app: &App) {
         }
     });
     let right_w = status.as_ref().map_or(0, |s| s.width()) as u16;
-    let mut spans = vec![Span::styled(" : ", fg(if focused { PEACH } else { OVERLAY0 }).bold())];
-    let room = (area.width.saturating_sub(right_w + 4)) as usize;
+    // a prompt: the folder the command runs in
+    let dir = trunc_start(&tilde(&app.cwd), (area.width / 3) as usize);
+    let mut spans = vec![
+        Span::styled(format!(" {dir}"), fg(if focused { SUBTEXT } else { OVERLAY0 })),
+        Span::styled(" $ ", fg(if focused { PEACH } else { OVERLAY0 }).bold()),
+    ];
+    let room = (area.width as usize).saturating_sub(right_w as usize + dir.width() + 5);
     if focused {
         spans.extend(input_line(&app.cmd.input, room).spans);
     } else if app.cmd.input.chars.is_empty() {

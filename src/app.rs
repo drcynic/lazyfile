@@ -2687,6 +2687,23 @@ impl App {
             }
             return;
         }
+        // the command line: the wheel over the output scrolls it; anything else goes back
+        // to the list and is handled there
+        if matches!(self.mode, Mode::Command) {
+            let r = self.hits.preview;
+            let over = x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+            match m.kind {
+                MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if over => {
+                    if let Some(run) = &mut self.cmd.run {
+                        let max = run.lines.len().saturating_sub(r.height as usize);
+                        run.scroll = if m.kind == MouseEventKind::ScrollUp { (run.scroll + 3).min(max) } else { run.scroll.saturating_sub(3) };
+                    }
+                    return;
+                }
+                MouseEventKind::Moved | MouseEventKind::Drag(_) | MouseEventKind::Up(_) => return,
+                _ => self.mode = Mode::Normal,
+            }
+        }
         if matches!(self.mode, Mode::Spaces { .. }) && matches!(m.kind, MouseEventKind::Down(MouseButton::Left)) {
             if let Some(&(_, slot)) = self.hits.spaces.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y) {
                 self.activate_space(slot);
@@ -2969,6 +2986,30 @@ pub mod tests {
         assert!(matches!(app.mode, Mode::Normal) && app.cmd_shown);
         app.on_key(key(KeyCode::Esc));
         assert!(!app.cmd_shown);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_wheel_scrolls_the_command_output() {
+        let (_d, mut app) = fixture();
+        app.on_key(ch(':'));
+        app.cmd.input.set("seq 1 100");
+        app.on_key(key(KeyCode::Enter));
+        let t = Instant::now();
+        while app.cmd.running() && t.elapsed() < Duration::from_secs(10) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        app.hits.preview = Rect { x: 50, y: 2, width: 30, height: 20 };
+        let wheel = |kind, x| MouseEvent { kind, column: x, row: 5, modifiers: KeyModifiers::NONE };
+        app.on_mouse(wheel(MouseEventKind::ScrollUp, 60));
+        assert_eq!(app.cmd.run.as_ref().unwrap().scroll, 3, "up: back into the output");
+        app.on_mouse(wheel(MouseEventKind::ScrollDown, 60));
+        assert_eq!(app.cmd.run.as_ref().unwrap().scroll, 0, "down: to the end again");
+        assert!(matches!(app.mode, Mode::Command), "the row keeps the focus");
+        app.on_mouse(wheel(MouseEventKind::Down(MouseButton::Left), 5));
+        assert!(matches!(app.mode, Mode::Normal), "a click elsewhere goes back to the list");
     }
 
     #[test]
