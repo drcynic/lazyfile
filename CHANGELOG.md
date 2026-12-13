@@ -27,6 +27,7 @@ First version.
   decimal, colored by magnitude (or exact bytes, digits shaded by place), folder sizes in parentheses, full dates.
 - Sizes in the preview, sidebar and search summary use the same units as the list
   (powers of 1000, one decimal): `105.0M` everywhere, no longer `100M` (MiB) beside it.
+- Small files' size reads "102 bytes" instead of "102 (102 bytes)".
 - Folder preview: "Total 105.0M in 8 files below" and "Directly 2 folders"
   (was "Folders"/"Files", which read like a contradiction of the total).
 - Rename dialog: fields left, every item right (old name muted beside the new one,

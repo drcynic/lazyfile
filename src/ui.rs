@@ -1501,7 +1501,10 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     };
     lines.push(Line::raw(""));
     if !e.is_dir {
-        lines.push(kv("Size", format!("{} ({} bytes)", human_size(e.size), group_digits(e.size))));
+        // small files: just the bytes ("102 bytes", not "102 (102 bytes)")
+        let short = human_size(e.size);
+        let size = if short == e.size.to_string() { format!("{} {}", e.size, if e.size == 1 { "byte" } else { "bytes" }) } else { format!("{short} ({} bytes)", group_digits(e.size)) };
+        lines.push(kv("Size", size));
     } else {
         match app.sizes.get(&e.path) {
             crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => {
