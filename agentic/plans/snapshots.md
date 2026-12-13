@@ -123,10 +123,19 @@ In lazyfile:
       Built: `State.partial` in `sizes.rs`: `want` sums the known direct subfolders of
       queued folders; a root's scan raises it after each subfolder; the preview reads
       "~1.5G so far, counting…".
-- [ ] 1. The per-drive index: every folder with its files (name, size, date), written
+- [x] 1. The per-drive index: every folder with its files (name, size, date), written
       after a complete walk (size scan or search) of an `index` drive, per filesystem
       UUID; loaded when the drive appears; folder sizes and stats from it at once
       (estimates with the index's age) while the walk confirms them.
+      Built: `src/index.rs` (gzip text: `D mtime rel` / `F size mtime name` lines, tabs
+      and newlines escaped; `update` drops vanished subfolders; `totals`, `stats`,
+      `wanted` with simple globs on mount point or name). The size scanner fills it
+      (no second walk): every folder it reads replaces its entry. `Sizes::attach_index`
+      (on `Msg::Drives`, by filesystem UUID from `/dev/disk/by-uuid`) loads it in a
+      thread and adds its totals as estimates; `stats` falls back to it (cached);
+      `index_age` for the preview; saved on `detach_index` and quit.
+      Changed from the plan: no zstd (flate2 was there); the cache format is text.
+      Linux only for now (UUIDs); macOS later.
 - [ ] 2. Search from the index: results at once, then corrected by the real walk
       (new ones appear, gone ones disappear); the index is updated by that walk.
 - [ ] 3. Named commands (command-line stage 1b); `:snapshot`, `:compare`, `:verify` use them.

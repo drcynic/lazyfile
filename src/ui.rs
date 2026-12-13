@@ -1825,6 +1825,10 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                             // the part counted so far
                             spans.push(Span::styled(" so far, counting…", fg(OVERLAY0)));
                         }
+                        // from the drive's index, not counted yet: how old that is
+                        if let Some(t) = app.sizes.index_age(&e.path) {
+                            spans.push(Span::styled(format!(" · index {}", dates::ago(t, std::time::SystemTime::now())), fg(OVERLAY0)));
+                        }
                         lines.push(Line::from(spans));
                     }
                 }

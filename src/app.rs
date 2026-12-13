@@ -56,13 +56,15 @@ pub struct Env {
     pub undo: Option<PathBuf>,
     pub spaces: Option<PathBuf>,
     pub sizes: Option<PathBuf>,
+    /// Where drive indexes are kept (one file per file system).
+    pub index_dir: Option<PathBuf>,
     /// Watch the shown folder for changes.
     pub watch: bool,
 }
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), spaces: Spaces::default_path(), sizes: crate::sizes::Sizes::default_cache(), watch: true }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), spaces: Spaces::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true }
     }
 }
 
@@ -292,6 +294,9 @@ pub struct App {
     reload_due: Option<Instant>,
     /// A folder being read in a worker, slower than `list_wait` (slow drives).
     pub loading: Option<Loading>,
+    /// Where drive indexes are kept, and the drives (mount points) using one now.
+    index_dir: Option<PathBuf>,
+    indexed: Vec<PathBuf>,
     /// How long showing a folder waits for its listing before showing "reading…".
     pub list_wait: Duration,
     /// A file to open in $EDITOR (the main loop does it).
@@ -392,6 +397,8 @@ impl App {
             watch: env.watch,
             reload_due: None,
             loading: None,
+            index_dir: env.index_dir.clone(),
+            indexed: Vec::new(),
             // tests: wait, so a busy machine doesn't make them flaky
             list_wait: if cfg!(test) { Duration::from_secs(10) } else { LIST_WAIT },
             edit: None,
@@ -464,6 +471,27 @@ impl App {
     }
 
     // ----- folder contents -----
+
+    /// Drives that get an index (config `index`): plugged in, their index is used; gone,
+    /// it is saved.
+    fn attach_indexes(&mut self) {
+        let Some(dir) = self.index_dir.clone() else { return };
+        let now: Vec<(PathBuf, String)> = self
+            .drives
+            .iter()
+            .filter(|d| crate::index::wanted(&self.cfg.index, &d.root, &d.label))
+            .filter_map(|d| Some((d.root.clone(), crate::drives::fs_uuid(&d.dev)?)))
+            .collect();
+        for gone in self.indexed.iter().filter(|r| !now.iter().any(|(n, _)| n == *r)) {
+            self.sizes.detach_index(gone);
+        }
+        for (root, uuid) in &now {
+            if !self.indexed.contains(root) {
+                self.sizes.attach_index(root.clone(), dir.join(format!("{uuid}.gz")));
+            }
+        }
+        self.indexed = now.into_iter().map(|(r, _)| r).collect();
+    }
 
     /// Show `dir`, with the cursor on `focus` (a name) if given.
     pub fn load_dir(&mut self, dir: &Path, focus: Option<&str>) {
@@ -1323,6 +1351,7 @@ impl App {
             Msg::Drives(d) => {
                 self.drives = d;
                 self.number_drives();
+                self.attach_indexes();
             }
             Msg::Listed(dir) => self.finish_loading(&dir),
             Msg::Empty(dir, found) => {
@@ -3288,6 +3317,7 @@ pub mod tests {
             undo: Some(side.join("undo.json")),
             spaces: Some(side.join("spaces.json")),
             sizes: Some(side.join("sizes.json")),
+            index_dir: Some(side.join("index")),
             watch: false,
         }
     }

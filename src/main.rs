@@ -7,6 +7,7 @@ mod drives;
 mod editor;
 mod markdown;
 mod filter;
+mod index;
 mod input;
 mod keymap;
 mod kitty;

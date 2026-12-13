@@ -4,6 +4,9 @@
 
 First version.
 
+- Drive index (`index = ["Backup*"]`): for big, slow drives lazyfile keeps a list of
+  every folder and file on this computer; next time, folder sizes and stats show at once
+  (marked `~`, with the index's age) while counting confirms them.
 - Folders are read in the background: on a slow drive (a big folder on exFAT, a
   network share) the list says "reading…" and lazyfile stays responsive instead of
   freezing until the folder is read.

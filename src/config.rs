@@ -35,6 +35,9 @@ pub struct Config {
     /// Free space on a drive is drawn as low (peach) below this share, critical (red)
     /// below a third of it.
     pub drive_low_free: f64,
+    /// Drives that get an index (folder sizes and stats at once on slow drives): patterns
+    /// with `/` match where a drive is mounted, others its name; `*` is anything.
+    pub index: Vec<String>,
     /// Quick edit opens text files up to this size.
     pub edit_max_bytes: u64,
     /// Long lines wrap in the preview and in quick edit (Alt+Z toggles).
@@ -69,6 +72,7 @@ impl Default for Config {
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),
             drive_low_free: 0.15,
+            index: Vec::new(),
             edit_max_bytes: 1024 * 1024,
             wrap: true,
             keys: "vim".into(),

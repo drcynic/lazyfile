@@ -303,6 +303,21 @@ Folder sizes are counted in the background, the visible folders first, and cache
 doesn't change when a file deep inside grows, so old totals are only estimates). `…`
 means still counting. Symlinks aren't followed, other file systems and network mounts
 aren't entered, hard links count once. Sort by size (`S`) re-sorts as totals arrive.
+A folder still being counted shows what is known so far (`~421.9G`).
+
+**Big, slow drives.** Some drives take minutes to count (an exFAT backup drive with a
+few hundred thousand files). Give them an index:
+
+```toml
+index = ["Backup*"]             # drive names; or mount points: "/run/media/*/Backup"
+```
+
+lazyfile then keeps a list of every folder and file on that drive (names, sizes,
+dates), on this computer, not on the drive (in `~/.cache/lazyfile/index/`, one file per
+drive, found again wherever the drive is mounted). The next time the drive is plugged
+in, folder sizes and the stats beside them show at once, marked `~` with the index's
+age (`· index 3d ago`), while counting confirms them in the background and keeps the
+index up to date. Saved when the drive goes away and on quit.
 
 ### Sizes and dates
 
@@ -657,6 +672,7 @@ size_format = "magnitude" # or "bytes"
 search_max_entries = 2000000   # paths the search lists at most
 drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /media, /mnt
 drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
+index = []                # drives that get an index (names or mount points, * for anything)
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
 wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
 keys = "vim"              # or "commander": typing filters, commands on Shift

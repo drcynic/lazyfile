@@ -26,6 +26,15 @@ impl Drive {
     }
 }
 
+/// The file system's UUID of a block device (`/dev/sdb1`), from `/dev/disk/by-uuid`:
+/// the same drive keeps it wherever it is mounted.
+pub fn fs_uuid(dev: &str) -> Option<String> {
+    let dev = std::fs::canonicalize(dev).ok()?;
+    std::fs::read_dir("/dev/disk/by-uuid").ok()?.flatten().find_map(|e| {
+        (std::fs::canonicalize(e.path()).ok()? == dev).then(|| e.file_name().to_string_lossy().into_owned())
+    })
+}
+
 /// Where desktops mount removable drives (the user's own folders first).
 pub fn default_roots() -> Vec<PathBuf> {
     let user = std::env::var("USER").unwrap_or_default();
