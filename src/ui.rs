@@ -1053,7 +1053,11 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         .title(Line::from(vec![
             Span::styled(format!(" {} Search below ", ic.search), fg(PEACH).bold()),
             Span::styled(format!("{} ", trunc(&tilde(&s.root), 40)), fg(TEXT)),
-            Span::styled(if s.fuzzy { "fuzzy " } else { "text " }, fg(OVERLAY0)),
+            if s.bad_regex {
+                Span::styled("regex: invalid ", fg(RED))
+            } else {
+                Span::styled(if s.fuzzy { "fuzzy " } else if s.regex { "regex " } else { "text " }, fg(OVERLAY0))
+            },
         ]))
         .title_bottom(segs(&bottom, border));
     let inner = block.inner(area);
@@ -1332,7 +1336,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")]
     } else if let Mode::Search(_) = app.mode {
-        &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "text/fuzzy"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
+        &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {
         &[("enter", "rename"), ("tab", "field"), ("pgup pgdn", "scroll"), ("alt-e", "extension"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
     } else if let Mode::Input { .. } = app.mode {

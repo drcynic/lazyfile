@@ -138,7 +138,11 @@ pub struct Search {
     stop: Arc<AtomicBool>,
     /// Fuzzy (m.*p.*3) instead of plain text matching.
     pub fuzzy: bool,
-    matched_query: Option<(String, usize, bool)>,
+    /// The query is one regular expression (any case).
+    pub regex: bool,
+    /// The regex doesn't compile (shown in the title).
+    pub bad_regex: bool,
+    matched_query: Option<(String, usize, bool, bool)>,
     matched_at: Instant,
     /// Text to look for inside the files (Tab switches to it).
     pub grep: crate::input::TextInput,
@@ -190,6 +194,8 @@ impl Search {
             generation,
             stop,
             fuzzy: false,
+            regex: false,
+            bad_regex: false,
             matched_query: None,
             matched_at: Instant::now(),
             grep: Default::default(),
@@ -287,18 +293,30 @@ impl Search {
 
     pub fn refresh(&mut self) {
         let q = self.input.text();
-        let key = (q.clone(), self.paths.len(), self.fuzzy);
+        let key = (q.clone(), self.paths.len(), self.fuzzy, self.regex);
         if self.matched_query.as_ref() == Some(&key) {
             return;
         }
-        let same_query = self.matched_query.as_ref().is_some_and(|(old, _, f)| *old == q && *f == self.fuzzy);
+        let same_query = self.matched_query.as_ref().is_some_and(|(old, _, f, r)| *old == q && *f == self.fuzzy && *r == self.regex);
         if same_query && !self.done && self.matched_at.elapsed() < Duration::from_millis(300) {
             return;
         }
         self.matched_query = Some(key);
         self.matched_at = Instant::now();
         self.positions.clear();
-        self.ranked = if self.fuzzy { rank(&self.paths, &q) } else { rank_text(&self.paths, &q) };
+        self.bad_regex = false;
+        self.ranked = if self.fuzzy {
+            rank(&self.paths, &q)
+        } else {
+            match patterns(&q, self.regex) {
+                Some(Ok(res)) => rank_patterns(&self.paths, &res),
+                Some(Err(_)) => {
+                    self.bad_regex = true;
+                    Vec::new()
+                }
+                None => rank_text(&self.paths, &q),
+            }
+        };
         self.apply_filters();
         if !same_query {
             self.cursor = 0;
@@ -343,9 +361,18 @@ impl Search {
     /// The matched character positions in path `i` (for underlining).
     pub fn positions(&mut self, i: usize) -> &[u32] {
         let q = self.input.text();
-        let fuzzy = self.fuzzy;
+        let (fuzzy, regex) = (self.fuzzy, self.regex);
         let path = &self.paths[i].0;
-        self.positions.entry(i).or_insert_with(|| if fuzzy { fuzzy_positions(path, &q) } else { text_positions(path, &q) })
+        self.positions.entry(i).or_insert_with(|| {
+            if fuzzy {
+                return fuzzy_positions(path, &q);
+            }
+            match patterns(&q, regex) {
+                Some(Ok(res)) => pattern_positions(path, &res),
+                Some(Err(_)) => Vec::new(),
+                None => text_positions(path, &q),
+            }
+        })
     }
 }
 
@@ -418,6 +445,72 @@ pub fn rank_text(paths: &[Item], query: &str) -> Vec<usize> {
     }
     hits.sort_unstable();
     hits.into_iter().map(|h| h.3 as usize).collect()
+}
+
+/// The query as regular expressions, when it needs them: in regex mode the whole query
+/// is one; otherwise words with `*` (anything) or `?` (one character) are wildcards and
+/// the other words plain text. None: plain text only (the fast path).
+pub fn patterns(query: &str, regex: bool) -> Option<Result<Vec<regex::Regex>, regex::Error>> {
+    let build = |p: &str| regex::RegexBuilder::new(p).case_insensitive(true).build();
+    if regex {
+        let q = query.trim();
+        return if q.is_empty() { None } else { Some(build(q).map(|r| vec![r])) };
+    }
+    if !query.contains(['*', '?']) {
+        return None;
+    }
+    let words = query.split_whitespace().map(|w| {
+        let mut p = String::new();
+        for c in w.chars() {
+            match c {
+                '*' => p.push_str(".*"),
+                '?' => p.push('.'),
+                c => p.push_str(&regex::escape(&c.to_string())),
+            }
+        }
+        build(&p)
+    });
+    Some(words.collect())
+}
+
+/// Paths every pattern matches; hits in the file name first, then shallower and shorter.
+pub fn rank_patterns(paths: &[Item], res: &[regex::Regex]) -> Vec<usize> {
+    let mut hits: Vec<(u32, u32, u32, u32)> = Vec::new();
+    for (i, (p, _, _)) in paths.iter().enumerate() {
+        let name_start = p.rfind('/').map_or(0, |x| x + 1);
+        let mut in_name = 0;
+        let mut ok = true;
+        for re in res {
+            // the last match counts (the file name is at the end)
+            match re.find_iter(p).last() {
+                Some(m) => in_name += u32::from(m.start() >= name_start),
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if ok {
+            let depth = p.bytes().filter(|&c| c == b'/').count() as u32;
+            hits.push((u32::MAX - in_name, depth, p.len() as u32, i as u32));
+        }
+    }
+    hits.sort_unstable();
+    hits.into_iter().map(|h| h.3 as usize).collect()
+}
+
+/// The characters of `path` the patterns matched (the last match of each).
+pub fn pattern_positions(path: &str, res: &[regex::Regex]) -> Vec<u32> {
+    let mut idx: Vec<u32> = Vec::new();
+    for re in res {
+        if let Some(m) = re.find_iter(path).last() {
+            let start = path[..m.start()].chars().count();
+            idx.extend((start..start + m.as_str().chars().count()).map(|x| x as u32));
+        }
+    }
+    idx.sort_unstable();
+    idx.dedup();
+    idx
 }
 
 /// The characters of `path` the text query matched.
@@ -566,6 +659,24 @@ fn grep_file(path: &Path, re: &regex::bytes::Regex) -> Option<(u32, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wildcards_and_regex() {
+        let paths: Vec<super::Item> = ["Editor/ProjectXml.cs", "Editor/Project.cs", "Core/readme.md", "Editor/project/notes.txt"].iter().map(|p| (p.to_string(), false, 0)).collect();
+        let names = |v: Vec<usize>| v.into_iter().map(|i| paths[i].0.clone()).collect::<Vec<_>>();
+        // wildcards in text mode
+        let res = super::patterns("project*.cs", false).unwrap().unwrap();
+        assert_eq!(names(super::rank_patterns(&paths, &res)), vec!["Editor/Project.cs", "Editor/ProjectXml.cs"]);
+        let res = super::patterns("proj?ct.cs", false).unwrap().unwrap();
+        assert_eq!(names(super::rank_patterns(&paths, &res)), vec!["Editor/Project.cs"]);
+        // no wildcard: the plain text path
+        assert!(super::patterns("project", false).is_none());
+        // regex mode
+        let res = super::patterns(r"project.*\.cs$", true).unwrap().unwrap();
+        assert_eq!(names(super::rank_patterns(&paths, &res)).len(), 2);
+        assert!(super::patterns("(", true).unwrap().is_err());
+        assert_eq!(super::pattern_positions("Editor/Project.cs", &super::patterns("pro*t", false).unwrap().unwrap()), vec![7, 8, 9, 10, 11, 12, 13]);
+    }
+
     #[test]
     fn grep_finds_lines() {
         let d = tempfile::tempdir().unwrap();

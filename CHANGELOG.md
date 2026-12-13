@@ -29,6 +29,8 @@ First version.
 - Rename dialog: fields left, every item right (old name muted beside the new one,
   scrollable); colors show matches, `$&`, numbers, regex groups and typed text, in the
   inputs, a legend and the preview. `Alt+1/2/3` are gone (type the codes).
+- Name search: `*` and `?` wildcards in text mode; `Ctrl+R` switches to a regular
+  expression.
 - Search inside files: `Tab` in the search switches to a "containing" field; hits show
   their first matching line and the preview starts there. Folders in the results end in `/`.
 - Reading a file also works in the search: `→` on a hit (cursor at the end of the query).

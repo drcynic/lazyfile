@@ -671,6 +671,13 @@ impl App {
             }
             KeyCode::Char('f') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                 s.fuzzy = !s.fuzzy;
+                s.regex = false;
+                s.refresh();
+            }
+            // Ctrl+R: the query is a regular expression
+            KeyCode::Char('r') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                s.regex = !s.regex;
+                s.fuzzy = false;
                 s.refresh();
             }
             KeyCode::Up => s.cursor = s.cursor.saturating_sub(1),
