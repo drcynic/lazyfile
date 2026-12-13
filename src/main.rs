@@ -66,6 +66,7 @@ fn main() -> Result<()> {
                         '\n' => event::KeyCode::Enter,
                         '<' => event::KeyCode::Left,
                         '>' => event::KeyCode::Right,
+                        '\t' => event::KeyCode::Tab,
                         'v' => event::KeyCode::Down,
                         '^' => event::KeyCode::Up,
                         '`' => event::KeyCode::Esc,

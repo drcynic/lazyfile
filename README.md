@@ -252,7 +252,8 @@ nothing typed and no filter leaves the search, staying where you started. The tw
 combine; each part keeps counting as if its own filter weren't set (the sizes of the
 `.png` files, the extensions between 10k and 100k).
 
-`Tab` switches to a second field, **containing**: text to look for inside the files the
+`Tab` switches to the field on the right of the query, **containing** (spaces are text
+there): text to look for inside the files the
 name query matches (any case; binary files and files over 32 MB are skipped). It runs in
 the background on all cores; each hit shows its first matching line, and the preview
 starts at that line with it marked. `Tab` goes back to the name query, as does

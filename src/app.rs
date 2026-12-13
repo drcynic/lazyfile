@@ -677,6 +677,10 @@ impl App {
             KeyCode::Down => s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1)),
             KeyCode::PageUp => s.cursor = s.cursor.saturating_sub(page),
             KeyCode::PageDown => s.cursor = (s.cursor + page).min(s.hits.len().saturating_sub(1)),
+            // a space is text in the content field
+            KeyCode::Char(' ') if s.in_grep => {
+                s.grep.on_key(k);
+            }
             KeyCode::Char(' ') | KeyCode::Insert => {
                 if let Some(p) = s.focused() {
                     if !self.selection.remove(&p) {
@@ -2439,7 +2443,9 @@ pub mod tests {
         app.on_key(ch('/'));
         wait_search(&mut app);
         app.on_key(key(KeyCode::Tab));
-        type_text(&mut app, "main");
+        type_text(&mut app, "n main");
+        let Mode::Search(s) = &app.mode else { panic!() };
+        assert_eq!(s.grep.text(), "n main", "spaces are text here");
         // the scan runs in the background
         let t = Instant::now();
         loop {
@@ -2463,7 +2469,7 @@ pub mod tests {
         assert_eq!(s.focused(), Some(r.join("src/main.rs")));
         assert_eq!(app.grep_line(&r.join("src/main.rs")), Some(1));
         // Backspace in the empty field: back to names
-        for _ in 0..4 {
+        for _ in 0..6 {
             app.on_key(key(KeyCode::Backspace));
         }
         app.on_key(key(KeyCode::Backspace));

@@ -1066,17 +1066,20 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let field = |inp: &crate::input::TextInput, focused: bool, room: usize| -> Vec<Span<'static>> {
         if focused { input_line(inp, room).spans } else { vec![Span::styled(trunc(&inp.text(), room), fg(SUBTEXT))] }
     };
+    // one line: the name query on the left, the content query (or its hint) on the right
+    let right_w = if s.in_grep || s.grepping() { (w / 2).max(20).min(w.saturating_sub(10)) } else { 28.min(w / 2) };
+    let left_w = w.saturating_sub(right_w);
     let mut q = vec![Span::styled(format!(" {} ", ic.search), fg(if s.in_grep { OVERLAY0 } else { PEACH }))];
-    q.extend(field(&s.input, !s.in_grep, w.saturating_sub(4)));
-    f.render_widget(Paragraph::new(Line::from(q)), Rect { height: 1, ..inner });
+    q.extend(field(&s.input, !s.in_grep, left_w.saturating_sub(5)));
+    f.render_widget(Paragraph::new(Line::from(q)), Rect { height: 1, width: left_w as u16, ..inner });
     let content = if s.in_grep || s.grepping() {
-        let mut c = vec![Span::styled(" ≡ ", fg(if s.in_grep { PEACH } else { OVERLAY0 })), Span::styled("containing ", fg(OVERLAY0))];
-        c.extend(field(&s.grep, s.in_grep, w.saturating_sub(15)));
+        let mut c = vec![Span::styled("≡ ", fg(if s.in_grep { PEACH } else { OVERLAY0 })), Span::styled("containing ", fg(OVERLAY0))];
+        c.extend(field(&s.grep, s.in_grep, right_w.saturating_sub(14)));
         Line::from(c)
     } else {
-        Line::from(vec![Span::styled("   tab", fg(blend(LAVENDER, BASE, 0.6)).bold()), Span::styled(" search inside the files", fg(blend(OVERLAY0, BASE, 0.7)))])
+        Line::from(vec![Span::styled("tab", fg(blend(LAVENDER, BASE, 0.6)).bold()), Span::styled(" search inside files", fg(blend(OVERLAY0, BASE, 0.7)))]).right_aligned()
     };
-    f.render_widget(Paragraph::new(content), Rect { y: inner.y + 1, height: 1, ..inner });
+    f.render_widget(Paragraph::new(content), Rect { x: inner.x + left_w as u16, width: right_w.saturating_sub(1) as u16, height: 1, ..inner });
     let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
     let h = list.height as usize;
     let size_w = if app.cfg.magnitude_sizes() { 9 } else { 13 };
