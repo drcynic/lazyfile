@@ -1358,8 +1358,11 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
+    } else if !app.selection.is_empty() && app.selection_dirs().iter().all(|d| *d == app.cwd) {
+        // everything selected is here: moving or copying here makes no sense yet
+        &[("P", "copy paths"), ("^⇧1-9", "move to space"), ("R", "rename"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
     } else if !app.selection.is_empty() {
-        &[("M", "move here"), ("C", "copy here"), ("^⇧1-9", "move to space"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
+        &[("M", "move here"), ("C", "copy here"), ("P", "copy paths"), ("^⇧1-9", "move to space"), ("D", "trash"), ("esc", "clear selection"), ("?", "help")]
     } else {
         &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };

@@ -40,6 +40,8 @@ First version.
   color; matches in the old names are dimmed.
 - Dates are shaded relative to the folder: its newest item 60 %, its oldest 30 % (on a
   log scale of age), so a folder of old files still shows which are newer.
+- Footer: while everything selected is in the shown folder, it offers `P` copy paths,
+  rename and the rest instead of move/copy here (which need another folder first).
 - Clicking an extension or size in a folder's preview goes into the folder and searches
   it for those files.
 - A thin rule in the preview between the facts and the content.
