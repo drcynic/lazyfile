@@ -2472,6 +2472,29 @@ pub mod tests {
     }
 
     #[test]
+    fn folders_without_files_say_so() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::create_dir_all(r.join("shell/inner")).unwrap();
+        app.reload();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 20)).unwrap();
+        let t = Instant::now();
+        loop {
+            app.tick();
+            while let Ok(m) = app.rx.try_recv() {
+                app.on_msg(m);
+            }
+            term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+            if text.contains("shell/  (no files)") {
+                break;
+            }
+            assert!(t.elapsed() < Duration::from_secs(5), "no hint: {text}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
     fn right_reads_in_the_search_too() {
         let (_d, mut app) = fixture();
         app.on_key(ch('/'));

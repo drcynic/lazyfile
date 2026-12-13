@@ -46,7 +46,8 @@ First version.
   columns.
 - Folder preview: extensions and a size histogram of everything below, from the size
   scanner's walk.
-- Empty folders are marked `(empty)`.
+- Empty folders are marked `(empty)`; folders with only folders (and no files) below,
+  once counted, `(no files)`.
 - The mouse wheel only scrolls; a scrollbar shows on the list and the search.
 - Hidden files are shown by default (`H` toggles).
 - Search lists up to 2 million paths and shows every match (no cap at 1000); the

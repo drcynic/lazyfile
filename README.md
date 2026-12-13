@@ -159,7 +159,8 @@ Names are gray with a faint hint of the kind's color (folders bold and plain gra
 extensions are a little dimmer. Sizes have one decimal and a unit (`942`,
 `12.3k`, `1.2M`, `110.0M`, `4.4G`, powers of 1000; the decimal points line up), colored by magnitude as in eza: bytes
 dim, kilobytes gray, megabytes bright, gigabytes and terabytes warm. Folder sizes are
-in parentheses, `(12.3G)`; the parentheses don't shift the numbers. Empty folders say so: `old/  (empty)`.
+in parentheses, `(12.3G)`; the parentheses don't shift the numbers. Empty folders say so: `old/  (empty)`; folders with only
+folders below, no files, too (`shell/  (no files)`, once their size is counted).
 
 `size_format = "bytes"` shows exact bytes instead, without separators: brightness groups
 the digits (in each group of three the hundreds digit brightest, groups brighter towards

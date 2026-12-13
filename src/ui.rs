@@ -963,7 +963,15 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     if e.is_dir {
         name.push('/');
     }
-    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + if e.empty { 9 } else { 0 });
+    // an empty folder says so; one with only (empty) folders below, once counted, too
+    let hint = if e.empty {
+        Some("  (empty)")
+    } else if e.is_dir && matches!(app.sizes.get(&e.path), crate::sizes::Size::Exact(_)) && app.sizes.files(&e.path) == Some(0) {
+        Some("  (no files)")
+    } else {
+        None
+    };
+    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint.map_or(0, |h| h.width()));
     let shown = trunc_middle(&name, name_room);
     let mut style = fg(name_color);
     if e.is_dir {
@@ -994,8 +1002,8 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     if e.is_symlink {
         spans.push(Span::styled(format!(" {}", icons().link), fg(shade(OVERLAY0))));
     }
-    if e.empty {
-        spans.push(Span::styled("  (empty)", fg(shade(blend(TEXT, BASE, 0.3))).italic()));
+    if let Some(h) = hint {
+        spans.push(Span::styled(h, fg(shade(blend(TEXT, BASE, 0.3))).italic()));
     }
     if e.is_dir && app.has_selection_below(&e.path) {
         spans.push(Span::styled(" ●", fg(YELLOW)));
