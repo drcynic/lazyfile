@@ -119,7 +119,8 @@ come from use: a folder becomes a space when you create it or move or copy somet
 into it; `W` makes the shown folder one (pinned) or pins/unpins it. Numbers stay put: a
 new space takes a free slot or the one of the least recently used unpinned space; pinned
 spaces are never replaced. A gap you make (removing a space, moving one away) stays
-free: spaces from use skip it; `W` or moving a space there fills it.
+free: spaces from use skip it; `W` (which takes the lowest free number) or moving a space
+there fills it.
 
 A space is like a tab: it remembers where you were inside it. The space you are in is
 the active one (bar on the left, highlighted keycap); the list title then starts at the

@@ -114,16 +114,16 @@ impl Spaces {
         (0..SLOTS).filter(|&i| self.get(i).is_some_and(|s| p.starts_with(&s.root))).max_by_key(|&i| self.get(i).map(|s| s.root.as_os_str().len()).unwrap_or(0))
     }
 
-    /// A slot for a new space: a free one (not a gap), else the least recently used
-    /// unpinned one. Added on purpose (`W`, `pinned`): a gap too, before replacing.
+    /// A slot for a new space: a free one, else the least recently used unpinned one.
+    /// From use, gaps are skipped; added on purpose (`W`, `pinned`): the lowest free
+    /// number, a gap too.
     fn free_slot(&self, pinned: bool) -> Option<usize> {
         let unpinned: Vec<usize> = (0..SLOTS).filter(|&i| self.get(i).is_some_and(|it| !it.pinned)).collect();
         let lru = unpinned.iter().copied().min_by_key(|&i| self.get(i).map(|it| it.used).unwrap_or(0));
         if !pinned && unpinned.len() >= self.recent_limit.max(1) {
             return lru;
         }
-        let free = |gap: bool| (0..SLOTS).find(|&i| self.slots[i].is_none() && self.gaps.contains(&i) == gap);
-        free(false).or_else(|| if pinned { free(true) } else { None }).or(lru)
+        (0..SLOTS).find(|&i| self.slots[i].is_none() && (pinned || !self.gaps.contains(&i))).or(lru)
     }
 
     /// Slot `i` holds a space now: it is no gap any more.
@@ -347,11 +347,11 @@ mod tests {
         w.remove(0);
         w.touch(&p("d"));
         assert_eq!(w.slot_of(&p("d")), Some(5));
-        // W (added on purpose) takes a free slot first, then a gap
-        for n in ["e", "f", "g", "h"] {
-            w.toggle_pin(&p(n));
-        }
-        assert_eq!(w.slot_of(&p("h")), Some(0), "slots 6-8 first, then the first gap");
+        // W (added on purpose) takes the lowest free number, a gap too
+        w.toggle_pin(&p("e"));
+        assert_eq!(w.slot_of(&p("e")), Some(0), "the gap at 1");
+        w.toggle_pin(&p("f"));
+        assert_eq!(w.slot_of(&p("f")), Some(1));
         // moving a space into a gap fills it
         assert!(!w.gaps.contains(&3) && w.gaps.contains(&1));
     }

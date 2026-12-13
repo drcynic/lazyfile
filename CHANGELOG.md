@@ -35,7 +35,8 @@ First version.
   sidebar, one row each (the path, ending in the folder), `↑↓` shows each folder in the list right away, typing filters, `Enter` stays,
   `Esc` goes back.
 - Gaps between space numbers stay: a slot you emptied (removing or moving a space) isn't
-  filled by spaces that come from use, only by `W` or moving a space there.
+  filled by spaces that come from use, only by `W` (the lowest free number) or moving a
+  space there.
 - `H` in the search shows or hides hidden files without leaving it.
 - Video preview: no "Duration" row, the seek bar shows it.
 - Small files' size reads "102 bytes" instead of "102 (102 bytes)".
