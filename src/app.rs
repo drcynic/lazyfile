@@ -490,7 +490,15 @@ impl App {
                         e.empty = was.contains(e.path.as_path());
                     }
                 }
-                let (tx, folder, check) = (self.tx.clone(), dir.to_path_buf(), entries.clone());
+                // folders known not to be empty aren't asked: the one just left (it was
+                // listed) and those the size scanner found files in
+                let left = self.listed.clone().filter(|_| !self.entries.is_empty());
+                let check: Vec<listing::Entry> = entries
+                    .iter()
+                    .filter(|e| e.is_dir && Some(&e.path) != left.as_ref() && self.sizes.files(&e.path).is_none_or(|n| n == 0))
+                    .cloned()
+                    .collect();
+                let (tx, folder) = (self.tx.clone(), dir.to_path_buf());
                 std::thread::spawn(move || {
                     let _ = tx.send(Msg::Empty(folder, listing::empty_folders(&check)));
                 });
@@ -4038,6 +4046,16 @@ pub mod tests {
         // reading the folder again keeps the mark until the check confirms it
         app.reload();
         assert!(hollow(&app), "no flicker");
+        // leaving an empty folder: it stays marked (it was listed, with nothing in it)
+        app.go_to(&r.join("hollow"));
+        app.go_to(&r);
+        let t = Instant::now();
+        while !hollow(&app) && t.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        assert!(hollow(&app), "still empty after a visit");
     }
 
     #[test]
