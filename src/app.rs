@@ -73,10 +73,23 @@ pub enum Mode {
     /// Quick edit of a text file in the preview.
     Edit(Box<crate::editor::Editor>),
     /// Alt+↓: the folders visited, newest first, in the panel column; typing filters,
-    /// the preview shows the one under the cursor.
-    /// With `send` (M/C with nothing to bring here): pick where the selection (or the
-    /// focused item) goes, moved (true) or copied; you stay where you are.
-    History { cursor: usize, filter: String, send: Option<bool> },
+    /// the list shows the one under the cursor.
+    History(Box<History>),
+}
+
+/// The history list (Alt+↓), also picking a target for M/C.
+pub struct History {
+    pub cursor: usize,
+    pub filter: String,
+    /// M/C with nothing to bring here: where the items go, moved (true) or copied; you
+    /// come back where you were.
+    pub send: Option<bool>,
+    /// Taken when opened (the list shows each folder as the cursor moves): where you
+    /// were first, then the history.
+    pub items: Vec<PathBuf>,
+    pub origin: PathBuf,
+    /// What M/C sends (taken when opened: the list changes underneath).
+    pub sources: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,6 +174,8 @@ pub const FLIGHT: Duration = Duration::from_millis(420);
 pub const LANDING: Duration = Duration::from_millis(500);
 /// Folders kept in the history.
 const HISTORY: usize = 100;
+/// Staying this long in a folder makes it a visit, also when only passing through.
+const DWELL: Duration = Duration::from_millis(1500);
 /// How long a new space's row pulses.
 pub const BORN: Duration = Duration::from_millis(1800);
 
@@ -200,6 +215,10 @@ pub struct App {
     pub forward: Vec<PathBuf>,
     /// Going back or forward: the move isn't recorded as a new visit.
     stepping: bool,
+    /// A jump (space, go to, search, …): the folder left always counts as a visit.
+    jumping: bool,
+    /// When the shown folder was entered (passing through quickly isn't a visit).
+    arrived: Instant,
     pub error: Option<String>,
     pub message: Option<(String, bool, Instant)>,
     pub help: bool,
@@ -310,6 +329,8 @@ impl App {
             back: Vec::new(),
             forward: Vec::new(),
             stepping: false,
+            jumping: false,
+            arrived: Instant::now(),
             parked_search: None,
             listed: None,
             watcher: None,
@@ -387,8 +408,11 @@ impl App {
         let changed = dir != self.cwd;
         if changed {
             self.reading = false;
-            // history: where we were (not on the first listing, nor when stepping in it)
-            if self.listed.is_some() && !self.stepping {
+            // history: where we were (not on the first listing, nor when stepping in
+            // it); passing through on the way (←→ steps, quick) is left out
+            let dwelt = self.jumping || self.arrived.elapsed() >= DWELL;
+            self.arrived = Instant::now();
+            if self.listed.is_some() && !self.stepping && dwelt {
                 self.back.retain(|p| p != &self.cwd);
                 self.back.push(self.cwd.clone());
                 if self.back.len() > HISTORY {
@@ -549,20 +573,25 @@ impl App {
         match p.parent() {
             Some(parent) => {
                 let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
+                self.jumping = true;
                 self.load_dir(parent, name.as_deref());
+                self.jumping = false;
             }
             None => self.go_to(p),
         }
     }
 
+    /// Jump to `dir` (a space, a path, …): the folder left counts as a visit.
     pub fn go_to(&mut self, dir: &Path) {
         let dir = dir.to_path_buf();
+        self.jumping = true;
         if dir.is_dir() {
             self.load_dir(&dir, None);
         } else if let Some(parent) = dir.parent() {
             let name = dir.file_name().map(|n| n.to_string_lossy().into_owned());
             self.load_dir(parent, name.as_deref());
         }
+        self.jumping = false;
     }
 
     /// Open a file with the system's default application.
@@ -1083,9 +1112,6 @@ impl App {
     }
 
     pub fn preview_entry(&self) -> Option<Entry> {
-        if matches!(self.mode, Mode::History { .. }) {
-            return self.history_focused().and_then(|p| Entry::from_path(&p));
-        }
         if let Some(s) = self.search() {
             return s.focused().and_then(|p| Entry::from_path(&p));
         }
@@ -1719,7 +1745,7 @@ impl App {
             Mode::Search(_) => self.on_search_key(k),
             Mode::Spaces { .. } => self.on_spaces_key(k),
             Mode::Edit(_) => self.on_edit_key(k),
-            Mode::History { .. } => self.on_history_key(k),
+            Mode::History(_) => self.on_history_key(k),
             Mode::Input { input, .. } => match k.code {
                 KeyCode::Esc => self.mode = Mode::Normal,
                 KeyCode::Enter => self.finish_input(),
@@ -1784,7 +1810,7 @@ impl App {
             match k.code {
                 KeyCode::Left => return self.step_history(true),
                 KeyCode::Right => return self.step_history(false),
-                KeyCode::Down => return self.open_history(),
+                KeyCode::Down => return self.open_history(None),
                 _ => {}
             }
         }
@@ -2036,20 +2062,24 @@ impl App {
         while let Some(p) = from.pop() {
             if p.is_dir() {
                 to.push(self.cwd.clone());
-                self.stepping = true;
-                self.go_to(&p);
-                self.stepping = false;
+                self.look_at(&p);
                 return;
             }
         }
         self.info(if back { "Nothing before this in the history" } else { "Nothing after this in the history" });
     }
 
-    /// The history list: newest first, each folder once, not the shown one. Picking a
-    /// target (M/C), the spaces follow.
-    pub fn history_items(&self) -> Vec<PathBuf> {
+    /// Show `dir` without it counting as a visit.
+    fn look_at(&mut self, dir: &Path) {
+        self.stepping = true;
+        self.go_to(dir);
+        self.stepping = false;
+    }
+
+    /// The history, newest first, each folder once, not the shown one. Picking a target
+    /// (M/C), the spaces follow.
+    fn history_items(&self, sending: bool) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = Vec::new();
-        let sending = matches!(self.mode, Mode::History { send: Some(_), .. });
         let spaces: Vec<PathBuf> = if sending { self.spaces.used().iter().filter_map(|&i| self.spaces.get(i).map(|s| s.root.clone())).collect() } else { Vec::new() };
         for p in self.back.iter().rev().chain(self.forward.iter().rev()).chain(spaces.iter()) {
             if *p != self.cwd && !out.contains(p) && p.is_dir() {
@@ -2059,6 +2089,101 @@ impl App {
         out
     }
 
+    /// What the history list shows with its filter (matched on the path, `~` for home).
+    pub fn history_shown(&self) -> Vec<PathBuf> {
+        let Mode::History(h) = &self.mode else { return Vec::new() };
+        h.items.iter().filter(|p| filter::matches(&crate::ui::tilde(p), &h.filter).is_some()).cloned().collect()
+    }
+
+    /// The folder under the history list's cursor.
+    pub fn history_focused(&self) -> Option<PathBuf> {
+        let Mode::History(h) = &self.mode else { return None };
+        self.history_shown().get(h.cursor).cloned()
+    }
+
+    /// Alt+↓ (`send`: None), or M/C picking a target (Some(moving)). The list starts with
+    /// where you are; moving through it shows each folder in the list right away.
+    fn open_history(&mut self, send: Option<bool>) {
+        let mut items = self.history_items(send.is_some());
+        if items.is_empty() {
+            return self.info(if send.is_some() { "Nowhere to send it yet: the folders you visit and your spaces show up here" } else { "No history yet: the folders you visit gather here" });
+        }
+        let sources = if send.is_some() { self.targets() } else { Vec::new() };
+        items.insert(0, self.cwd.clone());
+        self.reading = false;
+        // picking a target starts on the first one
+        let cursor = usize::from(send.is_some());
+        self.mode = Mode::History(Box::new(History { cursor, filter: String::new(), send, items, origin: self.cwd.clone(), sources }));
+        self.history_follow();
+    }
+
+    /// The list shows the folder under the cursor (not a visit).
+    fn history_follow(&mut self) {
+        if let Some(p) = self.history_focused().filter(|p| *p != self.cwd) {
+            self.look_at(&p);
+        }
+    }
+
+    fn on_history_key(&mut self, k: KeyEvent) {
+        let n = self.history_shown().len();
+        let Mode::History(h) = &mut self.mode else { return };
+        let before = h.cursor;
+        match k.code {
+            KeyCode::Esc if !h.filter.is_empty() => {
+                h.filter.clear();
+                h.cursor = 0;
+            }
+            // back where the list was opened
+            KeyCode::Esc => {
+                let origin = h.origin.clone();
+                self.mode = Mode::Normal;
+                if origin != self.cwd {
+                    self.look_at(&origin);
+                }
+                return;
+            }
+            KeyCode::Up => h.cursor = h.cursor.saturating_sub(1),
+            KeyCode::Down if k.modifiers == KeyModifiers::ALT => return self.mode = Mode::Normal,
+            KeyCode::Down => h.cursor = (h.cursor + 1).min(n.saturating_sub(1)),
+            KeyCode::PageUp | KeyCode::Home => h.cursor = 0,
+            KeyCode::PageDown | KeyCode::End => h.cursor = n.saturating_sub(1),
+            KeyCode::Enter | KeyCode::Right => {
+                let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+                match h.send {
+                    // M/C: into the folder shown, then back where you were
+                    Some(moving) => {
+                        let dest = self.cwd.clone();
+                        self.look_at(&h.origin);
+                        if dest != h.origin {
+                            self.transfer_paths(h.sources, dest, moving);
+                        }
+                    }
+                    // stay here: that is a visit, and where the list was opened is before it
+                    None if self.cwd != h.origin => {
+                        self.back.retain(|p| *p != h.origin);
+                        self.back.push(h.origin);
+                        self.forward.clear();
+                    }
+                    None => {}
+                }
+                return;
+            }
+            KeyCode::Backspace => {
+                h.filter.pop();
+                h.cursor = 0;
+            }
+            KeyCode::Char(c) if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) && c != ' ' => {
+                h.filter.push(c);
+                h.cursor = 0;
+            }
+            _ => {}
+        }
+        let changed = matches!(&self.mode, Mode::History(h) if h.cursor != before) || matches!(k.code, KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Esc);
+        if changed {
+            self.history_follow();
+        }
+    }
+
     /// M / C: into the target panel when open; else here, when the selection is
     /// elsewhere; else (nothing to bring here) pick where it goes from the history.
     fn move_or_copy(&mut self, moving: bool) {
@@ -2066,85 +2191,9 @@ impl App {
         if !here {
             return self.transfer(self.target_dir(), moving);
         }
-        if self.targets().is_empty() {
-            return;
+        if !self.targets().is_empty() {
+            self.open_history(Some(moving));
         }
-        self.mode = Mode::History { cursor: 0, filter: String::new(), send: Some(moving) };
-        if self.history_items().is_empty() {
-            self.mode = Mode::Normal;
-            return self.info("Nowhere to send it yet: the folders you visit and your spaces show up here");
-        }
-        self.reading = false;
-        self.want_history_size();
-    }
-
-    /// What the history list shows with its filter (matched on the path, `~` for home).
-    pub fn history_shown(&self) -> Vec<PathBuf> {
-        let Mode::History { filter, .. } = &self.mode else { return Vec::new() };
-        self.history_items().into_iter().filter(|p| filter::matches(&crate::ui::tilde(p), filter).is_some()).collect()
-    }
-
-    /// The folder under the history list's cursor.
-    pub fn history_focused(&self) -> Option<PathBuf> {
-        let Mode::History { cursor, .. } = &self.mode else { return None };
-        self.history_shown().get(*cursor).cloned()
-    }
-
-    fn open_history(&mut self) {
-        if self.history_items().is_empty() {
-            return self.info("No history yet: the folders you visit gather here");
-        }
-        self.reading = false;
-        self.mode = Mode::History { cursor: 0, filter: String::new(), send: None };
-        self.want_history_size();
-    }
-
-    /// Count the folder under the cursor, for its preview.
-    fn want_history_size(&mut self) {
-        if let Some(p) = self.history_focused() {
-            self.sizes.want(vec![p]);
-        }
-    }
-
-    fn on_history_key(&mut self, k: KeyEvent) {
-        let n = self.history_shown().len();
-        let Mode::History { cursor, filter, send } = &mut self.mode else { return };
-        let send = *send;
-        match k.code {
-            KeyCode::Esc if !filter.is_empty() => {
-                filter.clear();
-                *cursor = 0;
-            }
-            KeyCode::Esc => self.mode = Mode::Normal,
-            KeyCode::Up => *cursor = cursor.saturating_sub(1),
-            KeyCode::Down if k.modifiers == KeyModifiers::ALT => self.mode = Mode::Normal,
-            KeyCode::Down => *cursor = (*cursor + 1).min(n.saturating_sub(1)),
-            KeyCode::PageUp | KeyCode::Home => *cursor = 0,
-            KeyCode::PageDown | KeyCode::End => *cursor = n.saturating_sub(1),
-            KeyCode::Enter | KeyCode::Right => {
-                let p = self.history_focused();
-                self.mode = Mode::Normal;
-                match (p, send) {
-                    // M/C: there, staying here
-                    (Some(p), Some(moving)) => {
-                        let sources = self.targets();
-                        self.transfer_paths(sources, p, moving);
-                    }
-                    (Some(p), None) => self.go_to(&p),
-                    _ => {}
-                }
-            }
-            KeyCode::Backspace => {
-                filter.pop();
-                *cursor = 0;
-            }
-            KeyCode::Char(c) if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) && c != ' ' => {
-                filter.push(c);
-                *cursor = 0;
-            }
-            _ => {}
-        }
-        self.want_history_size();
     }
 
     // ----- the target panel -----
@@ -2902,12 +2951,12 @@ pub mod tests {
         type_text(&mut app, "alpha");
         app.on_key(key(KeyCode::Esc));
         app.on_key(ch('M'));
-        assert!(matches!(app.mode, Mode::History { send: Some(true), .. }));
-        assert_eq!(app.preview_entry().unwrap().path, out, "the preview shows the target");
+        assert!(matches!(&app.mode, Mode::History(h) if h.send == Some(true)));
+        assert_eq!(app.cwd, out, "the list shows the target");
         app.on_key(key(KeyCode::Enter));
         settle(&mut app);
         assert!(out.join("alpha.txt").exists() && !r.join("alpha.txt").exists());
-        assert_eq!(app.cwd, r, "still here");
+        assert_eq!(app.cwd, r, "back where it started");
         // C with the selection here: copies
         app.selection.insert(r.join("beta.rs"));
         app.on_key(ch('C'));
@@ -3542,25 +3591,48 @@ pub mod tests {
         assert_eq!(app.cwd, r);
         app.on_key(alt(KeyCode::Right));
         assert_eq!(app.cwd, a);
-        // Alt+↓: the list, newest first, not the shown folder
+        // Alt+↓: where you are first, then the history, newest first
         app.on_key(alt(KeyCode::Down));
-        assert!(matches!(app.mode, Mode::History { .. }));
-        assert_eq!(app.history_shown(), [r.clone(), a.join("2024")]);
-        // the preview shows the folder under the cursor
-        assert_eq!(app.preview_entry().unwrap().path, r);
+        assert_eq!(app.history_shown(), [a.clone(), r.clone(), a.join("2024")]);
+        // ↓ shows that folder in the list right away (not a visit)
         app.on_key(key(KeyCode::Down));
-        assert_eq!(app.preview_entry().unwrap().path, a.join("2024"));
-        // typing filters
+        assert_eq!(app.cwd, r);
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.cwd, a.join("2024"));
+        // typing filters, and the list follows
         type_text(&mut app, "roo");
         assert_eq!(app.history_shown(), std::slice::from_ref(&r));
+        assert_eq!(app.cwd, r);
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(screen.contains("History roo") && screen.contains("root/"));
-        // Enter goes there
-        app.on_key(key(KeyCode::Enter));
+        assert!(!screen.contains("Spaces"), "the sidebar steps aside");
+        // Esc (twice: the filter, then the list): back where it was opened
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Esc));
         assert!(matches!(app.mode, Mode::Normal));
+        assert_eq!(app.cwd, a);
+        // Enter stays where the list shows, and that is a visit
+        app.on_key(alt(KeyCode::Down));
+        app.on_key(key(KeyCode::Down));
+        app.on_key(key(KeyCode::Enter));
         assert_eq!(app.cwd, r);
+        assert_eq!(app.back.last(), Some(&a));
+    }
+
+    #[test]
+    fn passing_through_folders_quickly_is_not_history() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        // → into src and ← out again at once: not visits
+        app.go_right();
+        assert_eq!(app.cwd, r.join("src"));
+        app.go_up();
+        assert!(app.back.is_empty(), "{:?}", app.back);
+        // a jump always records where it came from
+        app.go_to(d.path());
+        assert_eq!(app.back, [r]);
     }
 
     #[test]

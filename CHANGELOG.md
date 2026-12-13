@@ -28,11 +28,12 @@ First version.
 - Sizes in the preview, sidebar and search summary use the same units as the list
   (powers of 1000, one decimal): `105.0M` everywhere, no longer `100M` (MiB) beside it.
 - `M`/`C` with nothing to bring here (the selection is in this folder, or nothing is
-  selected) ask where to: the history and the spaces, typing filters, the preview shows
-  the target, `Enter` moves or copies there and you stay where you are.
-- History: `Alt+←`/`Alt+→` go back and forward through the folders visited; `Alt+↓`
-  lists them (newest first) beside the list, typing filters, the preview shows the
-  folder under the cursor, `Enter` goes there.
+  selected) ask where to: the history and the spaces, typing filters, the list shows
+  each target, `Enter` moves or copies there and brings you back.
+- History: `Alt+←`/`Alt+→` go back and forward through the folders visited (passing
+  through quickly doesn't count); `Alt+↓` lists them in place of the sidebar, one row
+  each, `↑↓` shows each folder in the list right away, typing filters, `Enter` stays,
+  `Esc` goes back.
 - Gaps between space numbers stay: a slot you emptied (removing or moving a space) isn't
   filled by spaces that come from use, only by `W` or moving a space there.
 - `H` in the search shows or hides hidden files without leaving it.

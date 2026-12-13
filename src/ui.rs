@@ -93,15 +93,17 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // the target panel sits between the sidebar and the list (not while reading a file
     // or searching): the sidebar and the list each give it a fifth of their width
     // the history list (Alt+↓) takes the same column
-    let history = matches!(app.mode, Mode::History { .. });
+    let history = matches!(app.mode, Mode::History(_));
     let panel = (app.panel.is_some() || history) && !app.reading && app.search().is_none() && main.width >= 80;
     let show_preview = main.width >= 100;
     let side = (main.width / 5).clamp(22, 34);
     let preview = if show_preview && !app.reading { main.width as u32 * 30 / 100 + 6 } else { 0 } as u16;
     let mut cons = vec![];
     if panel {
+        // the sidebar and the list each give the panel a fifth; the history (a short
+        // mode) takes the whole sidebar and two fifths of the list
         let list = main.width.saturating_sub(side + preview);
-        let (side4, list4) = (side * 4 / 5, list * 4 / 5);
+        let (side4, list4) = if history { (0, list * 3 / 5) } else { (side * 4 / 5, list * 4 / 5) };
         cons.push(Constraint::Length(side4));
         cons.push(Constraint::Length(main.width - side4 - list4 - preview));
     } else {
@@ -123,7 +125,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.hits.spaces.clear();
     app.hits.facets.clear();
     app.hits.summary = Rect::default();
-    draw_sidebar(f, cols[0], app);
+    if cols[0].width > 0 {
+        draw_sidebar(f, cols[0], app);
+    }
     if panel && history {
         draw_history(f, split[1], app);
     } else if panel {
@@ -233,13 +237,18 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     scrollbar(f, Rect { x: area.x, width: area.width, y: rows.y, height: rows.height }, p.entries.len(), h, offset, line_c);
 }
 
-/// Alt+↓: the folders visited, newest first, in the target panel's column. Name, and
-/// the folder it is in (shaded); the preview shows the one under the cursor.
+/// Alt+↓: the folders visited, newest first, in the target panel's column, one row
+/// each: name, then where it is (shaded). The first row is where the list was opened.
 fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
-    let Mode::History { cursor, filter, send } = &app.mode else { return };
-    let (cursor, filter, send) = (*cursor, filter.clone(), *send);
+    let Mode::History(h) = &app.mode else { return };
+    let (cursor, filter, send, origin) = (h.cursor, h.filter.clone(), h.send, h.origin.clone());
+    let what = match h.sources.as_slice() {
+        [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        many => format!("{} items", many.len()),
+    };
     let items = app.history_shown();
-    let line_c = blend(LAVENDER, BASE, 0.55);
+    let accent = if send.is_some() { PEACH } else { LAVENDER };
+    let line_c = blend(accent, BASE, 0.55);
     let lx = area.x;
     let buf = f.buffer_mut();
     for y in area.y..area.y + area.height {
@@ -249,37 +258,40 @@ fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let inner = Rect { x: lx + 2, y: area.y, width: area.width.saturating_sub(3), height: area.height };
     let w = inner.width as usize;
-    let what = match app.targets().as_slice() {
-        [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-        many => format!("{} items", many.len()),
-    };
     let head = match send {
         Some(true) => format!("Move {what} to"),
         Some(false) => format!("Copy {what} to"),
         None => "History".into(),
     };
-    let mut title = vec![Span::styled(trunc(&head, w), fg(if send.is_some() { PEACH } else { LAVENDER }).bold())];
+    let mut title = vec![Span::styled(trunc(&head, w), fg(accent).bold())];
     if !filter.is_empty() {
-        title.push(Span::styled(format!(" {}", filter), fg(if items.is_empty() { RED } else { PEACH }).bold()));
+        title.push(Span::styled(format!(" {filter}"), fg(if items.is_empty() { RED } else { PEACH }).bold()));
     }
     f.render_widget(Paragraph::new(Line::from(title)), Rect { height: 1, ..inner });
-    f.render_widget(Paragraph::new(Line::styled("─".repeat(w), fg(blend(LAVENDER, BASE, 0.35)))), Rect { y: inner.y + 1, height: 1, ..inner });
+    f.render_widget(Paragraph::new(Line::styled("─".repeat(w), fg(blend(accent, BASE, 0.35)))), Rect { y: inner.y + 1, height: 1, ..inner });
     let rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
     if items.is_empty() {
         f.render_widget(Paragraph::new(Line::styled("no match", fg(OVERLAY0))), rows);
         return;
     }
-    // two rows each: the name, then where it is (shaded)
-    let per = 2usize;
-    let h = (rows.height as usize / per).max(1);
+    let h = (rows.height as usize).max(1);
     let offset = cursor.saturating_sub(h - 1);
     let mut lines: Vec<Line> = Vec::new();
     for (i, p) in items.iter().enumerate().skip(offset).take(h) {
-        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
-        let parent = p.parent().map(tilde).unwrap_or_default();
+        let name = format!("{}/", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string()));
+        let name = trunc(&name, w);
         let bg = if i == cursor { cursor_bg() } else { BASE };
-        lines.push(Line::styled(format!("{:<w$}", trunc(&format!("{name}/"), w)), fg(if i == cursor { TEXT } else { SUBTEXT }).bold().bg(bg)));
-        lines.push(Line::styled(format!("{:<w$}", trunc_start(&parent, w)), fg(blend(OVERLAY0, bg, 0.9)).bg(bg)));
+        // where it is, shaded, in the room left; the first row: where you came from
+        let room = w.saturating_sub(name.width() + 1);
+        let rest = if *p == origin { "here".to_string() } else { p.parent().map(tilde).unwrap_or_default() };
+        let rest = if room > 3 { trunc_start(&rest, room) } else { String::new() };
+        let pad = w.saturating_sub(name.width() + 1 + rest.width());
+        lines.push(Line::from(vec![
+            Span::styled(name, fg(if i == cursor { TEXT } else { SUBTEXT }).bold()),
+            Span::raw(" "),
+            Span::styled(rest, fg(blend(OVERLAY0, bg, 0.85))),
+            Span::raw(" ".repeat(pad)),
+        ]).style(Style::default().bg(bg)));
     }
     f.render_widget(Paragraph::new(lines), rows);
 }
@@ -1743,12 +1755,13 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else {
         Span::raw("")
     };
-    let hints: &[(&str, &str)] = if let Mode::History { send: Some(true), .. } = app.mode {
-        &[("type", "filter"), ("↑↓", "pick (the preview shows it)"), ("enter", "move there, stay here"), ("esc", "cancel")]
-    } else if let Mode::History { send: Some(false), .. } = app.mode {
-        &[("type", "filter"), ("↑↓", "pick (the preview shows it)"), ("enter", "copy there, stay here"), ("esc", "cancel")]
-    } else if let Mode::History { .. } = app.mode {
-        &[("type", "filter"), ("↑↓", "pick (the preview shows it)"), ("enter", "go there"), ("esc", "close")]
+    let sending = if let Mode::History(h) = &app.mode { Some(h.send) } else { None };
+    let hints: &[(&str, &str)] = if sending == Some(Some(true)) {
+        &[("type", "filter"), ("↑↓", "look"), ("enter", "move there, come back"), ("esc", "cancel")]
+    } else if sending == Some(Some(false)) {
+        &[("type", "filter"), ("↑↓", "look"), ("enter", "copy there, come back"), ("esc", "cancel")]
+    } else if sending.is_some() {
+        &[("type", "filter"), ("↑↓", "look"), ("enter", "stay"), ("esc", "back")]
     } else if let Mode::Spaces { .. } = app.mode {
         &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("→", "target panel"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {

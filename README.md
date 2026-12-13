@@ -246,15 +246,15 @@ New or changed files **flash** green for a moment, also when another program wri
 | `Backspace` | Parent folder (with a filter: delete its last character first) |
 | `←` `→` | `←` goes to the parent folder; `→` enters the focused folder, or on a file starts [reading](#reading-a-file) it (it never opens a file) |
 | `~` | Home folder |
-| `Alt+←` `Alt+→` | Back / forward in the folders visited |
-| `Alt+↓` | The history list (in the target panel's column): newest first, typing filters, `↑↓` previews the folder, `Enter` goes there, `Esc` closes |
+| `Alt+←` `Alt+→` | Back / forward in the folders visited (passing through quickly doesn't count; jumps always do) |
+| `Alt+↓` | The history list, in place of the sidebar: where you are, then newest first. `↑↓` shows each folder in the list at once, typing filters, `Enter` stays there, `Esc` goes back where you were |
 | `/` `Ctrl+F` | Search below this folder |
 | `G` `Ctrl+L` | Go to a path (Tab completes) |
 | `Space` `Insert` | Select and move down |
 | `Shift+↑↓` | Extend the selection |
 | `A` | Select all matches (again: none) |
 | `Esc` | Clear the filter, then the selection, then close the target panel |
-| `M` `F6` | Move the selection here (with the [target panel](#target-panel) open: there). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces, and stay |
+| `M` `F6` | Move the selection here (with the [target panel](#target-panel) open: there). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces (the list shows each), `Enter` sends it and brings you back |
 | `C` `F5` | Copy, the same way |
 | `Ctrl+←` | On a folder: show it in the target panel. On a file, with the panel open: move the selection (or the file) into it |
 | `Ctrl+→` | Swap the target panel and the list |
