@@ -23,6 +23,7 @@ undo for everything.
   - [Moving and copying with one panel](#moving-and-copying-with-one-panel)
   - [Spaces](#spaces)
   - [Drives](#drives)
+  - [Target panel](#target-panel)
   - [Undo](#undo)
   - [Folder sizes](#folder-sizes)
   - [Sizes and dates](#sizes-and-dates)
@@ -172,6 +173,24 @@ cached) and powers the stick off, through `udisksctl` when installed (else `gio`
 lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/media` and
 `/mnt` (set `drive_roots` to change that). Network mounts aren't drives.
 
+### Target panel
+
+Sorting into one place is easier when you can see it. `Ctrl+←` opens a second, thin
+panel between the sidebar and the list: another folder, names only, with its own
+scrolling. The first time, the spaces picker asks which space (in the picker, `←` on a
+space or drive opens it as the panel any time); after that `Ctrl+←` brings back the
+last one.
+
+While it is open, **it is where `M` and `C` go**: the selection, or else the focused
+item, moves or copies into the panel's folder, and what arrives glows there. The footer
+says where (`M move → exports`). The panel has no cursor of its own: `Ctrl+←` again, or
+a click on it, swaps the two (the selection stays), so you can work over there and send
+things back. `Esc` closes it, after clearing the filter and the selection first;
+`Ctrl+→` closes it too. It steps aside while reading a file or searching, and the
+preview gives way to it on narrow screens.
+
+This is an experiment: see `agentic/plans/target-panel.md`.
+
 ### Undo
 
 Every operation can be undone with `U` (and redone with `Y`), **also after a restart**.
@@ -226,9 +245,10 @@ New or changed files **flash** green for a moment, also when another program wri
 | `Space` `Insert` | Select and move down |
 | `Shift+↑↓` | Extend the selection |
 | `A` | Select all matches (again: none) |
-| `Esc` | Clear the filter, then the selection |
-| `M` `F6` | Move the selection here |
-| `C` `F5` | Copy the selection here |
+| `Esc` | Clear the filter, then the selection, then close the target panel |
+| `M` `F6` | Move the selection here (with the [target panel](#target-panel) open: there) |
+| `C` `F5` | Copy the selection here (with the target panel open: there) |
+| `Ctrl+←` `Ctrl+→` | Open the target panel, or swap it with the list / close it |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
 | `Ctrl+Shift+1…9` `Alt+Shift+1…9` | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another |
 | `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
@@ -314,6 +334,7 @@ on it.
 | click | Focus; double click opens; on a space or a selection folder: go there |
 | Ctrl+click, right click | Toggle selection |
 | Shift+click | Select a range |
+| click on the target panel | Swap it with the list; the wheel scrolls it |
 
 ## Preview
 

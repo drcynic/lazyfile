@@ -84,12 +84,25 @@ pub enum ImageMode {
     Direct,
 }
 
+/// The target panel: a folder beside the list, names only. It has no cursor; swapping
+/// makes it the list.
+pub struct Panel {
+    pub dir: PathBuf,
+    pub entries: Vec<Entry>,
+    pub offset: usize,
+    pub error: Option<String>,
+}
+
 /// Screen areas of the last frame, for the mouse.
 #[derive(Default)]
 pub struct Hits {
     pub list: Rect,
     /// First visible row of the list.
     pub list_offset: usize,
+    /// The target panel's rows (a click swaps, the wheel scrolls it).
+    pub panel: Rect,
+    /// The width of the screen at the last frame (0 before the first).
+    pub width: u16,
     /// The text body of the preview (the wheel there scrolls it), and its line count.
     pub preview: Rect,
     pub preview_lines: usize,
@@ -229,6 +242,10 @@ pub struct App {
     pub preview_scroll: Option<(PathBuf, usize)>,
     /// Reading a file: the preview is wide and ↑↓ scroll it (→ on a file, ← back).
     pub reading: bool,
+    /// The target panel: another folder beside the list, where M and C send things.
+    pub panel: Option<Panel>,
+    /// The folder the panel showed last (Ctrl+← opens it again).
+    panel_last: Option<PathBuf>,
     /// A search set aside while renaming one of its hits (it comes back after).
     pub parked_search: Option<Box<crate::search::Search>>,
     /// Asked for a preview that hasn't come yet.
@@ -274,6 +291,8 @@ impl App {
             flights: Vec::new(),
             preview_scroll: None,
             reading: false,
+            panel: None,
+            panel_last: None,
             parked_search: None,
             listed: None,
             watcher: None,
@@ -416,6 +435,7 @@ impl App {
         let focus = self.focused().map(|e| e.name.clone());
         let cwd = self.cwd.clone();
         self.load_dir(&cwd, focus.as_deref());
+        self.refresh_panel();
     }
 
     /// Sort, apply hidden-file setting and filter; put the cursor on `focus` if given.
@@ -1144,7 +1164,9 @@ impl App {
 
     /// Copy or move into `dest`; asks first when names exist there.
     pub fn transfer(&mut self, dest: PathBuf, moving: bool) {
-        let sources: Vec<PathBuf> = self.selection.iter().cloned().collect();
+        // into the target panel: the selection or else the focused item; here: the
+        // selection (the focused item is here already)
+        let sources: Vec<PathBuf> = if self.panel.is_some() && dest != self.cwd { self.targets() } else { self.selection.iter().cloned().collect() };
         self.transfer_paths(sources, dest, moving);
     }
 
@@ -1419,6 +1441,7 @@ impl App {
         let name = focus.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
         let cwd = self.cwd.clone();
         self.load_dir(&cwd, name.as_deref());
+        self.refresh_panel();
         let verb = match kind {
             DoneKind::Do => "",
             DoneKind::Undo => "Undone: ",
@@ -1680,6 +1703,13 @@ impl App {
             }
             return;
         }
+        if k.modifiers.contains(KeyModifiers::CONTROL) && !k.modifiers.contains(KeyModifiers::SHIFT) {
+            match k.code {
+                KeyCode::Left => return self.panel_key(),
+                KeyCode::Right if self.panel.is_some() => return self.close_panel(),
+                _ => {}
+            }
+        }
         if self.reading && self.on_reading_key(k) {
             return;
         }
@@ -1726,6 +1756,8 @@ impl App {
                     let n = self.selection.len();
                     self.selection.clear();
                     self.info(format!("Selection cleared ({n})"));
+                } else if self.panel.is_some() {
+                    self.close_panel();
                 }
             }
             KeyCode::Char(' ') | KeyCode::Insert if !ctrl => {
@@ -1735,8 +1767,8 @@ impl App {
             KeyCode::Delete if shift => self.trash_targets(true),
             KeyCode::Delete => self.trash_targets(false),
             KeyCode::F(2) => self.rename(),
-            KeyCode::F(5) => self.transfer(self.cwd.clone(), false),
-            KeyCode::F(6) => self.transfer(self.cwd.clone(), true),
+            KeyCode::F(5) => self.transfer(self.target_dir(), false),
+            KeyCode::F(6) => self.transfer(self.target_dir(), true),
             KeyCode::F(7) => self.start_input(InputKind::NewFolder),
             KeyCode::F(8) => self.trash_targets(false),
             KeyCode::Char(d @ '1'..='9') if alt => self.activate_space(d as usize - '1' as usize),
@@ -1816,8 +1848,8 @@ impl App {
                 }
             }
             'Q' => self.request_quit(),
-            'M' => self.transfer(self.cwd.clone(), true),
-            'C' => self.transfer(self.cwd.clone(), false),
+            'M' => self.transfer(self.target_dir(), true),
+            'C' => self.transfer(self.target_dir(), false),
             'D' => self.trash_targets(false),
             'R' => self.rename(),
             'N' => self.start_input(InputKind::NewFolder),
@@ -1908,6 +1940,102 @@ impl App {
             let res = crate::drives::eject(&d);
             let _ = tx.send(Msg::Ejected(d.label.clone(), d.root.clone(), res));
         });
+    }
+
+    // ----- the target panel -----
+
+    /// Where M and C put things: the target panel's folder when it is open, else here.
+    pub fn target_dir(&self) -> PathBuf {
+        self.panel.as_ref().map_or_else(|| self.cwd.clone(), |p| p.dir.clone())
+    }
+
+    /// Ctrl+←: open the panel (with the last target, else the picker asks which), or
+    /// with it open, swap it with the list.
+    fn panel_key(&mut self) {
+        if self.panel.is_some() {
+            return self.swap_panel();
+        }
+        match self.panel_last.clone().filter(|d| d.is_dir() && *d != self.cwd) {
+            Some(d) => self.open_panel(&d),
+            None => {
+                self.open_spaces();
+                if let Mode::Spaces { then, .. } = &mut self.mode {
+                    *then = Some('t');
+                    self.info("Which space beside the list? (← or enter on it, or its number)");
+                }
+            }
+        }
+    }
+
+    /// Open space or drive `slot` (where you were last in it) as the panel.
+    fn open_panel_slot(&mut self, slot: usize) {
+        self.mode = Mode::Normal;
+        let dir = self.spaces.get(slot).map(|s| s.target()).or_else(|| self.slot_root(slot));
+        match dir {
+            Some(d) => self.open_panel(&d),
+            None => self.fail(format!("Space {} is empty", slot + 1)),
+        }
+    }
+
+    pub fn open_panel(&mut self, dir: &Path) {
+        if self.hits.width > 0 && self.hits.width < 80 {
+            return self.fail("Too narrow for a second panel");
+        }
+        if dir == self.cwd {
+            return self.fail("That's the folder you are in");
+        }
+        self.panel = Some(Panel { dir: dir.to_path_buf(), entries: Vec::new(), offset: 0, error: None });
+        self.panel_last = Some(dir.to_path_buf());
+        self.refresh_panel();
+        self.reading = false;
+    }
+
+    pub fn close_panel(&mut self) {
+        self.panel = None;
+    }
+
+    /// The panel becomes the list and the list's folder the panel; the selection stays.
+    pub fn swap_panel(&mut self) {
+        let Some(p) = self.panel.take() else { return };
+        let here = self.cwd.clone();
+        if !p.dir.is_dir() {
+            self.fail(format!("{} is gone", crate::ui::tilde(&p.dir)));
+            return;
+        }
+        self.go_to(&p.dir);
+        self.panel = Some(Panel { dir: here.clone(), entries: Vec::new(), offset: 0, error: None });
+        self.panel_last = Some(here);
+        self.refresh_panel();
+    }
+
+    /// Read the panel's folder again (after operations, on reload).
+    pub fn refresh_panel(&mut self) {
+        let show_hidden = self.show_hidden;
+        let sort = self.sort;
+        let Some(p) = self.panel.as_mut() else { return };
+        match listing::read_dir(&p.dir) {
+            Ok(mut entries) => {
+                entries.retain(|e| show_hidden || !e.hidden);
+                listing::sort_entries(&mut entries, sort, &|_: &Entry| None);
+                p.entries = entries;
+                p.error = None;
+            }
+            Err(e) => {
+                p.entries.clear();
+                p.error = Some(e.to_string());
+            }
+        }
+        p.offset = p.offset.min(p.entries.len().saturating_sub(1));
+    }
+
+    /// The panel's name: its space's or drive's, else the folder's.
+    pub fn panel_name(&self) -> String {
+        let Some(p) = &self.panel else { return String::new() };
+        let slot = self.spaces.slot_of(&p.dir).or_else(|| self.drives.iter().find(|d| d.root == p.dir).and_then(|d| d.slot));
+        match slot {
+            Some(s) => self.slot_name(s),
+            None => p.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.dir.display().to_string()),
+        }
     }
 
     /// What the picker's cursor goes over: the spaces' numbers, then the drives'.
@@ -2040,6 +2168,7 @@ impl App {
             KeyCode::Char(d @ '1'..='9') => {
                 let n = d as usize - '1' as usize;
                 match then.take() {
+                    Some('t') => self.open_panel_slot(n),
                     Some(op) => {
                         self.mode = Mode::Normal;
                         self.send_to_space(n, Some(op == 'm'));
@@ -2049,7 +2178,9 @@ impl App {
             }
             KeyCode::Tab | KeyCode::Down => *cursor = (*cursor + 1) % used.len(),
             KeyCode::BackTab | KeyCode::Up => *cursor = (*cursor + used.len() - 1) % used.len(),
+            KeyCode::Enter if *then == Some('t') => self.open_panel_slot(slot),
             KeyCode::Enter => self.activate_space(slot),
+            KeyCode::Left => self.open_panel_slot(slot),
             KeyCode::Char('m') | KeyCode::Char('M') => *then = Some('m'),
             KeyCode::Char('c') | KeyCode::Char('C') => *then = Some('c'),
             // on a drive: eject it; else wait for the drive's number
@@ -2193,6 +2324,21 @@ impl App {
             return;
         }
         let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+        // the target panel: a click swaps, the wheel scrolls it
+        if self.panel.is_some() && inside(self.hits.panel) {
+            let h = self.hits.panel.height as usize;
+            match m.kind {
+                MouseEventKind::Down(MouseButton::Left) => self.swap_panel(),
+                MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                    if let Some(p) = self.panel.as_mut() {
+                        let max = p.entries.len().saturating_sub(h);
+                        p.offset = if m.kind == MouseEventKind::ScrollDown { (p.offset + 3).min(max) } else { p.offset.saturating_sub(3) };
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         match m.kind {
             // over the preview text: scroll that
             MouseEventKind::ScrollDown if self.scroll_preview(x, y, 3) => {}
@@ -3145,6 +3291,58 @@ pub mod tests {
         app.on_key(ch('U'));
         settle(&mut app);
         assert_eq!(std::fs::read_to_string(r.join("alpha.txt")).unwrap(), "one\ntwo\n");
+    }
+
+    #[test]
+    fn target_panel_takes_moves_and_swaps() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        std::fs::write(out.join("old.txt"), "o").unwrap();
+        let ctrl = |c| KeyEvent::new(c, KeyModifiers::CONTROL);
+        // the first time, the picker asks; with no spaces it says so
+        app.on_key(ctrl(KeyCode::Left));
+        assert!(app.panel.is_none());
+        app.open_panel(&out);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("→ out") && screen.contains("old.txt"), "the panel shows the folder");
+        assert!(screen.contains("move → out"), "the footer says where M goes");
+        assert!(app.hits.panel.width > 0);
+        // M moves the focused file into the panel's folder
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch('M'));
+        settle(&mut app);
+        assert!(out.join("alpha.txt").exists() && !r.join("alpha.txt").exists());
+        let p = app.panel.as_ref().unwrap();
+        assert!(p.entries.iter().any(|e| e.name == "alpha.txt"), "the panel shows it");
+        assert!(app.flash.contains_key(&out.join("alpha.txt")), "and it glows");
+        // Ctrl+← swaps: the list shows the panel's folder, the panel the old one
+        app.selection.insert(r.join("beta.rs"));
+        app.on_key(ctrl(KeyCode::Left));
+        assert_eq!(app.cwd, out);
+        assert_eq!(app.panel.as_ref().unwrap().dir, r);
+        assert_eq!(app.selection.len(), 1, "the selection stays");
+        // a click on the panel swaps back
+        let h = app.hits.panel;
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let h = if h.width > 0 { app.hits.panel } else { h };
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: h.x + 1, row: h.y + 1, modifiers: KeyModifiers::NONE });
+        assert_eq!(app.cwd, r);
+        // Esc: first the selection, then the panel
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.selection.is_empty() && app.panel.is_some());
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.panel.is_none());
+        // without the panel, M is "here" again; Ctrl+← brings the last one back
+        app.on_key(ctrl(KeyCode::Left));
+        assert_eq!(app.panel.as_ref().unwrap().dir, out);
+        app.on_key(ctrl(KeyCode::Right));
+        assert!(app.panel.is_none());
+        assert_eq!(app.target_dir(), r);
     }
 
     #[test]

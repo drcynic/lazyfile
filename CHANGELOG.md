@@ -56,6 +56,9 @@ First version.
   spaces with their free space (peach when low, red when nearly full); click to go there.
 - Messages after an operation say how to take it back ("· U to undo", after an undo
   "· Y to redo").
+- Target panel (experimental): `Ctrl+←` shows another space beside the list; while it is
+  open `M` and `C` send there, arrivals glow, `Ctrl+←` or a click swaps the two, `Esc`
+  closes it.
 - Quick edit: `Ctrl+F` finds in the file as you type, with the count; `↓↑` step
   through the places, around the end.
 - Markdown preview reads like a page: joined paragraphs, headings without `#`, links as

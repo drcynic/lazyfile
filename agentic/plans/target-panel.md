@@ -41,12 +41,19 @@ Konsole keeps `Shift+←→` and `Ctrl+Shift+←→`, not `Ctrl+←→`; to chec
 
 ## Stages
 
-- [ ] 1. The panel: open/close (`Ctrl+←→`, picker `←`), anchored to a space, names,
+- [x] 1. The panel: open/close (`Ctrl+←→`, picker `←`), anchored to a space, names,
       scrolling, scrollbar, layout with the narrow-terminal rule.
-- [ ] 2. Default target: `M`/`C` into the panel, footer hint, highlighted border,
+- [x] 2. Default target: `M`/`C` into the panel, footer hint, highlighted border,
       landing glow in the panel.
-- [ ] 3. Swapping (`Ctrl+←` and click), the panel's space follows the folder.
+- [x] 3. Swapping (`Ctrl+←` and click), the panel's space follows the folder.
 - [ ] 4. The slide animation; remembering the open panel between runs.
+
+Built (stages 1-3): `App.panel` (folder, entries, scroll offset), read with
+`listing::read_dir` on open, swap, reload and after each operation; the anchor is the
+folder (a swap anchors the list's folder). M/C/F5/F6 go to `target_dir()`; with the panel
+they take the selection or the focused item. Hidden while reading or searching. The
+glow uses the list's `flash`. Not yet: the slide, remembering the panel between runs,
+the panel following its space's place when you move around in it elsewhere.
 
 ## Open questions
 

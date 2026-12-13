@@ -88,18 +88,34 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(Block::default().style(Style::default().bg(BASE).fg(TEXT)), area);
     let rows = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(area);
     let (main, footer) = (rows[0], rows[1]);
-    let show_preview = main.width >= 100;
+    app.hits.width = area.width;
+    app.hits.panel = Rect::default();
+    // the target panel sits between the sidebar and the list (not while reading a file
+    // or searching); with it, the preview gives way first when it gets narrow
+    let panel = app.panel.is_some() && !app.reading && app.search().is_none() && main.width >= 80;
+    let show_preview = main.width >= if panel { 120 } else { 100 };
     let side = (main.width / 5).clamp(22, 34);
-    let cols = if show_preview && app.reading {
+    let side = if panel { side.min((main.width / 6).max(20)) } else { side };
+    let mut cons = vec![Constraint::Length(side)];
+    if panel {
+        cons.push(Constraint::Length((main.width / 6).clamp(18, 30)));
+    }
+    if show_preview && app.reading {
         // reading: a narrow list (names only), the rest for the file
         let list = (main.width.saturating_sub(side) / 3).max(28);
-        Layout::horizontal([Constraint::Length(side), Constraint::Length(list), Constraint::Min(40)]).split(main)
+        cons.extend([Constraint::Length(list), Constraint::Min(40)]);
     } else if show_preview {
-        let preview = main.width as u32 * 30 / 100 + 6;
-        Layout::horizontal([Constraint::Length(side), Constraint::Min(40), Constraint::Length(preview as u16)]).split(main)
+        let preview = main.width as u32 * if panel { 26 } else { 30 } / 100 + 6;
+        cons.extend([Constraint::Min(40), Constraint::Length(preview as u16)]);
     } else {
-        Layout::horizontal([Constraint::Length(side), Constraint::Min(30)]).split(main)
-    };
+        cons.push(Constraint::Min(30));
+    }
+    let split = Layout::horizontal(cons).split(main);
+    let p = usize::from(panel);
+    let cols = [split[0], split[1 + p], split.get(2 + p).copied().unwrap_or_default()];
+    if panel {
+        draw_panel(f, split[1], app);
+    }
     app.hits.folders.clear();
     app.hits.spaces.clear();
     app.hits.facets.clear();
@@ -133,6 +149,56 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.help || !matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         app.image_slot = None;
     }
+}
+
+/// The target panel: the folder M and C send to, names only, no cursor.
+fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
+    let name = app.panel_name();
+    let Some(p) = &app.panel else { return };
+    let ic = icons();
+    let title = Line::from(vec![Span::styled(" → ", fg(PEACH).bold()), Span::styled(format!("{name} "), fg(PEACH))]);
+    let block = panel_block(blend(PEACH, BASE, 0.7)).title(title);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    app.hits.panel = inner;
+    let rows = Rect { width: inner.width.saturating_sub(1), ..inner };
+    if let Some(e) = &p.error {
+        f.render_widget(Paragraph::new(Line::styled(format!(" {} {e}", ic.warn), fg(RED))), rows);
+        return;
+    }
+    if p.entries.is_empty() {
+        f.render_widget(Paragraph::new(Line::styled(" empty", fg(OVERLAY0))), rows);
+        return;
+    }
+    let h = rows.height as usize;
+    let offset = p.offset.min(p.entries.len().saturating_sub(h));
+    let w = rows.width as usize;
+    let lines: Vec<Line> = p
+        .entries
+        .iter()
+        .skip(offset)
+        .take(h)
+        .map(|e| {
+            let mut name = if e.is_dir { format!(" {}/", e.name) } else { format!(" {}", e.name) };
+            if name.width() > w {
+                name = format!("{}…", name.chars().take(w.saturating_sub(1)).collect::<String>());
+            }
+            let color = if e.is_dir { SUBTEXT } else { name_tint(e.kind) };
+            let color = if e.hidden { blend(color, BASE, 0.55) } else { color };
+            let mut style = fg(color);
+            if e.is_dir {
+                style = style.bold();
+            }
+            // arrivals glow, as in the list
+            if let Some(t) = app.flash.get(&e.path) {
+                let k = 1.0 - t.elapsed().as_secs_f32() / FLASH.as_secs_f32();
+                style = style.bg(blend(GREEN, BASE, 0.45 * k.max(0.0)));
+            }
+            Line::styled(format!("{name:<w$}"), style)
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines), rows);
+    scrollbar(f, Rect { y: inner.y, height: inner.height, ..area }, p.entries.len(), h, offset, blend(PEACH, BASE, 0.7));
 }
 
 /// Files flying from the list into a space: a yellow label easing out along the way.
@@ -1586,11 +1652,22 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else {
         &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
+    let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
+    // the target panel open: M and C go there
+    if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
+        let to = app.panel_name();
+        hints.retain(|(k, _)| k != "M" && k != "C");
+        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("^←".into(), "swap".into()), ("esc".into(), "close panel".into())]);
+        if !app.selection.is_empty() {
+            // Esc clears the selection first
+            hints.retain(|(k, d)| !(k == "esc" && d == "close panel"));
+        }
+    }
     let room = (area.width as usize).saturating_sub(right.width() + 1);
     let mut spans = vec![Span::raw(" ")];
     let mut used = 1;
-    for (k, d) in hints {
-        let (key, desc) = (Span::styled(*k, fg(LAVENDER).bold()), Span::styled(format!(" {d}  "), fg(OVERLAY0)));
+    for (k, d) in &hints {
+        let (key, desc) = (Span::styled(k.clone(), fg(LAVENDER).bold()), Span::styled(format!(" {d}  "), fg(OVERLAY0)));
         let wid = key.width() + desc.width();
         if used + wid > room {
             break;
