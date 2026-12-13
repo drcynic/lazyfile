@@ -27,6 +27,8 @@ First version.
   decimal, colored by magnitude (or exact bytes, digits shaded by place), folder sizes in parentheses, full dates.
 - Sizes in the preview, sidebar and search summary use the same units as the list
   (powers of 1000, one decimal): `105.0M` everywhere, no longer `100M` (MiB) beside it.
+- The list's title shows the space as a tab (its name dark on lavender, a pointed end)
+  instead of its number; the space's row in the sidebar is joined to the list by a line.
 - `M`/`C` with nothing to bring here (the selection is in this folder, or nothing is
   selected) ask where to: the history and the spaces, typing filters, the list shows
   each target, `Enter` moves or copies there and brings you back.

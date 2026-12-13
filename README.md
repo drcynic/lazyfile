@@ -124,7 +124,7 @@ there fills it.
 
 A space is like a tab: it remembers where you were inside it. The space you are in is
 the active one (bar on the left, highlighted keycap); the list title then starts at the
-space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸ car/`).
+space's folder, as a tab (`project▶ car/`), and a line joins the space's row to the list.
 
 - `Shift+1…9` goes to space 1…9, back to where you were in it; pressed again (already in
   that space) it goes to the space's own folder. (`keyboard_layout` in the

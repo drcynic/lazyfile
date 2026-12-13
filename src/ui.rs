@@ -138,6 +138,26 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else {
         draw_list(f, cols[1], app);
     }
+    // the active space's (or drive's) row is joined to the list by a line
+    if !panel && app.search().is_none() && cols[1].width > 0 {
+        let here = app.spaces.containing(&app.cwd);
+        let row = match here {
+            Some(s) => app.hits.spaces.iter().find(|(_, n)| *n == s).map(|(r, _)| *r),
+            None => app.drives.iter().position(|d| app.cwd.starts_with(&d.root)).and_then(|d| app.hits.drives.iter().find(|(_, i)| *i == d).map(|(r, _)| *r)),
+        };
+        let border = if !app.selection.is_empty() { YELLOW } else if app.reading { SURFACE1 } else { LAVENDER };
+        if let Some(r) = row {
+            let buf = f.buffer_mut();
+            for x in r.x + r.width..cols[1].x {
+                if let Some(c) = buf.cell_mut((x, r.y)) {
+                    c.set_symbol("─").set_fg(border);
+                }
+            }
+            if let Some(c) = buf.cell_mut((cols[1].x, r.y)) {
+                c.set_symbol("┤").set_fg(border);
+            }
+        }
+    }
     if show_preview {
         draw_preview(f, cols[2], app);
     }
@@ -1107,12 +1127,14 @@ fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
     let (parts, last_is_head): (Vec<String>, bool) = match app.spaces.containing(&app.cwd).and_then(|i| app.spaces.get(i).map(|s| (i, s.clone()))) {
         Some((i, sp)) => {
             let rel: Vec<String> = app.cwd.strip_prefix(&sp.root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
-            head.push(Span::styled(format!(" {} ", i + 1), Style::default().fg(BASE).bg(OVERLAY0).bold()));
-            head.push(Span::raw(" "));
-            let name_style = if rel.is_empty() { fg(TEXT).bold() } else { fg(TEXT) };
-            head.push(Span::styled(sp.name(), name_style));
+            // the space's name as a tab: dark on its color, with a pointed end (its
+            // number is in the sidebar, joined to this panel by a line)
+            let tab = if app.reading { SURFACE1 } else { LAVENDER };
+            let _ = i;
+            head.push(Span::styled(format!(" {} ", sp.name()), Style::default().fg(BASE).bg(tab).bold()));
+            head.push(Span::styled(icons().point, fg(tab)));
             if !rel.is_empty() {
-                head.push(Span::styled(" ▸ ", fg(dim(0.8))));
+                head.push(Span::raw(" "));
             }
             let empty = rel.is_empty();
             (rel, empty)
@@ -1130,7 +1152,6 @@ fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
     let head_w: usize = head.iter().map(|s| s.width()).sum();
     let sep = || Span::styled("/", fg(dim(0.5)));
     if last_is_head {
-        head.push(sep());
         return head;
     }
     // an absolute path starts with "" for the root
@@ -2298,11 +2319,14 @@ mod tests {
         assert!(t.ends_with("/root/src/deep/") && t.starts_with('/'), "{t}");
         assert_eq!(text(path_title(&app, 13)), "…/src/deep/");
         app.spaces.touch(&r.join("src"));
+        // a space: its name as a tab (dark on its color, a pointed end), no number
+        let pt = icons().point;
         let sp = path_title(&app, 100);
-        assert_eq!(text(sp.clone()), " 1  src ▸ deep/");
+        assert_eq!(text(sp.clone()), format!(" src {pt} deep/"));
+        assert_eq!(sp[0].style.bg, Some(LAVENDER));
         assert!(sp[sp.len() - 2].style.add_modifier.contains(Modifier::BOLD));
         app.go_to(&r.join("src"));
-        assert_eq!(text(path_title(&app, 100)), " 1  src/");
+        assert_eq!(text(path_title(&app, 100)), format!(" src {pt}"));
     }
 
     #[test]

@@ -175,6 +175,8 @@ pub struct Icons {
     pub warn: &'static str,
     pub pin: &'static str,
     pub drive: &'static str,
+    /// The pointed end of a tab (the space's name in the list's title).
+    pub point: &'static str,
 }
 
 const NERD: Icons = Icons {
@@ -185,9 +187,10 @@ const NERD: Icons = Icons {
     warn: "\u{f071}",
     pin: "\u{f435}",
     drive: "\u{f287}",
+    point: "\u{e0b0}",
 };
 
-const PLAIN: Icons = Icons { app: "#", search: "/", filter: ">", link: "@", warn: "!", pin: "^", drive: "=" };
+const PLAIN: Icons = Icons { app: "#", search: "/", filter: ">", link: "@", warn: "!", pin: "^", drive: "=", point: "▌" };
 
 pub fn icons() -> &'static Icons {
     if icon_style() == IconStyle::Nerd { &NERD } else { &PLAIN }
