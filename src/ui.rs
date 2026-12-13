@@ -236,8 +236,8 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
 /// Alt+↓: the folders visited, newest first, in the target panel's column. Name, and
 /// the folder it is in (shaded); the preview shows the one under the cursor.
 fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
-    let Mode::History { cursor, filter } = &app.mode else { return };
-    let (cursor, filter) = (*cursor, filter.clone());
+    let Mode::History { cursor, filter, send } = &app.mode else { return };
+    let (cursor, filter, send) = (*cursor, filter.clone(), *send);
     let items = app.history_shown();
     let line_c = blend(LAVENDER, BASE, 0.55);
     let lx = area.x;
@@ -249,7 +249,16 @@ fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let inner = Rect { x: lx + 2, y: area.y, width: area.width.saturating_sub(3), height: area.height };
     let w = inner.width as usize;
-    let mut title = vec![Span::styled("History", fg(LAVENDER).bold())];
+    let what = match app.targets().as_slice() {
+        [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        many => format!("{} items", many.len()),
+    };
+    let head = match send {
+        Some(true) => format!("Move {what} to"),
+        Some(false) => format!("Copy {what} to"),
+        None => "History".into(),
+    };
+    let mut title = vec![Span::styled(trunc(&head, w), fg(if send.is_some() { PEACH } else { LAVENDER }).bold())];
     if !filter.is_empty() {
         title.push(Span::styled(format!(" {}", filter), fg(if items.is_empty() { RED } else { PEACH }).bold()));
     }
@@ -1734,7 +1743,11 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else {
         Span::raw("")
     };
-    let hints: &[(&str, &str)] = if let Mode::History { .. } = app.mode {
+    let hints: &[(&str, &str)] = if let Mode::History { send: Some(true), .. } = app.mode {
+        &[("type", "filter"), ("↑↓", "pick (the preview shows it)"), ("enter", "move there, stay here"), ("esc", "cancel")]
+    } else if let Mode::History { send: Some(false), .. } = app.mode {
+        &[("type", "filter"), ("↑↓", "pick (the preview shows it)"), ("enter", "copy there, stay here"), ("esc", "cancel")]
+    } else if let Mode::History { .. } = app.mode {
         &[("type", "filter"), ("↑↓", "pick (the preview shows it)"), ("enter", "go there"), ("esc", "close")]
     } else if let Mode::Spaces { .. } = app.mode {
         &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("→", "target panel"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
@@ -1758,8 +1771,8 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     } else if !app.selection.is_empty() && app.selection_dirs().iter().all(|d| *d == app.cwd) {
-        // everything selected is here: moving or copying here makes no sense yet
-        &[("P", "copy paths"), ("^⇧1-9", "move to space"), ("R", "rename"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
+        // everything selected is here: M and C ask where to
+        &[("M", "move to…"), ("C", "copy to…"), ("P", "copy paths"), ("^⇧1-9", "move to space"), ("R", "rename"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
     } else if !app.selection.is_empty() {
         &[("M", "move here"), ("C", "copy here"), ("P", "copy paths"), ("^⇧1-9", "move to space"), ("D", "trash"), ("esc", "clear selection"), ("?", "help")]
     } else {

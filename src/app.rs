@@ -74,7 +74,9 @@ pub enum Mode {
     Edit(Box<crate::editor::Editor>),
     /// Alt+↓: the folders visited, newest first, in the panel column; typing filters,
     /// the preview shows the one under the cursor.
-    History { cursor: usize, filter: String },
+    /// With `send` (M/C with nothing to bring here): pick where the selection (or the
+    /// focused item) goes, moved (true) or copied; you stay where you are.
+    History { cursor: usize, filter: String, send: Option<bool> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1850,8 +1852,8 @@ impl App {
             KeyCode::Delete if shift => self.trash_targets(true),
             KeyCode::Delete => self.trash_targets(false),
             KeyCode::F(2) => self.rename(),
-            KeyCode::F(5) => self.transfer(self.target_dir(), false),
-            KeyCode::F(6) => self.transfer(self.target_dir(), true),
+            KeyCode::F(5) => self.move_or_copy(false),
+            KeyCode::F(6) => self.move_or_copy(true),
             KeyCode::F(7) => self.start_input(InputKind::NewFolder),
             KeyCode::F(8) => self.trash_targets(false),
             KeyCode::Char(d @ '1'..='9') if alt => self.activate_space(d as usize - '1' as usize),
@@ -1931,8 +1933,8 @@ impl App {
                 }
             }
             'Q' => self.request_quit(),
-            'M' => self.transfer(self.target_dir(), true),
-            'C' => self.transfer(self.target_dir(), false),
+            'M' => self.move_or_copy(true),
+            'C' => self.move_or_copy(false),
             'D' => self.trash_targets(false),
             'R' => self.rename(),
             'N' => self.start_input(InputKind::NewFolder),
@@ -2043,15 +2045,37 @@ impl App {
         self.info(if back { "Nothing before this in the history" } else { "Nothing after this in the history" });
     }
 
-    /// The history list: newest first, each folder once, not the shown one.
+    /// The history list: newest first, each folder once, not the shown one. Picking a
+    /// target (M/C), the spaces follow.
     pub fn history_items(&self) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = Vec::new();
-        for p in self.back.iter().rev().chain(self.forward.iter().rev()) {
+        let sending = matches!(self.mode, Mode::History { send: Some(_), .. });
+        let spaces: Vec<PathBuf> = if sending { self.spaces.used().iter().filter_map(|&i| self.spaces.get(i).map(|s| s.root.clone())).collect() } else { Vec::new() };
+        for p in self.back.iter().rev().chain(self.forward.iter().rev()).chain(spaces.iter()) {
             if *p != self.cwd && !out.contains(p) && p.is_dir() {
                 out.push(p.clone());
             }
         }
         out
+    }
+
+    /// M / C: into the target panel when open; else here, when the selection is
+    /// elsewhere; else (nothing to bring here) pick where it goes from the history.
+    fn move_or_copy(&mut self, moving: bool) {
+        let here = self.panel.is_none() && (self.selection.is_empty() || self.selection_dirs().iter().all(|d| *d == self.cwd));
+        if !here {
+            return self.transfer(self.target_dir(), moving);
+        }
+        if self.targets().is_empty() {
+            return;
+        }
+        self.mode = Mode::History { cursor: 0, filter: String::new(), send: Some(moving) };
+        if self.history_items().is_empty() {
+            self.mode = Mode::Normal;
+            return self.info("Nowhere to send it yet: the folders you visit and your spaces show up here");
+        }
+        self.reading = false;
+        self.want_history_size();
     }
 
     /// What the history list shows with its filter (matched on the path, `~` for home).
@@ -2071,7 +2095,7 @@ impl App {
             return self.info("No history yet: the folders you visit gather here");
         }
         self.reading = false;
-        self.mode = Mode::History { cursor: 0, filter: String::new() };
+        self.mode = Mode::History { cursor: 0, filter: String::new(), send: None };
         self.want_history_size();
     }
 
@@ -2084,7 +2108,8 @@ impl App {
 
     fn on_history_key(&mut self, k: KeyEvent) {
         let n = self.history_shown().len();
-        let Mode::History { cursor, filter } = &mut self.mode else { return };
+        let Mode::History { cursor, filter, send } = &mut self.mode else { return };
+        let send = *send;
         match k.code {
             KeyCode::Esc if !filter.is_empty() => {
                 filter.clear();
@@ -2099,8 +2124,14 @@ impl App {
             KeyCode::Enter | KeyCode::Right => {
                 let p = self.history_focused();
                 self.mode = Mode::Normal;
-                if let Some(p) = p {
-                    self.go_to(&p);
+                match (p, send) {
+                    // M/C: there, staying here
+                    (Some(p), Some(moving)) => {
+                        let sources = self.targets();
+                        self.transfer_paths(sources, p, moving);
+                    }
+                    (Some(p), None) => self.go_to(&p),
+                    _ => {}
                 }
             }
             KeyCode::Backspace => {
@@ -2856,11 +2887,33 @@ pub mod tests {
     }
 
     #[test]
-    fn move_needs_selection() {
-        let (_d, mut app) = fixture();
+    fn move_with_nothing_to_bring_here_picks_a_target() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        // no history, no spaces: it says so, nothing moves
         app.on_key(ch('M'));
-        assert!(app.message.as_ref().unwrap().1);
+        assert!(matches!(app.mode, Mode::Normal) && app.message.is_some());
         assert_eq!(app.pending, 0);
+        // having been somewhere: M on a file here picks from the history
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        app.go_to(&out);
+        app.go_to(&r);
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch('M'));
+        assert!(matches!(app.mode, Mode::History { send: Some(true), .. }));
+        assert_eq!(app.preview_entry().unwrap().path, out, "the preview shows the target");
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert!(out.join("alpha.txt").exists() && !r.join("alpha.txt").exists());
+        assert_eq!(app.cwd, r, "still here");
+        // C with the selection here: copies
+        app.selection.insert(r.join("beta.rs"));
+        app.on_key(ch('C'));
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert!(out.join("beta.rs").exists() && r.join("beta.rs").exists());
     }
 
     #[test]

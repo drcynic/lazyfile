@@ -254,8 +254,8 @@ New or changed files **flash** green for a moment, also when another program wri
 | `Shift+↑↓` | Extend the selection |
 | `A` | Select all matches (again: none) |
 | `Esc` | Clear the filter, then the selection, then close the target panel |
-| `M` `F6` | Move the selection here (with the [target panel](#target-panel) open: there) |
-| `C` `F5` | Copy the selection here (with the target panel open: there) |
+| `M` `F6` | Move the selection here (with the [target panel](#target-panel) open: there). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces, and stay |
+| `C` `F5` | Copy, the same way |
 | `Ctrl+←` | On a folder: show it in the target panel. On a file, with the panel open: move the selection (or the file) into it |
 | `Ctrl+→` | Swap the target panel and the list |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |

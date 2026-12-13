@@ -27,6 +27,9 @@ First version.
   decimal, colored by magnitude (or exact bytes, digits shaded by place), folder sizes in parentheses, full dates.
 - Sizes in the preview, sidebar and search summary use the same units as the list
   (powers of 1000, one decimal): `105.0M` everywhere, no longer `100M` (MiB) beside it.
+- `M`/`C` with nothing to bring here (the selection is in this folder, or nothing is
+  selected) ask where to: the history and the spaces, typing filters, the preview shows
+  the target, `Enter` moves or copies there and you stay where you are.
 - History: `Alt+←`/`Alt+→` go back and forward through the folders visited; `Alt+↓`
   lists them (newest first) beside the list, typing filters, the preview shows the
   folder under the cursor, `Enter` goes there.
