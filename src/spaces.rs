@@ -349,11 +349,11 @@ mod tests {
         assert_eq!(w.slot_of(&p("d")), Some(5));
         // W (added on purpose) takes the lowest free number, a gap too
         w.toggle_pin(&p("e"));
-        assert_eq!(w.slot_of(&p("e")), Some(0), "the gap at 1");
+        assert_eq!(w.slot_of(&p("e")), Some(0), "the gap at number 1");
         w.toggle_pin(&p("f"));
         assert_eq!(w.slot_of(&p("f")), Some(1));
-        // moving a space into a gap fills it
-        assert!(!w.gaps.contains(&3) && w.gaps.contains(&1));
+        // filled gaps are gaps no more (moving b into 3 filled that one); 2 still is
+        assert_eq!(w.gaps, [2]);
     }
 
     #[test]
