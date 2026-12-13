@@ -283,7 +283,8 @@ on it.
 
 ### Reading a file
 
-`→` on a file widens the preview: the list keeps only the
+`→` on a file (in the search: on a hit, with the cursor at the end of the query) widens
+the preview: the list keeps only the
 names, the file gets the rest.
 
 | Key | Action |

@@ -644,9 +644,14 @@ impl App {
     }
 
     fn on_search_key(&mut self, k: KeyEvent) {
+        if self.reading && self.on_reading_key(k) {
+            return;
+        }
         let Mode::Search(s) = &mut self.mode else { return };
         let page = self.hits.list.height.max(2) as usize - 1;
         match k.code {
+            // → at the end of the query on a file: read it in a wide preview
+            KeyCode::Right if s.input.cursor >= s.input.chars.len() && s.focused().is_some_and(|p| !p.is_dir()) => self.reading = true,
             // Esc: close, at the hit's folder with the hit focused (← goes back)
             KeyCode::Esc => {
                 let hit = s.focused();
@@ -759,8 +764,13 @@ impl App {
         let page = (self.hits.preview.height as isize - 1).max(1);
         match k.code {
             // Shift+↑↓: the next / previous file, still reading
-            KeyCode::Up if shift => self.move_cursor(-1),
-            KeyCode::Down if shift => self.move_cursor(1),
+            KeyCode::Up | KeyCode::Down if shift => {
+                let d = if k.code == KeyCode::Up { -1 } else { 1 };
+                match &mut self.mode {
+                    Mode::Search(s) => s.cursor = s.cursor.saturating_add_signed(d).min(s.hits.len().saturating_sub(1)),
+                    _ => self.move_cursor(d),
+                }
+            }
             KeyCode::Up => self.scroll_preview_by(-1),
             KeyCode::Down => self.scroll_preview_by(1),
             KeyCode::PageUp => self.scroll_preview_by(-page),
@@ -1170,6 +1180,7 @@ impl App {
 
     /// Back to the search set aside for renaming.
     fn unpark_search(&mut self) {
+        self.reading = false;
         if let Some(s) = self.parked_search.take() {
             self.mode = Mode::Search(s);
         }
@@ -2364,6 +2375,27 @@ pub mod tests {
         assert_eq!(s.focused(), Some(r.join("src/mainx.rs")), "shows the new name");
         settle(&mut app);
         assert!(r.join("src/mainx.rs").exists());
+    }
+
+    #[test]
+    fn right_reads_in_the_search_too() {
+        let (_d, mut app) = fixture();
+        app.on_key(ch('/'));
+        type_text(&mut app, "rs");
+        wait_search(&mut app);
+        let first = if let Mode::Search(s) = &app.mode { s.focused() } else { None };
+        assert!(first.as_ref().is_some_and(|p| p.is_file()));
+        app.on_key(key(KeyCode::Right));
+        assert!(app.reading);
+        let mut down = key(KeyCode::Down);
+        down.modifiers = KeyModifiers::SHIFT;
+        app.on_key(down);
+        let Mode::Search(s) = &app.mode else { panic!("still searching") };
+        assert_eq!(s.cursor, 1, "Shift+↓: the next hit");
+        assert!(app.reading);
+        app.on_key(key(KeyCode::Left));
+        assert!(!app.reading);
+        assert!(matches!(app.mode, Mode::Search(_)));
     }
 
     #[test]

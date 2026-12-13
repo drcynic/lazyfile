@@ -1086,7 +1086,10 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         let kind = kind_of(&path[name_start..], *is_dir);
         let mut spans = vec![row_mark(selected, cursor), Span::styled(format!("{} ", file_icon(&path[name_start..], kind)), fg(kind_color(kind)))];
         // the size: files from the listing, folders when counted already
-        let size = if *is_dir {
+        // reading a file: names only
+        let size = if app.reading {
+            Vec::new()
+        } else if *is_dir {
             match app.sizes.get(&full) {
                 crate::sizes::Size::Exact(b) => size_cell(&app.cfg, b, false, true, size_w, |c| c),
                 crate::sizes::Size::Estimate(b) => size_cell(&app.cfg, b, true, true, size_w, |c| c),
@@ -1279,6 +1282,8 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     };
     let hints: &[(&str, &str)] = if let Mode::Spaces { .. } = app.mode {
         &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
+    } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
+        &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")]
     } else if let Mode::Search(_) = app.mode {
         &[("type", "search"), ("ctrl-f", "text/fuzzy"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {
@@ -1287,8 +1292,6 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
     } else if let Mode::Conflict { .. } = app.mode {
         &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
-    } else if app.reading {
-        &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")]
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     } else if !app.selection.is_empty() {
