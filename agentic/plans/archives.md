@@ -40,10 +40,9 @@ Written 2026-12-13 from the user's request ("support for archives as virtual fol
 - Writing into archives; creating one from the selection (`Z`).
 - Password prompt for encrypted zips.
 
-## Open questions
+## Answered
 
-- **Enter on an archive**: enter it like a folder (and open it in the system app with
-  `O`?), or keep Enter = open in the system app and enter only with `→`? Proposal:
-  `→` and `Enter` enter, since browsing is what lazyfile is for.
-- **Should `/` search outside an archive also look inside archives?** Proposal: no by
-  default (slow on big trees), a config switch later.
+- **Enter on an archive**: like a folder (`Enter` and `→` go in). A subtle hint that it's
+  virtual: the archive's name in the list ends in a shaded `/` (folders have a full one).
+- **`/` search into archives**: no by default. The search line gets toggles on its right
+  (archives, regex, case, …), switched with keys or by clicking.
