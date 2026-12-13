@@ -142,7 +142,7 @@ space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸
   - `Shift+↑↓` (or `K`/`J`) moves the space under the cursor up or down: it swaps with
     the slot there, also an empty one, so its number changes (an empty slot it leaves
     stays a gap);
-  - `←` opens it as the [target panel](#target-panel);
+  - `Ctrl+→` (or `←`) opens it as the [target panel](#target-panel), or puts it there;
   - `x` removes it (its number stays a gap), `u` brings it back (this session).
 - Click a space to go there.
 
@@ -178,14 +178,17 @@ lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/med
 
 ### Target panel
 
-Sorting into one place is easier when you can see it. In the spaces picker (`Tab`), `←`
-on a space or drive opens it as a second, thin column between the sidebar and the list:
-names only, with its own scrolling. A line joins it to its space's number in the
-sidebar, which turns orange.
+Sorting into one place is easier when you can see it. `Ctrl+←` on a folder opens it as a
+second, thin column between the sidebar and the list: names only, with its own
+scrolling. In the spaces picker (`Tab`), `Ctrl+→` on a space or drive opens it there, or
+puts it in place of what the panel showed. A line joins the panel to its space's number
+in the sidebar, which turns orange.
 
 While it is open, **it is where `M` and `C` go**: the selection, or else the focused
-item, moves or copies into the panel's folder (`Ctrl+←` moves too: "to the left"), and
-what arrives glows there. The footer
+item, moves or copies into the panel's folder, and what arrives glows there. `Ctrl+←`
+("to the left") moves too: the selection, or the focused item, after which the next one
+is focused, so pressing it again sends one file after another. Moving into the panel
+doesn't make its folder a space. The footer
 says where (`M move → exports`). The panel has no cursor of its own: `Ctrl+→`, or a click
 on it, swaps the two (the selection stays), so you can work over there and send things
 back. `Esc` closes it, after clearing the filter and the selection first. It steps aside while reading a file or searching, and the
@@ -250,7 +253,7 @@ New or changed files **flash** green for a moment, also when another program wri
 | `Esc` | Clear the filter, then the selection, then close the target panel |
 | `M` `F6` | Move the selection here (with the [target panel](#target-panel) open: there) |
 | `C` `F5` | Copy the selection here (with the target panel open: there) |
-| `Ctrl+←` | Move the selection (or the focused item) into the target panel, when it is open |
+| `Ctrl+←` | Target panel open: move the selection (or the focused item) into it. Closed: on a folder, open it there |
 | `Ctrl+→` | Swap the target panel and the list |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
 | `Ctrl+Shift+1…9` `Alt+Shift+1…9` | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another |

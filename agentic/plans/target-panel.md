@@ -30,12 +30,12 @@ place after some days of use, it goes again.
 
 ## Keys (proposed, to try)
 
-- The panel opens from the spaces picker: `←` on a space or drive. It always shows an
-  existing space; nothing opens it on an arbitrary folder.
-- `Ctrl+←` moves the selection (or the focused item) into the open panel, like `M`
-  ("to the left"). Without a panel it only says how to open one: it never opens a
-  panel or makes a space (changed after trying it, 2026-12-13; before, it put the
-  focused folder in the panel).
+- Not open: `Ctrl+←` on a folder opens it; in the picker, `Ctrl+→` (or `←`) on a space
+  opens it. Open: `Ctrl+→` in the picker puts that space there; `Ctrl+←` moves the
+  selection or the focused item into the panel (the next item takes the cursor's row,
+  so repeated presses send one after another). Moving into the panel makes no space.
+  (Third version, after trying it, 2026-12-13. Risk to watch: with the panel open,
+  `Ctrl+←` on a folder moves it rather than opening it.)
 - `Ctrl+→` swaps the panel and the list (changed after trying it, 2026-12-13).
 - `Esc` closes it: it's a mode. Esc first clears what it clears now (the filter, then
   the selection), then closes the panel, so one Esc never throws away a selection and

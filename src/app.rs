@@ -1240,7 +1240,10 @@ impl App {
     }
 
     fn start_transfer(&mut self, request: Request) {
-        if let Request::Copy { dest, .. } | Request::Move { dest, .. } = &request {
+        // the target folder becomes a space (not the target panel's: that is a view)
+        if let Request::Copy { dest, .. } | Request::Move { dest, .. } = &request
+            && self.panel.as_ref().is_none_or(|p| p.dir != *dest)
+        {
             self.touch_after = Some(dest.clone());
         }
         self.selection.clear();
@@ -1996,14 +1999,17 @@ impl App {
         self.panel.as_ref().map_or_else(|| self.cwd.clone(), |p| p.dir.clone())
     }
 
-    /// Ctrl+←: with the panel on screen, move the selection (or the focused item) into
-    /// it, like M. It never opens a panel or makes a space: without one it says how.
+    /// Ctrl+← ("to the left"): with the panel on screen, move the selection (or the
+    /// focused item; the next one takes its row) into it. Without one, on a folder: open
+    /// it as the panel.
     fn panel_key(&mut self) {
         if self.panel_shown() {
             let dest = self.target_dir();
             self.transfer(dest, true);
+        } else if let Some(d) = self.focused().filter(|e| e.is_dir).map(|e| e.path.clone()) {
+            self.open_panel(&d);
         } else {
-            self.info("The target panel opens from the spaces: Tab, then ← on a space");
+            self.info("Ctrl+← on a folder opens it beside the list (or Tab, Ctrl+→ on a space)");
         }
     }
 
@@ -2229,6 +2235,8 @@ impl App {
             KeyCode::Tab | KeyCode::Down => *cursor = (*cursor + 1) % used.len(),
             KeyCode::BackTab | KeyCode::Up => *cursor = (*cursor + used.len() - 1) % used.len(),
             KeyCode::Enter => self.activate_space(slot),
+            // Ctrl+→ (or ←): this space beside the list, opening the panel or in its place
+            KeyCode::Right if k.modifiers.contains(KeyModifiers::CONTROL) => self.open_panel_slot(slot),
             KeyCode::Left => self.open_panel_slot(slot),
             KeyCode::Char('m') | KeyCode::Char('M') => *then = Some('m'),
             KeyCode::Char('c') | KeyCode::Char('C') => *then = Some('c'),
@@ -3350,10 +3358,17 @@ pub mod tests {
         std::fs::create_dir(&out).unwrap();
         std::fs::write(out.join("old.txt"), "o").unwrap();
         let ctrl = |c| KeyEvent::new(c, KeyModifiers::CONTROL);
-        // Ctrl+← without a panel: no panel, no space, only a hint
+        // Ctrl+← on a folder without a panel: opens it there (nothing moves)
+        assert!(app.focused().unwrap().is_dir);
         app.on_key(ctrl(KeyCode::Left));
-        assert!(app.panel.is_none() && app.spaces.used().is_empty());
+        assert_eq!(app.panel.as_ref().unwrap().dir, r.join("src"));
         assert!(r.join("src").exists());
+        app.close_panel();
+        // on a file without a panel: only a hint
+        type_text(&mut app, "cargo");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ctrl(KeyCode::Left));
+        assert!(app.panel.is_none());
         app.open_panel(&out);
         assert_eq!(app.cwd, r);
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
@@ -3397,6 +3412,7 @@ pub mod tests {
         app.on_key(ctrl(KeyCode::Left));
         settle(&mut app);
         assert!(out.join("beta.rs").exists() && !r.join("beta.rs").exists());
+        assert!(app.spaces.slot_of(&out).is_none(), "moving into the panel makes no space");
     }
 
     #[test]
