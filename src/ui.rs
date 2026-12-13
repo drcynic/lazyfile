@@ -1701,7 +1701,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("tab  m/c 1…9", "Move / copy the selection into space 1…9"),
     ("tab  p  x  u", "Pin / remove the space under the cursor / undo"),
     ("tab  ⇧↑↓ J K", "Move the space up / down (renumbers it)"),
-    ("shift-1…9", "Go to space 1…9"),
+    ("shift-1…9", "Go to space 1…9 (again: its root)"),
     ("ctrl/alt-shift-1…9", "Move the selection (or the focused item) into space 1…9"),
     ("W", "Make this folder a space; on a space: pin / unpin"),
     ("", "View"),

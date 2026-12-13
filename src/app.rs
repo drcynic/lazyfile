@@ -1659,9 +1659,10 @@ impl App {
         }
     }
 
-    /// Go to space `slot`, where you were last in it.
+    /// Go to space `slot`, where you were last in it; already in it: to its root.
     pub fn activate_space(&mut self, slot: usize) {
-        match self.spaces.get(slot).map(|s| s.target()) {
+        let here = self.spaces.containing(&self.cwd) == Some(slot);
+        match self.spaces.get(slot).map(|s| if here { s.root.clone() } else { s.target() }) {
             Some(p) => {
                 self.mode = Mode::Normal;
                 self.go_to(&p);
@@ -2666,9 +2667,12 @@ pub mod tests {
         app.on_key(k);
         settle(&mut app);
         assert!(r.join("src/beta.rs").exists());
-        // Shift+1: back where we were in the space
+        // Shift+1: back where we were in the space; again: its root
         app.on_key(ch('!'));
         assert_eq!(app.cwd, r.join("src/deep"));
+        app.on_key(ch('!'));
+        assert_eq!(app.cwd, r.join("src"));
+        app.go_to(&r.join("src/deep"));
         // Tab, 1: the same through the picker
         app.go_to(&r);
         app.on_key(key(KeyCode::Tab));
