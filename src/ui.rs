@@ -592,6 +592,21 @@ fn section_title(name: &str, width: u16, count: Option<usize>) -> Line<'static> 
 // ----- center: list -----
 
 const SELECT_TINT: f32 = 0.16;
+/// The cursor row: a clear lavender tint and a bar on the left.
+const CURSOR_TINT: f32 = 0.24;
+
+fn cursor_bg() -> Color {
+    blend(LAVENDER, BASE, CURSOR_TINT)
+}
+
+/// The mark at the start of a row: yellow when selected, lavender for the cursor.
+fn row_mark(selected: bool, cursor: bool) -> Span<'static> {
+    match (selected, cursor) {
+        (true, _) => Span::styled("▌", fg(YELLOW)),
+        (false, true) => Span::styled("▌", fg(LAVENDER)),
+        _ => Span::raw(" "),
+    }
+}
 
 fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
@@ -890,7 +905,7 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     let mut bg = match (selected, cursor) {
         (true, true) => blend(YELLOW, BASE, 0.30),
         (true, false) => blend(YELLOW, BASE, SELECT_TINT),
-        (false, true) => SURFACE0,
+        (false, true) => cursor_bg(),
         (false, false) => BASE,
     };
     // new or changed files flash green and fade out
@@ -926,7 +941,7 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
 
     let icon = file_icon(&e.name, e.kind);
     let mut spans = vec![
-        Span::styled(if selected { "▌" } else { " " }, fg(YELLOW)),
+        row_mark(selected, cursor),
         Span::styled(format!("{icon} "), fg(shade(icon_color))),
     ];
     let mut name = e.name.clone();
@@ -1045,12 +1060,12 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         let bg = match (selected, cursor) {
             (true, true) => blend(YELLOW, BASE, 0.30),
             (true, false) => blend(YELLOW, BASE, SELECT_TINT),
-            (false, true) => SURFACE0,
+            (false, true) => cursor_bg(),
             _ => BASE,
         };
         let name_start = path.rfind('/').map(|i| i + 1).unwrap_or(0);
         let kind = kind_of(&path[name_start..], *is_dir);
-        let mut spans = vec![Span::styled(if selected { "▌" } else { " " }, fg(YELLOW)), Span::styled(format!("{} ", file_icon(&path[name_start..], kind)), fg(kind_color(kind)))];
+        let mut spans = vec![row_mark(selected, cursor), Span::styled(format!("{} ", file_icon(&path[name_start..], kind)), fg(kind_color(kind)))];
         // the size: files from the listing, folders when counted already
         let size = if *is_dir {
             match app.sizes.get(&full) {

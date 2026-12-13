@@ -26,6 +26,7 @@ First version.
   (powers of 1000, one decimal): `105.0M` everywhere, no longer `100M` (MiB) beside it.
 - Folder preview: "Total 105.0M in 8 files below" and "Directly 2 folders"
   (was "Folders"/"Files", which read like a contradiction of the total).
+- The cursor row stands out more: a lavender tint and a bar on its left.
 - Reading a file: `→` on a file widens the preview; `↑↓`/`PgUp`/`PgDn` scroll it,
   `Shift+↑↓` go to the previous / next file, `←` goes back.
 - The mouse wheel over a text preview scrolls it (with a scrollbar); text previews show up
