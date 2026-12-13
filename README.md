@@ -290,7 +290,8 @@ on it.
 - **Videos**: a frame (needs `ffmpeg`), duration, codec, resolution, frame rate (`ffprobe`).
 - **Folders**: total size and file count of everything below, what is directly inside, what everything below is made of (file
   extensions as a bar, a histogram of file sizes; collected by the folder size scanner on
-  the same walk), the contents.
+  the same walk; click an extension or a size to go into the folder and search it for
+  those files), the contents.
 
 ### Reading a file
 

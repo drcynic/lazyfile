@@ -1193,6 +1193,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
 
 fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     app.hits.preview = Rect::default();
+    app.hits.preview_facets.clear();
     let panel = area;
     // no frame: the room goes to the content; rows line up with the list's
     let inner = Rect { x: area.x + 2, y: area.y + 1, width: area.width.saturating_sub(4), height: area.height.saturating_sub(2) };
@@ -1256,7 +1257,14 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         let view = StatsView { exts: &exts, sizes, ext_active: None, size_active: None, all_exts: false, more: false, ext_offset: 0 };
         // the room it needs, leaving a few rows for the folder's contents
         let room = (area.height as usize).saturating_sub(lines.len() + 6);
-        lines.extend(stats_lines(&view, width, room).0);
+        let (more, clicks) = stats_lines(&view, width, room);
+        // a click on an extension or size searches this folder for those files
+        let top = lines.len() as u16;
+        for (row, span, facet) in clicks {
+            let (x, w) = span.map(|(x, w)| (area.x + x, w)).unwrap_or((area.x, area.width));
+            app.hits.preview_facets.push((Rect { x, y: area.y + top + row, width: w, height: 1 }, facet));
+        }
+        lines.extend(more);
     }
     // a thin rule between the facts and the content
     lines.push(Line::styled("─".repeat(width), fg(SURFACE1)));

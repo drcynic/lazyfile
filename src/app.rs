@@ -87,6 +87,8 @@ pub struct Hits {
     /// The text body of the preview (the wheel there scrolls it), and its line count.
     pub preview: Rect,
     pub preview_lines: usize,
+    /// Extension and size rows of a folder's preview (a click searches for them).
+    pub preview_facets: Vec<(Rect, Facet)>,
     /// The preview list of the rename dialog (the wheel scrolls it).
     pub rename_preview: Rect,
     /// (row rect, folder) in the path panel.
@@ -647,6 +649,21 @@ impl App {
         s.input.set(&self.filter);
         self.set_filter(String::new());
         self.mode = Mode::Search(Box::new(s));
+    }
+
+    /// A click on an extension or size in a folder's preview: into that folder, and
+    /// search it for those files.
+    fn search_folder_for(&mut self, facet: Facet) {
+        let Some(e) = self.preview_entry().filter(|e| e.is_dir) else { return };
+        self.load_dir(&e.path, None);
+        self.start_search();
+        if let Mode::Search(s) = &mut self.mode {
+            match facet {
+                Facet::Ext(x) => s.ext_filter = Some(x),
+                Facet::Size(b) => s.size_filter = Some(b),
+                Facet::MoreExts => {}
+            }
+        }
     }
 
     fn on_search_key(&mut self, k: KeyEvent) {
@@ -1844,6 +1861,10 @@ impl App {
                     self.help = false;
                     return;
                 }
+                if let Some((_, facet)) = self.hits.preview_facets.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y).cloned() {
+                    self.search_folder_for(facet);
+                    return;
+                }
                 if inside(self.hits.list) {
                     let r = self.hits.list_offset + (y - self.hits.list.y) as usize;
                     if r >= self.view.len() {
@@ -2537,6 +2558,32 @@ pub mod tests {
         app.set_filter("alpha".into());
         app.ask_preview();
         assert_eq!(app.preview_asked.as_ref().map(|k| k.0.clone()), Some(r.join("alpha.txt")), "asked again");
+    }
+
+    #[test]
+    fn click_an_extension_in_a_folder_preview_searches_it() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::write(r.join("src/lib.rs"), "x").unwrap();
+        std::fs::write(r.join("src/notes.txt"), "x").unwrap();
+        type_text(&mut app, "src");
+        app.on_key(key(KeyCode::Esc));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        let t = Instant::now();
+        while app.hits.preview_facets.is_empty() {
+            app.tick();
+            while let Ok(m) = app.rx.try_recv() {
+                app.on_msg(m);
+            }
+            term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            assert!(t.elapsed() < Duration::from_secs(5), "no stats in the folder preview");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (rect, _) = app.hits.preview_facets.iter().find(|(r, f)| *f == Facet::Ext("rs".into()) && r.width > 10).cloned().expect("an .rs row");
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: rect.x + 2, row: rect.y, modifiers: KeyModifiers::NONE });
+        assert_eq!(app.cwd, r.join("src"));
+        let Mode::Search(s) = &app.mode else { panic!("searching") };
+        assert_eq!(s.ext_filter.as_deref(), Some("rs"));
     }
 
     #[test]
