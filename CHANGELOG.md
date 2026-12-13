@@ -54,6 +54,8 @@ First version.
   `Ctrl+Shift+digit` copies onto it; plugged in again, a drive gets its number back.
 - Drives: USB sticks, SD cards and external disks appear in a Drives section below the
   spaces with their free space (peach when low, red when nearly full); click to go there.
+- Messages after an operation say how to take it back ("· U to undo", after an undo
+  "· Y to redo").
 - Quick edit wraps long lines (`Alt+Z` toggles); from a content search it starts on the
   word, which is marked.
 - Fix: in the search's "containing" field, uppercase letters are text, not commands.

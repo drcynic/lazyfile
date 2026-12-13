@@ -1385,10 +1385,17 @@ impl App {
             DoneKind::Undo => "Undone: ",
             DoneKind::Redo => "Redone: ",
         };
+        // how to take it back (nothing to say for a permanent delete)
+        let undoable = n > 0 && !batch.steps.iter().any(|s| matches!(s, ops::Step::Deleted { .. }));
+        let hint = match (kind, undoable) {
+            (_, false) => "",
+            (DoneKind::Undo, true) => " · Y to redo",
+            (_, true) => " · U to undo",
+        };
         match error {
-            Some(e) if n > 0 => self.fail(format!("{verb}{}: stopped after {n} steps: {e}", batch.label)),
+            Some(e) if n > 0 => self.fail(format!("{verb}{}: stopped after {n} steps: {e}{hint}", batch.label)),
             Some(e) => self.fail(format!("{verb}{}: {e}", batch.label)),
-            None => self.info(format!("{verb}{}", batch.label)),
+            None => self.info(format!("{verb}{}{hint}", batch.label)),
         }
     }
 
@@ -3168,6 +3175,18 @@ pub mod tests {
         // Esc: back to reading in the search
         app.on_key(key(KeyCode::Esc));
         assert!(matches!(app.mode, Mode::Search(_)) && app.reading);
+    }
+
+    #[test]
+    fn done_messages_say_how_to_undo() {
+        let (_d, mut app) = fixture();
+        type_text(&mut app, "alpha");
+        app.on_key(ch('D'));
+        settle(&mut app);
+        assert!(app.message.as_ref().is_some_and(|m| m.0.ends_with("· U to undo")), "{:?}", app.message);
+        app.on_key(ch('U'));
+        settle(&mut app);
+        assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("Undone") && m.0.ends_with("· Y to redo")), "{:?}", app.message);
     }
 
     #[test]
