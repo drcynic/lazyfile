@@ -56,13 +56,16 @@ pub enum Step {
     /// A file's content replaced (a quick edit saved); the old content is in `backup`,
     /// `stamp` is the file right after writing.
     Rewrote { path: PathBuf, backup: PathBuf, stamp: Stamp },
+    /// A folder packed into a zip (written, read back and checked); `stamp` is the zip
+    /// right after. The folder goes to the trash in the next step.
+    Packed { from: PathBuf, to: PathBuf, stamp: Stamp },
 }
 
 impl Step {
     /// The path this step leaves behind (to focus or flash it), if any.
     pub fn result(&self) -> Option<&Path> {
         match self {
-            Step::Moved { to, .. } | Step::Copied { to, .. } => Some(to),
+            Step::Moved { to, .. } | Step::Copied { to, .. } | Step::Packed { to, .. } => Some(to),
             Step::Restored { path } | Step::Created { path, .. } | Step::Rewrote { path, .. } => Some(path),
             _ => None,
         }
@@ -111,6 +114,8 @@ pub enum Request {
     /// Replace a file's content (a quick edit saved). `expect`: the file as it was when
     /// loaded; anything else on disk now and nothing is written.
     Write { path: PathBuf, content: Vec<u8>, expect: Stamp },
+    /// Each folder into a zip beside it, checked, then the folder to the trash.
+    Zip { folders: Vec<PathBuf> },
     Undo(Batch),
     Redo(Batch),
 }
@@ -128,6 +133,8 @@ impl Request {
                 format!("New {} {}", if *dir { "folder" } else { "file" }, path.file_name().unwrap_or_default().to_string_lossy())
             }
             Request::Write { path, .. } => format!("Save {}", path.file_name().unwrap_or_default().to_string_lossy()),
+            Request::Zip { folders } if folders.len() == 1 => format!("Zip {}", folders[0].file_name().unwrap_or_default().to_string_lossy()),
+            Request::Zip { folders } => format!("Zip {}", n(folders.len())),
             Request::Undo(b) => format!("Undo: {}", b.label),
             Request::Redo(b) => format!("Redo: {}", b.label),
         }
@@ -293,6 +300,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
             let _ = std::fs::remove_file(&staged);
             res
         }
+        Request::Zip { folders } => zip_all(&folders, &mut batch, ctx),
         Request::Undo(b) | Request::Redo(b) => {
             batch.label = b.label.clone();
             invert(&b, &mut batch, ctx)
@@ -316,6 +324,8 @@ enum Planned {
     Uncopy(PathBuf, PathBuf),
     /// Put `source`'s content into `path`, which must still be as `expect` says.
     Rewrite { path: PathBuf, source: PathBuf, expect: Stamp },
+    /// Pack a folder into a zip.
+    Pack(PathBuf, PathBuf),
 }
 
 fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
@@ -375,6 +385,28 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
             replace_content(&path, &source)?;
             let stamp = Stamp::of(&path).ok_or_else(|| anyhow!("{} vanished", path.display()))?;
             Step::Rewrote { path, backup, stamp }
+        }
+        Planned::Pack(from, to) => {
+            if exists(&to) {
+                bail!("{} exists", to.display());
+            }
+            let part = to.with_file_name(format!("{}.part", to.file_name().unwrap_or_default().to_string_lossy()));
+            if exists(&part) {
+                bail!("{} is there (left from an earlier try?): remove it first", part.display());
+            }
+            let cancel: &AtomicBool = ctx.cancel;
+            let packed = crate::pack::zip_folder(&from, &part, cancel, &mut |n| report(ctx, n, false))?;
+            if let Err(e) = crate::pack::check(&part, &packed, cancel, &mut |n| report(ctx, n, false)) {
+                let _ = std::fs::remove_file(&part);
+                return Err(e.context(format!("checking the zip of {}: the folder stays", from.display())));
+            }
+            if exists(&to) {
+                let _ = std::fs::remove_file(&part);
+                bail!("{} appeared meanwhile", to.display());
+            }
+            std::fs::rename(&part, &to)?;
+            let stamp = Stamp::of(&to).ok_or_else(|| anyhow!("{} vanished", to.display()))?;
+            Step::Packed { from, to, stamp }
         }
         Planned::Remove(path, dir) => {
             if dir { std::fs::remove_dir(&path)? } else { std::fs::remove_file(&path)? }
@@ -454,6 +486,41 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     Ok(())
 }
 
+/// Zip each folder beside itself (checked), then trash it. Stops at the first error.
+fn zip_all(folders: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    let mut items = Vec::new();
+    for f in folders {
+        let m = std::fs::symlink_metadata(f).with_context(|| f.display().to_string())?;
+        if !m.is_dir() {
+            bail!("{} isn't a folder: only folders are zipped", f.display());
+        }
+        walk_items(f, &mut items);
+    }
+    let bytes: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
+    // the zip is written beside the folder before the folder goes: room for it all
+    if let Some(parent) = folders.first().and_then(|f| f.parent())
+        && let Some((free, _)) = crate::drives::space(parent)
+        && free < bytes
+    {
+        bail!("not enough room for the zip beside the folder ({} free, up to {} needed)", crate::listing::human_size(free), crate::listing::human_size(bytes));
+    }
+    // read twice: packing, then checking
+    let mut prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new() };
+    PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
+    for f in folders {
+        let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let to = f.with_file_name(format!("{name}.zip"));
+        if exists(&to) {
+            bail!("{} exists", to.display());
+        }
+        prog.current = name;
+        (ctx.progress)(&prog);
+        do_step(Planned::Pack(f.clone(), to), batch, ctx)?;
+        do_step(Planned::Trash(f.clone()), batch, ctx)?;
+    }
+    Ok(())
+}
+
 /// Renames in two phases when names swap (a→b, b→a): through temporary names.
 fn rename_all(pairs: &[(PathBuf, PathBuf)], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     let pairs: Vec<&(PathBuf, PathBuf)> = pairs.iter().filter(|(a, b)| a != b).collect();
@@ -528,6 +595,14 @@ fn invert(b: &Batch, out: &mut Batch, ctx: &mut Ctx) -> Result<()> {
                 if empty { Planned::Remove(path.clone(), *dir) } else { Planned::Trash(path.clone()) }
             }
             Step::Removed { path, dir } => Planned::Create(path.clone(), *dir),
+            // the zip goes (to the trash), if unchanged; the folder comes back in the
+            // step before (undone after this one)
+            Step::Packed { to, stamp, .. } => {
+                if Stamp::of(to) != Some(*stamp) {
+                    bail!("{} changed since it was made: not removing it", to.display());
+                }
+                Planned::Trash(to.clone())
+            }
             Step::Deleted { path } => bail!("{} was deleted for good", path.display()),
             // back to the old content, if nobody changed the file since
             Step::Rewrote { path, backup, stamp } => {
@@ -902,6 +977,47 @@ mod tests {
         assert!(!t.p("f.txt").exists());
         t.ok(Request::Undo(b));
         assert_eq!(t.read("f.txt"), "x");
+    }
+
+    #[test]
+    fn zip_checks_then_trashes_and_undo_brings_the_folder_back() {
+        let t = setup();
+        t.write("photos/2026/a.jpg", "jpeg bytes");
+        t.write("photos/notes.txt", "notes notes notes");
+        let b = t.ok(Request::Zip { folders: vec![t.p("photos")] });
+        assert!(!t.p("photos").exists(), "the folder went to the trash");
+        assert!(t.p("photos.zip").exists() && !t.p("photos.zip.part").exists());
+        let mut z = zip::ZipArchive::new(fs::File::open(t.p("photos.zip")).unwrap()).unwrap();
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("photos/notes.txt").unwrap(), &mut s).unwrap();
+        assert_eq!(s, "notes notes notes");
+        drop(z);
+        // undo: the folder back, the zip in the trash; redo: the other way again
+        let u = t.ok(Request::Undo(b.clone()));
+        assert_eq!(t.read("photos/2026/a.jpg"), "jpeg bytes");
+        assert!(!t.p("photos.zip").exists());
+        t.ok(Request::Redo(u));
+        assert!(!t.p("photos").exists() && t.p("photos.zip").exists());
+    }
+
+    #[test]
+    fn zip_refuses_files_a_taken_name_and_undo_over_a_changed_zip() {
+        let t = setup();
+        t.write("f.txt", "x");
+        assert!(t.run(Request::Zip { folders: vec![t.p("f.txt")] }).1.is_some(), "only folders");
+        t.write("p/a", "1");
+        t.write("p.zip", "mine");
+        assert!(t.run(Request::Zip { folders: vec![t.p("p")] }).1.is_some());
+        assert_eq!(t.read("p.zip"), "mine", "not overwritten");
+        assert!(t.p("p/a").exists(), "the folder stays");
+        fs::remove_file(t.p("p.zip")).unwrap();
+        let b = t.ok(Request::Zip { folders: vec![t.p("p")] });
+        // the zip changed since: undo brings the folder back, then refuses to remove the
+        // zip (nothing is lost)
+        fs::write(t.p("p.zip"), "changed").unwrap();
+        assert!(t.run(Request::Undo(b)).1.is_some());
+        assert_eq!(t.read("p.zip"), "changed");
+        assert_eq!(t.read("p/a"), "1");
     }
 
     #[test]

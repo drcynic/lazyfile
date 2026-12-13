@@ -79,6 +79,7 @@ pub const ACTIONS: &[Action] = &[
     a("quit", "Q", "q", "Quit"),
     // without a key: commands (`:index_drive`), which can be bound
     a("index_drive", "", "", "Count this drive in full and keep an index of it"),
+    a("zip", "", "", "Each folder into a zip beside it (checked), the folder to the trash"),
 ];
 
 impl Action {

@@ -285,6 +285,23 @@ preview gives way to it on narrow screens.
 
 This is an experiment: see `agentic/plans/target-panel.md`.
 
+### Zipping folders
+
+`:zip` packs the focused folder (or each selected one) into a zip beside it
+(`photos/` → `photos.zip`), for old projects and package folders that are thousands of
+files nobody opens: one file instead of many makes a drive quicker to count and search.
+The zip holds the folder itself, so unpacking it brings the folder back. Photos,
+videos and archives are stored as they are, the rest is compressed; symlinks are kept
+as links, empty folders, dates and permissions are kept.
+
+The zip is written as `photos.zip.part`, then **read back in full and checked against
+the original** (every file, its size and checksum). Only then is it renamed and the
+folder moved to the trash. Anything wrong on the way and the folder stays untouched.
+`u` undoes it (the folder back, the zip to the trash).
+
+On an external drive, the trash is on that drive: the space comes back when the trash
+is emptied.
+
 ### Undo
 
 Every operation can be undone with `U` (and redone with `Y`), **also after a restart**.
@@ -525,6 +542,7 @@ a file (not in the dialogs, the search or quick edit).
 | `swap_panel` | `ctrl-right` | `ctrl-right` | Target panel: swap with the list |
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](#folder-sizes)) |
+| `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
 
 ### Command line
 

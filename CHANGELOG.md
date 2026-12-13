@@ -4,6 +4,8 @@
 
 First version.
 
+- `:zip` packs folders into zips beside them, reads each zip back to check it, then
+  moves the folder to the trash. Undoable.
 - A folder on a drive shows the drive's name as a tab at the start of the path, as
   spaces do (`Backup ▸ photos/2026`), instead of where it's mounted.
 - Drive index (`index = ["Backup*"]`): for big, slow drives lazyfile keeps a list of

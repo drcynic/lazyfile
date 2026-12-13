@@ -1717,7 +1717,7 @@ impl App {
                 self.spaces.moved(from, to);
             }
             match s {
-                ops::Step::Moved { from, to } | ops::Step::Copied { from, to, .. } | ops::Step::Uncopied { from, to } => {
+                ops::Step::Moved { from, to } | ops::Step::Copied { from, to, .. } | ops::Step::Uncopied { from, to } | ops::Step::Packed { from, to, .. } => {
                     self.sizes.invalidate(from);
                     self.sizes.invalidate(to);
                 }
@@ -1958,7 +1958,7 @@ impl App {
             Mode::Confirm { .. } => match k.code {
                 KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
                     if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
-                        if matches!(request, Request::Trash { .. } | Request::Delete { .. }) {
+                        if matches!(request, Request::Trash { .. } | Request::Delete { .. } | Request::Zip { .. }) {
                             self.selection.clear();
                         }
                         self.send(request);
@@ -2033,7 +2033,26 @@ impl App {
             crate::keymap::Target::Filter => self.info("Type to filter"),
             crate::keymap::Target::Space(n) => self.activate_space(n),
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
+            crate::keymap::Target::Named("zip") => self.zip_targets(),
             crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
+        }
+    }
+
+    /// `:zip`: the selected folders (or the focused one) each into a zip beside it,
+    /// checked, then the folder to the trash. Undoable.
+    fn zip_targets(&mut self) {
+        let paths = self.targets();
+        if paths.is_empty() {
+            return;
+        }
+        if let Some(p) = paths.iter().find(|p| !std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())) {
+            return self.fail(format!("{} isn't a folder: only folders are zipped", p.file_name().unwrap_or_default().to_string_lossy()));
+        }
+        if paths.len() == 1 {
+            self.send(Request::Zip { folders: paths });
+        } else {
+            let question = format!("Zip {} folders (each into its own zip, then the folders to the trash)?", paths.len());
+            self.mode = Mode::Confirm { question, request: Request::Zip { folders: paths } };
         }
     }
 
@@ -3483,6 +3502,26 @@ pub mod tests {
         let top: String = term.backend().buffer().content.iter().take(120).map(|c| c.symbol()).collect();
         assert!(top.contains(" STICK ") && top.contains("src"), "{top}");
         assert!(!top.contains(&r.to_string_lossy().into_owned()), "not the mount path: {top}");
+    }
+
+    #[test]
+    fn the_zip_command_packs_the_focused_folder() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        type_text(&mut app, "src");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch(':'));
+        app.cmd.input.set("zip");
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert!(r.join("src.zip").exists() && !r.join("src").exists());
+        assert_eq!(app.focused().map(|e| e.name.as_str()), Some("src.zip"), "the zip is focused");
+        // a file: refused
+        app.on_key(ch(':'));
+        app.cmd.input.set("zip");
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert!(!r.join("src.zip.zip").exists());
     }
 
     #[test]

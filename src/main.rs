@@ -13,6 +13,7 @@ mod keymap;
 mod kitty;
 mod listing;
 mod ops;
+mod pack;
 mod preview;
 mod rename;
 mod search;

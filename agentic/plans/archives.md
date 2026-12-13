@@ -37,6 +37,12 @@ Written 2026-12-13 from the user's request ("support for archives as virtual fol
 - [ ] 5. `/` search inside an archive (the index is already in memory).
 - [ ] 6. Move to zip (`:zip`) and back (`:unzip`); needs named commands
       (command-line stage 1b) and stage 3's checks.
+      Built (zip half): `src/pack.rs` (`zip_folder`: CRC-32 of each file while packing,
+      stored for already-compressed types, links as links; `check`: reads every entry
+      back and compares size and CRC); `Request::Zip`, `Planned::Pack`, `Step::Packed`
+      (undo: trash the zip if unchanged; the folder's `Trashed` step restores it);
+      refuses when the free space beside it is less than the folder's size. Not yet:
+      `:unzip` (needs stage 3's extraction checks).
 
 ## Move to zip
 
