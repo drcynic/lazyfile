@@ -139,6 +139,9 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 - Drives (USB sticks): see [drives.md](drives.md).
 - Quick edit in the preview: see [quick-edit.md](quick-edit.md).
 - Video playback in the preview (parked): see [video-playback.md](video-playback.md).
+- Release and packaging (parked for a later round, 2026-12-13): GitHub Actions, Windows and
+  macOS builds, signing, AUR packages (`lazyfile`, `lazyfile-bin`). Before announcing: a
+  week or two of daily use and a careful review of `ops.rs`.
 - Folder merge on copy.
 - Remember sort and hidden setting per folder.
 - A config switch `selection = "per-folder"` if the global selection feels wrong.
