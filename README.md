@@ -29,7 +29,9 @@ undo for everything.
 
 ![Markdown preview](docs/screenshots/preview.png)
 
-![Searching below a folder and editing the hit in place](docs/screenshots/search-edit.png)
+![Searching for text in Markdown files below a folder, with the hit in the preview](docs/screenshots/search-text.png)
+
+![Editing a search hit in place](docs/screenshots/search-edit.png)
 
 ---
 
