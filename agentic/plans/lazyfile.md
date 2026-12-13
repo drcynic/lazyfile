@@ -138,6 +138,7 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 - Archives: see [archives.md](archives.md).
 - Drives (USB sticks): see [drives.md](drives.md).
 - Quick edit in the preview: see [quick-edit.md](quick-edit.md).
+- Video playback in the preview (parked): see [video-playback.md](video-playback.md).
 - Folder merge on copy.
 - Remember sort and hidden setting per folder.
 - A config switch `selection = "per-folder"` if the global selection feels wrong.
