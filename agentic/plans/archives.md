@@ -23,8 +23,10 @@ Written 2026-12-13 from the user's request ("support for archives as virtual fol
 
 ## Stages
 
-- [ ] 1. Preview: an archive's preview lists what's inside (file count, uncompressed
+- [x] 1. Preview: an archive's preview lists what's inside (file count, uncompressed
       total, the top entries as a tree) and its extension stats, like a folder.
+      Built: `src/archive.rs` (detect by magic bytes, list without unpacking zip
+      entries); tar/tar.gz over 512 MB aren't listed in the preview (read-through cost).
 - [ ] 2. Browse zip/tar/tar.gz read-only: enter, go up and out (`←`/`Backspace`), filter,
       sort, selection, path title, the preview of text and images inside (read into
       memory up to `preview_max_bytes`).

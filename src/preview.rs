@@ -30,7 +30,13 @@ pub struct Preview {
     /// Key/value facts: dimensions, EXIF, duration, item counts, …
     pub facts: Vec<(String, String)>,
     pub body: Body,
+    /// An archive's contents: extensions (name, count, most first) and file sizes by
+    /// factor of ten, drawn like a folder's.
+    pub stats: Option<ArchiveStats>,
 }
+
+/// Extensions (name, count, bytes; most first) and file counts by size bucket.
+pub type ArchiveStats = (Vec<(String, usize, u64)>, [usize; crate::search::SIZE_BUCKETS]);
 
 #[derive(Clone)]
 pub struct Request {
@@ -119,9 +125,16 @@ fn worker(rx: Receiver<Job>, out: impl Fn(Arc<Preview>)) {
 }
 
 fn make(req: &Request) -> Preview {
-    let mut p = Preview { path: req.path.clone(), png: None, modified: req.modified, facts: Vec::new(), body: Body::None };
+    let mut p = Preview { path: req.path.clone(), png: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None };
     if req.is_dir {
         folder(&req.path, &mut p);
+        return p;
+    }
+    // archives by content (.nupkg, .docx, … are zips too)
+    if !matches!(req.kind, Kind::Image | Kind::Video | Kind::Audio | Kind::Pdf)
+        && let Some(format) = crate::archive::detect(&req.path)
+    {
+        archive(&req.path, format, &mut p);
         return p;
     }
     match req.kind {
@@ -188,6 +201,72 @@ fn folder(path: &Path, p: &mut Preview) {
             Line::from(vec![
                 Span::styled(format!("{} ", theme::file_icon(&n, k)), Style::default().fg(theme::kind_color(k))),
                 Span::styled(if d { format!("{n}/") } else { n }, Style::default().fg(if d { theme::BLUE } else { theme::SUBTEXT })),
+            ])
+        })
+        .collect();
+    p.body = Body::Text(lines);
+}
+
+// ----- archives -----
+
+/// Entries listed at most (a tar.gz must be unpacked to be listed).
+const ARCHIVE_MAX_ENTRIES: usize = 200_000;
+
+/// A tar must be read through to be listed (a tar.gz unpacked): bigger ones aren't.
+const TAR_MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+fn archive(path: &Path, format: crate::archive::Format, p: &mut Preview) {
+    let packed = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if format != crate::archive::Format::Zip && packed > TAR_MAX_BYTES {
+        p.facts.push(("Archive".into(), format.label().into()));
+        p.facts.push(("Contents".into(), "too big to list here".into()));
+        return;
+    }
+    let listing = match crate::archive::list(path, format, ARCHIVE_MAX_ENTRIES) {
+        Ok(l) => l,
+        Err(e) => {
+            p.facts.push(("Archive".into(), format.label().into()));
+            p.facts.push(("Error".into(), e));
+            return;
+        }
+    };
+    let files: Vec<&crate::archive::Entry> = listing.entries.iter().filter(|e| !e.is_dir).collect();
+    let unpacked: u64 = files.iter().map(|e| e.size).sum();
+    let more = if listing.truncated { "+" } else { "" };
+    p.facts.push(("Archive".into(), format.label().into()));
+    p.facts.push(("Contents".into(), format!("{}{more} files · {}{more} unpacked", files.len(), human_size(unpacked))));
+    if unpacked > 0 && packed > 0 {
+        p.facts.push(("Packed".into(), format!("{}% of the unpacked size", (packed * 100 / unpacked).max(1))));
+    }
+    if listing.encrypted > 0 {
+        p.facts.push(("Encrypted".into(), format!("{} entries (need a password)", listing.encrypted)));
+    }
+    // what it's made of, like a folder
+    let mut exts: HashMap<String, (usize, u64)> = HashMap::new();
+    let mut sizes = [0usize; crate::search::SIZE_BUCKETS];
+    for e in &files {
+        let name = e.path.rsplit('/').next().unwrap_or(&e.path);
+        let slot = exts.entry(crate::search::extension(name).into_owned()).or_default();
+        slot.0 += 1;
+        slot.1 += e.size;
+        sizes[crate::search::size_bucket(e.size)] += 1;
+    }
+    let mut exts: Vec<(String, usize, u64)> = exts.into_iter().map(|(k, (n, b))| (k, n, b)).collect();
+    exts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    if !files.is_empty() {
+        p.stats = Some((exts, sizes));
+    }
+    // the first level, folders first, with what's below them
+    let lines = crate::archive::top_level(&listing.entries)
+        .into_iter()
+        .take(200)
+        .map(|(n, d, count, bytes)| {
+            let k = theme::kind_of(&n, d);
+            let info = if d { format!("  {count} · {}", human_size(bytes)) } else { format!("  {}", human_size(bytes)) };
+            Line::from(vec![
+                Span::styled(format!("{} ", theme::file_icon(&n, k)), Style::default().fg(theme::kind_color(k))),
+                Span::styled(if d { format!("{n}/") } else { n }, Style::default().fg(if d { theme::BLUE } else { theme::SUBTEXT })),
+                Span::styled(info, Style::default().fg(theme::OVERLAY0)),
             ])
         })
         .collect();

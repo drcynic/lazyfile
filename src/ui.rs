@@ -1266,6 +1266,14 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         }
         lines.extend(more);
     }
+    // an archive: what's inside, drawn like a folder's stats
+    if let Some(p) = &preview
+        && let Some((exts, sizes)) = &p.stats
+    {
+        let view = StatsView { exts, sizes: *sizes, ext_active: None, size_active: None, all_exts: false, more: false, ext_offset: 0 };
+        let room = (area.height as usize).saturating_sub(lines.len() + 6);
+        lines.extend(stats_lines(&view, width, room).0);
+    }
     // a thin rule between the facts and the content
     lines.push(Line::styled("─".repeat(width), fg(SURFACE1)));
     let head = lines.len() as u16;

@@ -40,6 +40,8 @@ First version.
   color; matches in the old names are dimmed.
 - Dates are shaded relative to the folder: its newest item 60 %, its oldest 30 % (on a
   log scale of age), so a folder of old files still shows which are newer.
+- Archive preview: zip (also `.nupkg`, `.jar`, `.docx`, … by content), tar and `.tar.gz`
+  show their file count, unpacked size, extensions and sizes inside and their first level.
 - Footer: while everything selected is in the shown folder, it offers `P` copy paths,
   rename and the rest instead of move/copy here (which need another folder first).
 - Clicking an extension or size in a folder's preview goes into the folder and searches

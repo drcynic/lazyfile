@@ -279,6 +279,11 @@ on it.
 
 ## Preview
 
+- **Archives** (zip and what's built on it, like `.jar`, `.nupkg`, `.docx`, recognized by
+  content; tar; `.tar.gz`): format, file count, unpacked size and how much it's packed,
+  the extensions and sizes inside (like a folder), and its first level. A tar bigger
+  than 512 MB isn't listed (it would have to be read through). Browsing into archives
+  comes next (see `agentic/plans/archives.md`).
 - **Text and code** with syntax highlighting (the first 5000 lines, up to
   `preview_max_bytes`); the mouse wheel over it scrolls it. Binary files as a short hex dump.
 - **Images** in the terminal's own graphics (kitty, sixel, iTerm2; in Konsole kitty
