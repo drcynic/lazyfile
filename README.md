@@ -387,6 +387,7 @@ changed (peach), were added (green) or removed (red `▔`) since it was opened.
 | `Ctrl+C` `Ctrl+X` `Ctrl+V` | Copy, cut, paste (nothing selected: the whole line); the terminal's paste works too |
 | `Ctrl+Z` / `Ctrl+Y` `Ctrl+Shift+Z` | Undo / redo inside the editor (a word typed is one step) |
 | `Alt+↑↓` | Move the line (or the selected lines) up or down |
+| `Ctrl+F` | Find in the file, as you type (case ignored; starts with the selected text). `↓`/`Enter` next, `↑`/`Shift+Enter` previous, `Esc` closes with the place selected. `F3`/`Shift+F3` step on while the bar is closed |
 | `Tab` / `Shift+Tab` | With several lines selected: indent them; `Shift+Tab` outdents the line(s) |
 | `Ctrl+S` | Save (and keep editing) |
 | `Alt+Z` | Wrap long lines / scroll sideways |

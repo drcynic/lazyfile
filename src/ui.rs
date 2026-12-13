@@ -677,7 +677,7 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
     }
     f.render_widget(Paragraph::new(Line::from(head)), Rect { height: 1, ..area });
     // the text, below a gap; the last row asks when leaving with changes
-    let ask = ed.leaving;
+    let ask = ed.leaving || ed.finding.is_some();
     let text_area = Rect { y: area.y + 2, height: area.height - 2 - u16::from(ask), ..area };
     let digits = ed.lines.len().to_string().len().max(2);
     let gutter = 1 + digits + 1;
@@ -711,7 +711,23 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
     app.hits.preview = text_area;
     let x = (text_area.x as usize + gutter).saturating_add(cx);
     let y = (text_area.y as usize).saturating_add(cy);
-    if !ask {
+    if let Some(text) = &ed.finding {
+        let (cur, total) = ed.find_count();
+        let count = match (total, text.is_empty()) {
+            (_, true) => String::new(),
+            (0, _) => "  no match".into(),
+            _ => format!("  {cur}/{total}"),
+        };
+        let q = Line::from(vec![
+            Span::styled("Find ", fg(PEACH).bold()),
+            Span::styled(text.clone(), fg(TEXT)),
+            Span::styled(count, fg(if total == 0 { RED } else { OVERLAY0 })),
+            Span::styled("   ↓↑ next/previous  esc close", fg(OVERLAY0)),
+        ]);
+        let row = Rect { y: area.y + area.height - 1, height: 1, ..area };
+        f.render_widget(Paragraph::new(q), row);
+        f.set_cursor_position((row.x.saturating_add(5).saturating_add(text.width() as u16), row.y));
+    } else if !ask {
         if cy != usize::MAX {
             f.set_cursor_position((x as u16, y as u16));
         }
@@ -1551,7 +1567,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
             None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
         }
     } else if let Mode::Edit(_) = app.mode {
-        &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
+        &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
     } else if let Mode::Search(_) = app.mode {
         &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {

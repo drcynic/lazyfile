@@ -82,6 +82,11 @@ pub struct Editor {
     width: usize,
     /// Text marked where it occurs (case ignored): what the content search looked for.
     pub find: Option<String>,
+    /// The find bar (Ctrl+F) while it is open: what is typed, whether the first key
+    /// replaces it (it starts with the last find), and where the cursor was.
+    pub finding: Option<String>,
+    find_fresh: bool,
+    find_from: (usize, usize),
     /// Where the selection started (it runs to the cursor).
     pub anchor: Option<(usize, usize)>,
     undo: Vec<Snap>,
@@ -161,6 +166,9 @@ impl Editor {
             wrap: true,
             width: 80,
             find: None,
+            finding: None,
+            find_fresh: false,
+            find_from: (0, 0),
             anchor: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -231,6 +239,9 @@ impl Editor {
                 _ => Action::None,
             };
         }
+        if self.finding.is_some() {
+            return self.on_find_key(k);
+        }
         let vertical = matches!(k.code, KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown);
         if !vertical {
             self.want = None;
@@ -247,6 +258,17 @@ impl Editor {
         }
         match k.code {
             KeyCode::Char('s') if ctrl => return Action::Save,
+            KeyCode::Char('f') if ctrl => {
+                // starts with the selected text (one line), else the last find
+                let picked = self.selection().filter(|(a, b)| a.0 == b.0 && a.1 < b.1).map(|(a, b)| self.text_between(a, b));
+                let text = picked.or_else(|| self.find.clone()).unwrap_or_default();
+                // the first key typed replaces it
+                self.find_fresh = !text.is_empty();
+                self.finding = Some(text);
+                self.find_from = self.selection().map_or((self.row, self.col), |(a, _)| a);
+                self.find = self.finding.clone().filter(|f| !f.is_empty());
+            }
+            KeyCode::F(3) => self.find_step(!shift),
             KeyCode::Char('z') if alt => {
                 self.wrap = !self.wrap;
                 self.left = 0;
@@ -408,6 +430,122 @@ impl Editor {
     }
 
     /// Insert text that may span lines (a paste), replacing the selection.
+    /// A paste: into the find bar while it is open, else into the text.
+    pub fn paste(&mut self, t: &str) {
+        match self.finding.as_mut() {
+            Some(f) => {
+                if std::mem::take(&mut self.find_fresh) {
+                    f.clear();
+                }
+                f.push_str(t.lines().next().unwrap_or(""));
+                self.find_typed();
+            }
+            None => self.insert_text(t),
+        }
+    }
+
+    /// Keys while the find bar is open: typing finds as you type, ↓/Enter the next
+    /// place, ↑/Shift+Enter the one before, Esc closes (the cursor stays on the match).
+    fn on_find_key(&mut self, k: KeyEvent) -> Action {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        let Some(f) = self.finding.as_mut() else { return Action::None };
+        match k.code {
+            KeyCode::Esc => {
+                self.finding = None;
+                self.find = None;
+            }
+            KeyCode::Enter if shift => self.find_step(false),
+            KeyCode::Enter | KeyCode::Down | KeyCode::F(3) if !shift => self.find_step(true),
+            KeyCode::Up | KeyCode::F(3) => self.find_step(false),
+            KeyCode::Char('f') if ctrl => self.find_step(true),
+            KeyCode::Char('v') if ctrl => return Action::Paste,
+            KeyCode::Backspace => {
+                if std::mem::take(&mut self.find_fresh) {
+                    f.clear();
+                } else {
+                    f.pop();
+                }
+                self.find_typed();
+            }
+            KeyCode::Char(c) if !ctrl => {
+                if std::mem::take(&mut self.find_fresh) {
+                    f.clear();
+                }
+                f.push(c);
+                self.find_typed();
+            }
+            _ => {}
+        }
+        Action::None
+    }
+
+    /// The find text changed: the first place at or after where finding started.
+    fn find_typed(&mut self) {
+        self.find_fresh = false;
+        self.find = self.finding.clone().filter(|f| !f.is_empty());
+        match self.find_place(self.find_from, true) {
+            Some(m) => self.select_match(m),
+            None => {
+                (self.row, self.col) = self.find_from;
+                self.anchor = None;
+            }
+        }
+    }
+
+    /// To the next (or previous) place, around the end of the file.
+    fn find_step(&mut self, forward: bool) {
+        let from = self.selection().map_or((self.row, self.col), |(a, b)| if forward { b } else { a });
+        if let Some(m) = self.find_place(from, forward) {
+            self.select_match(m);
+            self.find_from = (m.0, m.1);
+        }
+    }
+
+    /// The place of the find text nearest to `from` (row, start col, end col): at or
+    /// after it (before it going back), wrapping around the file.
+    fn find_place(&self, from: (usize, usize), forward: bool) -> Option<(usize, usize, usize)> {
+        let f = self.find.as_deref()?;
+        let n = self.lines.len();
+        for k in 0..=n {
+            let row = if forward { (from.0 + k) % n } else { (from.0 + n - k % n) % n };
+            let ranges = find_ranges(&self.lines[row], f);
+            let hit = if forward {
+                // stepping on, `from` is the end of the current place
+                ranges.into_iter().find(|r| k > 0 || r.0 >= from.1)
+            } else {
+                ranges.into_iter().rev().find(|r| k > 0 || r.1 <= from.1)
+            };
+            if let Some((a, b)) = hit {
+                return Some((row, a, b));
+            }
+        }
+        None
+    }
+
+    fn select_match(&mut self, (row, a, b): (usize, usize, usize)) {
+        self.anchor = Some((row, a));
+        (self.row, self.col) = (row, b);
+        self.want = None;
+        self.follow = true;
+    }
+
+    /// Which place the cursor is on and how many there are (1-based; 0: not on one).
+    pub fn find_count(&self) -> (usize, usize) {
+        let Some(f) = self.find.as_deref() else { return (0, 0) };
+        let at = self.selection().map(|(a, _)| a);
+        let (mut total, mut current) = (0, 0);
+        for (i, l) in self.lines.iter().enumerate() {
+            for r in find_ranges(l, f) {
+                total += 1;
+                if at == Some((i, r.0)) {
+                    current = total;
+                }
+            }
+        }
+        (current, total)
+    }
+
     pub fn insert_text(&mut self, t: &str) {
         self.begin(Edit::Other);
         self.delete_selection();
@@ -1274,6 +1412,41 @@ mod tests {
         e.on_key(key(KeyCode::End), 10);
         let (rows, _) = e.view(5, 8);
         assert!(rows[0].text.to_string().starts_with('‹'));
+    }
+
+    #[test]
+    fn find_in_the_file() {
+        let mut e = ed("alpha\nbeta alpha\ngamma\nALPHA\n");
+        e.on_key(key(KeyCode::Down), 10);
+        e.on_key(ctrl('f'), 10);
+        assert_eq!(e.finding.as_deref(), Some(""));
+        typ(&mut e, "alp");
+        // from where the cursor was: the next place, selected
+        assert_eq!(e.selection(), Some(((1, 5), (1, 8))));
+        assert_eq!(e.find_count(), (2, 3));
+        e.on_key(key(KeyCode::Down), 10);
+        assert_eq!(e.selection(), Some(((3, 0), (3, 3))), "case ignored");
+        e.on_key(key(KeyCode::Enter), 10);
+        assert_eq!(e.selection(), Some(((0, 0), (0, 3))), "round the end");
+        e.on_key(key(KeyCode::Up), 10);
+        assert_eq!(e.selection(), Some(((3, 0), (3, 3))), "and back");
+        typ(&mut e, "x");
+        assert_eq!(e.find_count(), (0, 0), "no match");
+        assert_eq!((e.row, e.col), (3, 0), "the cursor goes back to where finding was");
+        e.on_key(key(KeyCode::Backspace), 10);
+        e.on_key(key(KeyCode::Esc), 10);
+        assert!(e.finding.is_none() && e.find.is_none());
+        assert_eq!(e.selection(), Some(((3, 0), (3, 3))), "Esc keeps the place");
+        assert_eq!(e.lines[3], "ALPHA", "nothing typed into the text");
+        // again: starts with the selected text, the first key replaces it
+        e.on_key(ctrl('f'), 10);
+        assert_eq!(e.finding.as_deref(), Some("ALP"));
+        typ(&mut e, "ga");
+        assert_eq!(e.finding.as_deref(), Some("ga"));
+        assert_eq!(e.selection(), Some(((2, 0), (2, 2))));
+        // a paste goes into the bar
+        e.paste("mma\nmore");
+        assert_eq!(e.finding.as_deref(), Some("gamma"));
     }
 
     #[test]

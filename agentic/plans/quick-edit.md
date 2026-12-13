@@ -53,9 +53,14 @@ Written 2026-12-13 from the user's note. Stage 1 built.
       (`origin`, `screen`), the wheel scrolls without moving the cursor (`follow`).
       Also: Tab/Shift+Tab indent selected lines (most of stage 4), `‹ ›` marks for cut
       lines when not wrapping (editor and preview).
-- [ ] 3. Ctrl+D word selection and multiple cursors.
+- [ ] 3. (parked for later, 2026-12-13) Ctrl+D word selection and multiple cursors.
 - [ ] 4. Markdown list indent with Tab / Shift+Tab; indentation detection.
-- [ ] 5. Find in file (Ctrl+F).
+- [x] 5. Find in file (Ctrl+F).
+      Built: a bar on the last row; finds as you type from where the cursor was, the
+      place selected (so typing replaces it, Esc keeps it); `↓`/`Enter` and
+      `↑`/`Shift+Enter` step (Shift+Enter often arrives as Enter, hence the arrows);
+      starts with the selected text, the first key replaces it; a paste goes into the
+      bar. No replace yet.
 
 ## Open questions
 

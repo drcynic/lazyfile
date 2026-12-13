@@ -961,7 +961,7 @@ impl App {
                 let sys = if cfg!(test) { None } else { self.clipboard().and_then(|c| c.get_text().ok()) };
                 let text = sys.unwrap_or_else(|| self.edit_clip.clone());
                 if let Mode::Edit(ed) = &mut self.mode {
-                    ed.insert_text(&text);
+                    ed.paste(&text);
                 }
             }
             crate::editor::Action::Save => {
@@ -2265,7 +2265,7 @@ impl App {
 
     pub fn on_paste(&mut self, t: &str) {
         if let Mode::Edit(ed) = &mut self.mode {
-            ed.insert_text(t);
+            ed.paste(t);
             return;
         }
         if let Mode::Input { input, .. } = &mut self.mode {
@@ -3145,6 +3145,27 @@ pub mod tests {
         app.on_key(ch('U'));
         settle(&mut app);
         assert_eq!(std::fs::read_to_string(r.join("alpha.txt")).unwrap(), "one\ntwo\n");
+    }
+
+    #[test]
+    fn quick_edit_find_bar_is_drawn() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::write(r.join("alpha.txt"), "one\ntwo one\n").unwrap();
+        app.reload();
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Right));
+        app.on_key(key(KeyCode::Right));
+        app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+        type_text(&mut app, "one");
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("Find one  1/2"), "the bar shows the text and the count");
+        // Esc closes the bar, still editing (the place stays selected)
+        app.on_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Edit(_)));
     }
 
     #[test]

@@ -56,6 +56,8 @@ First version.
   spaces with their free space (peach when low, red when nearly full); click to go there.
 - Messages after an operation say how to take it back ("· U to undo", after an undo
   "· Y to redo").
+- Quick edit: `Ctrl+F` finds in the file as you type, with the count; `↓↑` step
+  through the places, around the end.
 - Markdown preview reads like a page: joined paragraphs, headings without `#`, links as
   underlined text, bullets and task boxes, quotes, highlighted code blocks; search hits,
   scrolling and quick edit still find the right source line.
