@@ -11,10 +11,31 @@ undo for everything.
 
 **Status: early.** It works day to day on Linux; macOS and Windows build but are untested.
 
+![Folder sizes, a selection and the target panel](docs/screenshots/folders.png)
+
+## Highlights
+
+- **Fast. Very.** Folders open instantly, even big ones; slow work (sizes, previews,
+  copies) runs in the background and the UI never waits on the disk.
+- **Instant folder stats.** Every subfolder's total size, live as it's counted, plus
+  file types and a size histogram for the focused folder.
+- **File actions with undo.** Move, copy, rename, trash: all journaled, all undoable
+  with `U`, even after a restart.
+- **Integrated preview** for images, videos (with seek bar), PDFs, Markdown, source code
+  with syntax highlighting, archives and folders.
+- **Integrated text editor.** Fix a config line in the preview pane without leaving.
+- **Intuitive.** Type to filter, Shift for commands, the keys you need always shown at
+  the bottom. And it tries to be nice to look at.
+
+![Markdown preview](docs/screenshots/preview.png)
+
+![Searching below a folder and editing the hit in place](docs/screenshots/search-edit.png)
+
 ---
 
 ## Contents
 
+- [Highlights](#highlights)
 - [Install & run](#install--run)
   - [Staying in the folder you left](#staying-in-the-folder-you-left)
 - [Layout](#layout)
