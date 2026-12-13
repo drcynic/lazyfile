@@ -63,9 +63,9 @@ First version.
 - A folder that just became a space (new folder, moved into) pulses in the sidebar.
 - Trashing or moving away the focused item keeps the cursor in place (the next item, or
   the one before at the end) instead of jumping to the top.
-- Target panel (experimental): `Ctrl+←` on a folder shows it beside the list, joined by
-  a line to its space's number; while it is open `M` and `C` send there, arrivals glow,
-  `Ctrl+→` or a click swaps the two, `Esc` closes it.
+- Target panel (experimental): `←` on a space in the picker (`Tab`) shows it beside the
+  list, joined by a line to its space's number; while it is open `M`, `C` and `Ctrl+←`
+  send there, arrivals glow, `Ctrl+→` or a click swaps the two, `Esc` closes it.
 - Folder preview: "in" and "files" shaded, no "below"; the "Directly" row is gone; the
   modified time says how long ago; the size histogram is dotted and lighter.
 - Quick edit: `Ctrl+F` finds in the file as you type, with the count; `↓↑` step

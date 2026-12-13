@@ -249,8 +249,6 @@ pub struct App {
     pub reading: bool,
     /// The target panel: another folder beside the list, where M and C send things.
     pub panel: Option<Panel>,
-    /// The folder the panel showed last (Ctrl+← opens it again).
-    panel_last: Option<PathBuf>,
     /// A search set aside while renaming one of its hits (it comes back after).
     pub parked_search: Option<Box<crate::search::Search>>,
     /// Asked for a preview that hasn't come yet.
@@ -298,7 +296,6 @@ impl App {
             preview_scroll: None,
             reading: false,
             panel: None,
-            panel_last: None,
             parked_search: None,
             listed: None,
             watcher: None,
@@ -1999,23 +1996,14 @@ impl App {
         self.panel.as_ref().map_or_else(|| self.cwd.clone(), |p| p.dir.clone())
     }
 
-    /// Ctrl+←: on a folder, it goes into the panel (opening it, or in place of what
-    /// it showed). Elsewhere: open the panel with the last target; open already (or the
-    /// first time), the picker asks which.
+    /// Ctrl+←: with the panel on screen, move the selection (or the focused item) into
+    /// it, like M. It never opens a panel or makes a space: without one it says how.
     fn panel_key(&mut self) {
-        if let Some(d) = self.focused().filter(|e| e.is_dir).map(|e| e.path.clone()) {
-            return self.open_panel(&d);
-        }
-        let last = self.panel_last.clone().filter(|d| self.panel.is_none() && d.is_dir() && *d != self.cwd);
-        match last {
-            Some(d) => self.open_panel(&d),
-            None => {
-                self.open_spaces();
-                if let Mode::Spaces { then, .. } = &mut self.mode {
-                    *then = Some('t');
-                    self.info("Which space beside the list? (← or enter on it, or its number)");
-                }
-            }
+        if self.panel_shown() {
+            let dest = self.target_dir();
+            self.transfer(dest, true);
+        } else {
+            self.info("The target panel opens from the spaces: Tab, then ← on a space");
         }
     }
 
@@ -2037,7 +2025,6 @@ impl App {
             return self.fail("That's the folder you are in");
         }
         self.panel = Some(Panel { dir: dir.to_path_buf(), entries: Vec::new(), offset: 0, error: None });
-        self.panel_last = Some(dir.to_path_buf());
         self.refresh_panel();
         self.reading = false;
     }
@@ -2055,8 +2042,7 @@ impl App {
             return;
         }
         self.go_to(&p.dir);
-        self.panel = Some(Panel { dir: here.clone(), entries: Vec::new(), offset: 0, error: None });
-        self.panel_last = Some(here);
+        self.panel = Some(Panel { dir: here, entries: Vec::new(), offset: 0, error: None });
         self.refresh_panel();
     }
 
@@ -2231,7 +2217,6 @@ impl App {
             KeyCode::Char(d @ '1'..='9') => {
                 let n = d as usize - '1' as usize;
                 match then.take() {
-                    Some('t') => self.open_panel_slot(n),
                     Some(op) => {
                         self.mode = Mode::Normal;
                         self.send_to_space(n, Some(op == 'm'));
@@ -2241,7 +2226,6 @@ impl App {
             }
             KeyCode::Tab | KeyCode::Down => *cursor = (*cursor + 1) % used.len(),
             KeyCode::BackTab | KeyCode::Up => *cursor = (*cursor + used.len() - 1) % used.len(),
-            KeyCode::Enter if *then == Some('t') => self.open_panel_slot(slot),
             KeyCode::Enter => self.activate_space(slot),
             KeyCode::Left => self.open_panel_slot(slot),
             KeyCode::Char('m') | KeyCode::Char('M') => *then = Some('m'),
@@ -3364,11 +3348,10 @@ pub mod tests {
         std::fs::create_dir(&out).unwrap();
         std::fs::write(out.join("old.txt"), "o").unwrap();
         let ctrl = |c| KeyEvent::new(c, KeyModifiers::CONTROL);
-        // Ctrl+← on a folder: it goes into the panel
-        assert!(app.focused().unwrap().is_dir);
+        // Ctrl+← without a panel: no panel, no space, only a hint
         app.on_key(ctrl(KeyCode::Left));
-        assert_eq!(app.panel.as_ref().unwrap().dir, r.join("src"));
-        // another one takes its place (not a swap)
+        assert!(app.panel.is_none() && app.spaces.used().is_empty());
+        assert!(r.join("src").exists());
         app.open_panel(&out);
         assert_eq!(app.cwd, r);
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
@@ -3403,13 +3386,15 @@ pub mod tests {
         assert!(app.selection.is_empty() && app.panel.is_some());
         app.on_key(key(KeyCode::Esc));
         assert!(app.panel.is_none());
-        // without the panel, M is "here" again; Ctrl+← on a file brings the last one back
+        // without the panel, M is "here" again
         assert_eq!(app.target_dir(), r);
+        // with it, Ctrl+← moves the focused item there, like M
+        app.open_panel(&out);
         type_text(&mut app, "beta");
         app.on_key(key(KeyCode::Esc));
-        assert!(!app.focused().unwrap().is_dir);
         app.on_key(ctrl(KeyCode::Left));
-        assert_eq!(app.panel.as_ref().unwrap().dir, out);
+        settle(&mut app);
+        assert!(out.join("beta.rs").exists() && !r.join("beta.rs").exists());
     }
 
     #[test]

@@ -1715,7 +1715,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
         let to = app.panel_name();
         hints.retain(|(k, _)| k != "M" && k != "C");
-        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("^→".into(), "swap".into()), ("^←".into(), "folder there".into()), ("esc".into(), "close panel".into())]);
+        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("^→".into(), "swap".into()), ("esc".into(), "close panel".into())]);
         if !app.selection.is_empty() {
             // Esc clears the selection first
             hints.retain(|(k, d)| !(k == "esc" && d == "close panel"));
