@@ -162,32 +162,6 @@ fn write_cwd(file: &std::path::Path, cwd: &std::path::Path) {
     let _ = std::fs::write(file, bytes);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn args(a: &[&str]) -> Vec<String> {
-        std::iter::once("lazyfile").chain(a.iter().copied()).map(String::from).collect()
-    }
-
-    #[test]
-    fn command_line() {
-        assert_eq!(Cli::parse(&args(&["photos"])), Cli { folder: Some("photos".into()), cwd_file: None });
-        let c = Cli::parse(&args(&["--cwd-file", "/tmp/x", "photos"]));
-        assert_eq!((c.folder.as_deref(), c.cwd_file), (Some("photos"), Some(PathBuf::from("/tmp/x"))), "the file isn't the folder");
-        let c = Cli::parse(&args(&["--cwd-file=/tmp/y"]));
-        assert_eq!((c.folder, c.cwd_file), (None, Some(PathBuf::from("/tmp/y"))));
-        assert_eq!(Cli::parse(&args(&["--dump=80x20", "--keys", "READ", "dir"])).folder.as_deref(), Some("dir"));
-    }
-
-    #[test]
-    fn writes_the_last_folder() {
-        let d = tempfile::tempdir().unwrap();
-        let f = d.path().join("cwd");
-        write_cwd(&f, &d.path().join("some folder"));
-        assert_eq!(std::fs::read_to_string(&f).unwrap(), d.path().join("some folder").to_string_lossy());
-    }
-}
 
 /// Which image protocol the terminal speaks (kitty, sixel, iTerm2; else half blocks).
 fn setup_images(app: &mut App) {
@@ -323,4 +297,31 @@ pub fn restore_terminal() {
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     let _ = execute!(std::io::stdout(), DisableBracketedPaste);
     ratatui::restore();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(a: &[&str]) -> Vec<String> {
+        std::iter::once("lazyfile").chain(a.iter().copied()).map(String::from).collect()
+    }
+
+    #[test]
+    fn command_line() {
+        assert_eq!(Cli::parse(&args(&["photos"])), Cli { folder: Some("photos".into()), cwd_file: None });
+        let c = Cli::parse(&args(&["--cwd-file", "/tmp/x", "photos"]));
+        assert_eq!((c.folder.as_deref(), c.cwd_file), (Some("photos"), Some(PathBuf::from("/tmp/x"))), "the file isn't the folder");
+        let c = Cli::parse(&args(&["--cwd-file=/tmp/y"]));
+        assert_eq!((c.folder, c.cwd_file), (None, Some(PathBuf::from("/tmp/y"))));
+        assert_eq!(Cli::parse(&args(&["--dump=80x20", "--keys", "READ", "dir"])).folder.as_deref(), Some("dir"));
+    }
+
+    #[test]
+    fn writes_the_last_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("cwd");
+        write_cwd(&f, &d.path().join("some folder"));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), d.path().join("some folder").to_string_lossy());
+    }
 }
