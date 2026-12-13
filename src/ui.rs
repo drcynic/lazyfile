@@ -614,7 +614,7 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let border = if selecting { YELLOW } else if app.reading { SURFACE1 } else { LAVENDER };
     let ic = icons();
     let mut title = vec![Span::styled(" ", fg(border))];
-    title.extend(path_title(app, area.width as usize / 2));
+    title.extend(path_title(app, area.width as usize * 3 / 4));
     title.push(Span::raw(" "));
     if !app.filter.is_empty() {
         let none = app.match_count() == 0;
