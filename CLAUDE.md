@@ -38,8 +38,9 @@ Before calling a change finished, it must build without warnings and all tests m
 
 ## Concepts
 
-- **Typing filters, Shift commands.** Plain keys go into the quick filter; commands are
-  Shift+letter or Ctrl+key.
+- **Two key schemes.** `vim` (the default): h j k l move, `/` filters, commands are plain
+  letters. `commander`: plain keys go into the quick filter, commands are Shift+letter.
+  The vim scheme translates keys into the commander ones (`App::vim_key`).
 - **Selection first.** Actions apply to the selection (which may span folders),
   otherwise to the focused item.
 - **Optimistic UI.** The list updates at once; slow work (copy, scans, previews) runs in

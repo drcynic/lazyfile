@@ -199,6 +199,8 @@ const HISTORY: usize = 100;
 const DWELL: Duration = Duration::from_millis(700);
 /// How long a new space's row pulses.
 pub const BORN: Duration = Duration::from_millis(1800);
+/// How long the undo hint lights up after an operation.
+pub const UNDO_FLASH: Duration = Duration::from_millis(2500);
 
 /// A click in the search summary.
 #[derive(Clone, Debug, PartialEq)]
@@ -277,6 +279,8 @@ pub struct App {
     pub edit: Option<PathBuf>,
     /// Items whose names to edit in $EDITOR (the main loop does it).
     pub rename_in_editor: Option<Vec<PathBuf>>,
+    /// When the last operation finished: the undo hint lights up for a moment.
+    pub undo_flash: Option<Instant>,
     /// keys = "vim": typing into the quick filter after `/` (Enter keeps it, Esc clears).
     pub filtering: bool,
     /// keys = "vim": the first `g` of `gg`.
@@ -368,6 +372,7 @@ impl App {
             reload_due: None,
             edit: None,
             rename_in_editor: None,
+            undo_flash: None,
             filtering: false,
             g_pending: false,
             cmd: Default::default(),
@@ -1219,7 +1224,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some()
+        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.undo_flash.is_some_and(|t| t.elapsed() < UNDO_FLASH)
     }
 
     pub fn on_msg(&mut self, m: Msg) {
@@ -1542,6 +1547,8 @@ impl App {
                 DoneKind::Do => {
                     self.undo.push(batch.clone());
                     self.redo.clear();
+                    // the way back lights up for a moment
+                    self.undo_flash = Some(Instant::now());
                 }
                 DoneKind::Undo => self.redo.push(batch.clone()),
                 DoneKind::Redo => self.undo.push(batch.clone()),
@@ -3004,8 +3011,8 @@ pub mod tests {
         }
         std::fs::create_dir(root.join("src")).unwrap();
         std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
-        // the tests were written with hidden files hidden
-        let cfg = Config { show_hidden: false, ..Config::default() };
+        // the tests were written with hidden files hidden, and for the commander keys
+        let cfg = Config { show_hidden: false, keys: "commander".into(), ..Config::default() };
         let app = App::new(cfg, root, test_env(d.path()));
         (d, app)
     }
@@ -3119,7 +3126,7 @@ pub mod tests {
         assert!(matches!(app.mode, Mode::Normal), "a click elsewhere goes back to the list");
     }
 
-    /// The fixture with another config.
+    /// The fixture with another config (the vim keys unless it says otherwise).
     fn fixture_with(cfg: Config) -> (tempfile::TempDir, App) {
         let (d, _) = fixture();
         let app = App::new(Config { show_hidden: false, ..cfg }, root(&d), test_env(d.path()));
@@ -3187,6 +3194,7 @@ pub mod tests {
         app.on_key(ch('d'));
         settle(&mut app);
         assert!(!root(&d).join("alpha.txt").exists());
+        assert!(app.undo_flash.is_some() && app.animating(), "the undo hint lights up");
         app.on_key(ch('u'));
         settle(&mut app);
         assert!(root(&d).join("alpha.txt").exists(), "u: undo");
@@ -3220,7 +3228,7 @@ pub mod tests {
 
     #[test]
     fn editor_external_opens_the_editor_instead_of_quick_edit() {
-        let (d, mut app) = fixture_with(Config { editor: "external".into(), editor_command: "my-editor --wait".into(), ..Config::default() });
+        let (d, mut app) = fixture_with(Config { editor: "external".into(), editor_command: "my-editor --wait".into(), keys: "commander".into(), ..Config::default() });
         assert_eq!(app.cfg.editor_cmd(), "my-editor --wait");
         app.on_key(key(KeyCode::Down)); // alpha.txt
         app.on_key(key(KeyCode::Right)); // read it

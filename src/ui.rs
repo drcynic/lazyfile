@@ -1943,7 +1943,18 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         let cur = if p.current.is_empty() { String::new() } else { format!(" · {}", trunc(&p.current, 24)) };
         Span::styled(format!("⟳ {}{pct}{cur} ", p.label), fg(YELLOW))
     } else if !app.undo.is_empty() {
-        Span::styled(format!("U undo: {} ", trunc(&app.undo.last().map(|b| b.label.clone()).unwrap_or_default(), 30)), fg(OVERLAY0))
+        // how many steps back there are; just after an operation it lights up, fading
+        let key = if app.cfg.vim_keys() { "u" } else { "U" };
+        let n = app.undo.len();
+        let count = if n > 1 { format!(" ({n})") } else { String::new() };
+        let text = format!(" {key} undo{count}: {} ", trunc(&app.undo.last().map(|b| b.label.clone()).unwrap_or_default(), 30));
+        match app.undo_flash.map(|t| t.elapsed()).filter(|e| *e < crate::app::UNDO_FLASH) {
+            Some(e) => {
+                let k = 1.0 - e.as_secs_f32() / crate::app::UNDO_FLASH.as_secs_f32();
+                Span::styled(text, fg(blend(BASE, OVERLAY0, k)).bg(blend(PEACH, MANTLE, k)).bold())
+            }
+            None => Span::styled(text, fg(OVERLAY0)),
+        }
     } else {
         Span::raw("")
     };
@@ -2403,7 +2414,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("/  ctrl-f", "Search below this folder (ctrl-f inside: text / fuzzy)"),
     (":", "Command line: run a command here (!cmd: in the terminal)"),
     ("esc", "Clear filter, then selection"),
-    ("keys = \"vim\"", "Config: h j k l move, / filters, commands without Shift"),
+    ("keys = …", "Config: \"vim\" (default) or \"commander\" (typing filters, Shift commands)"),
     ("", "Selection (kept across folders)"),
     ("space ins", "Toggle select and move down"),
     ("shift-↑↓", "Extend selection"),

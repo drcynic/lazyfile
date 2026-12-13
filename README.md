@@ -3,9 +3,9 @@
 A fast, keyboard-driven, single-panel file manager for the terminal, in the spirit of
 [lazyissue](https://github.com/pixtur/lazyissue) and lazygit.
 
-For people who live in Total Commander or Double Commander and want the same speed in
-a terminal, without a long learning curve: type to filter, Shift for commands, and
-undo for everything.
+For people who want the speed of Total Commander or ranger in a terminal, without a
+long learning curve: vim keys (or Total Commander's type-to-filter), single-letter
+commands, and undo for everything.
 
 *An independent project, not affiliated with lazygit, Total Commander or Double Commander.*
 
@@ -24,8 +24,8 @@ undo for everything.
 - **Integrated preview** for images, videos (with seek bar), PDFs, Markdown, source code
   with syntax highlighting, archives and folders.
 - **Integrated text editor.** Fix a config line in the preview pane without leaving.
-- **Intuitive.** Type to filter, Shift for commands, the keys you need always shown at
-  the bottom. And it tries to be nice to look at.
+- **Intuitive.** Vim keys or Total Commander's type-to-filter, the keys you need always
+  shown at the bottom. And it tries to be nice to look at.
 
 ![Markdown preview](docs/screenshots/preview.png)
 
@@ -42,7 +42,7 @@ undo for everything.
   - [Staying in the folder you left](#staying-in-the-folder-you-left)
 - [Layout](#layout)
 - [Concepts](#concepts)
-  - [Typing filters, Shift commands](#typing-filters-shift-commands)
+  - [Keys: vim or commander](#keys-vim-or-commander)
   - [Selection across folders](#selection-across-folders)
   - [Moving and copying with one panel](#moving-and-copying-with-one-panel)
   - [Spaces](#spaces)
@@ -148,28 +148,32 @@ end
 
 ## Concepts
 
-### Typing filters, Shift commands
+### Keys: vim or commander
 
-Plain keys go into the **quick filter**, as in Total Commander. Rows that don't match
-stay in place but fade to about 20 %, and the cursor only stops on matches. `*` joins
-parts (`c*toml`), `^` anchors at the start. `Esc` clears the filter; `Backspace` deletes
-from it (and goes up a folder when it is empty).
+Two key schemes; `keys` in the config picks one. The arrows, `Enter`, `Space`, the Ctrl
+keys and Total Commander's F2/F5/F6/F7/F8 work in both. The footer and the help (`?`)
+show the keys of the scheme in use.
 
-**Commands are Shift+letter** (the filter ignores case, so capitals are free) and a few
-Ctrl keys. Total Commander's F2/F5/F6/F7/F8 work too.
-
-**Vim keys.** That's the `commander` scheme, the default. With `keys = "vim"` in the
-config, plain letters move and command instead:
+**`vim`** (the default):
 
 - `j` `k` down and up, `h` up a folder, `l` into a folder (or read the file; `l` again
   edits it), `gg` and `G` to the first and last row, `J` `K` extend the selection;
   `H` `L` back and forward through the folders visited (as in ranger), `Alt+j` their list.
-- `/` starts the quick filter: type, `Enter` keeps it (`j` `k` then jump between the
+- `/` starts the **quick filter**: type, `Enter` keeps it (`j` `k` then jump between the
   matches, as `n`/`N` in vim), `Esc` clears it. Search below the folder is `Ctrl+F`.
-- The commands need no Shift: `r` rename, `d` trash, `m` move, `c` copy, `n` new folder,
-  `u` undo, … (the Shift versions work too). `.` shows hidden files; go to a path is
-  `Ctrl+L`; `1`…`9` go to a space. The footer and the help show these keys.
-- In the spaces picker `j` `k` move too.
+- Commands are single letters: `r` rename, `d` trash, `m` move, `c` copy, `n` new
+  folder, `u` undo, … (`Shift` plus the letter works too). `.` shows hidden files; go to a
+  path is `Ctrl+L`; `1`…`9` go to a space. In the spaces picker `j` `k` move too.
+
+**`commander`** (`keys = "commander"`), as in Total Commander: plain keys go into the
+quick filter at once, and **commands are Shift+letter** (the filter ignores case, so
+capitals are free): `R` rename, `D` trash, `M` move, … `G` goes to a path, `H` shows
+hidden files, `Shift+1`…`9` go to a space.
+
+The quick filter, in both: rows that don't match stay in place but fade to about 20 %,
+and the cursor only stops on matches. `*` joins parts (`c*toml`), `^` anchors at the
+start. `Esc` clears the filter; `Backspace` deletes from it (and, in the commander
+scheme, goes up a folder when it is empty).
 
 ### Selection across folders
 
@@ -319,7 +323,10 @@ New or changed files **flash** green for a moment, also when another program wri
 
 ## Keyboard shortcuts
 
-`?` shows them all in the app.
+`?` shows them all in the app, for the scheme in use. The table below writes the
+commands as in the `commander` scheme (`M`, `R`, …); with the `vim` keys, the default,
+they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden files (see
+[Keys](#keys-vim-or-commander)).
 
 | Keys | Action |
 |---|---|
@@ -564,7 +571,7 @@ drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /
 drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
 wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
-keys = "commander"        # or "vim": h j k l move, / filters, commands without Shift
+keys = "vim"              # or "commander": typing filters, commands on Shift
 editor = "quick"          # → on a file being read: "quick" edit, or "external" (below)
 editor_command = ""       # the editor for E (and editor = "external"); empty: $VISUAL, $EDITOR, vi
 size_underline = true     # bytes: underline the first digit of each group of three
