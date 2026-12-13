@@ -2877,16 +2877,25 @@ pub mod tests {
         let stick = d.path().join("stick");
         std::fs::create_dir(&stick).unwrap();
         app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None }]));
-        // a copy still running: Tab e 1 only notes it (no unmount command runs here)
+        app.on_key(ch('W')); // a space, so the cursor can be off the drive
+        // a copy still running: ejecting only notes it (no unmount command runs here)
         app.pending = 1;
+        // the cursor on a space: e waits for the number
         app.on_key(key(KeyCode::Tab));
+        app.on_key(key(KeyCode::Down));
         app.on_key(ch('e'));
         app.on_key(ch('9'));
         assert_eq!(app.eject_after.as_deref(), Some(stick.as_path()));
         assert!(app.message.as_ref().is_some_and(|m| m.0.contains("when the copying is done")));
         app.eject_after = None;
+        // the cursor on the drive (it starts there): e alone
+        app.on_key(key(KeyCode::Tab));
+        app.on_key(ch('e'));
+        assert_eq!(app.eject_after.as_deref(), Some(stick.as_path()));
+        app.eject_after = None;
         // a number that is no drive
         app.on_key(key(KeyCode::Tab));
+        app.on_key(key(KeyCode::Down));
         app.on_key(ch('e'));
         app.on_key(ch('5'));
         assert!(app.message.as_ref().is_some_and(|m| m.0.contains("isn't a drive")));
