@@ -48,6 +48,7 @@ commands, and undo for everything.
   - [Spaces](#spaces)
   - [Drives](#drives)
   - [Target panel](#target-panel)
+  - [Zipping folders](#zipping-folders)
   - [Undo](#undo)
   - [Folder sizes](#folder-sizes)
   - [Sizes and dates](#sizes-and-dates)
