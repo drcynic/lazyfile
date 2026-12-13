@@ -10,7 +10,7 @@ Written 2026-12-12 from the user's first idea notes.
 ## Layout
 
 ```
-┌ Path ──────────┐┌ ~/dev/lazyfile ──────────────── filter: "car" ┐┌ Preview ──────────┐
+┌ Path ──────────┐┌ ~/dev/lazyfile ─────────────── filter: "car" ┐┌ Preview ──────────┐
 │ /              ││ 📁 agentic/                     3 ·  2h ago  ││  image / text /   │
 │ home           ││ 📁 src/                    ~1.2M ·   4m ago  ││  pdf / video      │
 │ pixtur •       ││ 🦀 Cargo.toml                612 ·  10:31    ││                   │
@@ -21,7 +21,7 @@ Written 2026-12-12 from the user's first idea notes.
 │ Spaces ─────── ││                                              ││                   │
 │ [1] ~/Pictures ││                                              ││                   │
 │ [2] ~/dev/tixl ││                                              ││                   │
-└────────────────┘└────────────────────────── 3 selected in 2 dirs┘└───────────────────┘
+└────────────────┘└───────────────────────── 3 selected in 2 dirs┘└───────────────────┘
  spc select  M move here  C copy here  R rename  U undo  / search  ? help
 ```
 
