@@ -3,6 +3,10 @@ name = "lazyfile"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+repository = "https://github.com/pixtur/lazyfile"
+readme = "README.md"
+keywords = ["file-manager", "tui", "terminal", "ratatui"]
+categories = ["command-line-utilities"]
 description = "Keyboard-driven single-panel file manager for the terminal, inspired by Total Commander and lazygit"
 
 [dependencies]

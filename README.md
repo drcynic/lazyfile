@@ -64,13 +64,23 @@ undo for everything.
 
 ## Install & run
 
-Requires a Rust toolchain (edition 2024).
+From source, with a Rust toolchain (edition 2024):
 
 ```sh
 cargo build --release
 ./target/release/lazyfile            # the current folder
 ./target/release/lazyfile ~/Pictures # another folder
 ```
+
+With Nix:
+
+```sh
+nix run github:pixtur/lazyfile
+```
+
+On Arch, `packaging/aur/lazyfile-git` builds the latest commit (`makepkg -si` there).
+Ready-made binaries for Linux, macOS and Windows will come with the first release; see
+[packaging](packaging/README.md).
 
 A [Nerd Font](https://www.nerdfonts.com/) gives the file icons; without one, set
 `icons = "emoji"` or `"ascii"` in the config (or `LF_NO_ICONS=1`).

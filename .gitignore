@@ -7,3 +7,12 @@ CLAUDE.local.md
 # already existing elements were commented out
 
 #/target
+
+# local package builds (makepkg, nix build)
+/packaging/aur/*/src/
+/packaging/aur/*/pkg/
+/packaging/aur/*/lazyfile/
+/packaging/aur/*/*.tar.*
+/packaging/aur/*/lazyfile-*
+/packaging/aur/*/LICENSE-*
+/result

@@ -1,0 +1,29 @@
+# Maintainer: pixtur (https://github.com/pixtur)
+pkgname=lazyfile-bin
+_pkgname=lazyfile
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Keyboard-driven single-panel file manager for the terminal (release binary)"
+arch=('x86_64')
+url="https://github.com/pixtur/lazyfile"
+license=('MIT')
+options=('!debug')
+depends=('gcc-libs' 'glibc')
+optdepends=(
+  'ffmpeg: video frames and facts in the preview'
+  'poppler: PDF pages in the preview'
+  'ripdrag: drag and drop into other apps'
+  'ttf-nerd-fonts-symbols: file icons'
+)
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+source=("LICENSE-$pkgver::https://raw.githubusercontent.com/pixtur/lazyfile/v$pkgver/LICENSE")
+source_x86_64=("$_pkgname-$pkgver::$url/releases/download/v$pkgver/lazyfile-linux-x86_64")
+# set at release time with updpkgsums
+sha256sums=('SKIP')
+sha256sums_x86_64=('SKIP')
+
+package() {
+  install -Dm755 "$_pkgname-$pkgver" "$pkgdir/usr/bin/$_pkgname"
+  install -Dm644 "LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,22 @@
+pkgbase = lazyfile-bin
+	pkgdesc = Keyboard-driven single-panel file manager for the terminal (release binary)
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/pixtur/lazyfile
+	arch = x86_64
+	license = MIT
+	depends = gcc-libs
+	depends = glibc
+	optdepends = ffmpeg: video frames and facts in the preview
+	optdepends = poppler: PDF pages in the preview
+	optdepends = ripdrag: drag and drop into other apps
+	optdepends = ttf-nerd-fonts-symbols: file icons
+	provides = lazyfile
+	conflicts = lazyfile
+	options = !debug
+	source = LICENSE-0.1.0::https://raw.githubusercontent.com/pixtur/lazyfile/v0.1.0/LICENSE
+	sha256sums = SKIP
+	source_x86_64 = lazyfile-0.1.0::https://github.com/pixtur/lazyfile/releases/download/v0.1.0/lazyfile-linux-x86_64
+	sha256sums_x86_64 = SKIP
+
+pkgname = lazyfile-bin

@@ -139,9 +139,13 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 - Drives (USB sticks): see [drives.md](drives.md).
 - Quick edit in the preview: see [quick-edit.md](quick-edit.md).
 - Video playback in the preview (parked): see [video-playback.md](video-playback.md).
-- Release and packaging (parked for a later round, 2026-12-13): GitHub Actions, Windows and
-  macOS builds, signing, AUR packages (`lazyfile`, `lazyfile-bin`). Before announcing: a
-  week or two of daily use and a careful review of `ops.rs`.
+- Release and packaging. Done (2026-12-13): CI on every push (Linux, macOS, Windows,
+  clippy and tests; the Nix flake built), the release workflow (binaries on a `v*` tag),
+  AUR recipes (`lazyfile`, `lazyfile-bin`, `lazyfile-git`) and a Nix flake in
+  `packaging/` and `flake.nix`. Decided: no macOS signing for now (Apple's $99/year
+  notarization); terminal tools reach macOS through Homebrew and `cargo install`, which
+  don't quarantine. Open: a Homebrew tap; publishing to the AUR (by hand, after the first
+  release). Before announcing: a week or two of daily use and a careful review of `ops.rs`.
 - Folder merge on copy.
 - Remember sort and hidden setting per folder.
 - A config switch `selection = "per-folder"` if the global selection feels wrong.

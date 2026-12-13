@@ -4,6 +4,8 @@
 
 First version.
 
+- Packaging: CI on Linux, macOS and Windows; a Nix flake (`nix run github:pixtur/lazyfile`);
+  AUR recipes (`lazyfile`, `lazyfile-bin`, `lazyfile-git`) in `packaging/`.
 - Command line (`:`): run a shell command in the shown folder; its output in the preview
   area, widened (wheel, `PgUp`/`PgDn`, `Alt+Z` wraps), the folder in the prompt, the folder read again after, `↑↓` for earlier commands, `Ctrl+C` stops it.
   `!cmd` or `Alt+Enter` hands the terminal over (vim, htop, a shell). Commands can't be
