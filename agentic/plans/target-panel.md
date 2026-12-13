@@ -31,7 +31,9 @@ place after some days of use, it goes again.
 
 - `Ctrl+←` opens the panel with the last target (first time: the spaces picker asks
   which). With the panel open, `Ctrl+←` swaps it with the main list.
-- `Ctrl+→` closes it.
+- `Esc` closes it: it's a mode. Esc first clears what it clears now (the filter, then
+  the selection), then closes the panel, so one Esc never throws away a selection and
+  the target at once. `Ctrl+→` closes it too.
 - In the spaces picker: `←` on a space or drive opens it as the panel (anchors it).
 - A click on the panel swaps; the wheel scrolls it.
 
