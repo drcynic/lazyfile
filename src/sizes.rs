@@ -415,6 +415,21 @@ mod tests {
     }
 
     #[test]
+    fn a_parent_reuses_the_totals_of_subfolders_scanned_before() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("root");
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        std::fs::write(root.join("a/b/one"), vec![0u8; 1000]).unwrap();
+        let s = Sizes::start(true, false, None, || {});
+        s.want(vec![root.join("a")]);
+        assert_eq!(wait(&s, &root.join("a")), Size::Exact(1000));
+        // a file deep inside: a/b's date changes, a's doesn't
+        std::fs::write(root.join("a/b/two"), vec![0u8; 500]).unwrap();
+        s.want(vec![root.clone()]);
+        assert_eq!(wait(&s, &root), Size::Exact(1000), "a's total reused, not rescanned");
+    }
+
+    #[test]
     fn totals_and_cache() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().join("root");
