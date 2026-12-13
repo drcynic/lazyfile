@@ -46,7 +46,7 @@ First version.
   sizes over 4 GB and names those can't hold; it refuses before writing anything.
 - `Ctrl+Shift+digit` moves on the same disk and copies to another one (a USB stick, an
   external disk); a copy flies in teal with a `+`.
-- Drives borrow a free space number while plugged in: `Shift+digit` goes there,
+- Drives borrow a free space number while plugged in, counting down from 9: `Shift+digit` goes there,
   `Ctrl+Shift+digit` copies onto it; plugged in again, a drive gets its number back.
 - Drives: USB sticks, SD cards and external disks appear in a Drives section below the
   spaces with their free space (peach when low, red when nearly full); click to go there.

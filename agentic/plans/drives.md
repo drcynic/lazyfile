@@ -29,6 +29,7 @@ Written 2026-12-13 from the user's use case ("copy files to a USB stick").
       a drive goes there. Network mounts are left out (open question settled).
 - [x] 2. Drives as temporary spaces (keycaps, `Shift+digit`, picker); send = move or copy
       by file system, for spaces and drives alike; the flight and message say which.
+      Drives count down from 9 (user: a stick filling a gap between spaces irritated).
       Built: `Drive.slot`, `App::number_drives` (each tick and on `Msg::Drives`; remembers
       numbers by mount point for the session), `same_fs` (device ids), copies fly teal
       with `+`. Drive rows join `hits.spaces`, so clicks and flights work as for spaces.

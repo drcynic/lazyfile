@@ -148,7 +148,8 @@ in a **Drives** section below the spaces, and leave it when they're unmounted. E
 shows its name and its free space; the free space turns peach when less than 15 % is
 left and red below 5 % (`drive_low_free`). Click a drive to go there.
 
-While plugged in, a drive borrows a free space number (its keycap): `Shift+digit` goes
+While plugged in, a drive borrows a free space number, counting down from 9 (spaces
+count up from 1, so a stick is usually 9): `Shift+digit` goes
 there, `Ctrl+Shift+digit` copies the selection onto it, `Tab` `m`/`c` digit moves or
 copies explicitly. A drive never becomes a space, and plugged in again it gets the
 same number back (while lazyfile runs, if that number is still free).

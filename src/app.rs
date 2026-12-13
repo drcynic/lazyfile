@@ -1759,13 +1759,14 @@ impl App {
         self.spaces.get(slot).map(|s| s.name()).or_else(|| self.drives.iter().find(|d| d.slot == Some(slot)).map(|d| d.label.clone())).unwrap_or_default()
     }
 
-    /// Give each drive a free space number: the one it had before when that is free.
+    /// Give each drive a free space number, counting down from 9 (spaces count up from 1,
+    /// so the two don't interleave): the one it had before when that is free.
     fn number_drives(&mut self) {
         let mut taken: Vec<usize> = self.spaces.used();
         for i in 0..self.drives.len() {
             let root = self.drives[i].root.clone();
             let free = |n: &usize| !taken.contains(n);
-            let slot = self.drive_memory.get(&root).copied().filter(free).or_else(|| (0..crate::spaces::SLOTS).find(free));
+            let slot = self.drive_memory.get(&root).copied().filter(free).or_else(|| (0..crate::spaces::SLOTS).rev().find(free));
             if let Some(n) = slot {
                 taken.push(n);
                 self.drive_memory.insert(root, n);
@@ -2827,14 +2828,14 @@ pub mod tests {
         app.on_key(ch('W'));
         let drive = |slot| crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot };
         app.on_msg(Msg::Drives(vec![drive(None)]));
-        assert_eq!(app.drives[0].slot, Some(1), "number 2");
-        // Shift+2 goes there
-        app.on_key(ch('@'));
+        assert_eq!(app.drives[0].slot, Some(8), "from 9 down");
+        // Shift+9 goes there
+        app.on_key(ch('('));
         assert_eq!(app.cwd, stick);
         app.go_to(&r);
         // Ctrl+Shift+2 sends the focused file; same disk here, so it moves
         type_text(&mut app, "alpha");
-        app.on_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
+        app.on_key(KeyEvent::new(KeyCode::Char('('), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
         settle(&mut app);
         assert!(stick.join("alpha.txt").exists() && !r.join("alpha.txt").exists(), "moved");
         assert_eq!(app.spaces.used(), vec![0], "a drive never becomes a space");
@@ -2843,13 +2844,13 @@ pub mod tests {
         type_text(&mut app, "beta");
         app.on_key(key(KeyCode::Tab));
         app.on_key(ch('c'));
-        app.on_key(ch('2'));
+        app.on_key(ch('9'));
         settle(&mut app);
         assert!(stick.join("beta.rs").exists() && r.join("beta.rs").exists(), "copied");
-        // unplugged and back: the same number, even when 2 has become a space meanwhile
+        // unplugged and back: the same number
         app.on_msg(Msg::Drives(vec![]));
         app.on_msg(Msg::Drives(vec![drive(None)]));
-        assert_eq!(app.drives[0].slot, Some(1));
+        assert_eq!(app.drives[0].slot, Some(8));
     }
 
     #[test]
@@ -2862,7 +2863,7 @@ pub mod tests {
         app.pending = 1;
         app.on_key(key(KeyCode::Tab));
         app.on_key(ch('e'));
-        app.on_key(ch('1'));
+        app.on_key(ch('9'));
         assert_eq!(app.eject_after.as_deref(), Some(stick.as_path()));
         assert!(app.message.as_ref().is_some_and(|m| m.0.contains("when the copying is done")));
         app.eject_after = None;
@@ -2889,7 +2890,7 @@ pub mod tests {
         let stick = other.path().to_path_buf();
         app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), dev: String::new(), free: 1, total: 2, slot: None }]));
         type_text(&mut app, "alpha");
-        app.on_key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
+        app.on_key(KeyEvent::new(KeyCode::Char('('), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
         settle(&mut app);
         assert!(stick.join("alpha.txt").exists() && r.join("alpha.txt").exists(), "copied, the original stays");
     }
