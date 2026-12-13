@@ -1294,7 +1294,8 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
         spans.push(Span::styled(format!(" {}", icons().link), fg(shade(OVERLAY0))));
     }
     if let Some(h) = hint {
-        spans.push(Span::styled(h, fg(shade(blend(TEXT, BASE, 0.3))).italic()));
+        // over the row's own background (the cursor's, a selection's), so it reads on any
+        spans.push(Span::styled(h, fg(shade(blend(TEXT, bg, 0.4))).italic()));
     }
     if e.is_dir && app.has_selection_below(&e.path) {
         spans.push(Span::styled(" ●", fg(YELLOW)));
