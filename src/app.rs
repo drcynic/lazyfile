@@ -3499,7 +3499,7 @@ pub mod tests {
         assert_eq!(app.preview_entry().unwrap().path, a.join("2024"));
         // typing filters
         type_text(&mut app, "roo");
-        assert_eq!(app.history_shown(), [r.clone()]);
+        assert_eq!(app.history_shown(), std::slice::from_ref(&r));
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
