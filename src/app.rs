@@ -217,6 +217,8 @@ pub struct App {
     drive_memory: HashMap<PathBuf, usize>,
     /// Eject this drive when the running operations are done.
     eject_after: Option<PathBuf>,
+    /// Quick edit wraps lines (the last Alt+Z choice, for this session).
+    edit_wrap: bool,
     /// Folder to make a space when the next operation finishes.
     touch_after: Option<PathBuf>,
     preview_tx: Sender<crate::preview::Job>,
@@ -282,6 +284,7 @@ impl App {
             drives: Vec::new(),
             drive_memory: HashMap::new(),
             eject_after: None,
+            edit_wrap: cfg.edit_wrap,
             touch_after: None,
             preview_tx: {
                 let ptx = tx.clone();
@@ -779,7 +782,7 @@ impl App {
             // the search ignores case, so capitals are free for commands: they act on
             // the hit as if Enter went there first (Q just quits)
             // A: select every hit (again: unselect them); the search stays
-            KeyCode::Char('A') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+            KeyCode::Char('A') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 let hits: Vec<PathBuf> = s.hits.iter().map(|&i| s.root.join(&s.paths[i].0)).collect();
                 if hits.iter().all(|p| self.selection.contains(p)) {
                     for p in &hits {
@@ -790,7 +793,7 @@ impl App {
                 }
             }
             // R renames and comes back to the search
-            KeyCode::Char('R') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+            KeyCode::Char('R') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 let hit = s.focused();
                 let Mode::Search(s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
                 self.parked_search = Some(s);
@@ -800,7 +803,7 @@ impl App {
                     self.unpark_search();
                 }
             }
-            KeyCode::Char(c) if c.is_ascii_uppercase() && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+            KeyCode::Char(c) if !s.in_grep && c.is_ascii_uppercase() && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 let hit = s.focused();
                 s.cancel();
                 self.mode = Mode::Normal;
@@ -899,7 +902,15 @@ impl App {
                 return;
             }
         };
-        ed.go_to_line(self.preview_offset(&e.path));
+        ed.wrap = self.edit_wrap;
+        // from a content search hit: the cursor on the match (when it's in view), the word
+        // marked, the view where the preview was
+        let top = self.preview_offset(&e.path);
+        ed.find = self.search().filter(|s| s.grepping()).map(|s| s.grep.text());
+        match self.grep_line(&e.path).map(|l| l.saturating_sub(1) as usize) {
+            Some(m) if m >= top && m < top + (self.hits.preview.height as usize).max(8) => ed.go_to_match(m, top),
+            _ => ed.go_to_line(top),
+        }
         // a search waits behind the editor
         if matches!(self.mode, Mode::Search(_)) {
             let Mode::Search(s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
@@ -939,6 +950,7 @@ impl App {
     fn leave_edit(&mut self) {
         let Mode::Edit(ed) = &self.mode else { return };
         let (path, top) = (ed.path.clone(), ed.top);
+        self.edit_wrap = ed.wrap;
         self.mode = Mode::Normal;
         self.unpark_search();
         self.reading = true;
@@ -3110,6 +3122,52 @@ pub mod tests {
         let Mode::Edit(ed) = &app.mode else { panic!("still editing") };
         assert!(ed.dirty() && !ed.saving, "the edit is kept");
         assert!(app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("changed on disk")));
+    }
+
+    #[test]
+    fn editing_a_content_search_hit_starts_at_the_match() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let text: String = (1..=30).map(|i| if i == 20 { "the needle is here\n".to_string() } else { format!("line {i}\n") }).collect();
+        std::fs::write(r.join("notes.md"), text).unwrap();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
+        app.on_key(ch('/'));
+        wait_search(&mut app);
+        type_text(&mut app, ".md");
+        app.on_key(key(KeyCode::Tab));
+        type_text(&mut app, "NEEDLE");
+        let t = Instant::now();
+        while !matches!(&app.mode, Mode::Search(s) if s.grep_done && s.grepping() && s.hits.len() == 1 && !s.grep_hits.is_empty()) {
+            app.tick();
+            if let Mode::Search(s) = &mut app.mode {
+                s.refresh();
+            }
+            while let Ok(m) = app.rx.try_recv() {
+                app.on_msg(m);
+            }
+            if t.elapsed() > Duration::from_secs(5) {
+                let Mode::Search(s) = &app.mode else { panic!("left the search") };
+                panic!("timed out: hits {:?} done {} grep {:?} query {:?}", s.hits.iter().map(|&i| s.paths[i].0.clone()).collect::<Vec<_>>(), s.grep_done, s.grep.text(), s.input.text());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        // → reads (at the match), → edits
+        app.on_key(key(KeyCode::Right));
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        app.on_key(key(KeyCode::Right));
+        let Mode::Edit(ed) = &app.mode else { panic!("editing") };
+        assert_eq!((ed.row, ed.col), (19, 4), "on the word");
+        assert_eq!(ed.top, 16, "the view the preview had (4 lines above the match)");
+        assert_eq!(ed.find.as_deref(), Some("NEEDLE"));
+        // the word is marked in the editor
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let buf = term.backend().buffer();
+        let marked = buf.content().iter().filter(|c| c.bg == crate::theme::blend(crate::theme::PEACH, crate::theme::BASE, 0.35)).count();
+        assert_eq!(marked, 6);
+        // Esc: back to reading in the search
+        app.on_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Search(_)) && app.reading);
     }
 
     #[test]

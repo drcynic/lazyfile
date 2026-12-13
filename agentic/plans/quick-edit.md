@@ -38,6 +38,10 @@ Written 2026-12-13 from the user's note. Stage 1 built.
       question below). Mouse does nothing in the editor yet.
       Only `→` starts editing: `E` keeps opening the file in `$EDITOR`. Word movement
       (Ctrl+←→) and indentation detection for Tab are already in.
+- [x] 1b. (from testing) Soft wrap by default, `Alt+Z` toggles (session memory, config
+      `edit_wrap`); wrapped rows break after the last space; ↑↓ move by screen rows.
+      From a content search hit the editor starts on the match (if the preview showed
+      it) with the preview's view, and marks the searched text (case ignored).
 - [ ] 2. Selection, clipboard, undo/redo inside the editor, word movement.
 - [ ] 3. Ctrl+D word selection and multiple cursors.
 - [ ] 4. Markdown list indent with Tab / Shift+Tab; indentation detection.
@@ -45,8 +49,7 @@ Written 2026-12-13 from the user's note. Stage 1 built.
 
 ## Open questions
 
-- Long lines: wrap (soft) or scroll sideways? Proposal: soft wrap for Markdown and text,
-  sideways scroll for code and data files.
+- ~~Long lines~~: settled, soft wrap by default for every file type, `Alt+Z` toggles.
 - Should `Ctrl+S` also leave editing, or stay (save often)? Proposal: stay; `Esc` leaves.
 - Open in `$EDITOR` from there (a key that hands the file to the real editor at the
   current line) for when the quick edit isn't enough? Proposal: yes, `Ctrl+E`.

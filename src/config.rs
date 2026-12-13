@@ -37,6 +37,8 @@ pub struct Config {
     pub drive_low_free: f64,
     /// Quick edit opens text files up to this size.
     pub edit_max_bytes: u64,
+    /// Quick edit wraps long lines (Alt+Z toggles).
+    pub edit_wrap: bool,
 }
 
 impl Default for Config {
@@ -56,6 +58,7 @@ impl Default for Config {
             drive_roots: Vec::new(),
             drive_low_free: 0.15,
             edit_max_bytes: 1024 * 1024,
+            edit_wrap: true,
         }
     }
 }

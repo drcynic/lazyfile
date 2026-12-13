@@ -54,6 +54,10 @@ First version.
   `Ctrl+Shift+digit` copies onto it; plugged in again, a drive gets its number back.
 - Drives: USB sticks, SD cards and external disks appear in a Drives section below the
   spaces with their free space (peach when low, red when nearly full); click to go there.
+- Quick edit wraps long lines (`Alt+Z` toggles); from a content search it starts on the
+  word, which is marked.
+- Fix: in the search's "containing" field, uppercase letters are text, not commands.
+- Reading a video or PDF, the footer says "seek" / "turn pages" instead of "scroll".
 - Quick edit: `→` while reading a text file edits it in place, with highlighting, line
   numbers and marks for changed lines; `Ctrl+S` saves (checked against changes on disk,
   line endings kept, written atomically) and `U` undoes a save.

@@ -54,7 +54,20 @@ pub struct Editor {
     /// A save is running; leave when it's done.
     pub saving: bool,
     pub leave_after_save: bool,
+    /// Long lines wrap (Alt+Z toggles); else they scroll sideways.
+    pub wrap: bool,
+    /// Text columns of the last drawing (wrapped up/down need it).
+    width: usize,
+    /// Text marked where it occurs (case ignored): what the content search looked for.
+    pub find: Option<String>,
     hl: Hl,
+}
+
+/// One row on screen: which line, whether it's the line's first row, its text.
+pub struct Row {
+    pub line: usize,
+    pub first: bool,
+    pub text: Line<'static>,
 }
 
 /// Highlighting, kept per line: the parser state before each line, and the lines done.
@@ -111,6 +124,9 @@ impl Editor {
             leaving: false,
             saving: false,
             leave_after_save: false,
+            wrap: true,
+            width: 80,
+            find: None,
             hl: Hl { syntax: None, states: Vec::new(), done: Vec::new() },
         }
     }
@@ -138,6 +154,14 @@ impl Editor {
         self.original = self.lines.clone();
         self.stamp = stamp;
         self.saving = false;
+    }
+
+    /// Put the cursor on the first place in line `row` where `find` occurs (else its
+    /// start), showing the file from line `top`.
+    pub fn go_to_match(&mut self, row: usize, top: usize) {
+        self.row = row.min(self.lines.len() - 1);
+        self.col = self.find.as_deref().and_then(|f| find_ranges(&self.lines[self.row], f).first().map(|r| r.0)).unwrap_or(0);
+        self.top = top.min(self.row);
     }
 
     /// Put the cursor on line `row` (and show it from there).
@@ -168,6 +192,10 @@ impl Editor {
         }
         match k.code {
             KeyCode::Char('s') if ctrl => return Action::Save,
+            KeyCode::Char('z') if k.modifiers.contains(KeyModifiers::ALT) => {
+                self.wrap = !self.wrap;
+                self.left = 0;
+            }
             KeyCode::Esc => {
                 if self.dirty() {
                     self.leaving = true;
@@ -283,9 +311,53 @@ impl Editor {
     }
 
     fn vertical(&mut self, d: isize) {
+        if self.wrap {
+            return self.vertical_wrapped(d);
+        }
         let want = *self.want.get_or_insert_with(|| display_col(&self.lines[self.row], self.col));
         self.row = self.row.saturating_add_signed(d).min(self.lines.len() - 1);
         self.col = col_at(&self.lines[self.row], want);
+    }
+
+    /// Up/down by rows on screen: through the rows of a wrapped line, keeping the column.
+    fn vertical_wrapped(&mut self, d: isize) {
+        let starts = wrap_starts(&self.lines[self.row], self.width);
+        let mut sub = row_of(&starts, self.col);
+        let x0 = display_col(&self.lines[self.row], starts[sub]);
+        let want = *self.want.get_or_insert_with(|| display_col(&self.lines[self.row], self.col) - x0);
+        let (mut row, mut starts) = (self.row, starts);
+        for _ in 0..d.unsigned_abs() {
+            if d < 0 {
+                if sub > 0 {
+                    sub -= 1;
+                } else if row > 0 {
+                    row -= 1;
+                    starts = wrap_starts(&self.lines[row], self.width);
+                    sub = starts.len() - 1;
+                } else {
+                    break;
+                }
+            } else if sub + 1 < starts.len() {
+                sub += 1;
+            } else if row + 1 < self.lines.len() {
+                row += 1;
+                starts = wrap_starts(&self.lines[row], self.width);
+                sub = 0;
+            } else {
+                break;
+            }
+        }
+        // the column in that row: up to its last character (the next row starts there)
+        let line = &self.lines[row];
+        let start = starts[sub];
+        let end = starts.get(sub + 1).map_or(line.chars().count(), |&e| e.saturating_sub(1).max(start));
+        let x0 = display_col(line, start);
+        let mut col = start;
+        while col < end && display_col(line, col + 1) - x0 <= want {
+            col += 1;
+        }
+        self.row = row;
+        self.col = col;
     }
 
     fn word_left(&mut self) {
@@ -328,11 +400,21 @@ impl Editor {
 
     // ----- drawing -----
 
-    /// Keep the cursor inside a view of `height` lines and `width` columns.
+    /// Keep the cursor inside a view of `height` rows and `width` columns.
     pub fn scroll_into_view(&mut self, height: usize, width: usize) {
         let height = height.max(1);
+        self.width = width.max(4);
         if self.row < self.top {
             self.top = self.row;
+        } else if self.wrap {
+            // rows on screen from the top line to the cursor's row
+            let rows = |e: &Editor, from: usize| -> usize {
+                (from..e.row).map(|i| wrap_starts(&e.lines[i], e.width).len()).sum::<usize>() + row_of(&wrap_starts(&e.lines[e.row], e.width), e.col) + 1
+            };
+            while self.top < self.row && rows(self, self.top) > height {
+                self.top += 1;
+            }
+            return;
         } else if self.row >= self.top + height {
             self.top = self.row + 1 - height;
         }
@@ -395,10 +477,134 @@ impl Editor {
         (marks, removed)
     }
 
-    /// The cursor's display column in its line.
-    pub fn cursor_x(&self) -> usize {
-        display_col(&self.lines[self.row], self.col)
+    /// What to draw: up to `height` rows from the top line (wrapped, or cut at the
+    /// sideways scroll), with the find text marked; and where the cursor is (column, row).
+    pub fn view(&mut self, height: usize, width: usize) -> (Vec<Row>, (usize, usize)) {
+        self.scroll_into_view(height, width);
+        let width = self.width;
+        let mut rows = Vec::new();
+        let mut cursor = (0, 0);
+        let mut i = self.top;
+        while rows.len() < height && i < self.lines.len() {
+            let hl = self.highlighted(i, i + 1).pop().unwrap_or_default();
+            let mut cells = cells(&hl);
+            if let Some(f) = &self.find {
+                let bg = crate::theme::blend(crate::theme::PEACH, crate::theme::BASE, 0.35);
+                for (a, b) in find_ranges(&self.lines[i], f) {
+                    for c in cells.iter_mut().filter(|c| c.2 >= a && c.2 < b) {
+                        c.1 = c.1.bg(bg);
+                    }
+                }
+            }
+            let line = &self.lines[i];
+            if self.wrap {
+                let starts = wrap_starts(line, width);
+                for (sub, &s) in starts.iter().enumerate() {
+                    let e = starts.get(sub + 1).copied().unwrap_or(usize::MAX);
+                    if i == self.row && row_of(&starts, self.col) == sub {
+                        cursor = (display_col(line, self.col) - display_col(line, s), rows.len());
+                    }
+                    if rows.len() < height {
+                        rows.push(Row { line: i, first: sub == 0, text: group(cells.iter().filter(|c| c.2 >= s && c.2 < e)) });
+                    }
+                }
+            } else {
+                if i == self.row {
+                    cursor = (display_col(line, self.col).saturating_sub(self.left), rows.len());
+                }
+                let (l, w) = (self.left, width);
+                rows.push(Row { line: i, first: true, text: group(cells.iter().filter(|c| c.3 >= l && c.3 < l + w)) });
+            }
+            i += 1;
+        }
+        (rows, cursor)
     }
+}
+
+/// A line as cells: (text, style, character index, display column), tabs as spaces.
+fn cells(line: &Line<'static>) -> Vec<(String, Style, usize, usize)> {
+    let (mut x, mut i) = (0, 0);
+    let mut out = Vec::new();
+    for sp in &line.spans {
+        for c in sp.content.chars() {
+            if c == '\t' {
+                for _ in 0..TAB - x % TAB {
+                    out.push((" ".to_string(), sp.style, i, x));
+                    x += 1;
+                }
+            } else {
+                out.push((c.to_string(), sp.style, i, x));
+                x += c.width().unwrap_or(0);
+            }
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Cells back into spans (neighbors of one style joined).
+fn group<'a>(cells: impl Iterator<Item = &'a (String, Style, usize, usize)>) -> Line<'static> {
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    for (t, st, _, _) in cells {
+        match spans.last_mut() {
+            Some(last) if last.style == *st => last.content.to_mut().push_str(t),
+            _ => spans.push(Span::styled(t.clone(), *st)),
+        }
+    }
+    Line::from(spans)
+}
+
+/// Where the rows of `line` start (character indices) when wrapped at `width` columns:
+/// after the last space that fits, else where the width ends.
+pub fn wrap_starts(line: &str, width: usize) -> Vec<usize> {
+    let chars: Vec<char> = line.chars().collect();
+    let width = width.max(2);
+    let mut starts = vec![0];
+    let (mut start, mut x0, mut x) = (0usize, 0usize, 0usize);
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let w = if c == '\t' { TAB - x % TAB } else { c.width().unwrap_or(0) };
+        if x + w - x0 > width && i > start {
+            // break after the last space in this row, if there is one
+            let brk = (start + 1..i).rev().find(|&j| chars[j - 1] == ' ').unwrap_or(i);
+            starts.push(brk);
+            start = brk;
+            x0 = display_col(line, brk);
+            x = x0;
+            i = brk;
+            continue;
+        }
+        x += w;
+        i += 1;
+    }
+    starts
+}
+
+/// Which row (of `starts`) character `col` is on.
+fn row_of(starts: &[usize], col: usize) -> usize {
+    starts.iter().rposition(|&s| s <= col).unwrap_or(0)
+}
+
+/// Where `needle` occurs in `line`, case ignored: character ranges.
+pub fn find_ranges(line: &str, needle: &str) -> Vec<(usize, usize)> {
+    let low = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let hay: Vec<char> = line.chars().map(low).collect();
+    let pat: Vec<char> = needle.chars().map(low).collect();
+    if pat.is_empty() || pat.len() > hay.len() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + pat.len() <= hay.len() {
+        if hay[i..i + pat.len()] == pat[..] {
+            out.push((i, i + pat.len()));
+            i += pat.len();
+        } else {
+            i += 1;
+        }
+    }
+    out
 }
 
 /// Display column of character `col` in `s` (tabs to the next multiple of TAB).
@@ -421,36 +627,6 @@ fn col_at(s: &str, want: usize) -> usize {
         x += w;
     }
     s.chars().count()
-}
-
-/// Spans with tabs expanded, from display column `left`, at most `width` columns.
-pub fn clip(line: &Line<'static>, left: usize, width: usize) -> Line<'static> {
-    let mut x = 0;
-    let mut out = Vec::new();
-    for sp in &line.spans {
-        let mut text = String::new();
-        for c in sp.content.chars() {
-            if c == '\t' {
-                // a tab is spaces: each column on its own, so a cut tab shows in part
-                for _ in 0..TAB - x % TAB {
-                    if x >= left && x < left + width {
-                        text.push(' ');
-                    }
-                    x += 1;
-                }
-                continue;
-            }
-            let w = c.width().unwrap_or(0);
-            if x >= left && x + w <= left + width {
-                text.push(c);
-            }
-            x += w;
-        }
-        if !text.is_empty() {
-            out.push(Span::styled(text, sp.style));
-        }
-    }
-    Line::from(out)
 }
 
 /// What Tab inserts: a tab when lines are indented with tabs, else the smallest
@@ -551,13 +727,34 @@ mod tests {
     }
 
     #[test]
+    fn wrapping() {
+        assert_eq!(wrap_starts("hello world foo", 11), [0, 6]);
+        assert_eq!(wrap_starts("abcdefghij", 4), [0, 4, 8]);
+        assert_eq!(wrap_starts("", 4), [0]);
+        assert_eq!(find_ranges("Hello hello", "HELLO"), [(0, 5), (6, 11)]);
+        // down goes through the rows of a wrapped line, keeping the column
+        let mut e = ed("aaaa bbbb cccc\nx\n");
+        let (rows, _) = e.view(10, 5);
+        assert_eq!(rows.len(), 4, "three rows and one");
+        e.on_key(key(KeyCode::Right), 10);
+        e.on_key(key(KeyCode::Down), 10);
+        assert_eq!((e.row, e.col), (0, 6));
+        e.on_key(key(KeyCode::Down), 10);
+        e.on_key(key(KeyCode::Down), 10);
+        assert_eq!((e.row, e.col), (1, 1));
+        let (_, cursor) = e.view(10, 5);
+        assert_eq!(cursor, (1, 3));
+        // Alt+Z: no wrap, one row per line
+        e.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::ALT), 10);
+        assert_eq!(e.view(10, 5).0.len(), 2);
+    }
+
+    #[test]
     fn indentation_and_tabs() {
         assert_eq!(detect_indent(&["a".into(), "  b".into(), "    c".into()]), "  ");
         assert_eq!(detect_indent(&["\ta".into(), "\tb".into()]), "\t");
         assert_eq!(detect_indent(&["a".into()]), "    ");
         assert_eq!(display_col("\tab", 2), 5);
         assert_eq!(col_at("\tab", 4), 1);
-        let l = Line::from(vec![Span::raw("\tab"), Span::raw("cd")]);
-        assert_eq!(clip(&l, 3, 3).to_string(), " ab");
     }
 }

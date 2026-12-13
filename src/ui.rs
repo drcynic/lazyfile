@@ -669,6 +669,7 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
         Span::styled(trunc(&name, (area.width as usize).saturating_sub(24)), fg(LAVENDER).bold()),
         Span::styled("  editing", fg(PEACH)),
     ];
+    head.push(Span::styled(if ed.wrap { "  wrap" } else { "  no wrap" }, fg(OVERLAY0)));
     if ed.saving {
         head.push(Span::styled("  saving…", fg(YELLOW)));
     } else if ed.dirty() {
@@ -681,36 +682,34 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
     let digits = ed.lines.len().to_string().len().max(2);
     let gutter = 1 + digits + 1;
     let text_w = (text_area.width as usize).saturating_sub(gutter);
-    ed.scroll_into_view(text_area.height as usize, text_w);
-    let (top, left, row) = (ed.top, ed.left, ed.row);
-    let to = top + text_area.height as usize;
-    let lines = ed.highlighted(top, to);
+    let (rows, (cx, cy)) = ed.view(text_area.height as usize, text_w);
+    let row = ed.row;
     let (marks, removed) = ed.marks();
     let last = ed.lines.len().saturating_sub(1);
     let cur_bg = blend(SURFACE0, BASE, 0.6);
-    let out: Vec<Line> = lines
-        .iter()
-        .enumerate()
-        .map(|(i, l)| {
-            let n = top + i;
+    let out: Vec<Line> = rows
+        .into_iter()
+        .map(|r| {
+            let n = r.line;
             let (bar, color) = match marks.get(n) {
                 Some(crate::editor::Mark::Changed) => ("▎", PEACH),
                 Some(crate::editor::Mark::Added) => ("▎", GREEN),
                 // removed lines were just before this one (or after the last)
-                _ if removed == Some(n) || (removed == Some(n + 1) && n == last) => ("▔", RED),
+                _ if r.first && (removed == Some(n) || (removed == Some(n + 1) && n == last)) => ("▔", RED),
                 _ => (" ", BASE),
             };
-            let mut spans = vec![Span::styled(bar, fg(color)), Span::styled(format!("{:>digits$} ", n + 1), fg(if n == row { OVERLAY0 } else { SURFACE1 }))];
-            spans.extend(crate::editor::clip(l, left, text_w).spans);
+            // the number on a line's first row only; wrapped rows get a faint mark
+            let num = if r.first { format!("{:>digits$} ", n + 1) } else { format!("{:>digits$} ", "·") };
+            let mut spans = vec![Span::styled(bar, fg(color)), Span::styled(num, fg(if n == row { OVERLAY0 } else { SURFACE1 }))];
+            spans.extend(r.text.spans);
             let line = Line::from(spans);
             if n == row { line.style(Style::default().bg(cur_bg)) } else { line }
         })
         .collect();
     f.render_widget(Paragraph::new(out), text_area);
     app.hits.preview = text_area;
-    let Mode::Edit(ed) = &app.mode else { return };
-    let x = text_area.x as usize + gutter + ed.cursor_x().saturating_sub(left);
-    let y = text_area.y as usize + row.saturating_sub(top);
+    let x = text_area.x as usize + gutter + cx;
+    let y = text_area.y as usize + cy;
     if !ask {
         f.set_cursor_position((x as u16, y as u16));
     } else {
@@ -1524,9 +1523,14 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     let hints: &[(&str, &str)] = if let Mode::Spaces { .. } = app.mode {
         &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
-        &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("←", "back to the list"), ("enter", "open")]
+        // what ↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
+        match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
+            Some(crate::theme::Kind::Video) => &[("↑↓ pgup pgdn", "seek"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
+            Some(_) => &[("↑↓ pgup pgdn", "turn pages"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
+            None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("←", "back to the list"), ("enter", "open")],
+        }
     } else if let Mode::Edit(_) = app.mode {
-        &[("ctrl-s", "save"), ("esc", "done"), ("↑↓←→ home end", "move"), ("ctrl-←→", "word")]
+        &[("ctrl-s", "save"), ("esc", "done"), ("↑↓←→ home end", "move"), ("ctrl-←→", "word"), ("alt-z", "wrap")]
     } else if let Mode::Search(_) = app.mode {
         &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {
