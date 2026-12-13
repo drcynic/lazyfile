@@ -1300,6 +1300,11 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             scrollbar(f, Rect { y: body.y, height: body.height, ..panel }, t.len(), h, at, SURFACE1);
         }
         crate::preview::Body::Image(img) => match app.image_mode {
+            // a PDF: the wheel over it turns pages
+            _ if p.pages.is_some_and(|n| n > 1) && {
+                app.hits.preview = body;
+                false
+            } => {}
             ImageMode::Direct if p.png.is_some() => app.image_slot = Some((e.path.clone(), body)),
             ImageMode::Protocol if app.images.iter().any(|(q, _)| *q == e.path) => {
                 if let Some(proto) = app.image_for(&e.path) {

@@ -293,7 +293,9 @@ on it.
   exposure, date taken, GPS. `image_protocol` in the config overrides the detection.
   The neighbors of the focused file are prepared ahead, so moving through a folder of
   pictures doesn't flash.
-- **PDFs**: the first page (needs `pdftoppm`), page count and title (`pdfinfo`).
+- **PDFs**: a page (needs `pdftoppm`), which one of how many and the title (`pdfinfo`).
+  The mouse wheel over it turns pages, as do `↑↓`/`PgUp`/`PgDn` while
+  [reading](#reading-a-file) it (`→`); the next page is prepared ahead.
 - **Videos**: a frame (needs `ffmpeg`), duration, codec, resolution, frame rate (`ffprobe`).
 - **Folders**: total size and file count of everything below, what is directly inside, what everything below is made of (file
   extensions as a bar, a histogram of file sizes; collected by the folder size scanner on

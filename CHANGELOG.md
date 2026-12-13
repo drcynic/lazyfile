@@ -40,6 +40,8 @@ First version.
   color; matches in the old names are dimmed.
 - Dates are shaded relative to the folder: its newest item 60 %, its oldest 30 % (on a
   log scale of age), so a folder of old files still shows which are newer.
+- PDF preview turns pages: the mouse wheel over it, or `↑↓`/`PgUp`/`PgDn` while reading
+  it; "Page 2 / 14" shows where you are.
 - Pressing a space's key again while in it goes to the space's root.
 - Rename dialog: click a field to focus it (cursor where clicked) or a switch to flip it.
 - Archive preview: zip (also `.nupkg`, `.jar`, `.docx`, … by content), tar and `.tar.gz`

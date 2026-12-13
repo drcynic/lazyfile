@@ -33,6 +33,9 @@ pub struct Preview {
     /// An archive's contents: extensions (name, count, most first) and file sizes by
     /// factor of ten, drawn like a folder's.
     pub stats: Option<ArchiveStats>,
+    /// A PDF: the page shown (0-based) and how many there are.
+    pub page: u32,
+    pub pages: Option<u32>,
 }
 
 /// Extensions (name, count, bytes; most first) and file counts by size bucket.
@@ -49,6 +52,8 @@ pub struct Request {
     pub max_px: (u32, u32),
     /// Also encode images as PNG.
     pub png: bool,
+    /// The page of a PDF (0-based).
+    pub page: u32,
 }
 
 /// The entry to show now, and neighbors to prepare in the cache.
@@ -67,18 +72,19 @@ pub fn spawn(out: impl Fn(Arc<Preview>) + Send + 'static) -> Sender<Job> {
 }
 
 struct Cache {
-    map: HashMap<PathBuf, (Arc<Preview>, (u32, u32))>,
-    order: Vec<PathBuf>,
+    map: HashMap<(PathBuf, u32), (Arc<Preview>, (u32, u32))>,
+    order: Vec<(PathBuf, u32)>,
 }
 
 impl Cache {
     fn get(&self, r: &Request) -> Option<Arc<Preview>> {
-        self.map.get(&r.path).filter(|(p, px)| p.modified == r.modified && *px == r.max_px && (p.png.is_some() || !r.png || !matches!(p.body, Body::Image(_)))).map(|(p, _)| p.clone())
+        self.map.get(&(r.path.clone(), r.page)).filter(|(p, px)| p.modified == r.modified && *px == r.max_px && (p.png.is_some() || !r.png || !matches!(p.body, Body::Image(_)))).map(|(p, _)| p.clone())
     }
     fn put(&mut self, r: &Request, p: Arc<Preview>) {
-        self.map.insert(r.path.clone(), (p, r.max_px));
-        self.order.retain(|x| x != &r.path);
-        self.order.push(r.path.clone());
+        self.map.insert((r.path.clone(), r.page), (p, r.max_px));
+        let key = (r.path.clone(), r.page);
+        self.order.retain(|x| *x != key);
+        self.order.push(key);
         if self.order.len() > 40 {
             let old = self.order.remove(0);
             self.map.remove(&old);
@@ -125,7 +131,7 @@ fn worker(rx: Receiver<Job>, out: impl Fn(Arc<Preview>)) {
 }
 
 fn make(req: &Request) -> Preview {
-    let mut p = Preview { path: req.path.clone(), png: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None };
+    let mut p = Preview { path: req.path.clone(), png: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None };
     if req.is_dir {
         folder(&req.path, &mut p);
         return p;
@@ -141,7 +147,7 @@ fn make(req: &Request) -> Preview {
         Kind::Image => image_file(&req.path, &mut p),
         Kind::Video => video(&req.path, &mut p),
         Kind::Audio => media_facts(&req.path, &mut p),
-        Kind::Pdf => pdf(&req.path, &mut p),
+        Kind::Pdf => pdf(&req.path, req.page, &mut p),
         _ => text(&req.path, req.max_bytes, &mut p),
     }
     // fit the preview area: less to encode for the terminal
@@ -420,26 +426,35 @@ fn load_png(path: &Path) -> Option<DynamicImage> {
     img.map(shrink)
 }
 
-fn pdf(path: &Path, p: &mut Preview) {
+fn pdf(path: &Path, page: u32, p: &mut Preview) {
     if have("pdfinfo")
         && let Ok(o) = Command::new("pdfinfo").arg(path).output()
     {
         for line in String::from_utf8_lossy(&o.stdout).lines() {
             if let Some((k, v)) = line.split_once(':') {
-                let k = k.trim();
-                if ["Pages", "Title", "Author", "Page size"].contains(&k) && !v.trim().is_empty() {
-                    p.facts.push((k.to_string(), v.trim().to_string()));
+                let (k, v) = (k.trim(), v.trim());
+                if k == "Pages" {
+                    p.pages = v.parse().ok();
+                } else if ["Title", "Author", "Page size"].contains(&k) && !v.is_empty() {
+                    p.facts.push((k.to_string(), v.to_string()));
                 }
             }
         }
+        // which page is shown, of how many (the wheel or ↑↓ while reading turn pages)
+        if let Some(n) = p.pages {
+            let at = if n > 1 { format!("{} / {n}", page.min(n - 1) + 1) } else { "1".into() };
+            p.facts.insert(0, ("Page".into(), at));
+        }
     }
+    let page = p.pages.map_or(page, |n| page.min(n.saturating_sub(1)));
     if !have("pdftoppm") {
         p.facts.push(("Preview".into(), "install poppler (pdftoppm) for a picture".into()));
         return;
     }
     let out = tmp_png("pdf");
     let stem = out.with_extension("");
-    let ok = Command::new("pdftoppm").args(["-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "1200"]).arg(path).arg(&stem).output().is_ok_and(|o| o.status.success());
+    let n = (page + 1).to_string();
+    let ok = Command::new("pdftoppm").args(["-png", "-f", &n, "-l", &n, "-singlefile", "-scale-to", "1200"]).arg(path).arg(&stem).output().is_ok_and(|o| o.status.success());
     if ok && let Some(img) = load_png(&out) {
         p.body = Body::Image(img);
     }
@@ -498,9 +513,36 @@ fn video(path: &Path, p: &mut Preview) {
 mod tests {
     use super::*;
 
+    /// A tiny PDF with `n` empty pages (no xref table: poppler rebuilds it).
+    fn tiny_pdf(n: usize) -> String {
+        let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", 3 + i)).collect();
+        let mut out = format!("%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [{}] /Count {n} >> endobj\n", kids.join(" "));
+        for i in 0..n {
+            out.push_str(&format!("{} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj\n", 3 + i));
+        }
+        out.push_str("trailer << /Root 1 0 R >>\n%%EOF\n");
+        out
+    }
+
+    #[test]
+    fn pdf_pages() {
+        if !have("pdfinfo") || !have("pdftoppm") {
+            return; // poppler is optional
+        }
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("doc.pdf");
+        std::fs::write(&f, tiny_pdf(3)).unwrap();
+        let mut r = req(&f, false);
+        r.page = 1;
+        let p = make(&r);
+        assert_eq!(p.pages, Some(3));
+        assert!(p.facts.iter().any(|(k, v)| k == "Page" && v == "2 / 3"), "{:?}", p.facts);
+        assert!(matches!(p.body, Body::Image(_)), "page 2 rendered");
+    }
+
     fn req(path: &Path, is_dir: bool) -> Request {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), png: true }
+        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), png: true, page: 0 }
     }
 
     #[test]

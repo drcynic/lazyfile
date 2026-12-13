@@ -15,8 +15,9 @@ pub type Want<'a> = Option<(&'a PathBuf, Rect, &'a [u8], (u32, u32))>;
 
 #[derive(Default)]
 pub struct Direct {
-    /// What is on screen now: (path, cell area).
-    placed: Option<(PathBuf, Rect)>,
+    /// What is on screen now: (path, cell area, which picture: its bytes' address and
+    /// length, so another page of the same file is placed anew).
+    placed: Option<(PathBuf, Rect, usize, usize)>,
 }
 
 /// Cell size of an image of `px` pixels fitted into `area` (font cell `font` pixels).
@@ -32,7 +33,7 @@ pub fn fit(px: (u32, u32), area: Rect, font: (u16, u16)) -> (u16, u16) {
 impl Direct {
     /// Show `want` (path, area, png, pixel size), or nothing. Writes only on change.
     pub fn sync(&mut self, out: &mut impl Write, want: Want, font: (u16, u16)) -> std::io::Result<()> {
-        let key = want.map(|(p, r, _, _)| (p.clone(), r));
+        let key = want.map(|(p, r, png, _)| (p.clone(), r, png.as_ptr() as usize, png.len()));
         if key == self.placed {
             return Ok(());
         }
@@ -56,7 +57,7 @@ impl Direct {
                 write!(out, "\x1b\\")?;
             }
             write!(out, "\x1b8")?;
-            self.placed = Some((path.clone(), area));
+            self.placed = Some((path.clone(), area, png.as_ptr() as usize, png.len()));
         }
         out.flush()
     }

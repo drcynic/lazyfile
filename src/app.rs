@@ -193,7 +193,7 @@ pub struct App {
     touch_after: Option<PathBuf>,
     preview_tx: Sender<crate::preview::Job>,
     /// What was last asked of the preview worker (path, mtime, pixel size).
-    preview_asked: Option<(PathBuf, Option<std::time::SystemTime>, (u32, u32))>,
+    preview_asked: Option<(PathBuf, Option<std::time::SystemTime>, (u32, u32), u32)>,
     pub preview: Option<Arc<crate::preview::Preview>>,
     /// How far the preview text is scrolled, for the file it was scrolled in.
     pub preview_scroll: Option<(PathBuf, usize)>,
@@ -814,6 +814,12 @@ impl App {
     /// Scroll the preview text by `delta` lines (clamped to its end).
     fn scroll_preview_by(&mut self, delta: isize) {
         let Some(e) = self.preview_entry() else { return };
+        // a PDF turns pages: one per step
+        if let Some(pages) = self.preview.as_ref().filter(|p| p.path == e.path).and_then(|p| p.pages) {
+            let at = self.preview_offset(&e.path).saturating_add_signed(delta.signum()).min(pages.saturating_sub(1) as usize);
+            self.preview_scroll = Some((e.path, at));
+            return;
+        }
         let max = self.hits.preview_lines.saturating_sub(self.hits.preview.height as usize);
         let at = self.preview_offset(&e.path).saturating_add_signed(delta).min(max);
         self.preview_scroll = Some((e.path, at));
@@ -865,6 +871,7 @@ impl App {
             max_bytes: self.cfg.preview_max_bytes,
             max_px: self.preview_px,
             png: self.image_mode == ImageMode::Direct,
+            page: if e.kind == crate::theme::Kind::Pdf { self.preview_offset(&e.path) as u32 } else { 0 },
         }
     }
 
@@ -882,16 +889,22 @@ impl App {
             self.sizes.want_stats(&e.path);
             self.stats_asked = Some(e.path.clone());
         }
-        let key = (e.path.clone(), e.modified, self.preview_px);
+        let main = self.preview_request(&e);
+        let key = (e.path.clone(), e.modified, self.preview_px, main.page);
         if self.preview_asked.as_ref() == Some(&key) {
             return;
         }
-        let main = self.preview_request(&e);
-        let prefetch = if matches!(self.mode, Mode::Normal) {
+        let mut prefetch: Vec<crate::preview::Request> = if matches!(self.mode, Mode::Normal) {
             [self.cursor + 1, self.cursor.wrapping_sub(1)].into_iter().filter_map(|r| self.row(r)).map(|n| self.preview_request(n)).collect()
         } else {
             Vec::new()
         };
+        // a PDF: the next page too, so turning pages is quick
+        if e.kind == crate::theme::Kind::Pdf {
+            let mut next = main.clone();
+            next.page += 1;
+            prefetch.insert(0, next);
+        }
         self.preview_asked = Some(key);
         self.preview_waiting = true;
         let _ = self.preview_tx.send(crate::preview::Job { main, prefetch });
@@ -944,7 +957,8 @@ impl App {
             }
             Msg::Ops(ops::Event::Progress(p)) => self.progress = Some(p),
             Msg::Preview(p) => {
-                if self.preview_entry().is_some_and(|e| e.path == p.path) {
+                // the shown entry (for a PDF: the page wanted now)
+                if self.preview_entry().is_some_and(|e| e.path == p.path && (e.kind != crate::theme::Kind::Pdf || self.preview_offset(&e.path) as u32 == p.page)) {
                     if let (crate::preview::Body::Image(img), Some(picker), ImageMode::Protocol) = (&p.body, &self.picker, self.image_mode) {
                         // a few encoded images are kept: moving back and forth costs nothing
                         self.images.retain(|(q, _)| *q != p.path);
@@ -2625,6 +2639,37 @@ pub mod tests {
         let Mode::MultiRename(dlg) = &app.mode else { panic!() };
         assert_eq!(dlg.field, 0, "Match focused");
         assert!(dlg.regex, "regex switched on");
+    }
+
+    #[test]
+    fn scrolling_a_pdf_turns_pages() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::write(r.join("doc.pdf"), "%PDF-1.4").unwrap();
+        app.reload();
+        type_text(&mut app, "doc");
+        app.on_key(key(KeyCode::Esc));
+        let path = r.join("doc.pdf");
+        // as if the worker had answered: a PDF of 3 pages
+        app.preview = Some(std::sync::Arc::new(crate::preview::Preview {
+            path: path.clone(),
+            png: None,
+            modified: None,
+            facts: Vec::new(),
+            body: crate::preview::Body::None,
+            stats: None,
+            page: 0,
+            pages: Some(3),
+        }));
+        app.on_key(key(KeyCode::Right));
+        assert!(app.reading);
+        app.on_key(key(KeyCode::PageDown));
+        assert_eq!(app.preview_offset(&path), 1, "one page per step");
+        app.on_key(key(KeyCode::Down));
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.preview_offset(&path), 2, "stops at the last page");
+        app.ask_preview();
+        assert_eq!(app.preview_asked.as_ref().map(|k| k.3), Some(2), "asks for page 3");
     }
 
     #[test]
