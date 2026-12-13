@@ -4,6 +4,10 @@
 
 First version.
 
+- Command line (`:`): run a shell command in the shown folder; its output in the preview
+  area, the folder read again after, `↑↓` for earlier commands, `Ctrl+C` stops it.
+  `!cmd` or `Alt+Enter` hands the terminal over (vim, htop, a shell). Commands can't be
+  undone.
 - `--cwd-file FILE`: on quit, lazyfile writes its last folder there; with the shell
   functions in the README, your shell is in that folder after quitting.
 - README: highlights and screenshots; `scripts/demo.sh` builds a demo folder with

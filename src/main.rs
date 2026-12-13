@@ -1,4 +1,5 @@
 mod app;
+mod command;
 mod archive;
 mod config;
 mod dates;
@@ -237,7 +238,7 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
             app.on_msg(m);
         }
         app.tick();
-        if app.edit.is_some() || app.rename_in_editor.is_some() {
+        if app.edit.is_some() || app.rename_in_editor.is_some() || app.shell.is_some() {
             direct.clear(&mut std::io::stdout());
         }
         if let Some(path) = app.edit.take()
@@ -253,10 +254,23 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
             }
             let _ = std::fs::remove_file(&tmp);
         }
+        if let Some((command, dir)) = app.shell.take() {
+            run_in_terminal(terminal, &command, &dir);
+            app.reload();
+        }
         if app.quit {
             return Ok(());
         }
     }
+}
+
+/// A command from the command line with the terminal handed over (vim, htop, a shell).
+fn run_in_terminal(terminal: &mut DefaultTerminal, command: &str, dir: &std::path::Path) {
+    restore_terminal();
+    let (sh, flag) = command::shell();
+    let _ = std::process::Command::new(sh).arg(flag).arg(command).current_dir(dir).status();
+    *terminal = init_terminal();
+    let _ = terminal.clear();
 }
 
 /// Run $VISUAL / $EDITOR on a file, with the terminal handed over.

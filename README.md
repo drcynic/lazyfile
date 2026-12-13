@@ -52,6 +52,9 @@ undo for everything.
   - [Folder sizes](#folder-sizes)
   - [Sizes and dates](#sizes-and-dates)
 - [Keyboard shortcuts](#keyboard-shortcuts)
+  - [Renaming many files](#renaming-many-files)
+  - [Search](#search)
+  - [Command line](#command-line)
 - [Mouse](#mouse)
 - [Preview](#preview)
 - [Files & configuration](#files--configuration)
@@ -261,7 +264,8 @@ undoing, lazyfile checks that nothing changed since: a copy that was edited afte
 isn't removed, a file isn't moved back over a new file of the same name. Every step is
 written to a journal before it runs.
 
-`Shift+Del` deletes for good, after a question; that can't be undone.
+`Shift+Del` deletes for good, after a question; that can't be undone. Neither can what
+a command from the [command line](#command-line) does.
 
 ### Folder sizes
 
@@ -305,6 +309,7 @@ New or changed files **flash** green for a moment, also when another program wri
 | `Alt+←` `Alt+→` | Back / forward in the folders visited (passing through quickly doesn't count; jumps always do) |
 | `Alt+↓` | The history list, in place of the sidebar: where you are, then newest first. `↑↓` shows each folder in the list at once, typing filters, `Enter` stays there, `Esc` goes back where you were |
 | `/` `Ctrl+F` | Search below this folder |
+| `:` | [Command line](#command-line): run a command in this folder |
 | `G` `Ctrl+L` | Go to a path (Tab completes) |
 | `Space` `Insert` | Select and move down |
 | `Shift+↑↓` | Extend the selection |
@@ -392,6 +397,24 @@ bottom border), staying in the search; `H` shows or hides hidden files and lists
 staying in the search; `R` renames the hit (or the selection) and comes
 back to the search, showing the new name; `D`, `E`, `O`, … go to the hit first and act
 on it.
+
+### Command line
+
+`:` opens a command line above the footer: type a shell command and `Enter` runs it in
+the shown folder, in the background. Its output fills the preview area (`PgUp`/`PgDn`
+scroll it), the row shows how it went (`✓`, or the exit code), and the folder is read
+again afterwards. `↑↓` bring back earlier commands; `Ctrl+C` stops a running one.
+
+For programs that need the whole terminal (`vim`, `htop`, a shell), start the command
+with `!` (`!htop`) or run it with `Alt+Enter`: lazyfile steps aside and comes back when
+the program ends.
+
+`Esc` goes back to the list (the row stays, with the preview back in its place; `:`
+returns to it); `Esc` again hides the row. The command runs with `$SHELL -c` (else
+`sh -c`; on Windows `cmd /C`) and gets no input: a command that asks a question gets no
+answer.
+
+**Commands bypass lazyfile's journal: `U` can't undo what they do.**
 
 ## Mouse
 

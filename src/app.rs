@@ -30,6 +30,8 @@ pub enum Msg {
     Drives(Vec<crate::drives::Drive>),
     /// A drive was ejected (its name; powered off too) or couldn't be.
     Ejected(String, PathBuf, Result<bool, String>),
+    /// Output or the end of a command from the command line (its run id).
+    Cmd(u64, crate::command::Event),
 }
 
 /// Where operations keep their state; tests use a temporary folder and a folder trash.
@@ -75,6 +77,8 @@ pub enum Mode {
     /// Alt+↓: the folders visited, newest first, in the panel column; typing filters,
     /// the list shows the one under the cursor.
     History(Box<History>),
+    /// `:`: typing in the command line (its output in the preview area).
+    Command,
 }
 
 /// The history list (Alt+↓), also picking a target for M/C.
@@ -273,6 +277,11 @@ pub struct App {
     pub edit: Option<PathBuf>,
     /// Items whose names to edit in $EDITOR (the main loop does it).
     pub rename_in_editor: Option<Vec<PathBuf>>,
+    /// The command line (`:`): shown from the first `:` until Esc hides it.
+    pub cmd: crate::command::CmdLine,
+    pub cmd_shown: bool,
+    /// A command to run with the terminal handed over, and where (the main loop does it).
+    pub shell: Option<(String, PathBuf)>,
     /// Name to focus when the next operation finishes.
     focus_after: Option<PathBuf>,
     pub spaces: Spaces,
@@ -355,6 +364,9 @@ impl App {
             reload_due: None,
             edit: None,
             rename_in_editor: None,
+            cmd: Default::default(),
+            cmd_shown: false,
+            shell: None,
             focus_after: None,
             spaces: Spaces::load(env.spaces.clone(), cfg.spaces_recent),
             drives: Vec::new(),
@@ -1210,6 +1222,23 @@ impl App {
                 self.drives = d;
                 self.number_drives();
             }
+            Msg::Cmd(id, e) => {
+                let done = matches!(e, crate::command::Event::Done(_));
+                if self.cmd.on_event(id, e) && done {
+                    // what it changed shows at once
+                    self.reload();
+                    if let Some(r) = self.cmd.run.as_ref().filter(|_| !matches!(self.mode, Mode::Command)) {
+                        let msg = match &r.status {
+                            crate::command::Status::Exited(0) => format!("Done: {}", r.command),
+                            crate::command::Status::Exited(c) => format!("Exit {c}: {}", r.command),
+                            crate::command::Status::Stopped => format!("Stopped: {}", r.command),
+                            crate::command::Status::Failed(e) => format!("Couldn't run {}: {e}", r.command),
+                            crate::command::Status::Running => String::new(),
+                        };
+                        self.info(msg);
+                    }
+                }
+            }
             Msg::Ejected(label, root, res) => match res {
                 Ok(off) => {
                     self.drives.retain(|d| d.root != root);
@@ -1763,6 +1792,7 @@ impl App {
             Mode::Spaces { .. } => self.on_spaces_key(k),
             Mode::Edit(_) => self.on_edit_key(k),
             Mode::History(_) => self.on_history_key(k),
+            Mode::Command => self.on_command_key(k),
             Mode::Input { input, .. } => match k.code {
                 KeyCode::Esc => self.mode = Mode::Normal,
                 KeyCode::Enter => self.finish_input(),
@@ -1884,6 +1914,9 @@ impl App {
                     let n = self.selection.len();
                     self.selection.clear();
                     self.info(format!("Selection cleared ({n})"));
+                } else if self.cmd_shown {
+                    // a running command goes on; its end shows as a message
+                    self.cmd_shown = false;
                 } else if self.panel.is_some() {
                     self.close_panel();
                 }
@@ -1950,6 +1983,7 @@ impl App {
         match c {
             '?' => self.help = true,
             '/' => self.start_search(),
+            ':' => self.open_command(),
             '~' => {
                 if let Some(h) = dirs::home_dir() {
                     self.go_to(&h);
@@ -2138,6 +2172,70 @@ impl App {
     fn history_follow(&mut self) {
         if let Some(p) = self.history_focused().filter(|p| *p != self.cwd) {
             self.look_at(&p);
+        }
+    }
+
+    /// `:`: into the command line (shown from now on, until Esc hides it).
+    pub fn open_command(&mut self) {
+        self.cmd_shown = true;
+        self.mode = Mode::Command;
+    }
+
+    fn on_command_key(&mut self, k: KeyEvent) {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = k.modifiers.contains(KeyModifiers::ALT);
+        let page = (self.hits.preview.height as usize).saturating_sub(2).max(1);
+        match k.code {
+            KeyCode::Esc => self.mode = Mode::Normal,
+            KeyCode::Char('c') if ctrl => {
+                if self.cmd.running() {
+                    self.cmd.stop();
+                } else if !self.cmd.input.chars.is_empty() {
+                    self.cmd.input.set("");
+                    self.cmd.back = None;
+                } else {
+                    self.mode = Mode::Normal;
+                }
+            }
+            KeyCode::Enter => {
+                let text = self.cmd.input.text();
+                let command = text.trim();
+                if command.is_empty() {
+                    return;
+                }
+                // `!cmd` or Alt+Enter: the program gets the terminal (vim, htop, a shell)
+                let (command, terminal) = match command.strip_prefix('!') {
+                    Some(c) => (c.trim().to_string(), true),
+                    None => (command.to_string(), alt),
+                };
+                if command.is_empty() {
+                    return;
+                }
+                if !terminal && self.cmd.running() {
+                    return self.info("A command is still running (ctrl-c stops it)");
+                }
+                self.cmd.remember(text.trim());
+                self.cmd.input.set("");
+                if terminal {
+                    self.shell = Some((command, self.cwd.clone()));
+                } else {
+                    let tx = std::sync::Mutex::new(self.tx.clone());
+                    self.cmd.start(&command, &self.cwd, move |id, e| {
+                        let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(Msg::Cmd(id, e));
+                    });
+                }
+            }
+            KeyCode::Up => self.cmd.browse(true),
+            KeyCode::Down => self.cmd.browse(false),
+            KeyCode::PageUp | KeyCode::PageDown => {
+                if let Some(r) = &mut self.cmd.run {
+                    let max = r.lines.len().saturating_sub(page);
+                    r.scroll = if k.code == KeyCode::PageUp { (r.scroll + page).min(max) } else { r.scroll.saturating_sub(page) };
+                }
+            }
+            _ => {
+                self.cmd.input.on_key(k);
+            }
         }
     }
 
@@ -2695,6 +2793,10 @@ impl App {
             input.insert_str(t);
             return;
         }
+        if let Mode::Command = self.mode {
+            self.cmd.input.insert_str(t);
+            return;
+        }
         if let Mode::MultiRename(d) = &mut self.mode {
             d.input().insert_str(t);
             return;
@@ -2832,6 +2934,41 @@ pub mod tests {
 
     fn names(app: &App) -> Vec<String> {
         app.view.iter().map(|&i| app.entries[i].name.clone()).collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_command_line_runs_here_and_the_list_shows_what_it_made() {
+        let (d, mut app) = fixture();
+        app.on_key(ch(':'));
+        assert!(app.cmd_shown && matches!(app.mode, Mode::Command));
+        for c in "touch made.txt && echo ok".chars() {
+            app.on_key(ch(c));
+        }
+        assert!(names(&app).iter().all(|n| n != "made.txt"), "typing goes into the row, not the filter");
+        app.on_key(key(KeyCode::Enter));
+        let t = Instant::now();
+        while (app.cmd.running() || app.cmd.run.is_none()) && t.elapsed() < Duration::from_secs(10) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        let r = app.cmd.run.as_ref().unwrap();
+        assert_eq!((r.status.clone(), r.lines.clone()), (crate::command::Status::Exited(0), vec!["ok".to_string()]));
+        assert!(root(&d).join("made.txt").exists());
+        assert!(names(&app).contains(&"made.txt".to_string()), "the folder is read again");
+        assert_eq!(app.cmd.input.text(), "", "the row is cleared, the command in the history");
+        app.on_key(key(KeyCode::Up));
+        assert_eq!(app.cmd.input.text(), "touch made.txt && echo ok");
+        // !cmd: handed to the main loop, to run with the terminal
+        app.cmd.input.set("!htop");
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.shell.as_ref().map(|(c, _)| c.as_str()), Some("htop"));
+        // Esc leaves the row; Esc again hides it
+        app.on_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Normal) && app.cmd_shown);
+        app.on_key(key(KeyCode::Esc));
+        assert!(!app.cmd_shown);
     }
 
     #[test]

@@ -1,0 +1,299 @@
+//! The command line (`:`): a shell command run in the shown folder, its output shown in
+//! the preview area. Commands bypass the journal: they can't be undone.
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use crate::input::TextInput;
+
+/// Lines of output kept (the oldest go).
+const KEEP: usize = 20_000;
+
+/// The row: what's typed, the commands run before (newest last), the last run.
+#[derive(Default)]
+pub struct CmdLine {
+    pub input: TextInput,
+    pub history: Vec<String>,
+    /// Browsing the history with ↑↓: the entry shown, and what was typed before.
+    pub back: Option<usize>,
+    pub draft: String,
+    pub run: Option<Run>,
+    next_id: u64,
+}
+
+pub struct Run {
+    pub id: u64,
+    pub command: String,
+    pub dir: PathBuf,
+    pub lines: Vec<String>,
+    pub status: Status,
+    pub started: Instant,
+    pub ended: Option<Instant>,
+    /// Lines scrolled up from the end (0: follows the output).
+    pub scroll: usize,
+    child: Arc<Mutex<Option<Child>>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Status {
+    Running,
+    Exited(i32),
+    /// Ended by a signal (also: stopped with Ctrl+C).
+    Stopped,
+    Failed(String),
+}
+
+pub enum Event {
+    Line(String),
+    Done(Status),
+}
+
+/// The shell commands go to: `$SHELL -c`, else `sh -c`; on Windows `cmd /C`.
+pub fn shell() -> (String, &'static str) {
+    if cfg!(windows) {
+        ("cmd".into(), "/C")
+    } else {
+        (std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "sh".into()), "-c")
+    }
+}
+
+impl CmdLine {
+    pub fn running(&self) -> bool {
+        self.run.as_ref().is_some_and(|r| r.status == Status::Running)
+    }
+
+    /// Remember `command` (no repeats in a row) and leave the history.
+    pub fn remember(&mut self, command: &str) {
+        if self.history.last().map(String::as_str) != Some(command) {
+            self.history.push(command.to_string());
+        }
+        self.back = None;
+    }
+
+    /// ↑ (older) or ↓ (newer) through the history; past the newest: what was typed.
+    pub fn browse(&mut self, older: bool) {
+        let n = self.history.len();
+        let next = match (self.back, older) {
+            (None, true) if n > 0 => Some(n - 1),
+            (None, _) => return,
+            (Some(i), true) => Some(i.saturating_sub(1)),
+            (Some(i), false) if i + 1 < n => Some(i + 1),
+            (Some(_), false) => None,
+        };
+        if self.back.is_none() {
+            self.draft = self.input.text();
+        }
+        self.back = next;
+        let text = next.map_or_else(|| self.draft.clone(), |i| self.history[i].clone());
+        self.input.set(&text);
+    }
+
+    /// Run `command` in `dir` in the background; `send` gets its output and its end.
+    pub fn start(&mut self, command: &str, dir: &Path, send: impl Fn(u64, Event) + Send + Sync + 'static) {
+        self.next_id += 1;
+        let id = self.next_id;
+        let child = Arc::new(Mutex::new(None));
+        self.run = Some(Run {
+            id,
+            command: command.to_string(),
+            dir: dir.to_path_buf(),
+            lines: Vec::new(),
+            status: Status::Running,
+            started: Instant::now(),
+            ended: None,
+            scroll: 0,
+            child: child.clone(),
+        });
+        let (sh, flag) = shell();
+        let mut cmd = Command::new(sh);
+        cmd.arg(flag).arg(command).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // its own process group: stopping it stops what it started, too
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        let send = Arc::new(send);
+        let mut c = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => return send(id, Event::Done(Status::Failed(e.to_string()))),
+        };
+        let readers: Vec<_> = [c.stdout.take().map(|o| Box::new(o) as Box<dyn Read + Send>), c.stderr.take().map(|e| Box::new(e) as Box<dyn Read + Send>)]
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let send = send.clone();
+                std::thread::spawn(move || {
+                    let mut r = BufReader::new(r);
+                    let mut buf = Vec::new();
+                    while r.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
+                        send(id, Event::Line(clean(&String::from_utf8_lossy(&buf))));
+                        buf.clear();
+                    }
+                })
+            })
+            .collect();
+        *child.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
+        std::thread::spawn(move || {
+            for r in readers {
+                let _ = r.join();
+            }
+            let status = child.lock().unwrap_or_else(|e| e.into_inner()).take().map(|mut c| c.wait());
+            send(id, Event::Done(match status {
+                Some(Ok(s)) => s.code().map_or(Status::Stopped, Status::Exited),
+                Some(Err(e)) => Status::Failed(e.to_string()),
+                None => Status::Stopped,
+            }));
+        });
+    }
+
+    /// Stop the running command (and what it started).
+    pub fn stop(&mut self) {
+        let Some(run) = &self.run else { return };
+        if let Some(c) = run.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            #[cfg(unix)]
+            // SAFETY: kill() with the process group lazyfile created for this command
+            unsafe {
+                libc::kill(-(c.id() as i32), libc::SIGTERM);
+            }
+            #[cfg(not(unix))]
+            let _ = c.kill();
+        }
+    }
+
+    /// Output or the end of run `id` (older runs are ignored).
+    pub fn on_event(&mut self, id: u64, e: Event) -> bool {
+        let Some(run) = self.run.as_mut().filter(|r| r.id == id) else { return false };
+        match e {
+            Event::Line(l) => {
+                run.lines.push(l);
+                if run.lines.len() > KEEP {
+                    run.lines.drain(..run.lines.len() - KEEP);
+                }
+                if run.scroll > 0 {
+                    run.scroll += 1;
+                }
+            }
+            Event::Done(s) => {
+                run.status = s;
+                run.ended = Some(Instant::now());
+            }
+        }
+        true
+    }
+}
+
+/// One line of output as text to show: without colors and other escape codes, what a
+/// carriage return overwrote, and tabs expanded.
+pub fn clean(s: &str) -> String {
+    let s = s.trim_end_matches(['\n', '\r']);
+    let s = s.rsplit('\r').next().unwrap_or(s);
+    let mut out = String::new();
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '\x1b' => match it.next() {
+                // CSI: up to a final byte in @..~
+                Some('[') => {
+                    for c in it.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                // OSC: up to BEL or ESC \
+                Some(']') => {
+                    while let Some(c) = it.next() {
+                        if c == '\x07' || (c == '\x1b' && it.next_if_eq(&'\\').is_some()) {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\t' => {
+                let w = unicode_width::UnicodeWidthStr::width(out.as_str());
+                out.push_str(&" ".repeat(8 - w % 8));
+            }
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn output_is_cleaned() {
+        assert_eq!(clean("\x1b[1;31merror\x1b[0m: no\n"), "error: no");
+        assert_eq!(clean("10%\r50%\r100%\n"), "100%");
+        assert_eq!(clean("a\tb"), "a       b");
+        assert_eq!(clean("\x1b]0;title\x07text"), "text");
+    }
+
+    #[test]
+    fn history_goes_back_and_returns_to_the_draft() {
+        let mut c = CmdLine::default();
+        c.remember("ls");
+        c.remember("du -sh");
+        c.remember("du -sh");
+        assert_eq!(c.history, ["ls", "du -sh"], "no repeats in a row");
+        c.input.set("gi");
+        c.browse(true);
+        assert_eq!(c.input.text(), "du -sh");
+        c.browse(true);
+        c.browse(true);
+        assert_eq!(c.input.text(), "ls", "stops at the oldest");
+        c.browse(false);
+        c.browse(false);
+        assert_eq!(c.input.text(), "gi", "back to what was typed");
+    }
+
+    #[cfg(unix)]
+    fn finish(c: &mut CmdLine, rx: &mpsc::Receiver<(u64, Event)>) -> Status {
+        while let Ok((id, e)) = rx.recv_timeout(std::time::Duration::from_secs(10)) {
+            c.on_event(id, e);
+            if !c.running() {
+                break;
+            }
+        }
+        c.run.as_ref().unwrap().status.clone()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runs_in_the_folder_and_reports_the_exit_code() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.txt"), "").unwrap();
+        let mut c = CmdLine::default();
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        c.start("ls; echo oops >&2; exit 3", d.path(), move |id, e| {
+            let _ = tx.lock().unwrap().send((id, e));
+        });
+        assert_eq!(finish(&mut c, &rx), Status::Exited(3));
+        let mut lines = c.run.as_ref().unwrap().lines.clone();
+        lines.sort();
+        assert_eq!(lines, ["a.txt", "oops"], "stdout and stderr, run in the folder");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_running_command_can_be_stopped() {
+        let d = tempfile::tempdir().unwrap();
+        let mut c = CmdLine::default();
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        c.start("sleep 30; echo late", d.path(), move |id, e| {
+            let _ = tx.lock().unwrap().send((id, e));
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        c.stop();
+        let t = Instant::now();
+        assert_eq!(finish(&mut c, &rx), Status::Stopped);
+        assert!(t.elapsed().as_secs() < 5 && c.run.as_ref().unwrap().lines.is_empty());
+    }
+}

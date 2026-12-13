@@ -92,8 +92,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let area = f.area();
     app.image_slot = None;
     f.render_widget(Block::default().style(Style::default().bg(BASE).fg(TEXT)), area);
-    let rows = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(area);
-    let (main, footer) = (rows[0], rows[1]);
+    // the command line (`:`), once opened, sits above the footer
+    let rows = Layout::vertical([Constraint::Min(1), Constraint::Length(u16::from(app.cmd_shown)), Constraint::Length(1)]).split(area);
+    let (main, cmd_row, footer) = (rows[0], rows[1], rows[2]);
     app.hits.width = area.width;
     app.hits.panel = Rect::default();
     // the target panel sits between the sidebar and the list (not while reading a file
@@ -167,6 +168,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if show_preview {
         draw_preview(f, cols[2], app);
     }
+    if app.cmd_shown {
+        draw_command_row(f, cmd_row, app);
+    }
     draw_footer(f, footer, app);
     app.hits.rename_preview = Rect::default();
     match &app.mode {
@@ -187,6 +191,69 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.help || !matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         app.image_slot = None;
     }
+}
+
+/// The command line: `:`, what's typed, and how the last command went.
+fn draw_command_row(f: &mut Frame, area: Rect, app: &App) {
+    use crate::command::Status;
+    let focused = matches!(app.mode, Mode::Command);
+    f.render_widget(Block::default().style(Style::default().bg(if focused { SURFACE0 } else { MANTLE })), area);
+    let status = app.cmd.run.as_ref().map(|r| {
+        let secs = r.ended.unwrap_or_else(std::time::Instant::now).duration_since(r.started).as_secs_f32();
+        let took = if secs < 10.0 { format!("{secs:.1}s") } else { format!("{secs:.0}s") };
+        match &r.status {
+            Status::Running => Span::styled(format!("⟳ {} · {took} ", trunc(&r.command, 30)), fg(YELLOW)),
+            Status::Exited(0) => Span::styled(format!("✓ {} · {took} ", trunc(&r.command, 30)), fg(blend(GREEN, BASE, 0.7))),
+            Status::Exited(c) => Span::styled(format!("exit {c} · {} ", trunc(&r.command, 30)), fg(RED)),
+            Status::Stopped => Span::styled(format!("stopped · {} ", trunc(&r.command, 30)), fg(RED)),
+            Status::Failed(_) => Span::styled(format!("couldn't run {} ", trunc(&r.command, 30)), fg(RED)),
+        }
+    });
+    let right_w = status.as_ref().map_or(0, |s| s.width()) as u16;
+    let mut spans = vec![Span::styled(" : ", fg(if focused { PEACH } else { OVERLAY0 }).bold())];
+    let room = (area.width.saturating_sub(right_w + 4)) as usize;
+    if focused {
+        spans.extend(input_line(&app.cmd.input, room).spans);
+    } else if app.cmd.input.chars.is_empty() {
+        spans.push(Span::styled("a command in this folder", fg(blend(OVERLAY0, BASE, 0.6)).italic()));
+    } else {
+        spans.push(Span::styled(trunc(&app.cmd.input.text(), room), fg(OVERLAY0)));
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+    if let Some(s) = status
+        && right_w < area.width
+    {
+        let r = Rect { x: area.x + area.width - right_w, width: right_w, ..area };
+        f.render_widget(Paragraph::new(s), r);
+    }
+}
+
+/// The last command's output, in the preview area while the command line has the focus.
+fn draw_command_output(f: &mut Frame, area: Rect, app: &mut App) {
+    let Some(r) = &app.cmd.run else { return };
+    let mut head = vec![Span::styled("$ ", fg(PEACH).bold()), Span::styled(r.command.clone(), fg(TEXT).bold())];
+    if r.dir != app.cwd {
+        head.push(Span::styled(format!("  in {}", tilde(&r.dir)), fg(OVERLAY0)));
+    }
+    f.render_widget(Paragraph::new(Line::from(head)), Rect { height: 1, ..area });
+    let rule = Rect { y: area.y + 1, height: 1, ..area };
+    f.render_widget(Paragraph::new(Line::styled("─".repeat(area.width as usize), fg(SURFACE1))), rule);
+    let body = Rect { y: area.y + 2, height: area.height.saturating_sub(2), ..area };
+    let h = body.height as usize;
+    let end = r.lines.len().saturating_sub(r.scroll);
+    let start = end.saturating_sub(h);
+    let mut lines: Vec<Line> = r.lines[start..end].iter().map(|l| Line::styled(l.clone(), fg(SUBTEXT))).collect();
+    if r.lines.is_empty() {
+        let note = match &r.status {
+            crate::command::Status::Running => "running…".to_string(),
+            crate::command::Status::Failed(e) => e.clone(),
+            _ => "(no output)".to_string(),
+        };
+        lines.push(Line::styled(note, fg(OVERLAY0).italic()));
+    }
+    f.render_widget(Paragraph::new(lines), body);
+    scrollbar(f, body, r.lines.len(), h, start, SURFACE1);
+    app.hits.preview = body;
 }
 
 /// The target panel: the folder M and C send to, names only, no cursor. No frame: a
@@ -1606,6 +1673,9 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         app.preview_px = (inner.width as u32 * fs.width as u32, inner.height as u32 * fs.height as u32);
     }
     let area = inner;
+    if matches!(app.mode, Mode::Command) && app.cmd.run.is_some() {
+        return draw_command_output(f, area, app);
+    }
     if matches!(app.mode, Mode::Edit(_)) {
         // editing: the panel gets the focus outline (the list's is dimmed while reading)
         f.render_widget(panel_block(LAVENDER), panel);
@@ -1859,6 +1929,12 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {
         &[("enter", "rename"), ("tab", "field"), ("pgup pgdn", "scroll"), ("alt-e", "extension"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
+    } else if let Mode::Command = app.mode {
+        if app.cmd.running() {
+            &[("ctrl-c", "stop"), ("pgup pgdn", "scroll"), ("!cmd alt-enter", "in the terminal"), ("esc", "back to the list")]
+        } else {
+            &[("enter", "run here"), ("!cmd alt-enter", "in the terminal"), ("↑↓", "history"), ("pgup pgdn", "scroll"), ("esc", "back to the list")]
+        }
     } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
     } else if let Mode::Conflict { .. } = app.mode {
@@ -2235,6 +2311,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("← →", "Parent folder / into the folder, or read the file"),
     ("~", "Home folder"),
     ("/  ctrl-f", "Search below this folder (ctrl-f inside: text / fuzzy)"),
+    (":", "Command line: run a command here (!cmd: in the terminal)"),
     ("esc", "Clear filter, then selection"),
     ("", "Selection (kept across folders)"),
     ("space ins", "Toggle select and move down"),
