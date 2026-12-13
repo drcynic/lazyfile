@@ -138,7 +138,11 @@ pub struct SystemTrash;
 
 impl TrashBin for SystemTrash {
     fn trash(&self, p: &Path) -> Result<()> {
-        trash::delete(p).map_err(|e| anyhow!("trash: {e}"))
+        trash::delete(p).map_err(|e| match &e {
+            // the OS's words, not the debug form
+            trash::Error::FileSystem { source, .. } => anyhow!("can't move it to the trash: {source}"),
+            _ => anyhow!("trash: {e}"),
+        })
     }
 
     #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]

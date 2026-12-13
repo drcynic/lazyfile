@@ -112,6 +112,15 @@ pub struct Hits {
     pub ext_rows: usize,
 }
 
+/// A trash folder, or a folder inside one: `.Trash`, `.Trash-1000` (a drive's) or the home
+/// trash (`~/.local/share/Trash`).
+pub fn is_trash_folder(p: &Path) -> bool {
+    let named = p.ancestors().any(|a| {
+        a.file_name().map(|n| n.to_string_lossy()).is_some_and(|n| n == ".Trash" || n.strip_prefix(".Trash-").is_some_and(|u| !u.is_empty() && u.chars().all(|c| c.is_ascii_digit())))
+    });
+    named || dirs::data_dir().is_some_and(|d| p.starts_with(d.join("Trash")))
+}
+
 /// What a preview was asked for: path, mtime, pixel size, PDF page.
 type PreviewKey = (PathBuf, Option<std::time::SystemTime>, (u32, u32), u32);
 
@@ -1159,6 +1168,12 @@ impl App {
     pub fn trash_targets(&mut self, permanent: bool) {
         let paths = self.targets();
         if paths.is_empty() {
+            return;
+        }
+        // a trash folder can't go into the trash (into itself)
+        if !permanent && let Some(t) = paths.iter().find(|p| is_trash_folder(p)) {
+            let name = t.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            self.fail(format!("{name} is a trash folder: it can't go to the trash. Shift+Del deletes it for good"));
             return;
         }
         let elsewhere = paths.iter().filter(|p| p.parent() != Some(self.cwd.as_path())).count();
@@ -2923,6 +2938,21 @@ pub mod tests {
         assert_eq!(app.drives.len(), 1);
         app.on_key(key(KeyCode::Enter));
         assert_eq!(app.cwd, stick);
+    }
+
+    #[test]
+    fn trash_folders_are_not_trashed() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::create_dir_all(r.join(".Trash-1000/files")).unwrap();
+        assert!(is_trash_folder(&r.join(".Trash-1000")) && is_trash_folder(&r.join(".Trash-1000/files")));
+        assert!(!is_trash_folder(&r.join(".Trash-x")) && !is_trash_folder(&r.join("src")));
+        app.selection.insert(r.join(".Trash-1000"));
+        app.selection.insert(r.join("alpha.txt"));
+        app.on_key(ch('D'));
+        assert!(matches!(app.mode, Mode::Normal), "refused before asking");
+        assert!(app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("trash folder")));
+        assert!(r.join("alpha.txt").exists(), "nothing trashed");
     }
 
     #[test]

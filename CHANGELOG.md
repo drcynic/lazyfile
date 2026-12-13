@@ -4,6 +4,9 @@
 
 First version.
 
+- Fix: trashing a trash folder (a drive's `.Trash-1000`) is refused up front with a
+  clear message instead of failing halfway through a batch.
+- Long messages wrap (up to six lines) instead of being cut off; trash errors read plainly.
 - Three panels: spaces and selection, folder list, preview.
 - Quick filter by typing (non-matching rows fade), commands on Shift, Total Commander
   F-keys as aliases.

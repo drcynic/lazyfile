@@ -1743,19 +1743,69 @@ fn draw_conflict(f: &mut Frame, area: Rect, app: &App) {
 fn draw_toast(f: &mut Frame, area: Rect, app: &App) {
     let Some((msg, err, _)) = &app.message else { return };
     let (icon, color) = if *err { ("✗", RED) } else { ("✓", GREEN) };
+    // long messages wrap (up to 6 lines) instead of being cut off
     let max_w = area.width.saturating_sub(4).min(80) as usize;
-    let text = trunc(msg, max_w.saturating_sub(6));
-    let w = (text.width() + 6) as u16;
-    if area.height < 4 || w > area.width {
+    let text_w = max_w.saturating_sub(6).max(10);
+    let lines = wrap_words(msg, text_w);
+    let lines: Vec<String> = if lines.len() > 6 {
+        let mut v = lines[..6].to_vec();
+        v[5] = trunc(&format!("{}…", v[5]), text_w);
+        v
+    } else {
+        lines
+    };
+    let w = (lines.iter().map(|l| l.width()).max().unwrap_or(0) + 6) as u16;
+    let h = lines.len() as u16 + 2;
+    if area.height < h + 1 || w > area.width {
         return;
     }
-    let r = Rect { x: area.x + area.width - w - 1, y: area.y + area.height - 4, width: w, height: 3 };
+    let r = Rect { x: area.x + area.width - w - 1, y: area.y + area.height - h - 1, width: w, height: h };
     f.render_widget(Clear, r);
-    f.render_widget(
-        Paragraph::new(Line::from(vec![Span::styled(format!(" {icon} "), fg(color).bold()), Span::styled(text, fg(TEXT))]))
-            .block(panel_block(color).style(Style::default().bg(MANTLE))),
-        r,
-    );
+    let body: Vec<Line> = lines
+        .into_iter()
+        .enumerate()
+        .map(|(i, l)| Line::from(vec![Span::styled(if i == 0 { format!(" {icon} ") } else { "   ".into() }, fg(color).bold()), Span::styled(l, fg(TEXT))]))
+        .collect();
+    f.render_widget(Paragraph::new(body).block(panel_block(color).style(Style::default().bg(MANTLE))), r);
+}
+
+/// Break `s` into lines of at most `width` columns, at spaces where possible (long
+/// words, like paths, are cut).
+pub fn wrap_words(s: &str, width: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut line = String::new();
+    for word in s.split(' ') {
+        let mut word = word.to_string();
+        loop {
+            let need = if line.is_empty() { word.width() } else { line.width() + 1 + word.width() };
+            if need <= width {
+                if !line.is_empty() {
+                    line.push(' ');
+                }
+                line.push_str(&word);
+                break;
+            }
+            if !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+                continue;
+            }
+            // a word longer than a line: cut it
+            let mut head = String::new();
+            let mut rest = word.chars();
+            for c in rest.by_ref() {
+                if head.width() + c.width().unwrap_or(0) > width {
+                    word = std::iter::once(c).chain(rest).collect();
+                    break;
+                }
+                head.push(c);
+            }
+            out.push(head);
+        }
+    }
+    if !line.is_empty() || out.is_empty() {
+        out.push(line);
+    }
+    out
 }
 
 pub const HELP: &[(&str, &str)] = &[
@@ -1934,6 +1984,13 @@ mod tests {
         let m = trunc_middle("a-very-long-file-name.jpeg", 16);
         assert!(m.ends_with(".jpeg"), "{m}");
         assert!(m.width() <= 16);
+    }
+
+    #[test]
+    fn long_messages_wrap() {
+        assert_eq!(wrap_words("one two three", 7), vec!["one two", "three"]);
+        assert_eq!(wrap_words("/a/very/long/path", 6), vec!["/a/ver", "y/long", "/path"]);
+        assert_eq!(wrap_words("", 5), vec![""]);
     }
 
     #[test]
