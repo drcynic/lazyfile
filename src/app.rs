@@ -279,6 +279,8 @@ pub struct App {
     pub edit: Option<PathBuf>,
     /// Items whose names to edit in $EDITOR (the main loop does it).
     pub rename_in_editor: Option<Vec<PathBuf>>,
+    /// The config's key bindings.
+    pub keymap: crate::keymap::Keymap,
     /// When the last operation finished: the undo hint lights up for a moment.
     pub undo_flash: Option<Instant>,
     /// keys = "vim": typing into the quick filter after `/` (Enter keeps it, Esc clears).
@@ -373,6 +375,7 @@ impl App {
             edit: None,
             rename_in_editor: None,
             undo_flash: None,
+            keymap: crate::keymap::Keymap::new(&cfg.bindings, &cfg.unbind, cfg.vim_keys()),
             filtering: false,
             g_pending: false,
             cmd: Default::default(),
@@ -465,6 +468,7 @@ impl App {
         if changed {
             self.follow = true;
             self.filter.clear();
+            self.filtering = false;
             self.offset = 0;
             self.cursor = 0;
             self.anchor = None;
@@ -1864,6 +1868,25 @@ impl App {
             self.help = false;
             return;
         }
+        // the config's bindings, in the list and while reading (not while typing a filter)
+        if matches!(self.mode, Mode::Normal) && !self.filtering {
+            if let Some(t) = self.keymap.lookup(&k) {
+                self.g_pending = false;
+                match t {
+                    crate::keymap::Target::Key(k) => self.on_normal_key(k),
+                    crate::keymap::Target::Filter if self.cfg.vim_keys() => {
+                        self.reading = false;
+                        self.filtering = true;
+                    }
+                    crate::keymap::Target::Filter => self.info("Type to filter"),
+                    crate::keymap::Target::Space(n) => self.activate_space(n),
+                }
+                return;
+            }
+            if self.keymap.is_unbound(&k) {
+                return;
+            }
+        }
         let k = if self.cfg.vim_keys() {
             match self.vim_key(k) {
                 Some(k) => k,
@@ -1879,6 +1902,11 @@ impl App {
             }
             return;
         }
+        self.on_normal_key(k);
+    }
+
+    /// A key in the list (or while reading a file), after the bindings and the vim keys.
+    fn on_normal_key(&mut self, k: KeyEvent) {
         if k.modifiers == KeyModifiers::ALT {
             match k.code {
                 KeyCode::Left => return self.step_history(true),
@@ -1928,7 +1956,11 @@ impl App {
                     f.pop();
                     self.set_filter(f);
                 }
-                KeyCode::Enter => self.filtering = false,
+                // done typing, and open the match (into the folder) in one go
+                KeyCode::Enter => {
+                    self.filtering = false;
+                    return Some(k);
+                }
                 KeyCode::Esc => {
                     self.filtering = false;
                     self.set_filter(String::new());
@@ -3217,6 +3249,49 @@ pub mod tests {
         assert_eq!(vim_label("tab  ⇧↑↓ J K"), "tab  ⇧↑↓ J K");
         assert_eq!(vim_label("type"), "/");
         assert_eq!(vim_label("ctrl-c"), "ctrl-c");
+    }
+
+    #[test]
+    fn bindings_from_the_config() {
+        let toml = "unbind = [\"d\"]\n[bindings]\ntrash = \"x\"\ngoto = \"ctrl-o\"\nfilter = \"f\"\n";
+        let cfg: Config = toml::from_str(toml).unwrap();
+        assert_eq!(cfg.keys, "vim");
+        let (d, mut app) = fixture_with(cfg);
+        assert!(app.keymap.warnings.is_empty(), "{:?}", app.keymap.warnings);
+        app.on_key(ch('j')); // alpha.txt
+        app.on_key(ch('d'));
+        settle(&mut app);
+        assert!(root(&d).join("alpha.txt").exists(), "d is unbound");
+        app.on_key(ch('x'));
+        settle(&mut app);
+        assert!(!root(&d).join("alpha.txt").exists(), "x trashes");
+        // goto's built-in key is G, which the vim keys use for the last row: the binding
+        // still goes to "go to a path"
+        let mut k = key(KeyCode::Char('o'));
+        k.modifiers = KeyModifiers::CONTROL;
+        app.on_key(k);
+        assert!(matches!(app.mode, Mode::Input { kind: InputKind::GoTo, .. }));
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch('f'));
+        assert!(app.filtering, "f: the filter, as /");
+    }
+
+    #[test]
+    fn enter_after_typing_a_filter_opens_the_match() {
+        let (d, mut app) = fixture_with(Config::default());
+        app.on_key(ch('/'));
+        app.on_key(ch('s'));
+        app.on_key(ch('r'));
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.cwd, root(&d).join("src"), "one Enter: into the folder");
+        assert!(!app.filtering && app.filter.is_empty());
+        // → while typing goes in too, and the typing ends there
+        app.on_key(ch('h'));
+        app.on_key(ch('/'));
+        app.on_key(ch('s'));
+        app.on_key(key(KeyCode::Right));
+        assert_eq!(app.cwd, root(&d).join("src"));
+        assert!(!app.filtering);
     }
 
     #[test]

@@ -34,10 +34,13 @@ lazyfile has two key schemes, and step 2 lets anyone bind keys to actions in the
 
 - [x] 1. The vim scheme's commands without Shift; `H` `L`, `Alt+h l j`; `.` hidden; digits
       to spaces; footer and help relabelled. The scheme `"default"` renamed `"commander"`.
-- [ ] 2. Actions with names: a table of action → built-in key (`rename` → `R`, `trash` → `D`,
-      `hidden` → `H`, `search` → `Ctrl+F`, …), covering the list commands first.
-- [ ] 3. `[bindings]` and `unbind` in the config: parsing keys, the translation, the
-      conflict warning, tests.
+- [x] 2. Actions with names: `keymap::ACTIONS`, action → built-in key (commander) and
+      vim key, with a description; the list commands (and `filter`, `space_1`…`9`, done
+      directly).
+- [x] 3. `[bindings]` and `unbind` in the config: parsing keys, the translation (before the
+      vim scheme, which a bound key skips), warnings at start (unknown action or key, a
+      key bound twice, a key that had another action), the help lists the bindings.
+      The README's action table is checked against `ACTIONS` by a test.
 - [ ] 4. The footer and help built from the action table, showing the bound keys (they
       are fixed text now: that is most of the work).
 - [ ] 5. Bindings in the modes that have their own keys (spaces picker, search, quick edit,

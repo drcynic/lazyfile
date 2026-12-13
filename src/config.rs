@@ -47,6 +47,10 @@ pub struct Config {
     pub editor: String,
     /// The editor for `E` (and → with editor = "external"); empty: $VISUAL, $EDITOR, vi.
     pub editor_command: String,
+    /// Keys taken away from their built-in actions (`["d", "D"]`).
+    pub unbind: Vec<String>,
+    /// Action name → key or keys (`trash = "x"`, `rename = ["F2", "ctrl-e"]`).
+    pub bindings: std::collections::BTreeMap<String, crate::keymap::Keys>,
 }
 
 impl Default for Config {
@@ -70,6 +74,8 @@ impl Default for Config {
             keys: "vim".into(),
             editor: "quick".into(),
             editor_command: String::new(),
+            unbind: Vec::new(),
+            bindings: Default::default(),
         }
     }
 }

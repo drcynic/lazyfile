@@ -155,7 +155,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             Some(s) => app.hits.spaces.iter().find(|(_, n)| *n == s).map(|(r, _)| *r),
             None => app.drives.iter().position(|d| app.cwd.starts_with(&d.root)).and_then(|d| app.hits.drives.iter().find(|(_, i)| *i == d).map(|(r, _)| *r)),
         };
-        let border = if !app.selection.is_empty() { YELLOW } else if app.reading { SURFACE1 } else { LAVENDER };
+        let muted = app.reading || matches!(app.mode, Mode::Spaces { .. });
+        let border = if !app.selection.is_empty() { YELLOW } else if muted { SURFACE1 } else { LAVENDER };
         if let Some(r) = row {
             let buf = f.buffer_mut();
             for x in r.x + r.width..cols[1].x {
@@ -188,7 +189,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     draw_toast(f, main, app);
     draw_flights(f, app);
     if app.help {
-        draw_help(f, area, app.cfg.vim_keys());
+        draw_help(f, area, app.cfg.vim_keys(), &app.keymap.shown);
     }
     // a directly placed image would cover popups
     if app.help || !matches!(app.mode, Mode::Normal | Mode::Search(_)) {
@@ -1117,7 +1118,9 @@ fn row_mark(selected: bool, cursor: bool) -> Span<'static> {
 fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
     // reading a file: the focus is in the preview
-    let border = if selecting { YELLOW } else if app.reading { SURFACE1 } else { LAVENDER };
+    // muted while the focus is elsewhere: reading a file, picking a space
+    let muted = app.reading || matches!(app.mode, Mode::Spaces { .. });
+    let border = if selecting { YELLOW } else if muted { SURFACE1 } else { LAVENDER };
     let ic = icons();
     let mut title = vec![Span::styled(" ", fg(border))];
     title.extend(path_title(app, area.width as usize * 3 / 4));
@@ -1243,7 +1246,7 @@ fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
             let rel: Vec<String> = app.cwd.strip_prefix(&sp.root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
             // the space's name as a tab: dark on its color, with a pointed end (its
             // number is in the sidebar, joined to this panel by a line)
-            let tab = if app.reading { SURFACE1 } else { blend(LAVENDER, BASE, 0.75) };
+            let tab = if app.reading || matches!(app.mode, Mode::Spaces { .. }) { SURFACE1 } else { blend(LAVENDER, BASE, 0.75) };
             let _ = i;
             head.push(Span::styled(format!(" {} ", sp.name()), Style::default().fg(BASE).bg(tab).bold()));
             head.push(Span::styled(icons().point, fg(tab)));
@@ -1992,7 +1995,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else if let Mode::Conflict { .. } = app.mode {
         &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
     } else if app.filtering {
-        &[("type", "filter"), ("enter", "keep"), ("esc", "clear"), ("bksp", "delete")]
+        &[("type", "filter"), ("↑↓", "matches"), ("enter →", "open"), ("esc", "clear"), ("bksp", "delete")]
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     } else if !app.selection.is_empty() && app.selection_dirs().iter().all(|d| *d == app.cwd) {
@@ -2457,8 +2460,23 @@ pub const HELP: &[(&str, &str)] = &[
     ("shift-click", "Select range"),
 ];
 
-fn draw_help(f: &mut Frame, area: Rect, vim: bool) {
-    let label = |k: &str| if vim && !k.is_empty() { vim_label(k) } else { k.to_string() };
+fn draw_help(f: &mut Frame, area: Rect, vim: bool, bound: &[(String, &'static str)]) {
+    // the config's bindings at the end, so they show
+    let extra: Vec<(String, String)> = if bound.is_empty() {
+        Vec::new()
+    } else {
+        std::iter::once((String::new(), "Your bindings (config)".to_string()))
+            .chain(bound.iter().map(|(k, name)| {
+                let what = crate::keymap::ACTIONS.iter().find(|a| a.name == *name).map_or("", |a| a.what);
+                (k.clone(), format!("{what} ({name})"))
+            }))
+            .collect()
+    };
+    let rows: Vec<(&str, &str)> = HELP.iter().copied().chain(extra.iter().map(|(k, d)| (k.as_str(), d.as_str()))).collect();
+    let rows = rows.as_slice();
+    // the built-in rows relabelled for the vim keys; the config's bindings as written
+    let builtin = |k: &str| HELP.iter().any(|(h, _)| std::ptr::eq(h.as_ptr(), k.as_ptr()));
+    let label = |k: &str| if vim && !k.is_empty() && builtin(k) { vim_label(k) } else { k.to_string() };
     // the key column as wide as its longest key (per column)
     let key_w = |rows: &[(&str, &str)]| rows.iter().map(|(k, _)| label(k).width()).max().unwrap_or(0) + 2;
     let line = |k: &str, d: &str, kw: usize| -> Line<'static> {
@@ -2472,15 +2490,15 @@ fn draw_help(f: &mut Frame, area: Rect, vim: bool) {
     };
     let width_of = |k: &str, d: &str, kw: usize| if k.is_empty() { d.width() + 1 } else { 3 + kw + d.width() };
     // two columns when one would be too tall: split at the section nearest the middle
-    let total = HELP.len();
+    let total = rows.len();
     let two = total + 2 > area.height as usize;
     let split = if two {
-        let starts: Vec<usize> = HELP.iter().enumerate().filter(|(_, (k, _))| k.is_empty()).map(|(i, _)| i).collect();
+        let starts: Vec<usize> = rows.iter().enumerate().filter(|(_, (k, _))| k.is_empty()).map(|(i, _)| i).collect();
         starts.into_iter().min_by_key(|&i| (i as isize - total as isize / 2).abs()).unwrap_or(total)
     } else {
         total
     };
-    let (c1, c2) = HELP.split_at(split);
+    let (c1, c2) = rows.split_at(split);
     let (k1, k2) = (key_w(c1), key_w(c2));
     let w1 = c1.iter().map(|(k, d)| width_of(k, d, k1)).max().unwrap_or(0) + 2;
     let w2 = c2.iter().map(|(k, d)| width_of(k, d, k2)).max().unwrap_or(0) + 2;

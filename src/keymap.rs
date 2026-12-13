@@ -1,0 +1,332 @@
+//! Named actions and the keys the config binds to them (`[bindings]`, `unbind`).
+//!
+//! A binding translates the pressed key into the action's built-in key (as in the
+//! commander scheme), which then goes through the normal key handling, skipping the vim
+//! scheme's translation. Only in the list (and while reading a file).
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::collections::{BTreeMap, HashMap};
+
+/// An action: its name in the config, its key in the commander scheme, its key in the
+/// vim scheme (for the docs and the conflict warnings; "" if the same or none), what it
+/// does.
+pub struct Action {
+    pub name: &'static str,
+    pub key: &'static str,
+    pub vim: &'static str,
+    pub what: &'static str,
+}
+
+const fn a(name: &'static str, key: &'static str, vim: &'static str, what: &'static str) -> Action {
+    Action { name, key, vim, what }
+}
+
+/// Every action a key can be bound to. `filter` and `space_1`…`space_9` have no key of
+/// their own in the commander scheme: they are done directly.
+pub const ACTIONS: &[Action] = &[
+    a("up", "up", "k", "Move up"),
+    a("down", "down", "j", "Move down"),
+    a("parent", "left", "h", "Parent folder"),
+    a("enter", "right", "l", "Into the folder, or read the file"),
+    a("open", "enter", "", "Open the folder, or the file with its app"),
+    a("top", "home", "gg", "First row"),
+    a("bottom", "end", "G", "Last row"),
+    a("page_up", "pgup", "", "A page up"),
+    a("page_down", "pgdn", "", "A page down"),
+    a("home_folder", "~", "", "Home folder"),
+    a("back", "alt-left", "H", "Back through the folders visited"),
+    a("forward", "alt-right", "L", "Forward through the folders visited"),
+    a("history", "alt-down", "alt-j", "The folders visited: pick one"),
+    a("filter", "", "/", "Start typing into the quick filter"),
+    a("search", "ctrl-f", "", "Search below this folder"),
+    a("goto", "G", "ctrl-l", "Go to a path"),
+    a("command_line", ":", "", "Command line"),
+    a("help", "?", "", "Help"),
+    a("spaces", "tab", "", "The spaces picker"),
+    a("space_1", "", "1", "Go to space 1"),
+    a("space_2", "", "2", "Go to space 2"),
+    a("space_3", "", "3", "Go to space 3"),
+    a("space_4", "", "4", "Go to space 4"),
+    a("space_5", "", "5", "Go to space 5"),
+    a("space_6", "", "6", "Go to space 6"),
+    a("space_7", "", "7", "Go to space 7"),
+    a("space_8", "", "8", "Go to space 8"),
+    a("space_9", "", "9", "Go to space 9"),
+    a("pin", "W", "w", "Make this folder a space; on a space: pin / unpin"),
+    a("select", "space", "", "Toggle select and move down"),
+    a("select_all", "A", "a", "Select all matches (again: none)"),
+    a("move", "M", "m", "Move the selection here (or into the target panel)"),
+    a("copy", "C", "c", "Copy the selection here (or into the target panel)"),
+    a("rename", "R", "r", "Rename"),
+    a("new_folder", "N", "n", "New folder"),
+    a("new_file", "T", "t", "New file"),
+    a("trash", "D", "d", "Move to the trash"),
+    a("delete", "shift-del", "", "Delete for good (asks)"),
+    a("undo", "U", "u", "Undo"),
+    a("redo", "Y", "y", "Redo"),
+    a("edit", "E", "e", "Edit in the external editor"),
+    a("open_external", "O", "o", "Open with the default app"),
+    a("copy_paths", "P", "p", "Copy the paths to the clipboard"),
+    a("clipboard_copy", "ctrl-c", "", "Copy the files to the clipboard"),
+    a("clipboard_paste", "ctrl-v", "", "Paste files from the clipboard here"),
+    a("drag", "ctrl-g", "", "Drag the files into other apps"),
+    a("hidden", "H", ".", "Show / hide hidden files"),
+    a("sort", "S", "s", "Sort by name / date / size / type"),
+    a("invert", "I", "i", "Invert the sort"),
+    a("reload", "ctrl-r", "", "Reload"),
+    a("wrap", "alt-z", "", "Long lines wrap in the preview"),
+    a("panel", "ctrl-left", "", "Target panel: show the folder / move the file there"),
+    a("swap_panel", "ctrl-right", "", "Target panel: swap with the list"),
+    a("quit", "Q", "q", "Quit"),
+];
+
+/// What a bound key does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    /// The action's built-in key, handled as if pressed (without the vim translation).
+    Key(KeyEvent),
+    /// Start typing into the quick filter.
+    Filter,
+    /// Go to space n (0-based).
+    Space(usize),
+}
+
+/// A binding in the config: one key or several.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Keys {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Keys {
+    fn list(&self) -> Vec<&str> {
+        match self {
+            Keys::One(k) => vec![k.as_str()],
+            Keys::Many(v) => v.iter().map(String::as_str).collect(),
+        }
+    }
+}
+
+/// The bindings and unbound keys of the config, and what was wrong with them.
+#[derive(Default)]
+pub struct Keymap {
+    bound: HashMap<(KeyCode, KeyModifiers), (Target, &'static str)>,
+    unbound: Vec<(KeyCode, KeyModifiers)>,
+    /// Shown at start, as for a broken config.
+    pub warnings: Vec<String>,
+    /// (key as written, action name), for the help.
+    pub shown: Vec<(String, &'static str)>,
+}
+
+impl Keymap {
+    pub fn new(bindings: &BTreeMap<String, Keys>, unbind: &[String], vim: bool) -> Keymap {
+        let mut m = Keymap::default();
+        for (name, keys) in bindings {
+            let Some(action) = ACTIONS.iter().find(|a| a.name == name) else {
+                m.warnings.push(format!("bindings: no action \"{name}\" (see the README for the list)"));
+                continue;
+            };
+            let target = match action.name {
+                "filter" => Target::Filter,
+                n if n.starts_with("space_") => Target::Space(n[6..].parse::<usize>().unwrap_or(1).saturating_sub(1)),
+                _ => match parse(action.key) {
+                    Ok(k) => Target::Key(k),
+                    Err(_) => continue,
+                },
+            };
+            for written in keys.list() {
+                let key = match parse(written) {
+                    Ok(k) => norm(k),
+                    Err(e) => {
+                        m.warnings.push(format!("bindings.{name}: {e}"));
+                        continue;
+                    }
+                };
+                if let Some((_, other)) = m.bound.get(&key) {
+                    m.warnings.push(format!("bindings: \"{written}\" is bound to both {other} and {name} ({name} wins)"));
+                } else if let Some(other) = builtin_owner(key, vim).filter(|o| *o != name) {
+                    m.warnings.push(format!("bindings: \"{written}\" was {other}; now it's {name}"));
+                }
+                m.bound.insert(key, (target, action.name));
+                m.shown.push((written.to_string(), action.name));
+            }
+        }
+        for written in unbind {
+            match parse(written) {
+                Ok(k) => m.unbound.push(norm(k)),
+                Err(e) => m.warnings.push(format!("unbind: {e}")),
+            }
+        }
+        m
+    }
+
+    /// What the pressed key is bound to, if anything.
+    pub fn lookup(&self, k: &KeyEvent) -> Option<Target> {
+        self.bound.get(&norm(*k)).map(|(t, _)| *t)
+    }
+
+    /// The pressed key was unbound (and isn't bound to something else).
+    pub fn is_unbound(&self, k: &KeyEvent) -> bool {
+        self.unbound.contains(&norm(*k))
+    }
+}
+
+/// The action a key does without bindings, in the scheme in use.
+fn builtin_owner(key: (KeyCode, KeyModifiers), vim: bool) -> Option<&'static str> {
+    ACTIONS.iter().find_map(|a| {
+        let own = if vim && !a.vim.is_empty() { a.vim } else { a.key };
+        (parse(own).ok().map(norm) == Some(key)).then_some(a.name)
+    })
+}
+
+/// A key as compared: Shift folded into the character (`R`, not Shift+r), Shift dropped
+/// from other characters (`?` arrives with or without it).
+fn norm(k: KeyEvent) -> (KeyCode, KeyModifiers) {
+    match k.code {
+        KeyCode::Char(c) => {
+            let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+            let c = if shift && c.is_ascii_lowercase() { c.to_ascii_uppercase() } else { c };
+            (KeyCode::Char(c), k.modifiers - KeyModifiers::SHIFT)
+        }
+        _ => (k.code, k.modifiers),
+    }
+}
+
+/// A key as written in the config: `x`, `X`, `ctrl-x`, `alt-x`, `shift-x`, `F2`, `enter`,
+/// `esc`, `tab`, `space`, `backspace`, `del`, `ins`, `left`, `right`, `up`, `down`,
+/// `home`, `end`, `pgup`, `pgdn`, `-`.
+pub fn parse(s: &str) -> Result<KeyEvent, String> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Err("empty key".into());
+    }
+    let mut mods = KeyModifiers::NONE;
+    let mut rest = s;
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let (m, len) = if lower.starts_with("ctrl-") {
+            (KeyModifiers::CONTROL, 5)
+        } else if lower.starts_with("alt-") {
+            (KeyModifiers::ALT, 4)
+        } else if lower.starts_with("shift-") {
+            (KeyModifiers::SHIFT, 6)
+        } else {
+            break;
+        };
+        if rest.len() == len {
+            break;
+        }
+        mods |= m;
+        rest = &rest[len..];
+    }
+    let mut chars = rest.chars();
+    let code = match (chars.next(), chars.next()) {
+        (Some(c), None) => {
+            if c.is_ascii_uppercase() {
+                mods |= KeyModifiers::SHIFT;
+            }
+            if mods.contains(KeyModifiers::SHIFT) && c.is_ascii_lowercase() {
+                KeyCode::Char(c.to_ascii_uppercase())
+            } else {
+                KeyCode::Char(c)
+            }
+        }
+        _ => match rest.to_ascii_lowercase().as_str() {
+            "enter" | "return" => KeyCode::Enter,
+            "esc" | "escape" => KeyCode::Esc,
+            "tab" => KeyCode::Tab,
+            "space" => KeyCode::Char(' '),
+            "backspace" | "bksp" => KeyCode::Backspace,
+            "del" | "delete" => KeyCode::Delete,
+            "ins" | "insert" => KeyCode::Insert,
+            "left" => KeyCode::Left,
+            "right" => KeyCode::Right,
+            "up" => KeyCode::Up,
+            "down" => KeyCode::Down,
+            "home" => KeyCode::Home,
+            "end" => KeyCode::End,
+            "pgup" | "pageup" => KeyCode::PageUp,
+            "pgdn" | "pagedown" => KeyCode::PageDown,
+            f if f.starts_with('f') && f[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) => KeyCode::F(f[1..].parse().unwrap_or(1)),
+            _ => return Err(format!("don't know the key \"{s}\"")),
+        },
+    };
+    Ok(KeyEvent::new(code, mods))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(toml: &str, vim: bool) -> Keymap {
+        #[derive(serde::Deserialize)]
+        struct C {
+            #[serde(default)]
+            bindings: BTreeMap<String, Keys>,
+            #[serde(default)]
+            unbind: Vec<String>,
+        }
+        let c: C = toml::from_str(toml).unwrap();
+        Keymap::new(&c.bindings, &c.unbind, vim)
+    }
+
+    #[test]
+    fn the_readme_knows_every_action_and_its_config_example_reads() {
+        let readme = include_str!("../README.md");
+        for a in ACTIONS.iter().filter(|a| !a.name.starts_with("space_") || a.name == "space_1") {
+            assert!(readme.contains(&format!("| `{}`", a.name)), "README: no row for {}", a.name);
+        }
+        // the config example under "Files & configuration"
+        let from = readme.find("keys = \"vim\"              #").expect("config example");
+        let start = readme[..from].rfind("```toml").expect("its start") + 7;
+        let end = start + readme[start..].find("```").expect("its end");
+        let cfg: Result<crate::config::Config, _> = toml::from_str(&readme[start..end]);
+        assert!(cfg.is_ok(), "README config example: {:?}", cfg.err());
+    }
+
+    #[test]
+    fn keys_are_read() {
+        assert_eq!(norm(parse("ctrl-x").unwrap()), (KeyCode::Char('x'), KeyModifiers::CONTROL));
+        assert_eq!(norm(parse("X").unwrap()), (KeyCode::Char('X'), KeyModifiers::NONE));
+        assert_eq!(norm(parse("shift-x").unwrap()), norm(parse("X").unwrap()));
+        assert_eq!(parse("F2").unwrap().code, KeyCode::F(2));
+        assert_eq!(parse("alt-left").unwrap(), KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+        assert_eq!(parse("shift-del").unwrap(), KeyEvent::new(KeyCode::Delete, KeyModifiers::SHIFT));
+        assert_eq!(parse("-").unwrap().code, KeyCode::Char('-'));
+        assert_eq!(parse("space").unwrap().code, KeyCode::Char(' '));
+        assert!(parse("hyper-q").is_err() && parse("").is_err());
+    }
+
+    #[test]
+    fn every_action_has_a_working_key() {
+        for a in ACTIONS {
+            let special = a.name == "filter" || a.name.starts_with("space_");
+            assert!(special || parse(a.key).is_ok(), "{}: {}", a.name, a.key);
+        }
+        let mut names: Vec<_> = ACTIONS.iter().map(|a| a.name).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), ACTIONS.len(), "names are unique");
+    }
+
+    #[test]
+    fn bindings_translate_and_warn() {
+        let m = map("unbind = [\"d\"]\n[bindings]\ntrash = \"x\"\nrename = [\"F2\", \"ctrl-e\"]\nfilter = \"f\"\nspace_3 = \"alt-3\"\n", true);
+        assert_eq!(m.lookup(&KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)), Some(Target::Key(KeyEvent::new(KeyCode::Char('D'), KeyModifiers::SHIFT))));
+        assert!(m.lookup(&KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)).is_some());
+        assert_eq!(m.lookup(&KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE)), Some(Target::Filter));
+        assert_eq!(m.lookup(&KeyEvent::new(KeyCode::Char('3'), KeyModifiers::ALT)), Some(Target::Space(2)));
+        assert!(m.is_unbound(&KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)));
+        // F2 was rename already: no warning; nothing else clashes
+        assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+
+        let m = map("[bindings]\ntrash = \"j\"\nnope = \"z\"\nquit = \"hyper-q\"\n", true);
+        assert_eq!(m.warnings.len(), 3, "{:?}", m.warnings);
+        assert!(m.warnings[0].contains("no action \"nope\""));
+        assert!(m.warnings[1].contains("hyper-q"));
+        assert!(m.warnings[2].contains("was down"), "j moves down in the vim keys");
+
+        let m = map("[bindings]\ntrash = \"x\"\nquit = \"x\"\n", false);
+        assert!(m.warnings.iter().any(|w| w.contains("both")));
+    }
+}

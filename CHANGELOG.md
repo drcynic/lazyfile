@@ -7,8 +7,12 @@ First version.
 - Two key schemes: `keys = "vim"`, the default, or `"commander"` (typing filters,
   commands on Shift, as in Total Commander). Vim: `h` `j` `k` `l` move, `gg` `G`, `J` `K`
   extend the selection, `H` `L` history back and forward, `/` starts the quick filter
-  (Enter keeps it, Esc clears it); commands are plain letters (`r` rename, `d` trash, …,
+  (Enter opens the match, Esc clears it); commands are plain letters (`r` rename, `d` trash, …,
   `.` hidden files, `1`…`9` spaces), and the footer and help show them.
+- Key bindings in the config: `[bindings]` gives any action keys of your own
+  (`trash = "x"`, `rename = ["F2", "ctrl-e"]`), `unbind` takes built-in keys away; mistakes
+  are shown at start, the help lists your bindings. The README lists every action.
+- The list's frame is muted while the spaces picker has the focus.
 - The undo hint in the footer counts the steps back (`u undo (3): …`) and lights up for a
   moment after each operation.
 - Help: the history keys (`Alt+←` `Alt+→` `Alt+↓`); the key column fits its longest key.

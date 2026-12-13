@@ -8,6 +8,7 @@ mod editor;
 mod markdown;
 mod filter;
 mod input;
+mod keymap;
 mod kitty;
 mod listing;
 mod ops;
@@ -65,8 +66,10 @@ fn main() -> Result<()> {
     ops::Journal::at(ops::Journal::default_path()).prune_saved(30);
     // drives at once, then watched
     app.drives = drives::scan(&drive_roots);
-    if let Some(w) = warning {
-        app.fail(w);
+    // a broken config or bindings: said at start
+    let warnings: Vec<String> = warning.into_iter().chain(app.keymap.warnings.iter().cloned()).collect();
+    if !warnings.is_empty() {
+        app.fail(warnings.join("\n"));
     }
 
     // --dump[=WxH] [keys…]: render one frame as text (for checking layouts without a terminal)

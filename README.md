@@ -54,6 +54,7 @@ commands, and undo for everything.
 - [Keyboard shortcuts](#keyboard-shortcuts)
   - [Renaming many files](#renaming-many-files)
   - [Search](#search)
+  - [Key bindings](#key-bindings)
   - [Command line](#command-line)
 - [Mouse](#mouse)
 - [Preview](#preview)
@@ -159,8 +160,9 @@ show the keys of the scheme in use.
 - `j` `k` down and up, `h` up a folder, `l` into a folder (or read the file; `l` again
   edits it), `gg` and `G` to the first and last row, `J` `K` extend the selection;
   `H` `L` back and forward through the folders visited (as in ranger), `Alt+j` their list.
-- `/` starts the **quick filter**: type, `Enter` keeps it (`j` `k` then jump between the
-  matches, as `n`/`N` in vim), `Esc` clears it. Search below the folder is `Ctrl+F`.
+- `/` starts the **quick filter**: type; `↑↓` move between the matches meanwhile,
+  `Enter` (or `→`) opens the match (into the folder, as `/name` and `Enter` in vim jump
+  there), `Esc` clears it. Search below the folder is `Ctrl+F`.
 - Commands are single letters: `r` rename, `d` trash, `m` move, `c` copy, `n` new
   folder, `u` undo, … (`Shift` plus the letter works too). `.` shows hidden files; go to a
   path is `Ctrl+L`; `1`…`9` go to a space. In the spaces picker `j` `k` move too.
@@ -428,6 +430,76 @@ staying in the search; `R` renames the hit (or the selection) and comes
 back to the search, showing the new name; `D`, `E`, `O`, … go to the hit first and act
 on it.
 
+### Key bindings
+
+Any action can get keys of your own in the config. The built-in keys keep working
+beside them; `unbind` takes built-in keys away.
+
+```toml
+unbind = ["d"]                 # d no longer trashes
+[bindings]
+trash = "x"
+rename = ["F2", "ctrl-e"]      # several keys
+filter = "f"
+space_1 = "alt-1"
+```
+
+Keys are written `x`, `X` (Shift+x), `ctrl-x`, `alt-x`, `shift-x`, `F1`…`F12`, `enter`,
+`esc`, `tab`, `space`, `backspace`, `del`, `ins`, `left`, `right`, `up`, `down`, `home`,
+`end`, `pgup`, `pgdn`. A key you bind wins over what it did before. Mistakes (an unknown
+action or key, a key bound twice, a key that had another action) are shown at start;
+the help (`?`) lists your bindings at the end. They work in the list and while reading
+a file (not in the dialogs, the search or quick edit).
+
+| Action | commander | vim | |
+|---|---|---|---|
+| `up` | `up` | `k` | Move up |
+| `down` | `down` | `j` | Move down |
+| `parent` | `left` | `h` | Parent folder |
+| `enter` | `right` | `l` | Into the folder, or read the file |
+| `open` | `enter` | `enter` | Open the folder, or the file with its app |
+| `top` | `home` | `gg` | First row |
+| `bottom` | `end` | `G` | Last row |
+| `page_up` | `pgup` | `pgup` | A page up |
+| `page_down` | `pgdn` | `pgdn` | A page down |
+| `home_folder` | `~` | `~` | Home folder |
+| `back` | `alt-left` | `H` | Back through the folders visited |
+| `forward` | `alt-right` | `L` | Forward through the folders visited |
+| `history` | `alt-down` | `alt-j` | The folders visited: pick one |
+| `filter` |  | `/` | Start typing into the quick filter |
+| `search` | `ctrl-f` | `ctrl-f` | Search below this folder |
+| `goto` | `G` | `ctrl-l` | Go to a path |
+| `command_line` | `:` | `:` | Command line |
+| `help` | `?` | `?` | Help |
+| `spaces` | `tab` | `tab` | The spaces picker |
+| `space_1` … `space_9` | | `1` … `9` | Go to space 1 … 9 |
+| `pin` | `W` | `w` | Make this folder a space; on a space: pin / unpin |
+| `select` | `space` | `space` | Toggle select and move down |
+| `select_all` | `A` | `a` | Select all matches (again: none) |
+| `move` | `M` | `m` | Move the selection here (or into the target panel) |
+| `copy` | `C` | `c` | Copy the selection here (or into the target panel) |
+| `rename` | `R` | `r` | Rename |
+| `new_folder` | `N` | `n` | New folder |
+| `new_file` | `T` | `t` | New file |
+| `trash` | `D` | `d` | Move to the trash |
+| `delete` | `shift-del` | `shift-del` | Delete for good (asks) |
+| `undo` | `U` | `u` | Undo |
+| `redo` | `Y` | `y` | Redo |
+| `edit` | `E` | `e` | Edit in the external editor |
+| `open_external` | `O` | `o` | Open with the default app |
+| `copy_paths` | `P` | `p` | Copy the paths to the clipboard |
+| `clipboard_copy` | `ctrl-c` | `ctrl-c` | Copy the files to the clipboard |
+| `clipboard_paste` | `ctrl-v` | `ctrl-v` | Paste files from the clipboard here |
+| `drag` | `ctrl-g` | `ctrl-g` | Drag the files into other apps |
+| `hidden` | `H` | `.` | Show / hide hidden files |
+| `sort` | `S` | `s` | Sort by name / date / size / type |
+| `invert` | `I` | `i` | Invert the sort |
+| `reload` | `ctrl-r` | `ctrl-r` | Reload |
+| `wrap` | `alt-z` | `alt-z` | Long lines wrap in the preview |
+| `panel` | `ctrl-left` | `ctrl-left` | Target panel: show the folder / move the file there |
+| `swap_panel` | `ctrl-right` | `ctrl-right` | Target panel: swap with the list |
+| `quit` | `Q` | `q` | Quit |
+
 ### Command line
 
 `:` opens a command line above the footer: type a shell command and `Enter` runs it in
@@ -574,7 +646,10 @@ wrap = true               # long lines wrap in the preview and quick edit (Alt+Z
 keys = "vim"              # or "commander": typing filters, commands on Shift
 editor = "quick"          # → on a file being read: "quick" edit, or "external" (below)
 editor_command = ""       # the editor for E (and editor = "external"); empty: $VISUAL, $EDITOR, vi
+unbind = []               # built-in keys taken away, e.g. ["d"]
 size_underline = true     # bytes: underline the first digit of each group of three
+
+[bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
 ```
 
 ## Development
