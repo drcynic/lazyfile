@@ -551,6 +551,8 @@ fn video(path: &Path, step: u32, p: &mut Preview) {
         const BAR: usize = 24;
         let at = ((step as usize * (BAR - 1)) / (VIDEO_STEPS as usize - 1)).min(BAR - 1);
         let bar: String = (0..BAR).map(|i| if i == at { '●' } else if i < at { '━' } else { '─' }).collect();
+        // the seek bar shows the duration: no separate row (audio keeps it)
+        p.facts.retain(|(k, _)| k != "Duration");
         p.facts.insert(0, ("At".into(), format!("{bar} {} / {}", clock(t), clock(d))));
         times = vec![format!("{t:.2}"), "0".to_string()];
     }
