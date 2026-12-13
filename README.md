@@ -64,7 +64,7 @@ into other apps).
  ▌car              2 │                                    ││ …                        │
   Pictures         1 │                                    ││                          │
                      ╰──────── 3 selected in 2 folders ───╯╰──────────────────────────╯
- M move here  C copy here  ⇧1-9 move to space  spc select  esc clear selection  ? help
+ M move here  C copy here  ^⇧1-9 move to space  spc select  esc clear selection  ? help
 ```
 
 - **Left:** the [spaces](#spaces), and below them, while anything is selected, the
@@ -104,8 +104,8 @@ There is no second panel. Instead:
 2. go to the target folder,
 3. `M` moves the selection here, `C` copies it here.
 
-Or, without walking there: `Shift+1…9` moves the selection into a [space](#spaces);
-`Tab`, `c`, digit copies it there. Copying into the folder the files are in makes
+Or, without walking there: `Ctrl+Shift+1…9` moves the selection into a [space](#spaces);
+`Tab`, `m`/`c`, digit moves or copies it there. Copying into the folder the files are in makes
 duplicates (`name (2).ext`). When names exist already a dialog asks: keep both,
 overwrite (the old files go to the trash) or skip.
 
@@ -121,9 +121,11 @@ A space is like a tab: it remembers where you were inside it. The space you are 
 the active one (bar on the left, highlighted keycap); the list title then starts at the
 space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸ car/`).
 
-- `Shift+1…9` moves the selection (or, without one, the focused item) into space 1…9;
-  it flies there. (`keyboard_layout` in the config says which characters Shift+digit
-  makes on your keyboard.)
+- `Shift+1…9` goes to space 1…9, back to where you were in it. (`keyboard_layout` in the
+  config says which characters Shift+digit makes on your keyboard.)
+- `Ctrl+Shift+1…9` moves the selection (or, without one, the focused item) into space
+  1…9; it flies there. Many terminals send nothing different for Ctrl+Shift+digit:
+  `Alt+Shift+1…9` does the same and works everywhere.
 - `Tab` opens the spaces picker:
   - `1…9` goes to that space, back to where you were in it;
   - `m` or `c` then a digit moves or copies the selection into that space;
@@ -189,7 +191,8 @@ New or changed files **flash** green for a moment, also when another program wri
 | `Esc` | Clear the filter, then the selection |
 | `M` `F6` | Move the selection here |
 | `C` `F5` | Copy the selection here |
-| `Shift+1…9` | Move the selection (or the focused item) into space 1…9 |
+| `Shift+1…9` | Go to space 1…9 |
+| `Ctrl+Shift+1…9` `Alt+Shift+1…9` | Move the selection (or the focused item) into space 1…9 |
 | `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
 | `W` | Make this folder a space; on a space: pin / unpin |
 | `R` `F2` | Rename (several items: the rename dialog) |

@@ -11,10 +11,10 @@ First version.
 - Move, copy, rename, new folder/file, trash, delete; name clash dialog.
 - Undo and redo for every operation, kept across restarts; a journal of all operations.
 - Spaces: up to nine folders you work in, like tabs that remember where you were. They come
-  from use (move/copy targets, new folders, `W`). `Tab` + digit goes there, `Shift+1…9`
-  moves the selection there, `Tab` `m`/`c` + digit moves/copies. The path starts at the
-  active space. `Shift+1…9` also moves the focused item when nothing is selected, and it flies into the
-  space. In the picker `Shift+↑↓` reorders, `x` removes, `u` undoes that.
+  from use (move/copy targets, new folders, `W`). `Shift+1…9` or `Tab` + digit goes there;
+  `Ctrl+Shift+1…9` (or `Alt+Shift+1…9`) moves the selection, or the focused item, there and
+  it flies into the space; `Tab` `m`/`c` + digit moves/copies. The path starts at the
+  active space. In the picker `Shift+↑↓` reorders, `x` removes, `u` undoes that.
 - Multi-rename dialog (Figma style) and renaming in `$EDITOR`.
 - Recursive fuzzy search with `/`.
 - Folder sizes in the background, cached.

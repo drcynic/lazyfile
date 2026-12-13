@@ -1273,7 +1273,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     } else if !app.selection.is_empty() {
-        &[("M", "move here"), ("C", "copy here"), ("⇧1-9", "move to space"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
+        &[("M", "move here"), ("C", "copy here"), ("^⇧1-9", "move to space"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
     } else {
         &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
@@ -1493,7 +1493,8 @@ pub const HELP: &[(&str, &str)] = &[
     ("tab  m/c 1…9", "Move / copy the selection into space 1…9"),
     ("tab  p  x  u", "Pin / remove the space under the cursor / undo"),
     ("tab  ⇧↑↓ J K", "Move the space up / down (renumbers it)"),
-    ("shift-1…9", "Move the selection (or the focused item) into space 1…9"),
+    ("shift-1…9", "Go to space 1…9"),
+    ("ctrl/alt-shift-1…9", "Move the selection (or the focused item) into space 1…9"),
     ("W", "Make this folder a space; on a space: pin / unpin"),
     ("", "View"),
     ("G  ctrl-l", "Go to a path (tab completes)"),

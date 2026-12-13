@@ -1411,14 +1411,27 @@ impl App {
                 self.info("Reloaded");
             }
             KeyCode::Char('u') if ctrl => self.set_filter(String::new()),
+            // Ctrl+Shift+digit (or Alt+Shift+digit, for terminals that don't report the
+            // former): move the selection into that space
+            KeyCode::Char(c) if (ctrl || alt) && self.space_digit(c, shift).is_some() => {
+                let n = self.space_digit(c, shift).unwrap_or(0);
+                self.send_to_space(n, true);
+            }
             KeyCode::Char(c) if !ctrl && !alt => self.on_char(c),
             _ => {}
         }
     }
 
+    /// Which space (0-based) a Shift+digit key means: the shifted character of the
+    /// keyboard layout, or the digit itself with Shift held (kitty keyboard protocol).
+    fn space_digit(&self, c: char, shift: bool) -> Option<usize> {
+        self.shift_digits.iter().position(|&d| d == c).or_else(|| ('1'..='9').contains(&c).then(|| c as usize - '1' as usize).filter(|_| shift))
+    }
+
     fn on_char(&mut self, c: char) {
+        // Shift+digit: go to that space
         if let Some(n) = self.shift_digits.iter().position(|&d| d == c) {
-            self.shift_digit(n + 1);
+            self.activate_space(n);
             return;
         }
         match c {
@@ -1474,11 +1487,7 @@ impl App {
         }
     }
 
-    /// Shift+1…9: move the selection into space n.
-    fn shift_digit(&mut self, n: usize) {
-        self.send_to_space(n - 1, true);
-    }
-
+    /// Ctrl/Alt+Shift+1…9 (or the picker's m/c): move or copy the selection into space n.
     /// Move or copy the selection into the folder of space `slot`.
     fn send_to_space(&mut self, slot: usize, moving: bool) {
         let Some(sp) = self.spaces.get(slot) else {
@@ -1530,6 +1539,19 @@ impl App {
     }
 
     fn on_spaces_key(&mut self, k: KeyEvent) {
+        // Shift+digit inside the picker: same as outside (go there; with Ctrl or Alt, move)
+        if let KeyCode::Char(c) = k.code
+            && let Some(n) = self.space_digit(c, k.modifiers.contains(KeyModifiers::SHIFT))
+            && (k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) || !c.is_ascii_digit())
+        {
+            if k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
+                self.mode = Mode::Normal;
+                self.send_to_space(n, true);
+            } else {
+                self.activate_space(n);
+            }
+            return;
+        }
         let used = self.spaces.used();
         let Mode::Spaces { cursor, then } = &mut self.mode else { return };
         if used.is_empty() {
@@ -1538,14 +1560,6 @@ impl App {
         }
         *cursor = (*cursor).min(used.len() - 1);
         let slot = used[*cursor];
-        // Shift+digit inside the picker: same as outside
-        if let KeyCode::Char(c) = k.code
-            && let Some(n) = self.shift_digits.iter().position(|&d| d == c)
-        {
-            self.mode = Mode::Normal;
-            self.send_to_space(n, true);
-            return;
-        }
         let shift = k.modifiers.contains(KeyModifiers::SHIFT);
         match k.code {
             KeyCode::Esc => self.mode = Mode::Normal,
@@ -1608,7 +1622,7 @@ impl App {
     fn toggle_pin(&mut self) {
         let cwd = self.cwd.clone();
         match self.spaces.toggle_pin(&cwd) {
-            PinState::Added(i) => self.info(format!("Space {} (Tab: switch, Shift+{}: move the selection here)", i + 1, i + 1)),
+            PinState::Added(i) => self.info(format!("Space {} (Shift+{}: go here, Ctrl+Shift+{}: move the selection here)", i + 1, i + 1, i + 1)),
             PinState::Pinned(i) => self.info(format!("Space {} pinned: never replaced", i + 1)),
             PinState::Unpinned(i) => self.info(format!("Space {} unpinned", i + 1)),
             PinState::Full => self.fail("All nine spaces are pinned: unpin one first (Tab, p)"),
@@ -2278,13 +2292,19 @@ pub mod tests {
         std::fs::create_dir(r.join("src/deep")).unwrap();
         app.go_to(&r.join("src/deep"));
         app.go_to(&r);
-        // select beta.rs, Shift+1 moves it into the space's folder
+        // select beta.rs, Alt+Shift+1 moves it into the space's folder
         type_text(&mut app, "beta");
         app.on_key(ch(' '));
-        app.on_key(ch('!'));
+        let mut k = ch('!');
+        k.modifiers = KeyModifiers::ALT | KeyModifiers::SHIFT;
+        app.on_key(k);
         settle(&mut app);
         assert!(r.join("src/beta.rs").exists());
-        // Tab, 1: back where we were in the space
+        // Shift+1: back where we were in the space
+        app.on_key(ch('!'));
+        assert_eq!(app.cwd, r.join("src/deep"));
+        // Tab, 1: the same through the picker
+        app.go_to(&r);
         app.on_key(key(KeyCode::Tab));
         assert!(matches!(app.mode, Mode::Spaces { .. }));
         app.on_key(ch('1'));
@@ -2326,7 +2346,10 @@ pub mod tests {
         type_text(&mut app, "alpha");
         app.on_key(key(KeyCode::Esc));
         assert!(app.selection.is_empty());
-        app.on_key(ch('!'));
+        // Shift+1 goes to space 1, Ctrl+Shift+1 moves there
+        let mut k = ch('!');
+        k.modifiers = KeyModifiers::CONTROL | KeyModifiers::SHIFT;
+        app.on_key(k);
         assert_eq!(app.flights.len(), 1);
         assert_eq!(app.flights[0].label, "alpha.txt");
         settle(&mut app);
