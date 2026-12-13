@@ -590,6 +590,11 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
     let mut lines = vec![Line::from(vec![Span::styled("Drives", fg(BLUE)), Span::styled(hint, fg(OVERLAY0)), Span::styled(format!(" {}", "─".repeat(rule)), fg(SURFACE1))])];
     let low = app.cfg.drive_low_free;
     let picking = matches!(app.mode, Mode::Spaces { .. });
+    // the picker's cursor runs on from the spaces into the drives
+    let cursor_slot = match app.mode {
+        Mode::Spaces { cursor, .. } => app.picker_slots().get(cursor).copied(),
+        _ => None,
+    };
     // "free" after the sizes only when every name keeps some room (icon, bar, keycap: 6)
     let say_free = app.drives.iter().all(|d| width.saturating_sub(6 + crate::listing::human_size(d.free).width() + 6) >= d.label.width().min(8));
     for (i, d) in app.drives.iter().enumerate() {
@@ -613,7 +618,10 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
         let room = width.saturating_sub(1 + icon.width() + free.width() + key.width());
         let name = trunc(&d.label, room);
         let pad = room.saturating_sub(name.width());
-        let (kf, kb) = if here {
+        let under_cursor = cursor_slot.is_some() && d.slot == cursor_slot;
+        let (kf, kb) = if under_cursor {
+            (BASE, PEACH)
+        } else if here {
             (BASE, LAVENDER)
         } else if picking {
             (TEXT, SURFACE1)
@@ -629,6 +637,9 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
             Span::styled(key, Style::default().fg(kf).bg(kb).bold()),
         ]);
         let rect = Rect { x: area.x, y, width: area.width, height: 1 };
+        if under_cursor {
+            line = line.style(Style::default().bg(SURFACE0));
+        }
         if let Some(n) = d.slot {
             // files just landed here: the row glows and fades
             if let Some(fl) = app.flights.iter().filter(|fl| fl.slot == n).find(|fl| fl.start.elapsed() >= FLIGHT) {

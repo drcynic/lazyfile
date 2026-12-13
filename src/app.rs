@@ -1750,6 +1750,13 @@ impl App {
         });
     }
 
+    /// What the picker's cursor goes over: the spaces' numbers, then the drives'.
+    pub fn picker_slots(&self) -> Vec<usize> {
+        let mut v = self.spaces.used();
+        v.extend(self.drives.iter().filter_map(|d| d.slot));
+        v
+    }
+
     /// The folder of space or drive `slot`.
     fn slot_root(&self, slot: usize) -> Option<PathBuf> {
         self.spaces.get(slot).map(|s| s.root.clone()).or_else(|| self.drives.iter().find(|d| d.slot == Some(slot)).map(|d| d.root.clone()))
@@ -1789,12 +1796,14 @@ impl App {
     }
 
     fn open_spaces(&mut self) {
-        let used = self.spaces.used();
-        if used.is_empty() && self.drives.iter().all(|d| d.slot.is_none()) {
+        let used = self.picker_slots();
+        if used.is_empty() {
             self.info("No spaces yet: W adds this folder; folders you move or copy into join");
             return;
         }
-        let cursor = self.spaces.containing(&self.cwd).and_then(|a| used.iter().position(|&i| i == a)).map(|p| (p + 1) % used.len()).unwrap_or(0);
+        // on the one after where you are (a space, or a drive)
+        let here = self.spaces.containing(&self.cwd).or_else(|| self.drives.iter().find(|d| self.cwd.starts_with(&d.root)).and_then(|d| d.slot));
+        let cursor = here.and_then(|a| used.iter().position(|&i| i == a)).map(|p| (p + 1) % used.len()).unwrap_or(0);
         self.mode = Mode::Spaces { cursor, then: None };
     }
 
@@ -1828,7 +1837,8 @@ impl App {
             }
             return;
         }
-        let used = self.spaces.used();
+        // the cursor goes over the spaces, then the drives
+        let used = self.picker_slots();
         let Mode::Spaces { cursor, then } = &mut self.mode else { return };
         if used.is_empty() {
             match k.code {
@@ -1846,6 +1856,9 @@ impl App {
             KeyCode::Esc => self.mode = Mode::Normal,
             // Shift+↑↓ / K J: move the space up or down (its number changes)
             KeyCode::Up | KeyCode::Down | KeyCode::Char('K') | KeyCode::Char('J') if shift || matches!(k.code, KeyCode::Char(_)) => {
+                if self.spaces.get(slot).is_none() {
+                    return; // a drive: its number isn't the user's to move
+                }
                 let dir = if matches!(k.code, KeyCode::Up | KeyCode::Char('K')) { -1 } else { 1 };
                 if let Some(to) = self.spaces.shift(slot, dir) {
                     let used = self.spaces.used();
@@ -1879,17 +1892,22 @@ impl App {
             KeyCode::Enter => self.activate_space(slot),
             KeyCode::Char('m') | KeyCode::Char('M') => *then = Some('m'),
             KeyCode::Char('c') | KeyCode::Char('C') => *then = Some('c'),
+            // on a drive: eject it; else wait for the drive's number
+            KeyCode::Char('e') | KeyCode::Char('E') if self.spaces.get(slot).is_none() => {
+                self.mode = Mode::Normal;
+                self.eject_slot(slot);
+            }
             KeyCode::Char('e') | KeyCode::Char('E') => *then = Some('e'),
             KeyCode::Char('p') | KeyCode::Char('P') => {
                 if let Some(root) = self.spaces.get(slot).map(|s| s.root.clone()) {
                     self.spaces.toggle_pin(&root);
                 }
             }
-            KeyCode::Char('x') | KeyCode::Char('X') | KeyCode::Delete => {
+            KeyCode::Char('x') | KeyCode::Char('X') | KeyCode::Delete if self.spaces.get(slot).is_some() => {
                 let name = self.spaces.get(slot).map(|s| s.name()).unwrap_or_default();
                 self.spaces.remove(slot);
                 self.info(format!("Space {} ({name}) removed · u brings it back", slot + 1));
-                let left = self.spaces.used().len();
+                let left = self.picker_slots().len();
                 if left == 0 {
                     self.mode = Mode::Normal;
                 } else if let Mode::Spaces { cursor, .. } = &mut self.mode {
@@ -2875,6 +2893,27 @@ pub mod tests {
         // ejected: gone from the list at once
         app.on_msg(Msg::Ejected("STICK".into(), stick.clone(), Ok(true)));
         assert!(app.drives.is_empty());
+    }
+
+    #[test]
+    fn picker_cursor_reaches_drives() {
+        let (d, mut app) = fixture();
+        let stick = d.path().join("stick");
+        std::fs::create_dir(&stick).unwrap();
+        app.on_key(ch('W')); // one space
+        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None }]));
+        app.on_key(key(KeyCode::Tab));
+        // from the space we're in, the cursor starts on the next: the drive
+        assert_eq!(app.picker_slots(), vec![0, 8]);
+        assert!(matches!(app.mode, Mode::Spaces { cursor: 1, .. }));
+        app.on_key(key(KeyCode::Down));
+        assert!(matches!(app.mode, Mode::Spaces { cursor: 0, .. }), "wraps to the space");
+        app.on_key(key(KeyCode::Up));
+        // x doesn't remove a drive
+        app.on_key(ch('x'));
+        assert_eq!(app.drives.len(), 1);
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.cwd, stick);
     }
 
     #[test]

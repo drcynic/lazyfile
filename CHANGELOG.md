@@ -40,6 +40,7 @@ First version.
   color; matches in the old names are dimmed.
 - Dates are shaded relative to the folder: its newest item 60 %, its oldest 30 % (on a
   log scale of age), so a folder of old files still shows which are newer.
+- The spaces picker's cursor goes on into the drives (`Enter` goes there, `e` ejects).
 - Eject a drive: `Tab`, `e`, its number; waits for running copies, then unmounts and
   powers it off (udisks, else gio or umount).
 - Copying onto another disk first checks the free space and, on FAT32/exFAT sticks, file

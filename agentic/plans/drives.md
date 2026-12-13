@@ -49,6 +49,8 @@ Written 2026-12-13 from the user's use case ("copy files to a USB stick").
       `udisksctl power-off` when udisks did it) run in a thread → `Msg::Ejected`. With
       operations pending, `eject_after` defers it to the moment they're all done.
       Leaves the drive first when it's the shown folder.
+      Later: the picker's cursor runs on into the drives (`picker_slots`); `e` on a
+      drive ejects it; `x`, `p`, Shift+↑↓ leave drives alone.
 
 ## Settled questions
 
@@ -59,5 +61,4 @@ Written 2026-12-13 from the user's use case ("copy files to a USB stick").
 ## Later, if missed
 
 - A skip option for files a FAT stick can't take (now: refuse and name them).
-- Drives in the picker's list with the cursor (now: digits, `m`/`c`/`e` + digit).
 - macOS (`/Volumes`, `diskutil eject`).
