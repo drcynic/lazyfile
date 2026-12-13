@@ -147,7 +147,11 @@ impl TrashBin for SystemTrash {
     fn trash(&self, p: &Path) -> Result<()> {
         trash::delete(p).map_err(|e| match &e {
             // the OS's words, not the debug form
+            #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
             trash::Error::FileSystem { source, .. } => anyhow!("can't move it to the trash: {source}"),
+            trash::Error::Os { description, .. } | trash::Error::Unknown { description } => {
+                anyhow!("can't move it to the trash: {description}")
+            }
             _ => anyhow!("trash: {e}"),
         })
     }
