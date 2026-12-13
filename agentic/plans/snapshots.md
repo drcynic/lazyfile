@@ -110,8 +110,11 @@ In lazyfile:
 
 ## Stages
 
-- [ ] 0. While a parent folder is still counting, show the sum of the subfolders already
+- [x] 0. While a parent folder is still counting, show the sum of the subfolders already
       known, as an estimate (`~421.9G`), instead of `…`.
+      Built: `State.partial` in `sizes.rs`: `want` sums the known direct subfolders of
+      queued folders; a root's scan raises it after each subfolder; the preview reads
+      "~1.5G so far, counting…".
 - [ ] 1. Faster rescans and the per-drive index: per folder its date, its files' sums,
       its subfolders; rescans look up only subfolders and reuse unchanged folders; saved
       per filesystem UUID for `index` drives; loaded when the drive appears.

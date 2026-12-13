@@ -90,6 +90,9 @@ struct State {
     scanning: Option<PathBuf>,
     /// Folders asked for (shown in a list): these are saved.
     asked: HashSet<PathBuf>,
+    /// What is known so far of folders waiting or being counted: at first the sum of
+    /// their known subfolders, then the running total of the scan. Shown as an estimate.
+    partial: HashMap<PathBuf, u64>,
 }
 
 pub struct Sizes {
@@ -152,6 +155,21 @@ impl Sizes {
         for p in &queue {
             st.asked.insert(p.clone());
         }
+        let unknown: HashSet<&PathBuf> = queue.iter().filter(|p| !st.nodes.contains_key(*p)).collect();
+        if !unknown.is_empty() {
+            let mut sums: HashMap<PathBuf, u64> = HashMap::new();
+            for (path, n) in &st.nodes {
+                if let Some(parent) = path.parent().map(Path::to_path_buf)
+                    && unknown.contains(&parent)
+                {
+                    *sums.entry(parent).or_default() += n.bytes;
+                }
+            }
+            for (p, b) in sums {
+                let v = st.partial.entry(p).or_default();
+                *v = (*v).max(b);
+            }
+        }
         let keep_running = st.scanning.as_ref().is_some_and(|s| queue.contains(s));
         if !keep_running {
             self.generation.fetch_add(1, Ordering::Relaxed);
@@ -181,7 +199,10 @@ impl Sizes {
             Some(n) if n.confirmed.is_some() => Size::Exact(n.bytes),
             _ if st.scanning.as_deref() == Some(p) || st.queue.iter().any(|q| q == p) => match st.nodes.get(p) {
                 Some(n) => Size::Estimate(n.bytes),
-                None => Size::Scanning,
+                None => match st.partial.get(p) {
+                    Some(&b) if b > 0 => Size::Estimate(b),
+                    _ => Size::Scanning,
+                },
             },
             Some(n) => Size::Estimate(n.bytes),
             None => Size::Unknown,
@@ -318,6 +339,11 @@ impl Scan<'_> {
                     let (b, f) = self.dir(&e.path(), &m, stats.as_deref_mut(), false)?;
                     bytes += b;
                     files += f;
+                    if root {
+                        let mut st = self.state.0.lock().unwrap();
+                        let v = st.partial.entry(path.to_path_buf()).or_default();
+                        *v = (*v).max(bytes);
+                    }
                 } else {
                     if let Some(key) = hard_link_key(&m)
                         && !self.seen.insert(key)
@@ -334,6 +360,7 @@ impl Scan<'_> {
         }
         let own = if root { stats.map(|s| Box::new(s.clone())) } else { None };
         let mut st = self.state.0.lock().unwrap();
+        st.partial.remove(path);
         st.nodes.insert(path.to_path_buf(), Node { bytes, files, mtime, confirmed: Some(Instant::now()), stats: own });
         Some((bytes, files))
     }
@@ -412,6 +439,30 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn a_waiting_parent_shows_the_sum_of_its_known_subfolders() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("root");
+        // no scanner thread: the parent stays queued
+        let mut s = Sizes::start(false, false, None, || {});
+        s.enabled = true;
+        {
+            let (m, _) = &*s.state;
+            let mut st = m.lock().unwrap();
+            for (name, bytes) in [("a", 1000), ("b", 500)] {
+                st.nodes.insert(root.join(name), Node { bytes, files: 1, mtime: 0, confirmed: Some(Instant::now()), stats: None });
+            }
+            st.nodes.insert(root.join("a/deep"), Node { bytes: 7, files: 1, mtime: 0, confirmed: None, stats: None });
+        }
+        assert_eq!(s.get(&root), Size::Unknown);
+        s.want(vec![root.clone()]);
+        assert_eq!(s.get(&root), Size::Estimate(1500), "direct subfolders only");
+        assert_eq!(label(s.get(&root)), "~1.5k");
+        // nothing known: the scanning mark
+        s.want(vec![d.path().join("other")]);
+        assert_eq!(s.get(&d.path().join("other")), Size::Scanning);
     }
 
     #[test]

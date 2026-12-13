@@ -1759,6 +1759,9 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                             spans.push(Span::styled(" in ", fg(OVERLAY0)));
                             spans.push(Span::styled(n.to_string(), fg(SUBTEXT)));
                             spans.push(Span::styled(if n == 1 { " file" } else { " files" }, fg(OVERLAY0)));
+                        } else {
+                            // the part counted so far
+                            spans.push(Span::styled(" so far, counting…", fg(OVERLAY0)));
                         }
                         lines.push(Line::from(spans));
                     }

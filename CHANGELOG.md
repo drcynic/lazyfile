@@ -4,6 +4,8 @@
 
 First version.
 
+- A folder still being counted shows what is known so far (`~421.9G`): at first the
+  sum of its subfolders already counted, then the running total, instead of `…`.
 - Two key schemes: `keys = "vim"`, the default, or `"commander"` (typing filters,
   commands on Shift, as in Total Commander). Vim: `h` `j` `k` `l` move, `gg` `G`, `J` `K`
   extend the selection, `H` `L` history back and forward, `/` starts the quick filter
