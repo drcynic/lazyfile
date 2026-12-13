@@ -101,7 +101,7 @@ pub fn summarize(paths: &[Item], hits: &[usize]) -> Summary {
 }
 
 /// Folders never searched (noise).
-const SKIP: [&str; 2] = [".git", "node_modules"];
+pub(crate) const SKIP: [&str; 2] = [".git", "node_modules"];
 
 pub struct Search {
     pub root: PathBuf,
@@ -162,6 +162,12 @@ pub struct Search {
     /// Identifies the content scan, so batches of an older one are ignored.
     pub grep_gen: u64,
     grep_stop: Arc<AtomicBool>,
+    /// Paths from the drive's index (shown at once), by path → their index in `paths`,
+    /// until the listing has checked them; and which of them the listing found.
+    seed: HashMap<String, usize>,
+    seen: Vec<bool>,
+    /// Entries the listing reported (to tell whether it stopped at the limit).
+    walked: usize,
 }
 
 /// A file whose content matches: path index, line number (1-based), the line.
@@ -173,7 +179,9 @@ const GREP_MAX_BYTES: u64 = 32 * 1024 * 1024;
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 impl Search {
-    pub fn start(root: PathBuf, show_hidden: bool, max: usize, out: impl Fn(u64, Vec<Item>, bool) + Send + 'static) -> Search {
+    /// List below `root` in a worker. `seed`: what the drive's index knows there, shown
+    /// at once and checked by the listing (gone ones leave when it's done).
+    pub fn start(root: PathBuf, show_hidden: bool, max: usize, seed: Vec<Item>, out: impl Fn(u64, Vec<Item>, bool) + Send + 'static) -> Search {
         let generation = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
         let stop = Arc::new(AtomicBool::new(false));
         let (r, st) = (root.clone(), stop.clone());
@@ -181,7 +189,10 @@ impl Search {
         Search {
             root,
             input: Default::default(),
-            paths: Vec::new(),
+            seen: vec![false; seed.len()],
+            seed: seed.iter().enumerate().map(|(i, it)| (it.0.clone(), i)).collect(),
+            walked: 0,
+            paths: seed,
             done: false,
             max,
             ranked: Vec::new(),
@@ -270,8 +281,51 @@ impl Search {
     }
 
     pub fn add(&mut self, batch: Vec<Item>, done: bool) {
-        self.paths.extend(batch);
+        self.walked += batch.len();
+        if self.seed.is_empty() {
+            self.paths.extend(batch);
+        } else {
+            for it in batch {
+                match self.seed.get(&it.0) {
+                    Some(&i) => {
+                        self.seen[i] = true;
+                        self.paths[i] = it;
+                    }
+                    None => self.paths.push(it),
+                }
+            }
+        }
         self.done = done;
+        if done && !self.seed.is_empty() {
+            self.checked();
+        }
+    }
+
+    /// Still showing paths from the index the listing hasn't confirmed yet.
+    pub fn checking(&self) -> bool {
+        !self.seed.is_empty()
+    }
+
+    /// The listing is done: paths from the index it didn't find are gone (unless it
+    /// stopped at the limit, when they may just not have been reached).
+    fn checked(&mut self) {
+        let seen = std::mem::take(&mut self.seen);
+        self.seed.clear();
+        if self.walked >= self.max || seen.iter().all(|s| *s) {
+            self.matched_query = None;
+            return self.refresh();
+        }
+        let paths = std::mem::take(&mut self.paths);
+        self.paths = paths.into_iter().enumerate().filter(|(i, _)| seen.get(*i).is_none_or(|s| *s)).map(|(_, it)| it).collect();
+        // indices changed: everything keyed by them starts over
+        self.ranked.clear();
+        self.hits.clear();
+        self.positions.clear();
+        self.mtimes.clear();
+        self.grep_hits.clear();
+        self.grep_for = Default::default();
+        self.matched_query = None;
+        self.refresh();
     }
 
     /// The listing stopped at the limit: there may be more below.
@@ -782,7 +836,7 @@ mod tests {
         std::fs::write(d.path().join("top.txt"), "").unwrap();
         std::fs::create_dir_all(d.path().join(".git/objects")).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut s = Search::start(d.path().to_path_buf(), true, 1000, move |g, b, done| {
+        let mut s = Search::start(d.path().to_path_buf(), true, 1000, Vec::new(), move |g, b, done| {
             tx.send((g, b, done)).unwrap();
         });
         while !s.done {
@@ -799,6 +853,34 @@ mod tests {
         s.refresh();
         assert_eq!(s.focused().unwrap(), d.path().join("a/b/deep.txt"));
         assert!(!s.capped());
+    }
+
+    #[test]
+    fn a_search_from_the_index_shows_at_once_and_is_corrected() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("a")).unwrap();
+        std::fs::write(d.path().join("a/kept.jpg"), "1234").unwrap();
+        std::fs::write(d.path().join("new.jpg"), "").unwrap();
+        // the index knows a/kept.jpg (with an old size) and a file deleted since
+        let seed: Vec<Item> = vec![("a".into(), true, 0), ("a/kept.jpg".into(), false, 1), ("gone.jpg".into(), false, 9)];
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut s = Search::start(d.path().to_path_buf(), true, 1000, seed, move |g, b, done| {
+            tx.send((g, b, done)).unwrap();
+        });
+        // before the listing reports: the index's paths, searchable
+        assert!(s.checking());
+        s.input.set("gone");
+        s.refresh();
+        assert_eq!(s.focused().unwrap(), d.path().join("gone.jpg"));
+        while !s.done {
+            let (_, b, done) = rx.recv().unwrap();
+            s.add(b, done);
+        }
+        assert!(!s.checking());
+        let mut names: Vec<(&str, u64)> = s.paths.iter().map(|(p, _, b)| (p.as_str(), *b)).collect();
+        names.sort();
+        assert_eq!(names, vec![("a", 0), ("a/kept.jpg", 4), ("new.jpg", 0)], "gone left, new came, kept once with its size");
+        assert!(s.focused().is_none(), "the gone file no longer matches");
     }
 
     #[test]
@@ -845,7 +927,7 @@ mod tests {
             std::fs::write(d.path().join(format!("f{i}")), "").unwrap();
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut s = Search::start(d.path().to_path_buf(), true, 5, move |g, b, done| {
+        let mut s = Search::start(d.path().to_path_buf(), true, 5, Vec::new(), move |g, b, done| {
             tx.send((g, b, done)).unwrap();
         });
         while !s.done {

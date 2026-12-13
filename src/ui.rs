@@ -1604,7 +1604,9 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     // "12345 files" before narrowing, "123/12345 files" after
     let narrowed = !s.input.text().trim().is_empty() || !filters.is_empty() || s.grepping();
     let count = if narrowed { format!("{}/{} files", s.hits.len(), s.paths.len()) } else { format!("{} files", s.paths.len()) };
-    let mut bottom = if !s.done {
+    let mut bottom = if s.checking() {
+        vec![(format!("{count} · from the index, checking…"), OVERLAY0)]
+    } else if !s.done {
         vec![(format!("{count} · listing…"), OVERLAY0)]
     } else if s.capped() {
         vec![(count, OVERLAY0), ("limit reached".to_string(), PEACH)]

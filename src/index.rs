@@ -178,6 +178,31 @@ impl Index {
         out
     }
 
+    /// Everything below `rel` as search items (path relative to `rel`, folder?, size),
+    /// folder by folder from the top as the search lists them; at most `max`. Hidden
+    /// names (`.`) left out unless `hidden`, and the folders search never enters.
+    pub fn items(&self, rel: &Path, hidden: bool, max: usize) -> Vec<crate::search::Item> {
+        let mut out = Vec::new();
+        let mut queue = std::collections::VecDeque::from([PathBuf::new()]);
+        let skip = |n: &str| (!hidden && n.starts_with('.')) || crate::search::SKIP.contains(&n);
+        while let Some(sub) = queue.pop_front() {
+            let Some(d) = self.dirs.get(&rel.join(&sub)) else { continue };
+            for s in d.subdirs.iter().filter(|s| !skip(s)) {
+                let child = sub.join(s);
+                out.push((child.to_string_lossy().into_owned(), true, 0));
+                queue.push_back(child);
+            }
+            for f in d.files.iter().filter(|f| !skip(&f.name)) {
+                out.push((sub.join(&f.name).to_string_lossy().into_owned(), false, f.size));
+            }
+            if out.len() >= max {
+                out.truncate(max);
+                break;
+            }
+        }
+        out
+    }
+
     /// What the folder holds (by extension, by size), from the index; None if the folder
     /// isn't in it.
     pub fn stats(&self, rel: &Path) -> Option<Stats> {
@@ -300,6 +325,21 @@ mod tests {
         // a new folder joins its parent
         ix.update(Path::new("q/new"), Dir { mtime: 3, files: vec![f("e", 5)], subdirs: vec![] });
         assert_eq!(ix.totals()[Path::new("")], (115, 3));
+    }
+
+    #[test]
+    fn search_items_folder_by_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ix = Index::load(Path::new("/m"), &d.path().join("x.gz"));
+        ix.update(Path::new(""), Dir { mtime: 1, files: vec![f("top", 1)], subdirs: vec!["p".into(), ".hid".into()] });
+        ix.update(Path::new("p"), Dir { mtime: 1, files: vec![f("x.jpg", 7)], subdirs: vec!["node_modules".into()] });
+        ix.update(Path::new(".hid"), Dir { mtime: 1, files: vec![f("secret", 1)], subdirs: vec![] });
+        ix.update(Path::new("p/node_modules"), Dir { mtime: 1, files: vec![f("junk", 1)], subdirs: vec![] });
+        let names = |v: Vec<crate::search::Item>| v.into_iter().map(|i| (i.0, i.1, i.2)).collect::<Vec<_>>();
+        assert_eq!(names(ix.items(Path::new(""), false, 100)), vec![("p".into(), true, 0), ("top".into(), false, 1), ("p/x.jpg".into(), false, 7)]);
+        assert_eq!(names(ix.items(Path::new("p"), false, 100)), vec![("x.jpg".into(), false, 7)], "relative to where the search starts");
+        assert_eq!(ix.items(Path::new(""), true, 100).len(), 5, "hidden ones too");
+        assert_eq!(ix.items(Path::new(""), false, 1).len(), 1, "at most max");
     }
 
     #[test]

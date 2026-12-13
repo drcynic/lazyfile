@@ -920,7 +920,9 @@ impl App {
 
     pub fn start_search(&mut self) {
         let tx = self.tx.clone();
-        let mut s = crate::search::Search::start(self.cwd.clone(), self.show_hidden, self.cfg.search_max_entries.max(1), move |g, b, done| {
+        let max = self.cfg.search_max_entries.max(1);
+        let seed = self.sizes.index_items(&self.cwd, self.show_hidden, max);
+        let mut s = crate::search::Search::start(self.cwd.clone(), self.show_hidden, max, seed, move |g, b, done| {
             let _ = tx.send(Msg::Found(g, b, done));
         });
         // what was typed in the quick filter carries over
@@ -935,7 +937,9 @@ impl App {
         let Mode::Search(old) = &mut self.mode else { return };
         old.cancel();
         let tx = self.tx.clone();
-        let mut s = crate::search::Search::start(old.root.clone(), self.show_hidden, self.cfg.search_max_entries.max(1), move |g, b, done| {
+        let max = self.cfg.search_max_entries.max(1);
+        let seed = self.sizes.index_items(&old.root, self.show_hidden, max);
+        let mut s = crate::search::Search::start(old.root.clone(), self.show_hidden, max, seed, move |g, b, done| {
             let _ = tx.send(Msg::Found(g, b, done));
         });
         s.input = std::mem::take(&mut old.input);

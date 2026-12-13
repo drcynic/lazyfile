@@ -273,6 +273,13 @@ impl Sizes {
         });
     }
 
+    /// What the drive's index knows below `root`, as search items (empty: no index).
+    pub fn index_items(&self, root: &Path, hidden: bool, max: usize) -> Vec<crate::search::Item> {
+        let (m, _) = &*self.state;
+        let st = m.lock().unwrap();
+        st.indexes.iter().find(|i| root.starts_with(&i.root)).and_then(|i| Some(i.items(i.rel(root)?, hidden, max))).unwrap_or_default()
+    }
+
     /// Count `root` in full in the background (after what's shown), resuming when
     /// navigating interrupts it: fills a drive's index.
     pub fn count_all(&self, root: &Path) {
