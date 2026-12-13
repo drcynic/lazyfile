@@ -118,7 +118,8 @@ Up to nine folders you work in, each with a number key (the keycap on the right)
 come from use: a folder becomes a space when you create it or move or copy something
 into it; `W` makes the shown folder one (pinned) or pins/unpins it. Numbers stay put: a
 new space takes a free slot or the one of the least recently used unpinned space; pinned
-spaces are never replaced.
+spaces are never replaced. A gap you make (removing a space, moving one away) stays
+free: spaces from use skip it; `W` or moving a space there fills it.
 
 A space is like a tab: it remembers where you were inside it. The space you are in is
 the active one (bar on the left, highlighted keycap); the list title then starts at the
@@ -139,8 +140,10 @@ space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸
     alone);
   - `↑↓`/`Tab` and `Enter` pick by cursor (spaces, then drives), `p` pins, `Esc` closes;
   - `Shift+↑↓` (or `K`/`J`) moves the space under the cursor up or down: it swaps with
-    the slot there, also an empty one, so its number changes;
-  - `x` removes it, `u` brings it back (this session).
+    the slot there, also an empty one, so its number changes (an empty slot it leaves
+    stays a gap);
+  - `←` opens it as the [target panel](#target-panel);
+  - `x` removes it (its number stays a gap), `u` brings it back (this session).
 - Click a space to go there.
 
 ### Drives

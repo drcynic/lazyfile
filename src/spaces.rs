@@ -45,6 +45,10 @@ impl Space {
 pub struct Spaces {
     #[serde(alias = "slots")]
     pub slots: Vec<Option<Space>>,
+    /// Empty slots the user made (removing a space, moving one away): kept free, so a
+    /// space coming from use doesn't fill them. `W` or moving a space there does.
+    #[serde(default)]
+    pub gaps: Vec<usize>,
     #[serde(skip)]
     pub file: Option<PathBuf>,
     /// At most this many unpinned spaces.
@@ -110,14 +114,21 @@ impl Spaces {
         (0..SLOTS).filter(|&i| self.get(i).is_some_and(|s| p.starts_with(&s.root))).max_by_key(|&i| self.get(i).map(|s| s.root.as_os_str().len()).unwrap_or(0))
     }
 
-    /// A slot for a new space: a free one, else the least recently used unpinned one.
+    /// A slot for a new space: a free one (not a gap), else the least recently used
+    /// unpinned one. Added on purpose (`W`, `pinned`): a gap too, before replacing.
     fn free_slot(&self, pinned: bool) -> Option<usize> {
         let unpinned: Vec<usize> = (0..SLOTS).filter(|&i| self.get(i).is_some_and(|it| !it.pinned)).collect();
         let lru = unpinned.iter().copied().min_by_key(|&i| self.get(i).map(|it| it.used).unwrap_or(0));
         if !pinned && unpinned.len() >= self.recent_limit.max(1) {
             return lru;
         }
-        (0..SLOTS).find(|&i| self.slots[i].is_none()).or(lru)
+        let free = |gap: bool| (0..SLOTS).find(|&i| self.slots[i].is_none() && self.gaps.contains(&i) == gap);
+        free(false).or_else(|| if pinned { free(true) } else { None }).or(lru)
+    }
+
+    /// Slot `i` holds a space now: it is no gap any more.
+    fn filled(&mut self, i: usize) {
+        self.gaps.retain(|&g| g != i);
     }
 
     /// A folder was used as a target: add it as a space or refresh it.
@@ -128,6 +139,7 @@ impl Spaces {
             }
         } else if let Some(i) = self.free_slot(false) {
             self.slots[i] = Some(Space::new(root, false));
+            self.filled(i);
         }
         self.save();
     }
@@ -155,6 +167,7 @@ impl Spaces {
             None => match self.free_slot(true) {
                 Some(i) => {
                     self.slots[i] = Some(Space::new(root, true));
+                    self.filled(i);
                     PinState::Added(i)
                 }
                 None => PinState::Full,
@@ -168,6 +181,7 @@ impl Spaces {
     pub fn remove(&mut self, slot: usize) {
         if let Some(sp) = self.slots.get_mut(slot).and_then(|s| s.take()) {
             self.removed.push((slot, sp));
+            self.gaps.push(slot);
             self.save();
         }
     }
@@ -181,15 +195,21 @@ impl Spaces {
         }
         let slot = if self.slots[slot].is_none() { slot } else { (0..SLOTS).find(|&i| self.slots[i].is_none())? };
         self.slots[slot] = Some(sp);
+        self.filled(slot);
         self.save();
         Some(slot)
     }
 
     /// Move the space in `slot` one slot up (`-1`) or down (`1`), swapping with what is
-    /// there (also an empty slot): its number changes. Returns the new slot.
+    /// there (also an empty slot): its number changes. Returns the new slot. Moving
+    /// into an empty slot leaves a gap behind.
     pub fn shift(&mut self, slot: usize, dir: isize) -> Option<usize> {
         let to = slot.checked_add_signed(dir).filter(|&t| t < SLOTS)?;
         self.slots.get(slot)?.as_ref()?;
+        if self.slots[to].is_none() {
+            self.filled(to);
+            self.gaps.push(slot);
+        }
         self.slots.swap(slot, to);
         self.save();
         Some(to)
@@ -307,6 +327,33 @@ mod tests {
         w.touch(Path::new("/a/b/c"));
         w.moved(Path::new("/a/b"), Path::new("/x"));
         assert_eq!(w.slot_of(Path::new("/x/c")), Some(0));
+    }
+
+    #[test]
+    fn gaps_made_by_hand_stay_free() {
+        let mut w = Spaces { slots: vec![None; SLOTS], recent_limit: SLOTS, ..Default::default() };
+        let p = |n: &str| PathBuf::from(format!("/x/{n}"));
+        w.touch(&p("a"));
+        w.touch(&p("b"));
+        assert_eq!(w.used(), [0, 1]);
+        // b moves down two: slots 1 and 2 behind it are gaps
+        w.shift(1, 1);
+        w.shift(2, 1);
+        assert_eq!(w.slot_of(&p("b")), Some(3));
+        // a space from use skips the gaps
+        w.touch(&p("c"));
+        assert_eq!(w.slot_of(&p("c")), Some(4));
+        // removing leaves a gap too
+        w.remove(0);
+        w.touch(&p("d"));
+        assert_eq!(w.slot_of(&p("d")), Some(5));
+        // W (added on purpose) takes a free slot first, then a gap
+        for n in ["e", "f", "g", "h"] {
+            w.toggle_pin(&p(n));
+        }
+        assert_eq!(w.slot_of(&p("h")), Some(0), "slots 6-8 first, then the first gap");
+        // moving a space into a gap fills it
+        assert!(!w.gaps.contains(&3) && w.gaps.contains(&1));
     }
 
     #[test]

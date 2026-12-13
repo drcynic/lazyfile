@@ -2110,7 +2110,9 @@ impl App {
         for i in 0..self.drives.len() {
             let root = self.drives[i].root.clone();
             let free = |n: &usize| !taken.contains(n);
-            let slot = self.drive_memory.get(&root).copied().filter(free).or_else(|| (0..crate::spaces::SLOTS).rev().find(free));
+            // not in a gap the user made, while there is another free number
+            let gaps = &self.spaces.gaps;
+            let slot = self.drive_memory.get(&root).copied().filter(free).or_else(|| (0..crate::spaces::SLOTS).rev().find(|n| free(n) && !gaps.contains(n))).or_else(|| (0..crate::spaces::SLOTS).rev().find(free));
             if let Some(n) = slot {
                 taken.push(n);
                 self.drive_memory.insert(root, n);
