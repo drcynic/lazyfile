@@ -152,6 +152,15 @@ there, `Ctrl+Shift+digit` copies the selection onto it, `Tab` `m`/`c` digit move
 copies explicitly. A drive never becomes a space, and plugged in again it gets the
 same number back (while lazyfile runs, if that number is still free).
 
+Before copying onto another disk, lazyfile checks, and refuses before writing anything:
+- that it fits in the free space;
+- on FAT32 (most small sticks): that no file is over 4 GB;
+- on FAT32 and exFAT: that every name is allowed there (no `: ? * " < > | \`, no
+  trailing dot or space).
+
+The message names the first files in the way; deselect them, rename them (`R`) or
+pack them, and send again.
+
 lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/media` and
 `/mnt` (set `drive_roots` to change that). Network mounts aren't drives.
 

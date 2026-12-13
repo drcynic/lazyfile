@@ -34,7 +34,14 @@ Written 2026-12-13 from the user's use case ("copy files to a USB stick").
       with `+`. Drive rows join `hits.spaces`, so clicks and flights work as for spaces.
       Moving into a drive never makes it a space. The picker list itself still shows
       only spaces; its digits and m/c reach drives too.
-- [ ] 3. Free space check and FAT checks before copying.
+- [x] 3. Free space check and FAT checks before copying.
+      Built: in `ops::transfer`, for everything leaving its disk (copies, moves to
+      another file system): `walk_items` (no symlinks followed; also gives the progress
+      total), `drives::check_fit` (free space, FAT32 4 GB, FAT/exFAT names), `fs_type`
+      from the mount table. Applies to any target, not only drives.
+      Changed from the plan: it refuses with a message naming the first problem files
+      instead of offering to skip them (the user deselects or renames and sends again);
+      a skip option can come later if it's missed.
 - [ ] 4. Eject.
 
 ## Open questions

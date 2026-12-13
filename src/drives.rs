@@ -88,6 +88,63 @@ pub fn same_fs(_a: &Path, _b: &Path) -> bool {
     true
 }
 
+/// The file system type holding `p` (from the mount table), e.g. "vfat".
+pub fn fs_type(p: &Path) -> Option<String> {
+    let p = std::fs::canonicalize(p).ok()?;
+    let text = std::fs::read_to_string("/proc/mounts").ok()?;
+    text.lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            let _dev = it.next()?;
+            let mp = PathBuf::from(unescape(it.next()?));
+            Some((mp, it.next()?.to_string()))
+        })
+        .filter(|(mp, _)| p.starts_with(mp))
+        .max_by_key(|(mp, _)| mp.as_os_str().len())
+        .map(|(_, fs)| fs)
+}
+
+/// FAT32 holds no file of 4 GiB or more.
+pub const FAT_MAX_FILE: u64 = 4 * 1024 * 1024 * 1024 - 1;
+
+/// What would go wrong copying `items` (name, size, is folder) onto a file system of type
+/// `fs` with `free` bytes: a message naming the problem and the first items, or None.
+pub fn check_fit(items: &[(String, u64, bool)], fs: &str, free: Option<u64>, target: &str) -> Option<String> {
+    let needed: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
+    let human = crate::listing::human_size;
+    if let Some(free) = free
+        && needed > free
+    {
+        return Some(format!("Not enough room on {target}: needs {}, {} free", human(needed), human(free)));
+    }
+    let first = |v: &[&String]| {
+        let mut s = v.iter().take(3).map(|n| n.as_str()).collect::<Vec<_>>().join(", ");
+        if v.len() > 3 {
+            s.push_str(", …");
+        }
+        s
+    };
+    let fat32 = matches!(fs, "vfat" | "msdos" | "fat");
+    if fat32 {
+        let big: Vec<&String> = items.iter().filter(|i| !i.2 && i.1 > FAT_MAX_FILE).map(|i| &i.0).collect();
+        if !big.is_empty() {
+            return Some(format!("{target} is FAT32, which holds no file over 4 GB: {} ({})", first(&big), big.len()));
+        }
+    }
+    if fat32 || fs == "exfat" {
+        let bad: Vec<&String> = items.iter().filter(|i| !fat_name_ok(&i.0)).map(|i| &i.0).collect();
+        if !bad.is_empty() {
+            return Some(format!("{target} ({fs}) can't hold these names (no : ? * \" < > | \\, no trailing dot or space): {} ({})", first(&bad), bad.len()));
+        }
+    }
+    None
+}
+
+/// A name FAT and exFAT accept.
+pub fn fat_name_ok(name: &str) -> bool {
+    !name.chars().any(|c| c < ' ' || "\"*/:<>?\\|".contains(c)) && !name.ends_with('.') && !name.ends_with(' ')
+}
+
 /// Free and total bytes of the file system holding `p`.
 #[cfg(unix)]
 pub fn space(p: &Path) -> Option<(u64, u64)> {
@@ -160,6 +217,21 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
             vec![(PathBuf::from("/run/media/me/STICK"), "vfat".to_string()), (PathBuf::from("/run/media/me/My Card"), "exfat".to_string())],
             "block devices below a root only"
         );
+    }
+
+    #[test]
+    fn checks_before_copying_onto_a_drive() {
+        let f = |n: &str, s: u64| (n.to_string(), s, false);
+        let ok = [f("a.txt", 10), ("docs".to_string(), 0, true)];
+        assert_eq!(check_fit(&ok, "vfat", Some(100), "STICK"), None);
+        assert!(check_fit(&ok, "vfat", Some(5), "STICK").unwrap().starts_with("Not enough room on STICK"));
+        let big = [f("movie.mkv", FAT_MAX_FILE + 1)];
+        assert!(check_fit(&big, "vfat", None, "STICK").unwrap().contains("FAT32"));
+        assert_eq!(check_fit(&big, "exfat", None, "STICK"), None, "exFAT holds big files");
+        let names = [f("a:b.txt", 1), f("end.", 1), f("fine.txt", 1)];
+        let msg = check_fit(&names, "exfat", None, "STICK").unwrap();
+        assert!(msg.contains("a:b.txt, end. (2)"), "{msg}");
+        assert_eq!(check_fit(&names, "ext4", None, "DISK"), None, "Linux file systems take any name");
     }
 
     #[test]

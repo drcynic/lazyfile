@@ -40,6 +40,8 @@ First version.
   color; matches in the old names are dimmed.
 - Dates are shaded relative to the folder: its newest item 60 %, its oldest 30 % (on a
   log scale of age), so a folder of old files still shows which are newer.
+- Copying onto another disk first checks the free space and, on FAT32/exFAT sticks, file
+  sizes over 4 GB and names those can't hold; it refuses before writing anything.
 - `Ctrl+Shift+digit` moves on the same disk and copies to another one (a USB stick, an
   external disk); a copy flies in teal with a `+`.
 - Drives borrow a free space number while plugged in: `Shift+digit` goes there,

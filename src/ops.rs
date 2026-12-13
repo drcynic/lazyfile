@@ -344,7 +344,23 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     if !dest.is_dir() {
         bail!("{} is not a folder", dest.display());
     }
-    let total: u64 = if moving { 0 } else { sources.iter().map(|s| tree_size(s)).sum() };
+    // what leaves this disk (a copy, or a move to another one) must fit there
+    let crossing: Vec<&PathBuf> = sources.iter().filter(|s| !moving || !crate::drives::same_fs(s, dest)).collect();
+    let mut items = Vec::new();
+    for s in &crossing {
+        walk_items(s, &mut items);
+    }
+    if !crossing.is_empty()
+        && let Some(problem) = crate::drives::check_fit(
+            &items,
+            &crate::drives::fs_type(dest).unwrap_or_default(),
+            crate::drives::space(dest).map(|(free, _)| free),
+            &dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| dest.display().to_string()),
+        )
+    {
+        bail!("{problem}");
+    }
+    let total: u64 = if moving { 0 } else { items.iter().filter(|i| !i.2).map(|i| i.1).sum() };
     let mut prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new() };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     for src in sources {
@@ -458,12 +474,17 @@ fn invert(b: &Batch, out: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     Ok(())
 }
 
-fn tree_size(p: &Path) -> u64 {
-    let Ok(m) = std::fs::symlink_metadata(p) else { return 0 };
-    if m.is_dir() {
-        std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| tree_size(&e.path())).sum()).unwrap_or(0)
-    } else {
-        m.len()
+/// Every item below `p` (and `p`): name, size, is folder; symlinks not followed.
+fn walk_items(p: &Path, out: &mut Vec<(String, u64, bool)>) {
+    let Ok(m) = std::fs::symlink_metadata(p) else { return };
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    out.push((name, if m.is_dir() { 0 } else { m.len() }, m.is_dir()));
+    if m.is_dir()
+        && let Ok(rd) = std::fs::read_dir(p)
+    {
+        for e in rd.flatten() {
+            walk_items(&e.path(), out);
+        }
     }
 }
 
