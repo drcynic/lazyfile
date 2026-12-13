@@ -322,7 +322,8 @@ starts at that line with it marked. `Tab` goes back to the name query, as does
 `Enter` opens a file with its app (the search stays open) or enters a folder; `Esc`
 closes the search at the hit's folder, with the hit focused. Since the search ignores
 case, capitals stay commands: `Q` quits; `A` selects every hit (again: none), staying in the
-search; `R` renames the hit (or the selection) and comes
+search; `S` orders the hits (best match, name, date, size, extension; shown in the
+bottom border), staying in the search; `R` renames the hit (or the selection) and comes
 back to the search, showing the new name; `D`, `E`, `O`, … go to the hit first and act
 on it.
 

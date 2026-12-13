@@ -154,6 +154,8 @@ pub struct Flight {
 /// How long the flight takes, and the landing glow after it.
 pub const FLIGHT: Duration = Duration::from_millis(420);
 pub const LANDING: Duration = Duration::from_millis(500);
+/// How long a new space's row pulses.
+pub const BORN: Duration = Duration::from_millis(1800);
 
 /// A click in the search summary.
 #[derive(Clone, Debug, PartialEq)]
@@ -212,6 +214,9 @@ pub struct App {
     pub flash: HashMap<PathBuf, Instant>,
     /// Files flying into spaces.
     pub flights: Vec<Flight>,
+    /// A space that just came to be (a new folder, a folder moved into): its number and
+    /// since when; its row pulses so it's noticed.
+    pub space_born: Option<(usize, Instant)>,
     /// The folder `entries` were read from (None before the first listing).
     listed: Option<PathBuf>,
     watcher: Option<notify::RecommendedWatcher>,
@@ -289,6 +294,7 @@ impl App {
             progress: None,
             flash: HashMap::new(),
             flights: Vec::new(),
+            space_born: None,
             preview_scroll: None,
             reading: false,
             panel: None,
@@ -376,6 +382,7 @@ impl App {
             self.follow = true;
             self.filter.clear();
             self.offset = 0;
+            self.cursor = 0;
             self.anchor = None;
         }
         let focus = focus.map(|s| s.to_string()).or_else(|| self.remembered.get(dir).cloned());
@@ -455,7 +462,9 @@ impl App {
         let dirs: Vec<PathBuf> = self.view.iter().map(|&i| &self.entries[i]).filter(|e| e.is_dir && !e.is_symlink).map(|e| e.path.clone()).collect();
         self.sizes.want(dirs);
         self.refilter();
-        self.cursor = focus.and_then(|n| self.view.iter().position(|&i| self.entries[i].name == n)).unwrap_or(0);
+        // the focused item gone (trashed, moved away): the cursor keeps its row, so the
+        // next item takes its place (the one before, at the end)
+        self.cursor = focus.and_then(|n| self.view.iter().position(|&i| self.entries[i].name == n)).unwrap_or(self.cursor);
         self.clamp_cursor();
     }
 
@@ -677,6 +686,9 @@ impl App {
         // spaces may have taken a drive's number
         self.number_drives();
         self.flights.retain(|f| f.start.elapsed() < FLIGHT + LANDING);
+        if self.space_born.is_some_and(|(_, t)| t.elapsed() >= BORN) {
+            self.space_born = None;
+        }
         if let Some((_, err, t)) = &self.message
             && t.elapsed() > Duration::from_secs(if *err { 8 } else { 3 })
         {
@@ -814,6 +826,12 @@ impl App {
                 } else {
                     self.selection.extend(hits);
                 }
+            }
+            // S: how the hits are ordered; the search stays
+            KeyCode::Char('S') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                s.next_sort();
+                let label = s.sort_label();
+                self.info(format!("Sorted by {label}"));
             }
             // R renames and comes back to the search
             KeyCode::Char('R') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
@@ -1084,7 +1102,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty()
+        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some()
     }
 
     pub fn on_msg(&mut self, m: Msg) {
@@ -1398,7 +1416,11 @@ impl App {
             && dir.is_dir()
             && !self.drives.iter().any(|d| dir.starts_with(&d.root))
         {
+            let new = self.spaces.slot_of(&dir).is_none();
             self.spaces.touch(&dir);
+            if new && let Some(slot) = self.spaces.slot_of(&dir) {
+                self.space_born = Some((slot, Instant::now()));
+            }
         }
         // a quick edit saved (or not)
         if let Mode::Edit(ed) = &mut self.mode {
@@ -3343,6 +3365,56 @@ pub mod tests {
         app.on_key(ctrl(KeyCode::Right));
         assert!(app.panel.is_none());
         assert_eq!(app.target_dir(), r);
+    }
+
+    #[test]
+    fn trashing_the_last_item_keeps_the_cursor_at_the_end() {
+        let (_d, mut app) = fixture();
+        // src/, alpha.txt, beta.rs, Cargo.toml: on the last one
+        app.on_key(key(KeyCode::End));
+        let n = app.view.len();
+        app.on_key(ch('D'));
+        settle(&mut app);
+        assert_eq!(app.view.len(), n - 1);
+        assert_eq!(app.cursor, n - 2, "the one before takes its place, not the first");
+        // in the middle: the next one takes its place
+        app.on_key(key(KeyCode::Home));
+        app.on_key(key(KeyCode::Down));
+        let next = app.entries[app.view[2]].name.clone();
+        app.on_key(ch('D'));
+        settle(&mut app);
+        assert_eq!(app.focused().unwrap().name, next);
+    }
+
+    #[test]
+    fn shift_s_sorts_search_hits() {
+        let (_d, mut app) = fixture();
+        app.on_key(ch('/'));
+        wait_search(&mut app);
+        app.on_key(ch('S'));
+        let Mode::Search(s) = &app.mode else { panic!("still searching") };
+        assert_eq!(s.sort_label(), "name");
+        let names: Vec<String> = s.hits.iter().map(|&i| s.paths[i].0.rsplit('/').next().unwrap().to_lowercase()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
+        for _ in 0..4 {
+            app.on_key(ch('S'));
+        }
+        let Mode::Search(s) = &app.mode else { panic!("still searching") };
+        assert_eq!(s.sort_label(), "best match", "round again");
+    }
+
+    #[test]
+    fn a_new_folder_becomes_a_space_and_pulses() {
+        let (_d, mut app) = fixture();
+        app.on_key(ch('N'));
+        type_text(&mut app, "fresh");
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        let (slot, _) = app.space_born.expect("a new space");
+        assert_eq!(app.spaces.get(slot).unwrap().name(), "fresh");
+        assert!(app.animating());
     }
 
     #[test]

@@ -120,6 +120,10 @@ pub struct Search {
     pub ext_filter: Option<String>,
     /// Only files in this size bucket, chosen in the sidebar.
     pub size_filter: Option<usize>,
+    /// How the hits are ordered (Shift+S); None: best match first.
+    pub sort: Option<crate::listing::SortKey>,
+    /// Modification times of hits, read when sorting by date (by path index).
+    mtimes: std::collections::HashMap<usize, std::time::SystemTime>,
     /// The sidebar lists every extension, not only the most common.
     pub all_exts: bool,
     /// First extension row shown while all are listed (the wheel scrolls them).
@@ -184,6 +188,8 @@ impl Search {
             hits: Vec::new(),
             ext_filter: None,
             size_filter: None,
+            sort: None,
+            mtimes: Default::default(),
             all_exts: false,
             ext_offset: 0,
             positions: HashMap::new(),
@@ -328,7 +334,56 @@ impl Search {
         // with a content query: only files whose content matched
         let base: Vec<usize> = if self.grepping() { self.ranked.iter().copied().filter(|i| self.grep_hits.contains_key(i)).collect() } else { self.ranked.clone() };
         (self.hits, self.summary) = facet(&self.paths, &base, self.ext_filter.as_deref(), self.size_filter);
+        self.sort_hits();
         self.cursor = self.cursor.min(self.hits.len().saturating_sub(1));
+    }
+
+    /// Shift+S: best match → name → date → size → extension → best match.
+    pub fn next_sort(&mut self) {
+        use crate::listing::SortKey;
+        self.sort = match self.sort {
+            None => Some(SortKey::Name),
+            Some(SortKey::Extension) => None,
+            Some(k) => Some(k.next()),
+        };
+        self.apply_filters();
+        self.cursor = 0;
+        self.offset = 0;
+    }
+
+    pub fn sort_label(&self) -> &'static str {
+        self.sort.map_or("best match", |k| k.label())
+    }
+
+    fn sort_hits(&mut self) {
+        use crate::listing::SortKey;
+        let Some(key) = self.sort else { return };
+        let paths = &self.paths;
+        let name = |i: usize| {
+            let p = &paths[i].0;
+            p[p.rfind('/').map_or(0, |x| x + 1)..].to_lowercase()
+        };
+        match key {
+            SortKey::Name => self.hits.sort_by_cached_key(|&i| (name(i), paths[i].0.clone())),
+            SortKey::Size => self.hits.sort_by_key(|&i| (std::cmp::Reverse(paths[i].2), paths[i].0.clone())),
+            SortKey::Extension => self.hits.sort_by_cached_key(|&i| {
+                let n = name(i);
+                let ext = n.rfind('.').filter(|&d| d > 0).map(|d| n[d + 1..].to_string()).unwrap_or_default();
+                (ext, n)
+            }),
+            SortKey::Modified => {
+                // read once per hit, newest first
+                for &i in &self.hits {
+                    if !self.mtimes.contains_key(&i)
+                        && let Ok(t) = std::fs::symlink_metadata(self.root.join(&paths[i].0)).and_then(|m| m.modified())
+                    {
+                        self.mtimes.insert(i, t);
+                    }
+                }
+                let m = &self.mtimes;
+                self.hits.sort_by_key(|i| std::cmp::Reverse(m.get(i).copied()));
+            }
+        }
     }
 
     /// Apply changed filters.

@@ -638,6 +638,15 @@ fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
             let k = 1.0 - (fl.start.elapsed() - FLIGHT).as_secs_f32() / LANDING.as_secs_f32();
             line = line.style(Style::default().bg(blend(if fl.copy { TEAL } else { YELLOW }, BASE, 0.35 * k.max(0.0))));
         }
+        // a space that just came to be: the row pulses green three times, fading
+        if let Some((_, t)) = app.space_born.filter(|(s, _)| *s == i) {
+            let x = t.elapsed().as_secs_f32() / crate::app::BORN.as_secs_f32();
+            if x < 1.0 {
+                let pulse = 0.5 + 0.5 * (x * 3.0 * std::f32::consts::TAU).cos();
+                let k = 0.75 * pulse * (1.0 - x * 0.6);
+                line = line.style(Style::default().bg(blend(GREEN, BASE, k)).fg(if pulse > 0.5 { BASE } else { TEXT }));
+            }
+        }
         lines.push(line);
         app.hits.spaces.push((Rect { x: area.x, y, width: area.width, height: 1 }, i));
     }
@@ -1291,6 +1300,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     if s.grepping() && !s.grep_done {
         bottom.push(("searching inside…".to_string(), PEACH));
     }
+    bottom.insert(0, (s.sort_label().to_string(), OVERLAY0));
     if !filters.is_empty() {
         bottom.insert(0, (filters.join(" · "), PEACH));
     }

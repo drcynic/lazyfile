@@ -56,6 +56,10 @@ First version.
   spaces with their free space (peach when low, red when nearly full); click to go there.
 - Messages after an operation say how to take it back ("· U to undo", after an undo
   "· Y to redo").
+- `S` in the search orders the hits: best match, name, date, size, extension.
+- A folder that just became a space (new folder, moved into) pulses in the sidebar.
+- Trashing or moving away the focused item keeps the cursor in place (the next item, or
+  the one before at the end) instead of jumping to the top.
 - Target panel (experimental): `Ctrl+←` shows another space beside the list; while it is
   open `M` and `C` send there, arrivals glow, `Ctrl+←` or a click swaps the two, `Esc`
   closes it.
