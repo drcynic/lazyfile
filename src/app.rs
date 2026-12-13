@@ -28,6 +28,8 @@ pub enum Msg {
     Grep(u64, Vec<crate::search::GrepHit>, bool),
     /// The mounted drives changed.
     Drives(Vec<crate::drives::Drive>),
+    /// A drive was ejected (its name; powered off too) or couldn't be.
+    Ejected(String, PathBuf, Result<bool, String>),
 }
 
 /// Where operations keep their state; tests use a temporary folder and a folder trash.
@@ -202,6 +204,8 @@ pub struct App {
     pub drives: Vec<crate::drives::Drive>,
     /// The number each drive had (by mount point), so a stick plugged in again gets it back.
     drive_memory: HashMap<PathBuf, usize>,
+    /// Eject this drive when the running operations are done.
+    eject_after: Option<PathBuf>,
     /// Folder to make a space when the next operation finishes.
     touch_after: Option<PathBuf>,
     preview_tx: Sender<crate::preview::Job>,
@@ -266,6 +270,7 @@ impl App {
             spaces: Spaces::load(env.spaces.clone(), cfg.spaces_recent),
             drives: Vec::new(),
             drive_memory: HashMap::new(),
+            eject_after: None,
             touch_after: None,
             preview_tx: {
                 let ptx = tx.clone();
@@ -947,6 +952,13 @@ impl App {
                 self.drives = d;
                 self.number_drives();
             }
+            Msg::Ejected(label, root, res) => match res {
+                Ok(off) => {
+                    self.drives.retain(|d| d.root != root);
+                    self.info(if off { format!("{label} is off: pull it out") } else { format!("{label} unmounted: safe to pull out") });
+                }
+                Err(e) => self.fail(format!("Couldn't eject {label}: {e}")),
+            },
             Msg::Sizes => {
                 if self.sort.key == listing::SortKey::Size && self.resort_due.is_none() {
                     self.resort_due = Some(Instant::now());
@@ -1211,6 +1223,9 @@ impl App {
         }
         if self.pending == 0 {
             self.progress = None;
+            if let Some(root) = self.eject_after.take() {
+                self.start_eject(&root);
+            }
         }
         let n = batch.steps.len();
         if batch.undoable() {
@@ -1704,6 +1719,37 @@ impl App {
         }
     }
 
+    /// Eject the drive with number `slot`: now, or when the running operations are done
+    /// (they may still be writing to it).
+    fn eject_slot(&mut self, slot: usize) {
+        let Some(d) = self.drives.iter().find(|d| d.slot == Some(slot)) else {
+            self.fail(format!("{} isn't a drive", slot + 1));
+            return;
+        };
+        let (root, label) = (d.root.clone(), d.label.clone());
+        if self.pending > 0 {
+            self.eject_after = Some(root);
+            self.info(format!("Ejecting {label} when the copying is done"));
+        } else {
+            self.start_eject(&root);
+        }
+    }
+
+    fn start_eject(&mut self, root: &Path) {
+        let Some(d) = self.drives.iter().find(|d| d.root == root).cloned() else { return };
+        // don't stand on it
+        if self.cwd.starts_with(&d.root) {
+            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+            self.go_to(&home);
+        }
+        self.info(format!("Ejecting {}…", d.label));
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let res = crate::drives::eject(&d);
+            let _ = tx.send(Msg::Ejected(d.label.clone(), d.root.clone(), res));
+        });
+    }
+
     /// The folder of space or drive `slot`.
     fn slot_root(&self, slot: usize) -> Option<PathBuf> {
         self.spaces.get(slot).map(|s| s.root.clone()).or_else(|| self.drives.iter().find(|d| d.slot == Some(slot)).map(|d| d.root.clone()))
@@ -1769,6 +1815,10 @@ impl App {
         if let (KeyCode::Char(d @ '1'..='9'), Mode::Spaces { then, .. }) = (k.code, &mut self.mode) {
             let n = d as usize - '1' as usize;
             match then.take() {
+                Some('e') => {
+                    self.mode = Mode::Normal;
+                    self.eject_slot(n);
+                }
                 Some(op) => {
                     self.mode = Mode::Normal;
                     self.send_to_space(n, Some(op == 'm'));
@@ -1783,6 +1833,7 @@ impl App {
             match k.code {
                 KeyCode::Char('m') | KeyCode::Char('M') => *then = Some('m'),
                 KeyCode::Char('c') | KeyCode::Char('C') => *then = Some('c'),
+                KeyCode::Char('e') | KeyCode::Char('E') => *then = Some('e'),
                 _ => self.mode = Mode::Normal,
             }
             return;
@@ -1827,6 +1878,7 @@ impl App {
             KeyCode::Enter => self.activate_space(slot),
             KeyCode::Char('m') | KeyCode::Char('M') => *then = Some('m'),
             KeyCode::Char('c') | KeyCode::Char('C') => *then = Some('c'),
+            KeyCode::Char('e') | KeyCode::Char('E') => *then = Some('e'),
             KeyCode::Char('p') | KeyCode::Char('P') => {
                 if let Some(root) = self.spaces.get(slot).map(|s| s.root.clone()) {
                     self.spaces.toggle_pin(&root);
@@ -2751,7 +2803,7 @@ pub mod tests {
         let (d, mut app) = fixture();
         let r = root(&d);
         // a "drive" that is just a folder of the fixture; low on space
-        app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), free: 1_000_000, total: 100_000_000, slot: None }];
+        app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1_000_000, total: 100_000_000, slot: None }];
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
@@ -2773,7 +2825,7 @@ pub mod tests {
         let stick = d.path().join("stick");
         // a space in slot 1; the drive takes the next free number
         app.on_key(ch('W'));
-        let drive = |slot| crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), free: 1, total: 2, slot };
+        let drive = |slot| crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot };
         app.on_msg(Msg::Drives(vec![drive(None)]));
         assert_eq!(app.drives[0].slot, Some(1), "number 2");
         // Shift+2 goes there
@@ -2801,6 +2853,30 @@ pub mod tests {
     }
 
     #[test]
+    fn eject_waits_for_running_copies() {
+        let (d, mut app) = fixture();
+        let stick = d.path().join("stick");
+        std::fs::create_dir(&stick).unwrap();
+        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None }]));
+        // a copy still running: Tab e 1 only notes it (no unmount command runs here)
+        app.pending = 1;
+        app.on_key(key(KeyCode::Tab));
+        app.on_key(ch('e'));
+        app.on_key(ch('1'));
+        assert_eq!(app.eject_after.as_deref(), Some(stick.as_path()));
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("when the copying is done")));
+        app.eject_after = None;
+        // a number that is no drive
+        app.on_key(key(KeyCode::Tab));
+        app.on_key(ch('e'));
+        app.on_key(ch('5'));
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("isn't a drive")));
+        // ejected: gone from the list at once
+        app.on_msg(Msg::Ejected("STICK".into(), stick.clone(), Ok(true)));
+        assert!(app.drives.is_empty());
+    }
+
+    #[test]
     fn sending_to_another_disk_copies() {
         // two temporary folders on different file systems, when the machine has them
         let shm = std::path::Path::new("/dev/shm");
@@ -2811,7 +2887,7 @@ pub mod tests {
             return;
         }
         let stick = other.path().to_path_buf();
-        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), free: 1, total: 2, slot: None }]));
+        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), dev: String::new(), free: 1, total: 2, slot: None }]));
         type_text(&mut app, "alpha");
         app.on_key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
         settle(&mut app);

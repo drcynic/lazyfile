@@ -42,7 +42,12 @@ Written 2026-12-13 from the user's use case ("copy files to a USB stick").
       Changed from the plan: it refuses with a message naming the first problem files
       instead of offering to skip them (the user deselects or renames and sends again);
       a skip option can come later if it's missed.
-- [ ] 4. Eject.
+- [x] 4. Eject.
+      Built: picker `e` + digit (the Drives heading shows "e eject" while picking).
+      `drives::eject_commands` (udisksctl unmount → gio mount -u → umount; then
+      `udisksctl power-off` when udisks did it) run in a thread → `Msg::Ejected`. With
+      operations pending, `eject_after` defers it to the moment they're all done.
+      Leaves the drive first when it's the shown folder.
 
 ## Open questions
 

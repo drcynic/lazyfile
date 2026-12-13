@@ -11,6 +11,8 @@ pub struct Drive {
     pub label: String,
     /// File system type (vfat, exfat, ext4, …).
     pub fs: String,
+    /// The block device (/dev/sdb1).
+    pub dev: String,
     pub free: u64,
     pub total: u64,
     /// The space number it borrows (0-based) while plugged in: set by the app.
@@ -39,8 +41,8 @@ pub fn default_roots() -> Vec<PathBuf> {
 
 /// The drives in a mount table (the text of /proc/mounts): block devices mounted below
 /// one of `roots` (not a root itself), in mount order.
-pub fn parse(mounts: &str, roots: &[PathBuf]) -> Vec<(PathBuf, String)> {
-    let mut out: Vec<(PathBuf, String)> = Vec::new();
+pub fn parse(mounts: &str, roots: &[PathBuf]) -> Vec<(PathBuf, String, String)> {
+    let mut out: Vec<(PathBuf, String, String)> = Vec::new();
     for l in mounts.lines() {
         let mut it = l.split_whitespace();
         let (Some(dev), Some(mp), Some(fs)) = (it.next(), it.next(), it.next()) else { continue };
@@ -49,8 +51,8 @@ pub fn parse(mounts: &str, roots: &[PathBuf]) -> Vec<(PathBuf, String)> {
             continue;
         }
         let mp = PathBuf::from(unescape(mp));
-        if roots.iter().any(|r| mp.starts_with(r) && mp != *r) && !out.iter().any(|(p, _)| *p == mp) {
-            out.push((mp, fs.to_string()));
+        if roots.iter().any(|r| mp.starts_with(r) && mp != *r) && !out.iter().any(|(p, _, _)| *p == mp) {
+            out.push((mp, fs.to_string(), dev.to_string()));
         }
     }
     out
@@ -145,6 +147,42 @@ pub fn fat_name_ok(name: &str) -> bool {
     !name.chars().any(|c| c < ' ' || "\"*/:<>?\\|".contains(c)) && !name.ends_with('.') && !name.ends_with(' ')
 }
 
+/// The commands that eject a drive, tried in order until one unmounts it: udisks
+/// (unmount, then power off the stick, as the desktop does), gio, plain umount. The
+/// second command of a pair (power off) may fail: unmounted is safe to pull.
+pub fn eject_commands(d: &Drive, have: impl Fn(&str) -> bool) -> Vec<Vec<String>> {
+    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    let root = d.root.to_string_lossy().into_owned();
+    let mut out = Vec::new();
+    if have("udisksctl") {
+        out.push(s(&["udisksctl", "unmount", "--no-user-interaction", "-b", &d.dev]));
+    }
+    if have("gio") {
+        out.push(s(&["gio", "mount", "-u", &root]));
+    }
+    out.push(s(&["umount", &root]));
+    out
+}
+
+/// Unmount (flushing what's still being written), then power the stick off when udisks is
+/// there. Ok(powered off) or the last error.
+pub fn eject(d: &Drive) -> Result<bool, String> {
+    let have = |t: &str| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(t).is_file()));
+    let mut last = String::from("no way to unmount");
+    for cmd in eject_commands(d, have) {
+        match std::process::Command::new(&cmd[0]).args(&cmd[1..]).output() {
+            Ok(o) if o.status.success() => {
+                let off = cmd[0] == "udisksctl"
+                    && std::process::Command::new("udisksctl").args(["power-off", "--no-user-interaction", "-b", &d.dev]).output().is_ok_and(|o| o.status.success());
+                return Ok(off);
+            }
+            Ok(o) => last = String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("failed").to_string(),
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(last)
+}
+
 /// Free and total bytes of the file system holding `p`.
 #[cfg(unix)]
 pub fn space(p: &Path) -> Option<(u64, u64)> {
@@ -169,10 +207,10 @@ pub fn scan(roots: &[PathBuf]) -> Vec<Drive> {
     let text = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
     parse(&text, roots)
         .into_iter()
-        .filter_map(|(root, fs)| {
+        .filter_map(|(root, fs, dev)| {
             let (free, total) = space(&root)?;
             let label = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.display().to_string());
-            Some(Drive { root, label, fs, free, total, slot: None })
+            Some(Drive { root, label, fs, dev, free, total, slot: None })
         })
         .collect()
 }
@@ -214,7 +252,10 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
         let found = parse(mounts, &roots);
         assert_eq!(
             found,
-            vec![(PathBuf::from("/run/media/me/STICK"), "vfat".to_string()), (PathBuf::from("/run/media/me/My Card"), "exfat".to_string())],
+            vec![
+                (PathBuf::from("/run/media/me/STICK"), "vfat".to_string(), "/dev/sdb1".to_string()),
+                (PathBuf::from("/run/media/me/My Card"), "exfat".to_string(), "/dev/sdc1".to_string())
+            ],
             "block devices below a root only"
         );
     }
@@ -232,6 +273,15 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
         let msg = check_fit(&names, "exfat", None, "STICK").unwrap();
         assert!(msg.contains("a:b.txt, end. (2)"), "{msg}");
         assert_eq!(check_fit(&names, "ext4", None, "DISK"), None, "Linux file systems take any name");
+    }
+
+    #[test]
+    fn eject_tries_udisks_then_gio_then_umount() {
+        let d = Drive { root: PathBuf::from("/run/media/me/STICK"), label: "STICK".into(), fs: "vfat".into(), dev: "/dev/sdb1".into(), free: 0, total: 0, slot: None };
+        let all = eject_commands(&d, |_| true);
+        assert_eq!(all.iter().map(|c| c[0].as_str()).collect::<Vec<_>>(), ["udisksctl", "gio", "umount"]);
+        assert!(all[0].contains(&"/dev/sdb1".to_string()));
+        assert_eq!(eject_commands(&d, |_| false), vec![vec!["umount".to_string(), "/run/media/me/STICK".to_string()]]);
     }
 
     #[test]

@@ -491,6 +491,7 @@ fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
     };
     let title = match picking {
         Some((_, Some('m'))) => Line::from(vec![Span::styled("Move to space… ", fg(PEACH).bold()), Span::styled("1-9", fg(LAVENDER).bold())]),
+        Some((_, Some('e'))) => Line::from(vec![Span::styled("Eject drive… ", fg(PEACH).bold()), Span::styled("1-9", fg(LAVENDER).bold())]),
         Some((_, Some(_))) => Line::from(vec![Span::styled("Copy to space… ", fg(PEACH).bold()), Span::styled("1-9", fg(LAVENDER).bold())]),
         Some(_) => Line::from(vec![Span::styled("Spaces ", fg(PEACH).bold()), Span::styled("1-9 go · ⇧↑↓ reorder", fg(OVERLAY0))]),
         None => {
@@ -583,8 +584,10 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
     let width = area.width as usize;
-    let rule = width.saturating_sub(7);
-    let mut lines = vec![Line::from(vec![Span::styled("Drives", fg(BLUE)), Span::styled(format!(" {}", "─".repeat(rule)), fg(SURFACE1))])];
+    // in the picker: how to eject
+    let hint = if matches!(app.mode, Mode::Spaces { .. }) { " e eject" } else { "" };
+    let rule = width.saturating_sub(7 + hint.width());
+    let mut lines = vec![Line::from(vec![Span::styled("Drives", fg(BLUE)), Span::styled(hint, fg(OVERLAY0)), Span::styled(format!(" {}", "─".repeat(rule)), fg(SURFACE1))])];
     let low = app.cfg.drive_low_free;
     let picking = matches!(app.mode, Mode::Spaces { .. });
     // "free" after the sizes only when every name keeps some room (icon, bar, keycap: 6)

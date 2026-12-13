@@ -134,6 +134,7 @@ space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸
 - `Tab` opens the spaces picker:
   - `1…9` goes to that space, back to where you were in it;
   - `m` or `c` then a digit moves or copies the selection into that space;
+  - `e` then a digit ejects that [drive](#drives);
   - `↑↓`/`Tab` and `Enter` pick by cursor, `p` pins, `Esc` closes;
   - `Shift+↑↓` (or `K`/`J`) moves the space under the cursor up or down: it swaps with
     the slot there, also an empty one, so its number changes;
@@ -160,6 +161,11 @@ Before copying onto another disk, lazyfile checks, and refuses before writing an
 
 The message names the first files in the way; deselect them, rename them (`R`) or
 pack them, and send again.
+
+**Eject:** `Tab`, `e`, the drive's number. lazyfile waits until running copies are
+done, leaves the drive if you're on it, unmounts it (which writes out what's still
+cached) and powers the stick off, through `udisksctl` when installed (else `gio` or
+`umount`). The message tells you when it's safe to pull out.
 
 lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/media` and
 `/mnt` (set `drive_roots` to change that). Network mounts aren't drives.
