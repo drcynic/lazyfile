@@ -53,11 +53,15 @@ pub fn panel_block(color: Color) -> Block<'static> {
 
 /// Right-aligned "┤ text ├" segments for a border.
 pub fn segs(parts: &[(String, Color)], border: Color) -> Line<'static> {
+    // set into the bottom rule: " a · b · c " (no brackets), a bit of rule after
     let mut spans = Vec::new();
-    for (t, c) in parts {
-        spans.push(Span::styled("┤ ", fg(border)));
+    for (i, (t, c)) in parts.iter().enumerate() {
+        spans.push(Span::styled(if i == 0 { " " } else { " · " }, fg(blend(border, BASE, 0.6))));
         spans.push(Span::styled(t.clone(), fg(*c)));
-        spans.push(Span::styled(" ├", fg(border)));
+    }
+    if !spans.is_empty() {
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled("─", fg(border)));
     }
     Line::from(spans).right_aligned()
 }
