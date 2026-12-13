@@ -31,8 +31,8 @@ First version.
   selected) ask where to: the history and the spaces, typing filters, the list shows
   each target, `Enter` moves or copies there and brings you back.
 - History: `Alt+←`/`Alt+→` go back and forward through the folders visited (passing
-  through quickly doesn't count); `Alt+↓` lists them in place of the sidebar, one row
-  each, `↑↓` shows each folder in the list right away, typing filters, `Enter` stays,
+  through quickly, under 0.7 s, doesn't count); `Alt+↓` lists them in place of the
+  sidebar, one row each (the path, ending in the folder), `↑↓` shows each folder in the list right away, typing filters, `Enter` stays,
   `Esc` goes back.
 - Gaps between space numbers stay: a slot you emptied (removing or moving a space) isn't
   filled by spaces that come from use, only by `W` or moving a space there.

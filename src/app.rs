@@ -175,7 +175,7 @@ pub const LANDING: Duration = Duration::from_millis(500);
 /// Folders kept in the history.
 const HISTORY: usize = 100;
 /// Staying this long in a folder makes it a visit, also when only passing through.
-const DWELL: Duration = Duration::from_millis(1500);
+const DWELL: Duration = Duration::from_millis(700);
 /// How long a new space's row pulses.
 pub const BORN: Duration = Duration::from_millis(1800);
 

@@ -101,9 +101,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let mut cons = vec![];
     if panel {
         // the sidebar and the list each give the panel a fifth; the history (a short
-        // mode) takes the whole sidebar and two fifths of the list
+        // mode) also takes the rest of the sidebar
         let list = main.width.saturating_sub(side + preview);
-        let (side4, list4) = if history { (0, list * 3 / 5) } else { (side * 4 / 5, list * 4 / 5) };
+        let (side4, list4) = (if history { 0 } else { side * 4 / 5 }, list * 4 / 5);
         cons.push(Constraint::Length(side4));
         cons.push(Constraint::Length(main.width - side4 - list4 - preview));
     } else {
@@ -278,18 +278,20 @@ fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let offset = cursor.saturating_sub(h - 1);
     let mut lines: Vec<Line> = Vec::new();
     for (i, p) in items.iter().enumerate().skip(offset).take(h) {
+        // the path, ending in the folder: where it is shaded, the name bright; the first
+        // row (where the list was opened) says so
         let name = format!("{}/", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string()));
-        let name = trunc(&name, w);
         let bg = if i == cursor { cursor_bg() } else { BASE };
-        // where it is, shaded, in the room left; the first row: where you came from
-        let room = w.saturating_sub(name.width() + 1);
-        let rest = if *p == origin { "here".to_string() } else { p.parent().map(tilde).unwrap_or_default() };
-        let rest = if room > 3 { trunc_start(&rest, room) } else { String::new() };
-        let pad = w.saturating_sub(name.width() + 1 + rest.width());
+        let here = if *p == origin { " here" } else { "" };
+        let name = trunc(&name, w.saturating_sub(here.width()));
+        let parent = p.parent().map(|q| { let t = tilde(q); if t.ends_with('/') { t } else { format!("{t}/") } }).unwrap_or_default();
+        let room = w.saturating_sub(name.width() + here.width());
+        let parent = if room > 2 { trunc_start(&parent, room) } else { String::new() };
+        let pad = w.saturating_sub(parent.width() + name.width() + here.width());
         lines.push(Line::from(vec![
+            Span::styled(parent, fg(blend(OVERLAY0, bg, 0.85))),
             Span::styled(name, fg(if i == cursor { TEXT } else { SUBTEXT }).bold()),
-            Span::raw(" "),
-            Span::styled(rest, fg(blend(OVERLAY0, bg, 0.85))),
+            Span::styled(here, fg(blend(OVERLAY0, bg, 0.85)).italic()),
             Span::raw(" ".repeat(pad)),
         ]).style(Style::default().bg(bg)));
     }
