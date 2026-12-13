@@ -2378,6 +2378,28 @@ pub mod tests {
     }
 
     #[test]
+    fn select_in_the_search_and_rename_them() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.on_key(ch('/'));
+        type_text(&mut app, "rs");
+        wait_search(&mut app);
+        // select two hits (in different folders), Shift+R opens the dialog
+        app.on_key(ch(' '));
+        app.on_key(ch(' '));
+        assert_eq!(app.selection.len(), 2);
+        app.on_key(ch('R'));
+        assert!(matches!(app.mode, Mode::MultiRename(_)));
+        app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        type_text(&mut app, "$&-x");
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(app.mode, Mode::Search(_)), "back in the search");
+        settle(&mut app);
+        assert!(r.join("beta-x.rs").exists());
+        assert!(r.join("src/main-x.rs").exists());
+    }
+
+    #[test]
     fn right_reads_in_the_search_too() {
         let (_d, mut app) = fixture();
         app.on_key(ch('/'));
