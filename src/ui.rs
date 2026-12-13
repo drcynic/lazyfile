@@ -91,22 +91,26 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.hits.width = area.width;
     app.hits.panel = Rect::default();
     // the target panel sits between the sidebar and the list (not while reading a file
-    // or searching); with it, the preview gives way first when it gets narrow
+    // or searching): the sidebar and the list each give it a fifth of their width
     let panel = app.panel.is_some() && !app.reading && app.search().is_none() && main.width >= 80;
-    let show_preview = main.width >= if panel { 120 } else { 100 };
+    let show_preview = main.width >= 100;
     let side = (main.width / 5).clamp(22, 34);
-    let side = if panel { side.min((main.width / 6).max(20)) } else { side };
-    let mut cons = vec![Constraint::Length(side)];
+    let preview = if show_preview && !app.reading { main.width as u32 * 30 / 100 + 6 } else { 0 } as u16;
+    let mut cons = vec![];
     if panel {
-        cons.push(Constraint::Length((main.width / 6).clamp(18, 30)));
+        let list = main.width.saturating_sub(side + preview);
+        let (side4, list4) = (side * 4 / 5, list * 4 / 5);
+        cons.push(Constraint::Length(side4));
+        cons.push(Constraint::Length(main.width - side4 - list4 - preview));
+    } else {
+        cons.push(Constraint::Length(side));
     }
     if show_preview && app.reading {
         // reading: a narrow list (names only), the rest for the file
         let list = (main.width.saturating_sub(side) / 3).max(28);
         cons.extend([Constraint::Length(list), Constraint::Min(40)]);
     } else if show_preview {
-        let preview = main.width as u32 * if panel { 26 } else { 30 } / 100 + 6;
-        cons.extend([Constraint::Min(40), Constraint::Length(preview as u16)]);
+        cons.extend([Constraint::Min(30), Constraint::Length(preview)]);
     } else {
         cons.push(Constraint::Min(30));
     }
@@ -186,7 +190,9 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let inner = Rect { x: lx + 2, y: area.y, width: area.width.saturating_sub(3), height: area.height };
     let w = inner.width as usize;
     f.render_widget(Paragraph::new(Line::styled(trunc(&name, w), fg(PEACH).bold())), Rect { height: 1, ..inner });
-    let rows = Rect { y: inner.y + 1, height: inner.height.saturating_sub(1), ..inner };
+    // a rule under the name
+    f.render_widget(Paragraph::new(Line::styled("─".repeat(w), fg(blend(PEACH, BASE, 0.35)))), Rect { y: inner.y + 1, height: 1, ..inner });
+    let rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
     app.hits.panel = Rect { x: lx, width: area.width, ..area };
     if let Some(e) = &p.error {
         f.render_widget(Paragraph::new(Line::styled(format!("{} {e}", ic.warn), fg(RED))), rows);
@@ -1715,7 +1721,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
         let to = app.panel_name();
         hints.retain(|(k, _)| k != "M" && k != "C");
-        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("^→".into(), "swap".into()), ("esc".into(), "close panel".into())]);
+        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("esc".into(), "close panel".into())]);
         if !app.selection.is_empty() {
             // Esc clears the selection first
             hints.retain(|(k, d)| !(k == "esc" && d == "close panel"));

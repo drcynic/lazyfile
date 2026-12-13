@@ -1999,15 +1999,15 @@ impl App {
         self.panel.as_ref().map_or_else(|| self.cwd.clone(), |p| p.dir.clone())
     }
 
-    /// Ctrl+← ("to the left"): with the panel on screen, move the selection (or the
-    /// focused item; the next one takes its row) into it. Without one, on a folder: open
-    /// it as the panel.
+    /// Ctrl+← ("to the left"): on a folder, it goes into the panel (opening it, or in
+    /// place of what it showed). On a file with the panel on screen: move the selection
+    /// (or the file; the next one takes its row) into it.
     fn panel_key(&mut self) {
-        if self.panel_shown() {
+        if let Some(d) = self.focused().filter(|e| e.is_dir).map(|e| e.path.clone()) {
+            self.open_panel(&d);
+        } else if self.panel_shown() {
             let dest = self.target_dir();
             self.transfer(dest, true);
-        } else if let Some(d) = self.focused().filter(|e| e.is_dir).map(|e| e.path.clone()) {
-            self.open_panel(&d);
         } else {
             self.info("Ctrl+← on a folder opens it beside the list (or Tab, Ctrl+→ on a space)");
         }
@@ -3427,6 +3427,12 @@ pub mod tests {
         settle(&mut app);
         assert!(out.join("beta.rs").exists() && !r.join("beta.rs").exists());
         assert!(app.spaces.slot_of(&out).is_none(), "moving into the panel makes no space");
+        // on a folder with the panel open: the folder goes there instead (nothing moves)
+        app.on_key(key(KeyCode::Home));
+        assert!(app.focused().unwrap().is_dir);
+        app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL));
+        assert_eq!(app.panel.as_ref().unwrap().dir, r.join("src"));
+        assert!(r.join("src").is_dir());
     }
 
     #[test]

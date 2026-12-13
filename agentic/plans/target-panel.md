@@ -18,7 +18,7 @@ place after some days of use, it goes again.
 | Topic | Decision | Why |
 |-------|----------|-----|
 | Look | No frame: a line on its left, joined (`─┤`) to its space's number in the sidebar, which turns orange (no background) | After trying it: a full frame was heavy; the line shows which space it is |
-| Where | Its own column between the sidebar and the list; the sidebar, list and preview give up width | The sidebar keeps the spaces and the selection list in view |
+| Where | Its own column between the sidebar and the list; the sidebar and the list each give up a fifth of their width, the preview keeps its own | The sidebar keeps the spaces and the selection list in view |
 | Narrow terminals | The preview gives way first (below ~110 columns), then the panel doesn't open (with a message) | The list must stay usable; the preview is still there in reading mode |
 | Contents | Names only (folders with `/`), scrolling with the wheel, a scrollbar; no sizes or dates | Thin; it shows where things go, not what they are |
 | Anchored | The panel shows one space (or drive) and follows it: it is that space's current folder. Moving around in that space later (after a swap) moves the panel with it | A connected tab: the target is a place you chose, not a copy of a folder |
@@ -31,8 +31,9 @@ place after some days of use, it goes again.
 ## Keys (proposed, to try)
 
 - Not open: `Ctrl+←` on a folder opens it; in the picker, `→` on a space opens it
-  (`←` did at first: it felt backwards). Open: `→` in the picker puts that space there; `Ctrl+←` moves the
-  selection or the focused item into the panel (the next item takes the cursor's row,
+  (`←` did at first: it felt backwards). Open: `→` in the picker puts that space there; `Ctrl+←` on a
+  folder puts it there (fourth version: moving folders by accident was the risk); on a
+  file it moves the selection or the file into the panel (the next item takes the cursor's row,
   so repeated presses send one after another). Moving into the panel makes no space.
   (Third version, after trying it, 2026-12-13. Risk to watch: with the panel open,
   `Ctrl+←` on a folder moves it rather than opening it.)

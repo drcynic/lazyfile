@@ -67,7 +67,7 @@ First version.
   the one before at the end) instead of jumping to the top.
 - Target panel (experimental): `Ctrl+←` on a folder, or `→` on a space in the
   picker (`Tab`), shows it beside the list, joined by a line to its space's number;
-  while it is open `M`, `C` and `Ctrl+←` send there (`Ctrl+←` one item after another),
+  while it is open `M`, `C` and `Ctrl+←` on a file send there (one after another),
   arrivals glow, `Ctrl+→` or a click swaps the two, `Esc` closes it.
 - Folder preview: "in" and "files" shaded, no "below"; the "Directly" row is gone; the
   modified time says how long ago; the size histogram is dotted and lighter.
