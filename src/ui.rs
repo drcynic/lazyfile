@@ -1503,8 +1503,14 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     if !e.is_dir {
         // small files: just the bytes ("102 bytes", not "102 (102 bytes)")
         let short = human_size(e.size);
-        let size = if short == e.size.to_string() { format!("{} {}", e.size, if e.size == 1 { "byte" } else { "bytes" }) } else { format!("{short} ({} bytes)", group_digits(e.size)) };
-        lines.push(kv("Size", size));
+        if short == e.size.to_string() {
+            lines.push(kv("Size", format!("{} {}", e.size, if e.size == 1 { "byte" } else { "bytes" })));
+        } else {
+            // the exact count shaded, like the age after the date
+            let mut l = kv("Size", short);
+            l.spans.push(Span::styled(format!(" ({} bytes)", group_digits(e.size)), fg(OVERLAY0)));
+            lines.push(l);
+        }
     } else {
         match app.sizes.get(&e.path) {
             crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => {
