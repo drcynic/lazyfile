@@ -136,6 +136,7 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 
 - Holding Shift highlights space keycaps (kitty "report all keys").
 - Archives: see [archives.md](archives.md).
+- Drives (USB sticks): see [drives.md](drives.md).
 - Folder merge on copy.
 - Remember sort and hidden setting per folder.
 - A config switch `selection = "per-folder"` if the global selection feels wrong.

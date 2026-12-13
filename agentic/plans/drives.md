@@ -1,0 +1,36 @@
+# Plan: drives (USB sticks, SD cards, external disks)
+
+Goal: plug in a stick, see it in the sidebar with its free space, and send files there
+with one key, without walking to it first. Unplug it safely when done.
+
+Written 2026-12-13 from the user's use case ("copy files to a USB stick").
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Detection | Watch the mount table (`/proc/mounts` on Linux, polled every ~2 s in a worker). A drive is a mount under `/run/media/<user>`, `/media` or `/mnt` (macOS later: `/Volumes`). Config `drive_roots` overrides the list | No tool and no root needed; catches sticks, SD cards and external disks the desktop mounts. Polling is cheap and works everywhere (`/proc/mounts` doesn't support inotify) |
+| Sidebar | A **Drives** section below Spaces, set apart with padding: icon, label, **free space** (`12.3G free`), keycap. No total size and no bar (too tight in the sidebar width) | The user: free space is what matters |
+| Low space | Free space colored when low: peach below 15 % free, red below 5 % | One glance tells whether things will fit |
+| Keys | Drives are temporary spaces: they take free slot numbers while plugged in, are never saved, never replace a space. `Shift+digit` goes there, `Tab` picker as for spaces | All digit keys keep one meaning; nothing new to learn |
+| Send | `Ctrl+Shift+digit` (or `Alt+Shift+digit`) **moves** when the target is on the same file system as the item and **copies** when it is on another one. The flying label and the message say which. Explicit choice stays in the picker (`m`/`c` + digit) | What file managers do on drag; taking files off the computer by putting them on a stick is rarely wanted. The user agreed |
+| Free space check | Before a copy or cross-device move, sum the sizes (folders: the size scanner's totals, else a quick walk) and refuse with a clear message if they don't fit | Fails before writing, not halfway |
+| FAT checks | On `vfat`/`exfat`/`msdos` targets: warn before starting about files over 4 GB (FAT32) and names with `: ? * " < > \|` (and trailing dots/spaces); offer to skip those or cancel | Most sticks are FAT; errors halfway through are confusing |
+| Progress | The footer progress as for any copy; the drive's free space updates while copying | Slow sticks make progress matter |
+| Eject | `e` in the picker on a drive: wait for running copies to that drive, `sync`, then `udisksctl unmount` + `power-off` (when installed; else `umount` and a note). The drive leaves the sidebar | Safe removal is half of the workflow |
+
+## Stages
+
+- [ ] 1. Detection worker and the Drives section: label, free space (statvfs), low-space
+      colors; drives appear and disappear while lazyfile runs.
+- [ ] 2. Drives as temporary spaces (keycaps, `Shift+digit`, picker); send = move or copy
+      by file system, for spaces and drives alike; the flight and message say which.
+- [ ] 3. Free space check and FAT checks before copying.
+- [ ] 4. Eject.
+
+## Open questions
+
+- Network mounts (smb, sshfs) under `/mnt`: show as drives too, or only local block
+  devices? Proposal: only `/dev/…` sources by default.
+- Should a drive keep its slot number across plug-ins (same label → same number)?
+  Proposal: yes while lazyfile runs, so muscle memory works when re-plugging.
