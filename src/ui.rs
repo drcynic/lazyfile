@@ -1362,6 +1362,8 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let area = inner;
     if matches!(app.mode, Mode::Edit(_)) {
+        // editing: the panel gets the focus outline (the list's is dimmed while reading)
+        f.render_widget(panel_block(LAVENDER), panel);
         draw_editor(f, area, app);
         return;
     }
