@@ -4,8 +4,11 @@
 
 First version.
 
-- `keys = "vim"`: `h` `j` `k` `l` move, `gg` `G`, `J` `K` extend the selection, `/`
-  starts the quick filter (Enter keeps it, Esc clears it).
+- `keys = "vim"` (the default is `"commander"`): `h` `j` `k` `l` move, `gg` `G`, `J` `K`
+  extend the selection, `H` `L` history back and forward, `/` starts the quick filter
+  (Enter keeps it, Esc clears it); commands are plain letters (`r` rename, `d` trash, …,
+  `.` hidden files, `1`…`9` spaces), and the footer and help show them.
+- Help: the history keys (`Alt+←` `Alt+→` `Alt+↓`); the key column fits its longest key.
 - `editor = "external"`: `→` on a file being read opens your editor instead of quick
   edit; `editor_command` sets the editor (else `$VISUAL`, `$EDITOR`). `E` is shown in the
   footer while reading.

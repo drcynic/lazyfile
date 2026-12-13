@@ -1894,8 +1894,10 @@ impl App {
     }
 
     /// keys = "vim": h j k l, gg, G, J K as the arrows, Home, End and Shift+arrows; `/`
-    /// starts typing into the quick filter. Returns the key to handle, or None if it was
-    /// handled here. Only in the list (and reading) and the spaces picker.
+    /// starts typing into the quick filter; the other letters are the Shift commands
+    /// without Shift (`.`: hidden files), digits go to a space. Returns the key to
+    /// handle, or None if it was handled here. Only in the list (and reading) and the
+    /// spaces picker.
     fn vim_key(&mut self, k: KeyEvent) -> Option<KeyEvent> {
         let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         let arrow = |code, shift: bool| KeyEvent::new(code, if shift { KeyModifiers::SHIFT } else { KeyModifiers::NONE });
@@ -1928,10 +1930,24 @@ impl App {
             }
             return None;
         }
+        // Alt+h l j: history back, forward, the list (as Alt+← → ↓); Ctrl+h j l can't be
+        // told from Backspace, Enter and go-to in most terminals
+        if k.modifiers == KeyModifiers::ALT {
+            let code = match k.code {
+                KeyCode::Char('h') => KeyCode::Left,
+                KeyCode::Char('l') => KeyCode::Right,
+                KeyCode::Char('j') => KeyCode::Down,
+                _ => return Some(k),
+            };
+            return Some(KeyEvent::new(code, KeyModifiers::ALT));
+        }
         if !plain {
             return Some(k);
         }
         Some(match k.code {
+            // H L: history back and forward (as in ranger)
+            KeyCode::Char('H') => KeyEvent::new(KeyCode::Left, KeyModifiers::ALT),
+            KeyCode::Char('L') => KeyEvent::new(KeyCode::Right, KeyModifiers::ALT),
             KeyCode::Char('j') => arrow(KeyCode::Down, false),
             KeyCode::Char('k') => arrow(KeyCode::Up, false),
             KeyCode::Char('h') => arrow(KeyCode::Left, false),
@@ -1949,9 +1965,12 @@ impl App {
                 self.filtering = true;
                 return None;
             }
-            // other plain letters and digits don't filter here
-            KeyCode::Char(c) if c.is_ascii_lowercase() || (c.is_ascii_digit() && !k.modifiers.contains(KeyModifiers::SHIFT)) => {
-                self.info("/ filters, ctrl-f searches below (keys = \"vim\")");
+            // the Shift commands without Shift
+            KeyCode::Char('.') => KeyEvent::new(KeyCode::Char('H'), KeyModifiers::SHIFT),
+            KeyCode::Char(c) if c.is_ascii_lowercase() => KeyEvent::new(KeyCode::Char(c.to_ascii_uppercase()), KeyModifiers::SHIFT),
+            // 1…9: that space (as Shift+digit)
+            KeyCode::Char(c @ '1'..='9') if !k.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.activate_space(c as usize - '1' as usize);
                 return None;
             }
             _ => k,
@@ -3139,14 +3158,57 @@ pub mod tests {
         assert_eq!(app.focused().map(|e| e.name.as_str()), Some("beta.rs"));
         app.on_key(key(KeyCode::Esc));
         assert!(app.filter.is_empty());
-        // Shift commands stay: H shows hidden files
-        app.on_key(ch('H'));
-        assert!(app.show_hidden);
+        // Shift commands still work (S sorts), as do their plain letters (s)
+        let before = app.sort.key;
+        app.on_key(ch('S'));
+        assert_ne!(app.sort.key, before);
+        app.on_key(ch('s'));
+        app.on_key(ch('s'));
+        app.on_key(ch('s'));
+        assert_eq!(app.sort.key, before, "four keys: around once");
         // J: extend the selection downwards
         app.on_key(ch('g'));
         app.on_key(ch('g'));
         app.on_key(ch('J'));
         assert_eq!(app.selection.len(), 2);
+    }
+
+    #[test]
+    fn vim_keys_commands_need_no_shift() {
+        let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
+        app.on_key(ch('.'));
+        assert!(app.show_hidden, ". shows hidden files");
+        app.on_key(ch('.'));
+        app.on_key(ch('n'));
+        assert!(matches!(app.mode, Mode::Input { kind: InputKind::NewFolder, .. }), "n: new folder");
+        app.on_key(key(KeyCode::Esc));
+        // alpha.txt to the trash and back
+        app.on_key(ch('j'));
+        app.on_key(ch('d'));
+        settle(&mut app);
+        assert!(!root(&d).join("alpha.txt").exists());
+        app.on_key(ch('u'));
+        settle(&mut app);
+        assert!(root(&d).join("alpha.txt").exists(), "u: undo");
+        // H L: history back and forward
+        app.on_key(ch('g'));
+        app.on_key(ch('g'));
+        app.on_key(ch('l'));
+        app.jumping = true;
+        app.on_key(ch('h'));
+        app.on_key(ch('H'));
+        assert_eq!(app.cwd, root(&d).join("src"), "H: back where we were");
+    }
+
+    #[test]
+    fn vim_labels() {
+        use crate::ui::vim_label;
+        assert_eq!(vim_label("M  F6"), "m  F6");
+        assert_eq!(vim_label("H"), ".");
+        assert_eq!(vim_label("G  ctrl-l"), "ctrl-l");
+        assert_eq!(vim_label("tab  ⇧↑↓ J K"), "tab  ⇧↑↓ J K");
+        assert_eq!(vim_label("type"), "/");
+        assert_eq!(vim_label("ctrl-c"), "ctrl-c");
     }
 
     #[test]

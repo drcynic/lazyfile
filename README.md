@@ -158,12 +158,18 @@ from it (and goes up a folder when it is empty).
 **Commands are Shift+letter** (the filter ignores case, so capitals are free) and a few
 Ctrl keys. Total Commander's F2/F5/F6/F7/F8 work too.
 
-**Vim keys.** With `keys = "vim"` in the config, plain letters move instead: `j` `k`
-down and up, `h` up a folder, `l` into a folder (or read the file; `l` again edits it),
-`gg` and `G` to the first and last row, `J` `K` extend the selection. `/` starts the
-quick filter: type, `Enter` keeps it (`j` `k` then jump between the matches, as `n`/`N`
-in vim), `Esc` clears it. Search below the folder is `Ctrl+F`; the Shift commands stay
-the same (`G` excepted: go to a path is `Ctrl+L`). In the spaces picker `j` `k` move too.
+**Vim keys.** That's the `commander` scheme, the default. With `keys = "vim"` in the
+config, plain letters move and command instead:
+
+- `j` `k` down and up, `h` up a folder, `l` into a folder (or read the file; `l` again
+  edits it), `gg` and `G` to the first and last row, `J` `K` extend the selection;
+  `H` `L` back and forward through the folders visited (as in ranger), `Alt+j` their list.
+- `/` starts the quick filter: type, `Enter` keeps it (`j` `k` then jump between the
+  matches, as `n`/`N` in vim), `Esc` clears it. Search below the folder is `Ctrl+F`.
+- The commands need no Shift: `r` rename, `d` trash, `m` move, `c` copy, `n` new folder,
+  `u` undo, … (the Shift versions work too). `.` shows hidden files; go to a path is
+  `Ctrl+L`; `1`…`9` go to a space. The footer and the help show these keys.
+- In the spaces picker `j` `k` move too.
 
 ### Selection across folders
 
@@ -558,7 +564,7 @@ drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /
 drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
 wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
-keys = "default"          # "vim": h j k l move, gg G, / filters (see Typing filters)
+keys = "commander"        # or "vim": h j k l move, / filters, commands without Shift
 editor = "quick"          # → on a file being read: "quick" edit, or "external" (below)
 editor_command = ""       # the editor for E (and editor = "external"); empty: $VISUAL, $EDITOR, vi
 size_underline = true     # bytes: underline the first digit of each group of three

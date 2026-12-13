@@ -39,7 +39,8 @@ pub struct Config {
     pub edit_max_bytes: u64,
     /// Long lines wrap in the preview and in quick edit (Alt+Z toggles).
     pub wrap: bool,
-    /// "default" (typing filters) or "vim" (h j k l move, gg G, `/` filters).
+    /// "commander" (typing filters, commands on Shift, as in Total Commander) or "vim"
+    /// (h j k l move, gg G, `/` filters, commands without Shift).
     pub keys: String,
     /// What → on a file being read does: "quick" (quick edit in the preview) or
     /// "external" (the editor below).
@@ -66,7 +67,7 @@ impl Default for Config {
             drive_low_free: 0.15,
             edit_max_bytes: 1024 * 1024,
             wrap: true,
-            keys: "default".into(),
+            keys: "commander".into(),
             editor: "quick".into(),
             editor_command: String::new(),
         }

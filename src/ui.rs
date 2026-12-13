@@ -188,7 +188,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     draw_toast(f, main, app);
     draw_flights(f, app);
     if app.help {
-        draw_help(f, area);
+        draw_help(f, area, app.cfg.vim_keys());
     }
     // a directly placed image would cover popups
     if app.help || !matches!(app.mode, Mode::Normal | Mode::Search(_)) {
@@ -1993,16 +1993,15 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
     let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
-    // keys = "vim": / filters, h and l move
+    // keys = "vim": / filters, h and l move, commands without Shift
     if app.cfg.vim_keys() && matches!(app.mode, Mode::Normal) && !app.filtering {
         for (k, _) in hints.iter_mut() {
-            match k.as_str() {
-                "type" => *k = "/".into(),
-                "←" => *k = "h ←".into(),
-                "→" => *k = "l →".into(),
-                "↑↓" => *k = "jk".into(),
-                _ => {}
-            }
+            *k = match k.as_str() {
+                "←" => "h ←".into(),
+                "→" => "l →".into(),
+                "↑↓" => "jk".into(),
+                _ => vim_label(k),
+            };
         }
     }
     // the target panel open: M and C go there
@@ -2034,6 +2033,40 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         let r = Rect { x: area.x + area.width - w, width: w, ..area };
         f.render_widget(Paragraph::new(right).style(Style::default().bg(MANTLE)), r);
     }
+}
+
+/// A key as the help and the footer show it with keys = "vim": the Shift commands
+/// without Shift (`.` for hidden files, `G` is the last row there), / filters.
+pub fn vim_label(k: &str) -> String {
+    match k {
+        "type" => return "/".into(),
+        "/  ctrl-f" => return "ctrl-f".into(),
+        "← →" => return "h l  ← →".into(),
+        "↑↓ PgUp PgDn" => return "j k  ↑↓ PgUp PgDn".into(),
+        "Home End" => return "gg G  Home End".into(),
+        "shift-↑↓" => return "J K  shift-↑↓".into(),
+        "shift-1…9" => return "1…9  shift-1…9".into(),
+        "alt-← →" => return "H L  alt-h l".into(),
+        "alt-↓" => return "alt-j  alt-↓".into(),
+        _ => {}
+    }
+    let parts: Vec<String> = k
+        .split("  ")
+        .map(|part| {
+            part.split(' ')
+                .filter_map(|t| match t {
+                    "G" => None,
+                    "H" => Some(".".to_string()),
+                    "J" | "K" => Some(t.to_string()),
+                    t if t.len() == 1 && t.as_bytes()[0].is_ascii_uppercase() => Some(t.to_ascii_lowercase()),
+                    t => Some(t.to_string()),
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|p| !p.is_empty())
+        .collect();
+    parts.join("  ")
 }
 
 /// Text with a block cursor.
@@ -2365,10 +2398,12 @@ pub const HELP: &[(&str, &str)] = &[
     ("backspace", "Parent folder (with a filter: filter first)"),
     ("← →", "Parent folder / into the folder, or read the file"),
     ("~", "Home folder"),
+    ("alt-← →", "Back / forward through the folders visited"),
+    ("alt-↓", "The folders visited: pick one (typing filters)"),
     ("/  ctrl-f", "Search below this folder (ctrl-f inside: text / fuzzy)"),
     (":", "Command line: run a command here (!cmd: in the terminal)"),
     ("esc", "Clear filter, then selection"),
-    ("keys = \"vim\"", "Config: h j k l move, gg G, / filters"),
+    ("keys = \"vim\"", "Config: h j k l move, / filters, commands without Shift"),
     ("", "Selection (kept across folders)"),
     ("space ins", "Toggle select and move down"),
     ("shift-↑↓", "Extend selection"),
@@ -2411,16 +2446,20 @@ pub const HELP: &[(&str, &str)] = &[
     ("shift-click", "Select range"),
 ];
 
-fn draw_help(f: &mut Frame, area: Rect) {
-    const KEY_W: usize = 16;
-    let line = |k: &str, d: &str| -> Line<'static> {
+fn draw_help(f: &mut Frame, area: Rect, vim: bool) {
+    let label = |k: &str| if vim && !k.is_empty() { vim_label(k) } else { k.to_string() };
+    // the key column as wide as its longest key (per column)
+    let key_w = |rows: &[(&str, &str)]| rows.iter().map(|(k, _)| label(k).width()).max().unwrap_or(0) + 2;
+    let line = |k: &str, d: &str, kw: usize| -> Line<'static> {
+        let k = label(k);
         if k.is_empty() {
             Line::styled(format!(" {d}"), fg(BLUE).bold())
         } else {
-            Line::from(vec![Span::styled(format!("   {k:<KEY_W$}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))])
+            let pad = " ".repeat(kw.saturating_sub(k.width()));
+            Line::from(vec![Span::styled(format!("   {k}{pad}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))])
         }
     };
-    let width_of = |k: &str, d: &str| if k.is_empty() { d.width() + 1 } else { 3 + KEY_W + d.width() };
+    let width_of = |k: &str, d: &str, kw: usize| if k.is_empty() { d.width() + 1 } else { 3 + kw + d.width() };
     // two columns when one would be too tall: split at the section nearest the middle
     let total = HELP.len();
     let two = total + 2 > area.height as usize;
@@ -2431,8 +2470,9 @@ fn draw_help(f: &mut Frame, area: Rect) {
         total
     };
     let (c1, c2) = HELP.split_at(split);
-    let w1 = c1.iter().map(|(k, d)| width_of(k, d)).max().unwrap_or(0) + 2;
-    let w2 = c2.iter().map(|(k, d)| width_of(k, d)).max().unwrap_or(0) + 2;
+    let (k1, k2) = (key_w(c1), key_w(c2));
+    let w1 = c1.iter().map(|(k, d)| width_of(k, d, k1)).max().unwrap_or(0) + 2;
+    let w2 = c2.iter().map(|(k, d)| width_of(k, d, k2)).max().unwrap_or(0) + 2;
     let h = c1.len().max(c2.len()) as u16 + 2;
     let r = centered(area, (w1 + w2 + 2) as u16, h);
     f.render_widget(Clear, r);
@@ -2442,8 +2482,8 @@ fn draw_help(f: &mut Frame, area: Rect) {
         .title_bottom(segs(&[("any key to close".into(), OVERLAY0)], LAVENDER));
     let inner = block.inner(r);
     f.render_widget(block, r);
-    let l1: Vec<Line> = c1.iter().map(|(k, d)| line(k, d)).collect();
-    let l2: Vec<Line> = c2.iter().map(|(k, d)| line(k, d)).collect();
+    let l1: Vec<Line> = c1.iter().map(|(k, d)| line(k, d, k1)).collect();
+    let l2: Vec<Line> = c2.iter().map(|(k, d)| line(k, d, k2)).collect();
     f.render_widget(Paragraph::new(l1), Rect { width: (w1 as u16).min(inner.width), ..inner });
     if !c2.is_empty() && inner.width > w1 as u16 {
         f.render_widget(Paragraph::new(l2), Rect { x: inner.x + w1 as u16, width: inner.width - w1 as u16, ..inner });
