@@ -65,7 +65,7 @@ First version.
 - A folder that just became a space (new folder, moved into) pulses in the sidebar.
 - Trashing or moving away the focused item keeps the cursor in place (the next item, or
   the one before at the end) instead of jumping to the top.
-- Target panel (experimental): `Ctrl+←` on a folder, or `Ctrl+→` on a space in the
+- Target panel (experimental): `Ctrl+←` on a folder, or `→` on a space in the
   picker (`Tab`), shows it beside the list, joined by a line to its space's number;
   while it is open `M`, `C` and `Ctrl+←` send there (`Ctrl+←` one item after another),
   arrivals glow, `Ctrl+→` or a click swaps the two, `Esc` closes it.

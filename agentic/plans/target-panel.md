@@ -30,8 +30,8 @@ place after some days of use, it goes again.
 
 ## Keys (proposed, to try)
 
-- Not open: `Ctrl+←` on a folder opens it; in the picker, `Ctrl+→` (or `←`) on a space
-  opens it. Open: `Ctrl+→` in the picker puts that space there; `Ctrl+←` moves the
+- Not open: `Ctrl+←` on a folder opens it; in the picker, `→` on a space opens it
+  (`←` did at first: it felt backwards). Open: `→` in the picker puts that space there; `Ctrl+←` moves the
   selection or the focused item into the panel (the next item takes the cursor's row,
   so repeated presses send one after another). Moving into the panel makes no space.
   (Third version, after trying it, 2026-12-13. Risk to watch: with the panel open,

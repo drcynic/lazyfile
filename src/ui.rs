@@ -1682,7 +1682,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         Span::raw("")
     };
     let hints: &[(&str, &str)] = if let Mode::Spaces { .. } = app.mode {
-        &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
+        &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("→", "target panel"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         // what ↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {

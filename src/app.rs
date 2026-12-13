@@ -2235,9 +2235,8 @@ impl App {
             KeyCode::Tab | KeyCode::Down => *cursor = (*cursor + 1) % used.len(),
             KeyCode::BackTab | KeyCode::Up => *cursor = (*cursor + used.len() - 1) % used.len(),
             KeyCode::Enter => self.activate_space(slot),
-            // Ctrl+→ (or ←): this space beside the list, opening the panel or in its place
-            KeyCode::Right if k.modifiers.contains(KeyModifiers::CONTROL) => self.open_panel_slot(slot),
-            KeyCode::Left => self.open_panel_slot(slot),
+            // → (or Ctrl+→): this space beside the list, opening the panel or in its place
+            KeyCode::Right => self.open_panel_slot(slot),
             KeyCode::Char('m') | KeyCode::Char('M') => *then = Some('m'),
             KeyCode::Char('c') | KeyCode::Char('C') => *then = Some('c'),
             // on a drive: eject it; else wait for the drive's number
@@ -3348,6 +3347,21 @@ pub mod tests {
         app.on_key(ch('U'));
         settle(&mut app);
         assert_eq!(std::fs::read_to_string(r.join("alpha.txt")).unwrap(), "one\ntwo\n");
+    }
+
+    #[test]
+    fn right_in_the_picker_opens_the_space_as_the_panel() {
+        let (d, mut app) = fixture();
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        app.spaces.toggle_pin(&out);
+        app.on_key(key(KeyCode::Tab));
+        app.on_key(key(KeyCode::Left));
+        assert!(app.panel.is_none(), "← doesn't");
+        app.on_key(key(KeyCode::Tab));
+        app.on_key(key(KeyCode::Right));
+        assert_eq!(app.panel.as_ref().unwrap().dir, out);
+        assert!(matches!(app.mode, Mode::Normal));
     }
 
     #[test]

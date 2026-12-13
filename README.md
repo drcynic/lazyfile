@@ -142,7 +142,7 @@ space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸
   - `Shift+↑↓` (or `K`/`J`) moves the space under the cursor up or down: it swaps with
     the slot there, also an empty one, so its number changes (an empty slot it leaves
     stays a gap);
-  - `Ctrl+→` (or `←`) opens it as the [target panel](#target-panel), or puts it there;
+  - `→` opens it as the [target panel](#target-panel), or puts it there;
   - `x` removes it (its number stays a gap), `u` brings it back (this session).
 - Click a space to go there.
 
@@ -180,8 +180,8 @@ lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/med
 
 Sorting into one place is easier when you can see it. `Ctrl+←` on a folder opens it as a
 second, thin column between the sidebar and the list: names only, with its own
-scrolling. In the spaces picker (`Tab`), `Ctrl+→` on a space or drive opens it there, or
-puts it in place of what the panel showed. A line joins the panel to its space's number
+scrolling. In the spaces picker (`Tab`), `→` on a space or drive opens it there, or puts it
+in place of what the panel showed. A line joins the panel to its space's number
 in the sidebar, which turns orange.
 
 While it is open, **it is where `M` and `C` go**: the selection, or else the focused
