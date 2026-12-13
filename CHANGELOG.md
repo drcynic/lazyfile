@@ -4,6 +4,9 @@
 
 First version.
 
+- `--cwd-file FILE`: on quit, lazyfile writes its last folder there; with the shell
+  functions in the README, your shell is in that folder after quitting.
+- The list's bottom border says "by name" ("by date", …) instead of just the key.
 - Fix: trashing a trash folder (a drive's `.Trash-1000`) is refused up front with a
   clear message instead of failing halfway through a batch.
 - Long messages wrap (up to six lines) instead of being cut off; trash errors read plainly.

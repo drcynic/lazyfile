@@ -1025,7 +1025,7 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         let s = if dirs > 1 { format!("{} selected in {dirs} folders", app.selection.len()) } else { format!("{} selected", app.selection.len()) };
         bottom.push((s, YELLOW));
     }
-    let mut sort = app.sort.key.label().to_string();
+    let mut sort = format!("by {}", app.sort.key.label());
     if app.sort.reverse {
         sort.push_str(" ↑");
     }
@@ -1439,7 +1439,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     if s.grepping() && !s.grep_done {
         bottom.push(("searching inside…".to_string(), PEACH));
     }
-    bottom.insert(0, (s.sort_label().to_string(), OVERLAY0));
+    bottom.insert(0, (if s.sort.is_some() { format!("by {}", s.sort_label()) } else { s.sort_label().to_string() }, OVERLAY0));
     if !filters.is_empty() {
         bottom.insert(0, (filters.join(" · "), PEACH));
     }
