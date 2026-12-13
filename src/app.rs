@@ -1872,16 +1872,7 @@ impl App {
         if matches!(self.mode, Mode::Normal) && !self.filtering {
             if let Some(t) = self.keymap.lookup(&k) {
                 self.g_pending = false;
-                match t {
-                    crate::keymap::Target::Key(k) => self.on_normal_key(k),
-                    crate::keymap::Target::Filter if self.cfg.vim_keys() => {
-                        self.reading = false;
-                        self.filtering = true;
-                    }
-                    crate::keymap::Target::Filter => self.info("Type to filter"),
-                    crate::keymap::Target::Space(n) => self.activate_space(n),
-                }
-                return;
+                return self.do_target(t);
             }
             if self.keymap.is_unbound(&k) {
                 return;
@@ -1903,6 +1894,89 @@ impl App {
             return;
         }
         self.on_normal_key(k);
+    }
+
+    /// Do what a bound key or a named command means.
+    fn do_target(&mut self, t: crate::keymap::Target) {
+        match t {
+            crate::keymap::Target::Key(k) => self.on_normal_key(k),
+            crate::keymap::Target::Filter if self.cfg.vim_keys() => {
+                self.reading = false;
+                self.filtering = true;
+            }
+            crate::keymap::Target::Filter => self.info("Type to filter"),
+            crate::keymap::Target::Space(n) => self.activate_space(n),
+        }
+    }
+
+    /// Run a named command (`:sort size`) from the list. Err: what was wrong, shown in
+    /// the row.
+    fn run_named(&mut self, action: &'static crate::keymap::Action, args: &[String]) -> Result<(), String> {
+        let arg = args.join(" ");
+        match (action.name, args.is_empty()) {
+            (_, true) => {
+                let t = action.target().ok_or_else(|| format!("{} can't be run from here", action.name))?;
+                self.do_target(t);
+            }
+            ("sort", false) => {
+                use crate::listing::SortKey;
+                let key = [SortKey::Name, SortKey::Modified, SortKey::Size, SortKey::Extension]
+                    .into_iter()
+                    .find(|k| k.label() == arg || matches!((k, arg.as_str()), (SortKey::Modified, "modified" | "time") | (SortKey::Extension, "extension" | "ext")))
+                    .ok_or_else(|| format!("sort by name, date, size or type, not \"{arg}\""))?;
+                self.sort.key = key;
+                self.rebuild(None);
+                self.info(format!("Sorted by {}", key.label()));
+            }
+            ("goto", false) => {
+                let p = expand_tilde(&arg);
+                let p = if p.is_absolute() { p } else { self.cwd.join(p) };
+                if !ops::exists(&p) {
+                    return Err(format!("{} doesn't exist", p.display()));
+                }
+                self.go_to(&p);
+            }
+            ("filter", false) => self.set_filter(arg),
+            (name, false) => return Err(format!("{name} takes no arguments")),
+        }
+        Ok(())
+    }
+
+    /// The command line has the focus and shows the list of commands (not the output of
+    /// the last shell command): while typing a command, or when nothing ran yet.
+    pub fn cmd_list_shown(&self) -> bool {
+        if !matches!(self.mode, Mode::Command) {
+            return false;
+        }
+        let text = self.cmd.input.text();
+        let t = text.trim_start();
+        if t.is_empty() { self.cmd.run.is_none() } else { !t.starts_with('!') }
+    }
+
+    /// The command line has the focus and shows the last shell command's output.
+    pub fn cmd_output_shown(&self) -> bool {
+        matches!(self.mode, Mode::Command) && self.cmd.run.is_some() && !self.cmd_list_shown()
+    }
+
+    /// What the list of commands shows: all, the matches of the name being typed, or the
+    /// command whose arguments are being typed.
+    pub fn cmd_list(&self) -> Vec<&'static crate::keymap::Action> {
+        let text = self.cmd.input.text();
+        if text.trim().is_empty() {
+            return crate::keymap::ACTIONS.iter().collect();
+        }
+        if crate::command::naming(&text).is_some() {
+            return self.cmd_matches();
+        }
+        match crate::command::parse(&text) {
+            crate::command::Parsed::Named(n, _) => crate::command::find(&n).into_iter().collect(),
+            _ => vec![],
+        }
+    }
+
+    /// The commands matching the name being typed in the command line.
+    pub fn cmd_matches(&self) -> Vec<&'static crate::keymap::Action> {
+        crate::command::naming(&self.cmd.input.text()).map(crate::command::matches).unwrap_or_default()
     }
 
     /// A key in the list (or while reading a file), after the bindings and the vim keys.
@@ -2002,6 +2076,12 @@ impl App {
             KeyCode::Char('/') => {
                 self.reading = false;
                 self.filtering = true;
+                return None;
+            }
+            // !: a shell command (as in ranger)
+            KeyCode::Char('!') => {
+                self.open_command();
+                self.cmd.input.set("!");
                 return None;
             }
             // the Shift commands without Shift
@@ -2341,18 +2421,42 @@ impl App {
             }
             KeyCode::Enter => {
                 let text = self.cmd.input.text();
-                let command = text.trim();
-                if command.is_empty() {
-                    return;
-                }
-                // `!cmd` or Alt+Enter: the program gets the terminal (vim, htop, a shell)
-                let (command, terminal) = match command.strip_prefix('!') {
-                    Some(c) => (c.trim().to_string(), true),
-                    None => (command.to_string(), alt),
+                let command = match crate::command::parse(&text) {
+                    crate::command::Parsed::Empty => return,
+                    crate::command::Parsed::Named(name, args) => {
+                        // the name typed, else the chosen match (while still typing the name)
+                        let action = match crate::command::find(&name) {
+                            Some(a) => a,
+                            None => match self.cmd_matches().get(self.cmd.pick) {
+                                Some(a) if args.is_empty() => a,
+                                _ => return self.fail(format!("No command \"{name}\" (! runs a shell command)")),
+                            },
+                        };
+                        self.mode = Mode::Normal;
+                        match self.run_named(action, &args) {
+                            Ok(()) => {
+                                self.cmd.remember(text.trim());
+                                self.cmd.input.set("");
+                                self.cmd.pick = 0;
+                                // as in vim: the row goes once a command ran
+                                if !self.cmd.running() && matches!(self.mode, Mode::Normal) {
+                                    self.cmd_shown = false;
+                                }
+                            }
+                            Err(e) => {
+                                self.mode = Mode::Command;
+                                self.fail(e);
+                            }
+                        }
+                        return;
+                    }
+                    crate::command::Parsed::Shell(c) => c,
                 };
                 if command.is_empty() {
                     return;
                 }
+                // Alt+Enter: the program gets the terminal (vim, htop, a shell)
+                let terminal = alt;
                 if !terminal && self.cmd.running() {
                     return self.info("A command is still running (ctrl-c stops it)");
                 }
@@ -2371,6 +2475,18 @@ impl App {
                 self.cmd.wrap = !self.cmd.wrap;
                 self.info(if self.cmd.wrap { "Output lines wrap" } else { "Output lines run on" });
             }
+            // the list of matching commands, while typing a name; else the history
+            KeyCode::Up | KeyCode::Down | KeyCode::BackTab if !self.cmd_matches().is_empty() => {
+                let n = self.cmd_matches().len();
+                self.cmd.pick = if k.code == KeyCode::Down { (self.cmd.pick + 1) % n } else { (self.cmd.pick + n - 1) % n };
+            }
+            KeyCode::Tab => {
+                if let Some(a) = self.cmd_matches().get(self.cmd.pick) {
+                    let space = if crate::command::usage(a.name).is_some() { " " } else { "" };
+                    self.cmd.input.set(&format!("{}{space}", a.name));
+                    self.cmd.pick = 0;
+                }
+            }
             KeyCode::Up => self.cmd.browse(true),
             KeyCode::Down => self.cmd.browse(false),
             KeyCode::PageUp | KeyCode::PageDown => {
@@ -2381,6 +2497,7 @@ impl App {
             }
             _ => {
                 self.cmd.input.on_key(k);
+                self.cmd.pick = 0;
             }
         }
     }
@@ -3105,7 +3222,7 @@ pub mod tests {
         let (d, mut app) = fixture();
         app.on_key(ch(':'));
         assert!(app.cmd_shown && matches!(app.mode, Mode::Command));
-        for c in "touch made.txt && echo ok".chars() {
+        for c in "!touch made.txt && echo ok".chars() {
             app.on_key(ch(c));
         }
         assert!(names(&app).iter().all(|n| n != "made.txt"), "typing goes into the row, not the filter");
@@ -3122,10 +3239,10 @@ pub mod tests {
         assert!(names(&app).contains(&"made.txt".to_string()), "the folder is read again");
         assert_eq!(app.cmd.input.text(), "", "the row is cleared, the command in the history");
         app.on_key(key(KeyCode::Up));
-        assert_eq!(app.cmd.input.text(), "touch made.txt && echo ok");
-        // !cmd: handed to the main loop, to run with the terminal
+        assert_eq!(app.cmd.input.text(), "!touch made.txt && echo ok");
+        // Alt+Enter: handed to the main loop, to run with the terminal
         app.cmd.input.set("!htop");
-        app.on_key(key(KeyCode::Enter));
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT));
         assert_eq!(app.shell.as_ref().map(|(c, _)| c.as_str()), Some("htop"));
         // Esc leaves the row; Esc again hides it
         app.on_key(key(KeyCode::Esc));
@@ -3134,12 +3251,93 @@ pub mod tests {
         assert!(!app.cmd_shown);
     }
 
+    #[test]
+    fn named_commands_run_from_the_command_line() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let run = |app: &mut App, line: &str| {
+            app.on_key(ch(':'));
+            app.cmd.input.set(line);
+            app.on_key(key(KeyCode::Enter));
+        };
+        // with an argument; the row goes once it ran, as in vim
+        run(&mut app, "sort size");
+        assert_eq!(app.sort.key, crate::listing::SortKey::Size);
+        assert!(matches!(app.mode, Mode::Normal) && !app.cmd_shown);
+        // without: the action's key (S: the next sort)
+        run(&mut app, "sort");
+        assert_eq!(app.sort.key, crate::listing::SortKey::Extension);
+        // cd (an alias of goto), relative and quoted
+        std::fs::create_dir(r.join("my dir")).unwrap();
+        run(&mut app, "cd 'my dir'");
+        assert_eq!(app.cwd, r.join("my dir"));
+        run(&mut app, "cd ..");
+        assert_eq!(app.cwd.canonicalize().unwrap(), r.canonicalize().unwrap());
+        // mistakes keep the line, in the row
+        run(&mut app, "sort colour");
+        assert!(matches!(app.mode, Mode::Command) && app.cmd.input.text() == "sort colour");
+        app.on_key(key(KeyCode::Esc));
+        run(&mut app, "nosuchthing x");
+        assert!(matches!(app.mode, Mode::Command));
+        app.on_key(key(KeyCode::Esc));
+        // a part of a name: the chosen match runs; ↓ chooses the next, Tab completes
+        app.on_key(ch(':'));
+        app.cmd.input.set("");
+        for c in "hidd".chars() {
+            app.on_key(ch(c));
+        }
+        assert_eq!(app.cmd_list()[0].name, "hidden");
+        let before = app.show_hidden;
+        app.on_key(key(KeyCode::Enter));
+        assert_ne!(app.show_hidden, before, "hidden ran");
+        app.on_key(ch(':'));
+        for c in "new".chars() {
+            app.on_key(ch(c));
+        }
+        assert_eq!(app.cmd_matches()[0].name, "new_folder");
+        app.on_key(key(KeyCode::Down));
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.cmd.input.text(), "new_file");
+        // history: the commands that ran
+        app.cmd.input.set("");
+        app.on_key(key(KeyCode::Up));
+        assert_eq!(app.cmd.input.text(), "hidd");
+    }
+
+    #[test]
+    fn the_command_list_is_drawn_while_typing_a_name() {
+        let (_d, mut app) = fixture();
+        app.on_key(ch(':'));
+        for c in "so".chars() {
+            app.on_key(ch(c));
+        }
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: Vec<String> = term.backend().buffer().content.chunks(120).map(|r| r.iter().map(|c| c.symbol()).collect()).collect();
+        if std::env::var("SHOW").is_ok() {
+            eprintln!("{}", screen.join("\n"));
+        }
+        let all = screen.join("\n");
+        assert!(all.contains("Commands"), "the list's heading");
+        assert!(screen.iter().any(|l| l.contains("▌sort") && l.contains("Sort by")), "sort chosen, with its description");
+        assert!(screen.iter().any(|l| l.contains(" :so")), "the prompt");
+    }
+
+    #[test]
+    fn bang_opens_the_command_line_for_a_shell_command_in_vim() {
+        let (_d, mut app) = fixture_with(Config::default());
+        app.on_key(ch('!'));
+        assert!(matches!(app.mode, Mode::Command));
+        assert_eq!(app.cmd.input.text(), "!");
+        assert!(!app.cmd_list_shown(), "a shell command: no list of commands");
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_wheel_scrolls_the_command_output() {
         let (_d, mut app) = fixture();
         app.on_key(ch(':'));
-        app.cmd.input.set("seq 1 100");
+        app.cmd.input.set("!seq 1 100");
         app.on_key(key(KeyCode::Enter));
         let t = Instant::now();
         while app.cmd.running() && t.elapsed() < Duration::from_secs(10) {

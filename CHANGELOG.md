@@ -23,9 +23,13 @@ First version.
   footer while reading.
 - Packaging: CI on Linux, macOS and Windows; a Nix flake (`nix run github:pixtur/lazyfile`);
   AUR recipes (`lazyfile`, `lazyfile-bin`, `lazyfile-git`) in `packaging/`.
-- Command line (`:`): run a shell command in the shown folder; its output in the preview
-  area, widened (wheel, `PgUp`/`PgDn`, `Alt+Z` wraps), the folder in the prompt, the folder read again after, `↑↓` for earlier commands, `Ctrl+C` stops it.
-  `!cmd` or `Alt+Enter` hands the terminal over (vim, htop, a shell). Commands can't be
+- Command line (`:`), as in vim and ranger: every action is a command (`:trash`,
+  `:hidden`), some take arguments (`:sort size`, `:cd ~/Pictures`, `:filter jpg`); while
+  typing, the matching commands are listed with their keys (`↑↓` choose, `Tab` completes).
+  `:!cmd` (or `!` in the vim scheme) runs a shell command in the shown folder; its output
+  in the preview area, widened (wheel, `PgUp`/`PgDn`, `Alt+Z` wraps), the folder in the
+  prompt, the folder read again after, `↑↓` for earlier lines, `Ctrl+C` stops it.
+  `Alt+Enter` hands the terminal over (vim, htop, a shell). Shell commands can't be
   undone.
 - `--cwd-file FILE`: on quit, lazyfile writes its last folder there; with the shell
   functions in the README, your shell is in that folder after quitting.

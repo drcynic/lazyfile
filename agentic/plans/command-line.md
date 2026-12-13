@@ -71,10 +71,16 @@ Decided 2026-12-13.
       with output in the preview; interactive programs with the terminal handed over;
       the folder read again after. Also done here: `↑↓` history (this session only),
       `Ctrl+C` stops.
-- [ ] 1b. Named commands: `:` parses lazyfile commands, `:!` the shell; `!` opens the
+- [x] 1b. Named commands: `:` parses lazyfile commands, `:!` the shell; `!` opens the
       row with `!` (vim scheme); `Alt+Enter` alone hands over the terminal; the list of
       matching commands with keys and descriptions; arguments for the commands that take
       them (`sort`, `cd`, `filter`, `space`); README and help.
+      Built: `command::{parse, words, find, matches, usage, naming, ALIASES}`;
+      `App::run_named` (an action without arguments does its key, as a binding does:
+      `do_target`), `cmd_list` / `cmd_list_shown` / `cmd_output_shown`;
+      `ui::draw_command_list`. Aliases `q`, `cd`, `mkdir`, `touch`. The row hides after a
+      named command (vim). Not yet: `space N` (`space_1`…`9` exist), arguments for more
+      commands, bindings to command lines.
 - [ ] 2. The focused name / selection into the command; the history saved between runs.
 - [ ] 3. `Tab` completes paths; the row remembered between runs; output that is all paths
       can be opened as a list.

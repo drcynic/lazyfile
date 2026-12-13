@@ -79,6 +79,22 @@ pub const ACTIONS: &[Action] = &[
     a("quit", "Q", "q", "Quit"),
 ];
 
+impl Action {
+    /// What doing this action means (for a bound key or a named command).
+    pub fn target(&self) -> Option<Target> {
+        Some(match self.name {
+            "filter" => Target::Filter,
+            n if n.starts_with("space_") => Target::Space(n[6..].parse::<usize>().unwrap_or(1).saturating_sub(1)),
+            _ => Target::Key(parse(self.key).ok()?),
+        })
+    }
+
+    /// The key shown for it in the scheme in use.
+    pub fn shown_key(&self, vim: bool) -> &'static str {
+        if vim && !self.vim.is_empty() { self.vim } else { self.key }
+    }
+}
+
 /// What a bound key does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Target {
@@ -126,14 +142,7 @@ impl Keymap {
                 m.warnings.push(format!("bindings: no action \"{name}\" (see the README for the list)"));
                 continue;
             };
-            let target = match action.name {
-                "filter" => Target::Filter,
-                n if n.starts_with("space_") => Target::Space(n[6..].parse::<usize>().unwrap_or(1).saturating_sub(1)),
-                _ => match parse(action.key) {
-                    Ok(k) => Target::Key(k),
-                    Err(_) => continue,
-                },
-            };
+            let Some(target) = action.target() else { continue };
             for written in keys.list() {
                 let key = match parse(written) {
                     Ok(k) => norm(k),

@@ -1,5 +1,7 @@
-//! The command line (`:`): a shell command run in the shown folder, its output shown in
-//! the preview area. Commands bypass the journal: they can't be undone.
+//! The command line (`:`): lazyfile's named commands (the actions of `keymap::ACTIONS`,
+//! some with arguments: `:sort size`, `:cd ~/Pictures`), and after `!` a shell command run
+//! in the shown folder, its output shown in the preview area. Shell commands bypass the
+//! journal: they can't be undone.
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -22,7 +24,122 @@ pub struct CmdLine {
     pub run: Option<Run>,
     /// Long output lines wrap (Alt+Z); else they run past the edge, marked with ›.
     pub wrap: bool,
+    /// The chosen row in the list of matching commands.
+    pub pick: usize,
     next_id: u64,
+}
+
+/// What a line typed after `:` asks for.
+#[derive(Debug, PartialEq)]
+pub enum Parsed {
+    Empty,
+    /// `!cmd`: a shell command.
+    Shell(String),
+    /// A named command and its arguments.
+    Named(String, Vec<String>),
+}
+
+pub fn parse(text: &str) -> Parsed {
+    let t = text.trim();
+    if let Some(c) = t.strip_prefix('!') {
+        return Parsed::Shell(c.trim().to_string());
+    }
+    let mut w = words(t);
+    if w.is_empty() {
+        return Parsed::Empty;
+    }
+    let name = w.remove(0);
+    Parsed::Named(name, w)
+}
+
+/// Words as the shell splits them: spaces, '…' and "…" quotes, `\` escapes.
+pub fn words(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut has = false;
+    let mut quote: Option<char> = None;
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some('"'), '\\') | (None, '\\') => {
+                if let Some(n) = it.next() {
+                    cur.push(n);
+                }
+                has = true;
+            }
+            (Some(_), c) => cur.push(c),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                has = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if has || !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+                has = false;
+            }
+            (None, c) => cur.push(c),
+        }
+    }
+    if has || !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// Other names for commands: vim's and the shell's habits.
+pub const ALIASES: &[(&str, &str)] = &[("q", "quit"), ("cd", "goto"), ("mkdir", "new_folder"), ("touch", "new_file")];
+
+/// The action a command name means (an action's name or an alias).
+pub fn find(name: &str) -> Option<&'static crate::keymap::Action> {
+    let name = ALIASES.iter().find(|(a, _)| *a == name).map_or(name, |(_, n)| n);
+    crate::keymap::ACTIONS.iter().find(|a| a.name == name)
+}
+
+/// The arguments a command takes, for the list (None: it takes none).
+pub fn usage(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "sort" => "name | date | size | type (none: the next)",
+        "goto" => "<folder or file> (relative, ~; none: asks)",
+        "filter" => "<text> (none: start typing)",
+        _ => return None,
+    })
+}
+
+/// The command name being typed: the first word, while nothing follows it.
+pub fn naming(text: &str) -> Option<&str> {
+    let t = text.trim_start();
+    (!t.is_empty() && !t.starts_with('!') && !t.contains(char::is_whitespace)).then_some(t)
+}
+
+/// The commands matching what's typed, best first: the name itself or an alias, names
+/// starting with it, containing it, containing its letters in order, then descriptions.
+pub fn matches(typed: &str) -> Vec<&'static crate::keymap::Action> {
+    let t = typed.to_lowercase();
+    let rank = |name: &str| -> Option<u8> {
+        if name == t {
+            Some(0)
+        } else if name.starts_with(&t) {
+            Some(1)
+        } else if name.contains(&t) {
+            Some(2)
+        } else {
+            let mut cs = name.chars();
+            t.chars().all(|c| cs.any(|n| n == c)).then_some(3)
+        }
+    };
+    let mut v: Vec<(u8, usize, &'static crate::keymap::Action)> = crate::keymap::ACTIONS
+        .iter()
+        .enumerate()
+        .filter_map(|(i, a)| {
+            let by_alias = ALIASES.iter().filter(|(_, n)| *n == a.name).filter_map(|(al, _)| rank(al)).min();
+            let by_what = (t.len() > 2 && a.what.to_lowercase().contains(&t)).then_some(4);
+            [rank(a.name), by_alias, by_what].into_iter().flatten().min().map(|r| (r, i, a))
+        })
+        .collect();
+    v.sort_by_key(|(r, i, _)| (*r, *i));
+    v.into_iter().map(|(_, _, a)| a).collect()
 }
 
 pub struct Run {
@@ -226,6 +343,32 @@ pub fn clean(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_are_parsed_into_commands_and_shell_commands() {
+        assert_eq!(parse("  "), Parsed::Empty);
+        assert_eq!(parse("!du -sh *"), Parsed::Shell("du -sh *".into()));
+        assert_eq!(parse("sort size"), Parsed::Named("sort".into(), vec!["size".into()]));
+        assert_eq!(parse(r#"cd "My Pictures/2026" a\ b ''"#), Parsed::Named("cd".into(), vec!["My Pictures/2026".into(), "a b".into(), "".into()]));
+        assert_eq!(naming("so"), Some("so"));
+        assert_eq!(naming("sort "), None);
+        assert_eq!(naming("!ls"), None);
+    }
+
+    #[test]
+    fn matching_commands_best_first() {
+        let names = |t: &str| matches(t).iter().map(|a| a.name).collect::<Vec<_>>();
+        assert_eq!(names("sort")[0], "sort");
+        assert_eq!(names("q")[0], "quit", "alias q");
+        assert_eq!(names("cd")[0], "goto", "alias cd");
+        assert!(names("nf").contains(&"new_folder"), "letters in order");
+        assert_eq!(names("ren")[0], "rename");
+        assert!(names("clipboard").starts_with(&["clipboard_copy", "clipboard_paste"]));
+        assert!(names("trash").contains(&"trash"));
+        assert!(names("zzzz").is_empty());
+        assert_eq!(find("q").map(|a| a.name), Some("quit"));
+        assert!(find("nope").is_none());
+    }
     use std::sync::mpsc;
 
     #[test]

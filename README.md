@@ -341,7 +341,7 @@ they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden fi
 | `Alt+←` `Alt+→` | Back / forward in the folders visited (passing through quickly doesn't count; jumps always do) |
 | `Alt+↓` | The history list, in place of the sidebar: where you are, then newest first. `↑↓` shows each folder in the list at once, typing filters, `Enter` stays there, `Esc` goes back where you were |
 | `/` `Ctrl+F` | Search below this folder |
-| `:` | [Command line](#command-line): run a command in this folder |
+| `:` | [Command line](#command-line): lazyfile commands, `:!cmd` shell commands |
 | `G` `Ctrl+L` | Go to a path (Tab completes) |
 | `Space` `Insert` | Select and move down |
 | `Shift+↑↓` | Extend the selection |
@@ -502,23 +502,39 @@ a file (not in the dialogs, the search or quick edit).
 
 ### Command line
 
-`:` opens a command line above the footer: type a shell command and `Enter` runs it in
-the shown folder (the prompt shows which), in the background. Its output fills the
-preview area, widened as for reading a file (the wheel or `PgUp`/`PgDn` scroll it;
-long lines run past the edge, marked `›`, `Alt+Z` wraps them), the row shows how it
-went (`✓`, or the exit code), and the folder is read again afterwards. `↑↓` bring back earlier
-commands; `Ctrl+C` stops a running one.
+`:` opens a command line above the footer, as in vim and ranger. It runs lazyfile's own
+commands, and after `!` shell commands.
 
-For programs that need the whole terminal (`vim`, `htop`, a shell), start the command
-with `!` (`!htop`) or run it with `Alt+Enter`: lazyfile steps aside and comes back when
-the program ends.
+**lazyfile commands.** Every action in the [table above](#key-bindings) is a command
+of the same name: `:trash`, `:hidden`, `:new_folder`. While you type, the preview area
+lists the matching commands with their keys and what they do (`nf` finds `new_folder`);
+`↑↓` choose, `Tab` completes, `Enter` runs the chosen one. So the list is also a way to
+find a key you forgot. Some commands take arguments:
 
-`Esc` goes back to the list (the row stays, with the preview back in its place; `:`
-returns to it); `Esc` again hides the row. The command runs with `$SHELL -c` (else
-`sh -c`; on Windows `cmd /C`) and gets no input: a command that asks a question gets no
-answer.
+| Command | Does |
+|---------|------|
+| `:sort name` / `date` / `size` / `type` | Sort by that (without: the next) |
+| `:goto PATH`, `:cd PATH` | Go to a folder, or to a file's folder (relative, `~`) |
+| `:filter TEXT` | Filter the list |
 
-**Commands bypass lazyfile's journal: `U` can't undo what they do.**
+Other names: `:q` quits, `:mkdir` and `:touch` make a folder and a file. Arguments with
+spaces go in quotes (`:cd "My Pictures"`). A mistake keeps the line for fixing.
+
+**Shell commands.** `:!du -sh *` (or `!` in the vim scheme, which opens the line with `!`
+typed) runs the command in the shown folder (the prompt shows which), in the
+background. Its output fills the preview area, widened as for reading a file (the wheel
+or `PgUp`/`PgDn` scroll it; long lines run past the edge, marked `›`, `Alt+Z` wraps
+them), the row shows how it went (`✓`, or the exit code), and the folder is read again
+afterwards. `Ctrl+C` stops a running one. For programs that need the whole terminal
+(`vim`, `htop`, a shell), run them with `Alt+Enter`: lazyfile steps aside and comes back
+when the program ends. A shell command runs with `$SHELL -c` (else `sh -c`; on Windows
+`cmd /C`) and gets no input: a command that asks a question gets no answer.
+
+`↑↓` on an empty line bring back earlier lines. `Esc` goes back to the list (the row
+stays while a shell command's output is there; `:` returns to it); `Esc` again hides
+the row.
+
+**Shell commands bypass lazyfile's journal: `U` can't undo what they do.**
 
 ## Mouse
 

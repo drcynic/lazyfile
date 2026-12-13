@@ -102,10 +102,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // the history list (Alt+↓) takes the same column
     let history = matches!(app.mode, Mode::History(_));
     let panel = (app.panel.is_some() || history) && !app.reading && app.search().is_none() && main.width >= 80;
-    let panel = panel && !(matches!(app.mode, Mode::Command) && app.cmd.run.is_some());
+    let panel = panel && !app.cmd_output_shown();
     let show_preview = main.width >= 100;
     // the command output takes the room a file being read gets
-    let wide = app.reading || (matches!(app.mode, Mode::Command) && app.cmd.run.is_some());
+    let wide = app.reading || app.cmd_output_shown();
     let side = (main.width / 5).clamp(22, 34);
     let preview = if show_preview && !wide { main.width as u32 * 30 / 100 + 6 } else { 0 } as u16;
     let mut cons = vec![];
@@ -214,17 +214,15 @@ fn draw_command_row(f: &mut Frame, area: Rect, app: &App) {
         }
     });
     let right_w = status.as_ref().map_or(0, |s| s.width()) as u16;
-    // a prompt: the folder the command runs in
-    let dir = trunc_start(&tilde(&app.cwd), (area.width / 3) as usize);
-    let mut spans = vec![
-        Span::styled(format!(" {dir}"), fg(if focused { SUBTEXT } else { OVERLAY0 })),
-        Span::styled(" $ ", fg(if focused { PEACH } else { OVERLAY0 }).bold()),
-    ];
-    let room = (area.width as usize).saturating_sub(right_w as usize + dir.width() + 5);
+    // a prompt: for a shell command (`!`), the folder it runs in
+    let shell = app.cmd.input.text().trim_start().starts_with('!');
+    let dir = if shell { format!(" {}", trunc_start(&tilde(&app.cwd), (area.width / 3) as usize)) } else { String::new() };
+    let mut spans = vec![Span::styled(dir.clone(), fg(if focused { SUBTEXT } else { OVERLAY0 })), Span::styled(" :", fg(if focused { PEACH } else { OVERLAY0 }).bold())];
+    let room = (area.width as usize).saturating_sub(right_w as usize + dir.width() + 3);
     if focused {
         spans.extend(input_line(&app.cmd.input, room).spans);
     } else if app.cmd.input.chars.is_empty() {
-        spans.push(Span::styled("a command in this folder", fg(blend(OVERLAY0, BASE, 0.6)).italic()));
+        spans.push(Span::styled("a command, or ! and a shell command", fg(blend(OVERLAY0, BASE, 0.6)).italic()));
     } else {
         spans.push(Span::styled(trunc(&app.cmd.input.text(), room), fg(OVERLAY0)));
     }
@@ -235,6 +233,63 @@ fn draw_command_row(f: &mut Frame, area: Rect, app: &App) {
         let r = Rect { x: area.x + area.width - right_w, width: right_w, ..area };
         f.render_widget(Paragraph::new(s), r);
     }
+}
+
+/// The commands, in the preview area while typing one: name, keys, what it does; the
+/// chosen one marked (Enter runs it, Tab completes it); its arguments once it's typed.
+fn draw_command_list(f: &mut Frame, area: Rect, app: &mut App) {
+    let list = app.cmd_list();
+    let naming = crate::command::naming(&app.cmd.input.text()).is_some();
+    let vim = app.cfg.vim_keys();
+    let head = if naming || list.len() != 1 { "Commands" } else { "Command" };
+    f.render_widget(
+        Paragraph::new(Line::from(vec![Span::styled(head, fg(PEACH).bold()), Span::styled("  ! runs a shell command", fg(OVERLAY0))])),
+        Rect { height: 1, ..area },
+    );
+    f.render_widget(Paragraph::new(Line::styled("─".repeat(area.width as usize), fg(SURFACE1))), Rect { y: area.y + 1, height: 1, ..area });
+    let body = Rect { y: area.y + 2, height: area.height.saturating_sub(2), ..area };
+    app.hits.preview = body;
+    if list.is_empty() {
+        f.render_widget(Paragraph::new(Line::styled("no such command", fg(OVERLAY0).italic())), body);
+        return;
+    }
+    let keys_of = |a: &crate::keymap::Action| {
+        let mut ks: Vec<String> = app.keymap.shown.iter().filter(|(_, n)| *n == a.name).map(|(k, _)| k.clone()).collect();
+        let own = a.shown_key(vim);
+        if !own.is_empty() {
+            ks.push(own.to_string());
+        }
+        ks.join(" ")
+    };
+    let name_w = list.iter().map(|a| a.name.len()).max().unwrap_or(0) + 2;
+    let key_w = list.iter().map(|a| keys_of(a).width()).max().unwrap_or(0).min(14) + 2;
+    let h = body.height as usize;
+    let pick = if naming { Some(app.cmd.pick.min(list.len() - 1)) } else { None };
+    let start = pick.map_or(0, |p| (p + 1).saturating_sub(h));
+    let mut lines: Vec<Line> = Vec::new();
+    for (i, a) in list.iter().enumerate().skip(start).take(h) {
+        let chosen = pick == Some(i);
+        let what_w = (body.width as usize).saturating_sub(name_w + key_w + 2);
+        let mut l = Line::from(vec![
+            Span::styled(if chosen { "▌" } else { " " }, fg(LAVENDER)),
+            Span::styled(format!("{:<name_w$}", a.name), if chosen { fg(TEXT).bold() } else { fg(SUBTEXT) }),
+            Span::styled(format!("{:<key_w$}", trunc(&keys_of(a), key_w - 2)), fg(LAVENDER)),
+            Span::styled(trunc(a.what, what_w), fg(OVERLAY0)),
+        ]);
+        if chosen {
+            l = l.style(Style::default().bg(SURFACE0));
+        }
+        lines.push(l);
+    }
+    // typing the arguments: what they are
+    if !naming
+        && list.len() == 1
+        && let Some(u) = crate::command::usage(list[0].name)
+    {
+        lines.push(Line::raw(""));
+        lines.push(Line::from(vec![Span::styled(" arguments  ", fg(OVERLAY0)), Span::styled(u, fg(SUBTEXT))]));
+    }
+    f.render_widget(Paragraph::new(lines), body);
 }
 
 /// The last command's output, in the preview area while the command line has the focus.
@@ -1716,7 +1771,10 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         app.preview_px = (inner.width as u32 * fs.width as u32, inner.height as u32 * fs.height as u32);
     }
     let area = inner;
-    if matches!(app.mode, Mode::Command) && app.cmd.run.is_some() {
+    if app.cmd_list_shown() {
+        return draw_command_list(f, area, app);
+    }
+    if app.cmd_output_shown() {
         return draw_command_output(f, area, app);
     }
     if matches!(app.mode, Mode::Edit(_)) {
@@ -1989,9 +2047,13 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         &[("enter", "rename"), ("tab", "field"), ("pgup pgdn", "scroll"), ("alt-e", "extension"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
     } else if let Mode::Command = app.mode {
         if app.cmd.running() {
-            &[("ctrl-c", "stop"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("!cmd alt-enter", "in the terminal"), ("esc", "back to the list")]
+            &[("ctrl-c", "stop"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("alt-enter", "in the terminal"), ("esc", "back to the list")]
+        } else if app.cmd_list_shown() && !app.cmd_matches().is_empty() {
+            &[("enter", "run"), ("tab", "complete"), ("↑↓", "choose"), ("!", "shell command"), ("esc", "back to the list")]
+        } else if app.cmd_list_shown() {
+            &[("enter", "run"), ("↑↓", "history"), ("!", "shell command"), ("esc", "back to the list")]
         } else {
-            &[("enter", "run here"), ("!cmd alt-enter", "in the terminal"), ("↑↓", "history"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("esc", "back to the list")]
+            &[("enter", "run here"), ("alt-enter", "in the terminal"), ("↑↓", "history"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("esc", "back to the list")]
         }
     } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
@@ -2418,7 +2480,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("alt-← →", "Back / forward through the folders visited"),
     ("alt-↓", "The folders visited: pick one (typing filters)"),
     ("/  ctrl-f", "Search below this folder (ctrl-f inside: text / fuzzy)"),
-    (":", "Command line: run a command here (!cmd: in the terminal)"),
+    (":", "Command line: lazyfile commands (:sort size), :!cmd in the shell"),
     ("esc", "Clear filter, then selection"),
     ("keys = …", "Config: \"vim\" (default) or \"commander\" (typing filters, Shift commands)"),
     ("", "Selection (kept across folders)"),
