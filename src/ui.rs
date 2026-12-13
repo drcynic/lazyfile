@@ -1219,6 +1219,10 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         f.render_widget(Paragraph::new(Line::styled(format!("  {} {e}", ic.warn), fg(RED))), list);
         return;
     }
+    if app.view.is_empty() && app.loading.is_some() {
+        f.render_widget(Paragraph::new(Line::styled("  reading…", fg(OVERLAY0).italic())), list);
+        return;
+    }
     if app.view.is_empty() {
         f.render_widget(Paragraph::new(Line::styled("  (empty folder)", fg(OVERLAY0).italic())), list);
         return;

@@ -32,9 +32,22 @@ pub enum Msg {
     Ejected(String, PathBuf, Result<bool, String>),
     /// Output or the end of a command from the command line (its run id).
     Cmd(u64, crate::command::Event),
+    /// A slow folder listing is ready (see [`Loading`]).
+    Listed(PathBuf),
     /// The empty folders of a listed folder (checked in a worker).
     Empty(PathBuf, Vec<PathBuf>),
 }
+
+/// A folder listing taking longer than [`LIST_WAIT`]: it arrives as [`Msg::Listed`].
+pub struct Loading {
+    pub dir: PathBuf,
+    focus: Option<String>,
+    rx: std::sync::mpsc::Receiver<std::io::Result<Vec<Entry>>>,
+}
+
+/// Showing a folder waits this long for its listing; then the list says "reading…" and
+/// the UI goes on (exFAT needs over a second for a folder of 5000 files).
+const LIST_WAIT: Duration = Duration::from_millis(60);
 
 /// Where operations keep their state; tests use a temporary folder and a folder trash.
 pub struct Env {
@@ -277,6 +290,10 @@ pub struct App {
     watcher: Option<notify::RecommendedWatcher>,
     watch: bool,
     reload_due: Option<Instant>,
+    /// A folder being read in a worker, slower than `list_wait` (slow drives).
+    pub loading: Option<Loading>,
+    /// How long showing a folder waits for its listing before showing "reading…".
+    pub list_wait: Duration,
     /// A file to open in $EDITOR (the main loop does it).
     pub edit: Option<PathBuf>,
     /// Items whose names to edit in $EDITOR (the main loop does it).
@@ -374,6 +391,9 @@ impl App {
             watcher: None,
             watch: env.watch,
             reload_due: None,
+            loading: None,
+            // tests: wait, so a busy machine doesn't make them flaky
+            list_wait: if cfg!(test) { Duration::from_secs(10) } else { LIST_WAIT },
             edit: None,
             rename_in_editor: None,
             undo_flash: None,
@@ -457,7 +477,7 @@ impl App {
             // it); passing through on the way (←→ steps, quick) is left out
             let dwelt = self.jumping || self.arrived.elapsed() >= DWELL;
             self.arrived = Instant::now();
-            if self.listed.is_some() && !self.stepping && dwelt {
+            if (self.listed.is_some() || self.loading.is_some()) && !self.stepping && dwelt {
                 self.back.retain(|p| p != &self.cwd);
                 self.back.push(self.cwd.clone());
                 if self.back.len() > HISTORY {
@@ -480,7 +500,47 @@ impl App {
         if changed || self.watcher.is_none() {
             self.watch_dir();
         }
-        match listing::read_dir(dir) {
+        // read in a worker; a quick answer is used at once, a slow one arrives later
+        let (rtx, rrx) = std::sync::mpsc::channel();
+        let (tx, folder) = (self.tx.clone(), dir.to_path_buf());
+        std::thread::spawn(move || {
+            let r = listing::read_dir(&folder);
+            if rtx.send(r).is_ok() {
+                let _ = tx.send(Msg::Listed(folder));
+            }
+        });
+        match rrx.recv_timeout(self.list_wait) {
+            Ok(r) => {
+                self.loading = None;
+                self.listed_now(dir, r, focus.as_deref());
+            }
+            Err(_) => {
+                if changed {
+                    // not the old folder's items under the new folder's name
+                    self.entries.clear();
+                    self.view.clear();
+                    self.matches.clear();
+                    self.listed = None;
+                    self.error = None;
+                }
+                self.loading = Some(Loading { dir: dir.to_path_buf(), focus, rx: rrx });
+            }
+        }
+    }
+
+    /// A slow listing arrived: show it if that folder is still the one wanted.
+    fn finish_loading(&mut self, dir: &Path) {
+        let Some(l) = self.loading.take_if(|l| l.dir == dir) else { return };
+        match l.rx.try_recv() {
+            Ok(r) if self.cwd == dir => self.listed_now(dir, r, l.focus.as_deref()),
+            Ok(_) => {}
+            Err(_) => self.loading = Some(l),
+        }
+    }
+
+    /// Show the listing of `dir` (the shown folder).
+    fn listed_now(&mut self, dir: &Path, listing: std::io::Result<Vec<Entry>>, focus: Option<&str>) {
+        match listing {
             Ok(mut entries) => {
                 // empty folders: known ones at once, the check in a worker (it can take
                 // most of a second per big folder on exFAT)
@@ -524,7 +584,7 @@ impl App {
                 self.error = Some(e.to_string());
             }
         }
-        self.rebuild(focus.as_deref());
+        self.rebuild(focus);
     }
 
     fn watch_dir(&mut self) {
@@ -1264,6 +1324,7 @@ impl App {
                 self.drives = d;
                 self.number_drives();
             }
+            Msg::Listed(dir) => self.finish_loading(&dir),
             Msg::Empty(dir, found) => {
                 if self.listed.as_ref() == Some(&dir) {
                     let found: HashSet<PathBuf> = found.into_iter().collect();
@@ -4026,6 +4087,45 @@ pub mod tests {
         app.on_key(key(KeyCode::Backspace));
         let Mode::Search(s) = &app.mode else { panic!() };
         assert!(!s.in_grep && !s.grepping());
+    }
+
+    #[test]
+    fn a_slow_folder_is_read_in_the_background() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        // no waiting: as if the drive were slow
+        app.list_wait = Duration::ZERO;
+        app.go_to(&r.join("src"));
+        assert_eq!(app.cwd, r.join("src"));
+        if app.loading.is_some() {
+            assert!(app.view.is_empty(), "not the old folder's items under the new name");
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 20)).unwrap();
+            term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+            assert!(text.contains("reading…"));
+        }
+        let t = Instant::now();
+        while app.loading.is_some() && t.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        assert!(app.loading.is_none());
+        assert_eq!(names(&app), vec!["main.rs".to_string()], "the listing arrived");
+        // going on before it arrives: the late listing is dropped
+        app.go_to(&r);
+        app.go_to(&r.join("src"));
+        app.go_to(&r);
+        let t = Instant::now();
+        while app.loading.is_some() && t.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        assert_eq!(app.cwd, r);
+        assert!(names(&app).contains(&"alpha.txt".to_string()), "the folder shown is the one listed");
+        // the cursor goes back to where we came from, as with a quick listing
+        assert_eq!(app.focused().map(|e| e.name.as_str()), Some("src"));
     }
 
     #[test]

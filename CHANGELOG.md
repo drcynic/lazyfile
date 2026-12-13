@@ -4,6 +4,9 @@
 
 First version.
 
+- Folders are read in the background: on a slow drive (a big folder on exFAT, a
+  network share) the list says "reading…" and lazyfile stays responsive instead of
+  freezing until the folder is read.
 - Leaving a folder next to big folders is quick on exFAT drives: the check that marks
   empty folders `(empty)` runs in the background (it took most of a second per big
   folder) and the mark follows a moment after the list.
