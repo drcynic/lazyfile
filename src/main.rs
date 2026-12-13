@@ -3,6 +3,7 @@ mod archive;
 mod config;
 mod dates;
 mod drives;
+mod editor;
 mod filter;
 mod input;
 mod kitty;
@@ -55,6 +56,8 @@ fn main() -> Result<()> {
     theme::set_icon_style(cfg.icons);
     let drive_roots = if cfg.drive_roots.is_empty() { drives::default_roots() } else { cfg.drive_roots.clone() };
     let mut app = App::new(cfg, start, app::Env::system());
+    // contents kept for undoing quick-edit saves: a month
+    ops::Journal::at(ops::Journal::default_path()).prune_saved(30);
     // drives at once, then watched
     app.drives = drives::scan(&drive_roots);
     if let Some(w) = warning {

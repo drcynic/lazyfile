@@ -3,7 +3,7 @@
 Goal: fix a line in a README, a JSON value, a YAML key, without leaving lazyfile and
 without nano. Not an editor: small edits to small text files, safely.
 
-Written 2026-12-13 from the user's note. Not started.
+Written 2026-12-13 from the user's note. Stage 1 built.
 
 ## Decisions (proposed)
 
@@ -24,8 +24,20 @@ Written 2026-12-13 from the user's note. Not started.
 
 ## Stages
 
-- [ ] 1. Editing core: enter/leave, cursor movement, typing, delete, Enter, highlighted
+- [x] 1. Editing core: enter/leave, cursor movement, typing, delete, Enter, highlighted
       lines, changed-line bars, save with the safety checks and journal, undo of a save.
+      Built: `src/editor.rs` (`Editor`: lines, cursor, `content()` keeps CRLF / final
+      newline / BOM; highlighting with syntect parse states cached per line, redone from
+      the edited line; `marks()` by common prefix/suffix; tabs drawn as 4 columns;
+      sideways scroll for long lines). `Mode::Edit`; `→` while reading starts it (a search
+      is parked). Saving: `Request::Write` → `Planned::Rewrite` checks the stamp, copies
+      the old content to `<state>/saved/`, writes a temp file beside and renames it over
+      (permissions kept) → `Step::Rewrote`, undone by rewriting from the backup (refused
+      when the file changed since). Saved contents are pruned after 30 days.
+      Line numbers added (not in the plan). Long lines scroll sideways for now (open
+      question below). Mouse does nothing in the editor yet.
+      Only `→` starts editing: `E` keeps opening the file in `$EDITOR`. Word movement
+      (Ctrl+←→) and indentation detection for Tab are already in.
 - [ ] 2. Selection, clipboard, undo/redo inside the editor, word movement.
 - [ ] 3. Ctrl+D word selection and multiple cursors.
 - [ ] 4. Markdown list indent with Tab / Shift+Tab; indentation detection.

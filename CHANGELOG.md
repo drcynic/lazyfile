@@ -54,6 +54,9 @@ First version.
   `Ctrl+Shift+digit` copies onto it; plugged in again, a drive gets its number back.
 - Drives: USB sticks, SD cards and external disks appear in a Drives section below the
   spaces with their free space (peach when low, red when nearly full); click to go there.
+- Quick edit: `→` while reading a text file edits it in place, with highlighting, line
+  numbers and marks for changed lines; `Ctrl+S` saves (checked against changes on disk,
+  line endings kept, written atomically) and `U` undoes a save.
 - Video preview scrubs: the wheel or `↑↓` while reading steps through 50 positions, with
   a small timeline and the time.
 - PDF preview turns pages: the mouse wheel over it, or `↑↓`/`PgUp`/`PgDn` while reading

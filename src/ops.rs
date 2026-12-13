@@ -53,6 +53,9 @@ pub enum Step {
     Uncopied { from: PathBuf, to: PathBuf },
     /// Deleted for good: cannot be undone.
     Deleted { path: PathBuf },
+    /// A file's content replaced (a quick edit saved); the old content is in `backup`,
+    /// `stamp` is the file right after writing.
+    Rewrote { path: PathBuf, backup: PathBuf, stamp: Stamp },
 }
 
 impl Step {
@@ -60,7 +63,7 @@ impl Step {
     pub fn result(&self) -> Option<&Path> {
         match self {
             Step::Moved { to, .. } | Step::Copied { to, .. } => Some(to),
-            Step::Restored { path } | Step::Created { path, .. } => Some(path),
+            Step::Restored { path } | Step::Created { path, .. } | Step::Rewrote { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -105,6 +108,9 @@ pub enum Request {
     Delete { paths: Vec<PathBuf> },
     Rename { pairs: Vec<(PathBuf, PathBuf)> },
     Create { path: PathBuf, dir: bool },
+    /// Replace a file's content (a quick edit saved). `expect`: the file as it was when
+    /// loaded; anything else on disk now and nothing is written.
+    Write { path: PathBuf, content: Vec<u8>, expect: Stamp },
     Undo(Batch),
     Redo(Batch),
 }
@@ -121,6 +127,7 @@ impl Request {
             Request::Create { path, dir } => {
                 format!("New {} {}", if *dir { "folder" } else { "file" }, path.file_name().unwrap_or_default().to_string_lossy())
             }
+            Request::Write { path, .. } => format!("Save {}", path.file_name().unwrap_or_default().to_string_lossy()),
             Request::Undo(b) => format!("Undo: {}", b.label),
             Request::Redo(b) => format!("Redo: {}", b.label),
         }
@@ -220,6 +227,28 @@ impl Journal {
         dirs::state_dir().or_else(dirs::data_local_dir).map(|d| d.join("lazyfile").join("journal.jsonl"))
     }
 
+    /// A new file for saved content (old content kept for undo, new content staged),
+    /// beside the journal.
+    pub fn backup_path(&self, of: &Path, what: &str) -> PathBuf {
+        let dir = self.path.as_ref().and_then(|p| p.parent()).map(|d| d.join("saved")).unwrap_or_else(|| std::env::temp_dir().join("lazyfile-saved"));
+        let _ = std::fs::create_dir_all(&dir);
+        let name = of.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        dir.join(format!("{nanos}-{what}-{name}"))
+    }
+
+    /// Remove saved contents older than `days` (undoing a save that old then fails).
+    pub fn prune_saved(&self, days: u64) {
+        let Some(dir) = self.path.as_ref().and_then(|p| p.parent()).map(|d| d.join("saved")) else { return };
+        let Ok(rd) = std::fs::read_dir(&dir) else { return };
+        let max = Duration::from_secs(days * 24 * 3600);
+        for e in rd.flatten() {
+            if e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > max) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+
     fn write(&self, event: &str, label: &str, detail: &serde_json::Value) {
         let Some(p) = &self.path else { return };
         let line = serde_json::json!({ "t": now_secs(), "event": event, "op": label, "detail": detail });
@@ -249,6 +278,17 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
         Request::Delete { paths } => paths.iter().try_for_each(|p| do_step(Planned::Delete(p.clone()), &mut batch, ctx)),
         Request::Rename { pairs } => rename_all(&pairs, &mut batch, ctx),
         Request::Create { path, dir } => do_step(Planned::Create(path, dir), &mut batch, ctx),
+        Request::Write { path, content, expect } => {
+            // the new content goes to a file first: the journal and the step name files only
+            let staged = ctx.journal.backup_path(&path, "new");
+            let res = match std::fs::write(&staged, &content) {
+                Ok(()) => do_step(Planned::Rewrite { path, source: staged.clone(), expect }, &mut batch, ctx),
+                Err(e) => Err(anyhow!("can't stage the new content: {e}")),
+            };
+            // written (or not): the staged copy isn't needed; undo keeps the old content
+            let _ = std::fs::remove_file(&staged);
+            res
+        }
         Request::Undo(b) | Request::Redo(b) => {
             batch.label = b.label.clone();
             invert(&b, &mut batch, ctx)
@@ -270,6 +310,8 @@ enum Planned {
     Create(PathBuf, bool),
     Remove(PathBuf, bool),
     Uncopy(PathBuf, PathBuf),
+    /// Put `source`'s content into `path`, which must still be as `expect` says.
+    Rewrite { path: PathBuf, source: PathBuf, expect: Stamp },
 }
 
 fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
@@ -318,6 +360,17 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
         Planned::Uncopy(from, to) => {
             std::fs::remove_file(&to)?;
             Step::Uncopied { from, to }
+        }
+        Planned::Rewrite { path, source, expect } => {
+            if Stamp::of(&path) != Some(expect) {
+                bail!("{} changed on disk since it was opened: not saving over it", path.display());
+            }
+            // the old content first, then the new one written beside it and renamed over
+            let backup = ctx.journal.backup_path(&path, "old");
+            std::fs::copy(&path, &backup).with_context(|| format!("backup of {}", path.display()))?;
+            replace_content(&path, &source)?;
+            let stamp = Stamp::of(&path).ok_or_else(|| anyhow!("{} vanished", path.display()))?;
+            Step::Rewrote { path, backup, stamp }
         }
         Planned::Remove(path, dir) => {
             if dir { std::fs::remove_dir(&path)? } else { std::fs::remove_file(&path)? }
@@ -472,8 +525,32 @@ fn invert(b: &Batch, out: &mut Batch, ctx: &mut Ctx) -> Result<()> {
             }
             Step::Removed { path, dir } => Planned::Create(path.clone(), *dir),
             Step::Deleted { path } => bail!("{} was deleted for good", path.display()),
+            // back to the old content, if nobody changed the file since
+            Step::Rewrote { path, backup, stamp } => {
+                if Stamp::of(path) != Some(*stamp) {
+                    bail!("{} changed since it was saved: not undoing over it", path.display());
+                }
+                Planned::Rewrite { path: path.clone(), source: backup.clone(), expect: *stamp }
+            }
         };
         do_step(planned, out, ctx)?;
+    }
+    Ok(())
+}
+
+/// Write `source`'s bytes into `path` without a moment of a half-written file: into a
+/// temporary file beside it (same permissions), then renamed over it.
+fn replace_content(path: &Path, source: &Path) -> Result<()> {
+    let dir = path.parent().ok_or_else(|| anyhow!("{} has no folder", path.display()))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = dir.join(format!(".{name}.lazyfile-saving"));
+    std::fs::copy(source, &tmp).with_context(|| format!("writing {}", tmp.display()))?;
+    if let Ok(m) = std::fs::metadata(path) {
+        let _ = std::fs::set_permissions(&tmp, m.permissions());
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        bail!("saving {}: {e}", path.display());
     }
     Ok(())
 }
@@ -894,6 +971,43 @@ mod tests {
         let s = events.iter().position(|e| *e == "step").unwrap();
         let o = events.iter().position(|e| *e == "ok").unwrap();
         assert!(s < o);
+    }
+
+    #[test]
+    fn save_is_checked_journaled_and_undoable() {
+        let t = setup();
+        let f = t.p("notes.md");
+        // different lengths: the stamps differ even within one millisecond
+        fs::write(&f, "old text\n").unwrap();
+        let expect = Stamp::of(&f).unwrap();
+        let b = t.ok(Request::Write { path: f.clone(), content: b"new\n".to_vec(), expect });
+        assert_eq!(fs::read_to_string(&f).unwrap(), "new\n");
+        assert!(matches!(&b.steps[..], [Step::Rewrote { .. }]));
+        // undo: the old content back
+        let u = t.ok(Request::Undo(b.clone()));
+        assert_eq!(fs::read_to_string(&f).unwrap(), "old text\n");
+        // redo
+        t.ok(Request::Redo(u));
+        assert_eq!(fs::read_to_string(&f).unwrap(), "new\n");
+        // changed on disk since loading: refused, nothing written
+        let (_, e) = t.run(Request::Write { path: f.clone(), content: b"other".to_vec(), expect });
+        assert!(e.is_some_and(|e| e.contains("changed on disk")));
+        assert_eq!(fs::read_to_string(&f).unwrap(), "new\n");
+        // no temporary file left beside it
+        assert_eq!(fs::read_dir(&t.root).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn undoing_a_save_refuses_when_changed_since() {
+        let t = setup();
+        let f = t.p("a.txt");
+        fs::write(&f, "one").unwrap();
+        let b = t.ok(Request::Write { path: f.clone(), content: b"two".to_vec(), expect: Stamp::of(&f).unwrap() });
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(&f, "three!").unwrap();
+        let (_, e) = t.run(Request::Undo(b));
+        assert!(e.is_some_and(|e| e.contains("changed since it was saved")));
+        assert_eq!(fs::read_to_string(&f).unwrap(), "three!");
     }
 
     #[test]

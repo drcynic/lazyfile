@@ -655,6 +655,78 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(lines), area);
 }
 
+/// Quick edit: the file's lines with numbers, highlighted, changed lines marked on the
+/// left (peach changed, green added, a red mark where lines were removed).
+fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
+    let Mode::Edit(ed) = &mut app.mode else { return };
+    if area.height < 4 || area.width < 12 {
+        return;
+    }
+    let name = ed.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let kind = kind_of(&name, false);
+    let mut head = vec![
+        Span::styled(format!("{} ", file_icon(&name, kind)), fg(kind_color(kind))),
+        Span::styled(trunc(&name, (area.width as usize).saturating_sub(24)), fg(LAVENDER).bold()),
+        Span::styled("  editing", fg(PEACH)),
+    ];
+    if ed.saving {
+        head.push(Span::styled("  saving…", fg(YELLOW)));
+    } else if ed.dirty() {
+        head.push(Span::styled("  ● changed", fg(YELLOW)));
+    }
+    f.render_widget(Paragraph::new(Line::from(head)), Rect { height: 1, ..area });
+    // the text, below a gap; the last row asks when leaving with changes
+    let ask = ed.leaving;
+    let text_area = Rect { y: area.y + 2, height: area.height - 2 - u16::from(ask), ..area };
+    let digits = ed.lines.len().to_string().len().max(2);
+    let gutter = 1 + digits + 1;
+    let text_w = (text_area.width as usize).saturating_sub(gutter);
+    ed.scroll_into_view(text_area.height as usize, text_w);
+    let (top, left, row) = (ed.top, ed.left, ed.row);
+    let to = top + text_area.height as usize;
+    let lines = ed.highlighted(top, to);
+    let (marks, removed) = ed.marks();
+    let last = ed.lines.len().saturating_sub(1);
+    let cur_bg = blend(SURFACE0, BASE, 0.6);
+    let out: Vec<Line> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            let n = top + i;
+            let (bar, color) = match marks.get(n) {
+                Some(crate::editor::Mark::Changed) => ("▎", PEACH),
+                Some(crate::editor::Mark::Added) => ("▎", GREEN),
+                // removed lines were just before this one (or after the last)
+                _ if removed == Some(n) || (removed == Some(n + 1) && n == last) => ("▔", RED),
+                _ => (" ", BASE),
+            };
+            let mut spans = vec![Span::styled(bar, fg(color)), Span::styled(format!("{:>digits$} ", n + 1), fg(if n == row { OVERLAY0 } else { SURFACE1 }))];
+            spans.extend(crate::editor::clip(l, left, text_w).spans);
+            let line = Line::from(spans);
+            if n == row { line.style(Style::default().bg(cur_bg)) } else { line }
+        })
+        .collect();
+    f.render_widget(Paragraph::new(out), text_area);
+    app.hits.preview = text_area;
+    let Mode::Edit(ed) = &app.mode else { return };
+    let x = text_area.x as usize + gutter + ed.cursor_x().saturating_sub(left);
+    let y = text_area.y as usize + row.saturating_sub(top);
+    if !ask {
+        f.set_cursor_position((x as u16, y as u16));
+    } else {
+        let q = Line::from(vec![
+            Span::styled("Save changes? ", fg(PEACH).bold()),
+            Span::styled("y", fg(LAVENDER).bold()),
+            Span::styled(" save  ", fg(OVERLAY0)),
+            Span::styled("n", fg(LAVENDER).bold()),
+            Span::styled(" discard  ", fg(OVERLAY0)),
+            Span::styled("other key", fg(LAVENDER).bold()),
+            Span::styled(" keep editing", fg(OVERLAY0)),
+        ]);
+        f.render_widget(Paragraph::new(q), Rect { y: area.y + area.height - 1, height: 1, ..area });
+    }
+}
+
 /// Cut from the start: "…/dev/project".
 pub fn trunc_start(s: &str, max: usize) -> String {
     if s.width() <= max {
@@ -1290,6 +1362,10 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         app.preview_px = (inner.width as u32 * fs.width as u32, inner.height as u32 * fs.height as u32);
     }
     let area = inner;
+    if matches!(app.mode, Mode::Edit(_)) {
+        draw_editor(f, area, app);
+        return;
+    }
     let Some(e) = app.preview_entry() else { return };
     let width = area.width as usize;
     let mut lines = vec![Line::from(vec![
@@ -1448,7 +1524,9 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     let hints: &[(&str, &str)] = if let Mode::Spaces { .. } = app.mode {
         &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
-        &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")]
+        &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("←", "back to the list"), ("enter", "open")]
+    } else if let Mode::Edit(_) = app.mode {
+        &[("ctrl-s", "save"), ("esc", "done"), ("↑↓←→ home end", "move"), ("ctrl-←→", "word")]
     } else if let Mode::Search(_) = app.mode {
         &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {

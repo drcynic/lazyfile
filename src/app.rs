@@ -70,6 +70,8 @@ pub enum Mode {
     Search(Box<crate::search::Search>),
     /// Tab: pick a space. `then` is a pending m (move) or c (copy) waiting for a digit.
     Spaces { cursor: usize, then: Option<char> },
+    /// Quick edit of a text file in the preview.
+    Edit(Box<crate::editor::Editor>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -876,7 +878,8 @@ impl App {
             KeyCode::PageDown | KeyCode::Char(' ') => self.scroll_preview_by(page),
             KeyCode::Home => self.scroll_preview_by(isize::MIN / 2),
             KeyCode::End => self.scroll_preview_by(isize::MAX / 2),
-            KeyCode::Right => {}
+            // → again: edit it
+            KeyCode::Right => self.start_edit(),
             KeyCode::Left | KeyCode::Esc => self.reading = false,
             _ => {
                 self.reading = false;
@@ -884,6 +887,62 @@ impl App {
             }
         }
         true
+    }
+
+    /// Quick edit of the file being read, from the top line shown.
+    fn start_edit(&mut self) {
+        let Some(e) = self.preview_entry().filter(|e| !e.is_dir) else { return };
+        let mut ed = match crate::editor::Editor::open(&e.path, self.cfg.edit_max_bytes) {
+            Ok(ed) => ed,
+            Err(why) => {
+                self.fail(format!("Can't edit {}: {why}", e.name));
+                return;
+            }
+        };
+        ed.go_to_line(self.preview_offset(&e.path));
+        // a search waits behind the editor
+        if matches!(self.mode, Mode::Search(_)) {
+            let Mode::Search(s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+            self.parked_search = Some(s);
+        }
+        self.reading = true;
+        self.mode = Mode::Edit(Box::new(ed));
+    }
+
+    fn on_edit_key(&mut self, k: KeyEvent) {
+        let page = (self.hits.preview.height as usize).saturating_sub(1).max(1);
+        let Mode::Edit(ed) = &mut self.mode else { return };
+        match ed.on_key(k, page) {
+            crate::editor::Action::None => {}
+            crate::editor::Action::Leave => self.leave_edit(),
+            crate::editor::Action::Save => {
+                if ed.saving {
+                    return;
+                }
+                if !ed.dirty() {
+                    if ed.leave_after_save {
+                        self.leave_edit();
+                    } else {
+                        self.info("Nothing changed");
+                    }
+                    return;
+                }
+                ed.saving = true;
+                let req = Request::Write { path: ed.path.clone(), content: ed.content(), expect: ed.stamp };
+                self.send(req);
+            }
+        }
+    }
+
+    /// Back to reading the file (in the search, if editing started there), where the
+    /// cursor was.
+    fn leave_edit(&mut self) {
+        let Mode::Edit(ed) = &self.mode else { return };
+        let (path, top) = (ed.path.clone(), ed.top);
+        self.mode = Mode::Normal;
+        self.unpark_search();
+        self.reading = true;
+        self.preview_scroll = Some((path, top));
     }
 
     pub fn preview_entry(&self) -> Option<Entry> {
@@ -1268,6 +1327,22 @@ impl App {
         {
             self.spaces.touch(&dir);
         }
+        // a quick edit saved (or not)
+        if let Mode::Edit(ed) = &mut self.mode {
+            let saved = batch.steps.iter().find_map(|s| match s {
+                ops::Step::Rewrote { path, stamp, .. } if *path == ed.path && kind == DoneKind::Do => Some(*stamp),
+                _ => None,
+            });
+            if let Some(stamp) = saved {
+                ed.saved(stamp);
+                if ed.leave_after_save {
+                    self.leave_edit();
+                }
+            } else if ed.saving {
+                ed.saving = false;
+                ed.leave_after_save = false;
+            }
+        }
         for s in &batch.steps {
             if let ops::Step::Moved { from, to } = s {
                 self.spaces.moved(from, to);
@@ -1277,7 +1352,7 @@ impl App {
                     self.sizes.invalidate(from);
                     self.sizes.invalidate(to);
                 }
-                ops::Step::Trashed { path } | ops::Step::Restored { path } | ops::Step::Created { path, .. } | ops::Step::Removed { path, .. } | ops::Step::Deleted { path } => {
+                ops::Step::Trashed { path } | ops::Step::Restored { path } | ops::Step::Created { path, .. } | ops::Step::Removed { path, .. } | ops::Step::Deleted { path } | ops::Step::Rewrote { path, .. } => {
                     self.sizes.invalidate(path)
                 }
             }
@@ -1329,8 +1404,8 @@ impl App {
 
     /// Back to the search set aside for renaming.
     fn unpark_search(&mut self) {
-        self.reading = false;
         if let Some(s) = self.parked_search.take() {
+            self.reading = false;
             self.mode = Mode::Search(s);
         }
     }
@@ -1486,6 +1561,7 @@ impl App {
             Mode::MultiRename(_) => self.on_multi_rename_key(k),
             Mode::Search(_) => self.on_search_key(k),
             Mode::Spaces { .. } => self.on_spaces_key(k),
+            Mode::Edit(_) => self.on_edit_key(k),
             Mode::Input { input, .. } => match k.code {
                 KeyCode::Esc => self.mode = Mode::Normal,
                 KeyCode::Enter => self.finish_input(),
@@ -2960,6 +3036,80 @@ pub mod tests {
         assert!(matches!(app.mode, Mode::Normal), "refused before asking");
         assert!(app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("trash folder")));
         assert!(r.join("alpha.txt").exists(), "nothing trashed");
+    }
+
+    #[test]
+    fn quick_edit_saves_and_undoes() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::write(r.join("alpha.txt"), "one\ntwo\n").unwrap();
+        app.reload();
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Esc));
+        // → reads, → again edits
+        app.on_key(key(KeyCode::Right));
+        app.on_key(key(KeyCode::Right));
+        assert!(matches!(app.mode, Mode::Edit(_)));
+        app.on_key(key(KeyCode::End));
+        type_text(&mut app, "!");
+        app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+        settle(&mut app);
+        assert_eq!(std::fs::read_to_string(r.join("alpha.txt")).unwrap(), "one!\ntwo\n");
+        let Mode::Edit(ed) = &app.mode else { panic!("still editing") };
+        assert!(!ed.dirty() && !ed.saving);
+        // nothing changed since: Esc leaves at once, back to reading
+        app.on_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Normal) && app.reading);
+        // U brings the old content back
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch('U'));
+        settle(&mut app);
+        assert_eq!(std::fs::read_to_string(r.join("alpha.txt")).unwrap(), "one\ntwo\n");
+    }
+
+    #[test]
+    fn quick_edit_leaving_with_changes() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Right));
+        app.on_key(key(KeyCode::Right));
+        type_text(&mut app, "y");
+        // Esc asks; y saves and leaves
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch('y'));
+        settle(&mut app);
+        assert!(matches!(app.mode, Mode::Normal));
+        assert_eq!(std::fs::read_to_string(r.join("alpha.txt")).unwrap(), "yx");
+        // a binary file isn't opened
+        std::fs::write(r.join("beta.rs"), [0u8, 1, 2]).unwrap();
+        app.reload();
+        type_text(&mut app, "beta");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Right));
+        app.on_key(key(KeyCode::Right));
+        assert!(matches!(app.mode, Mode::Normal));
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("not a text file")));
+    }
+
+    #[test]
+    fn quick_edit_save_refused_when_changed_on_disk() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Right));
+        app.on_key(key(KeyCode::Right));
+        type_text(&mut app, "mine ");
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(r.join("alpha.txt"), "theirs").unwrap();
+        app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+        settle(&mut app);
+        assert_eq!(std::fs::read_to_string(r.join("alpha.txt")).unwrap(), "theirs", "not overwritten");
+        let Mode::Edit(ed) = &app.mode else { panic!("still editing") };
+        assert!(ed.dirty() && !ed.saving, "the edit is kept");
+        assert!(app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("changed on disk")));
     }
 
     #[test]

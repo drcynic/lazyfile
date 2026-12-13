@@ -35,6 +35,8 @@ pub struct Config {
     /// Free space on a drive is drawn as low (peach) below this share, critical (red)
     /// below a third of it.
     pub drive_low_free: f64,
+    /// Quick edit opens text files up to this size.
+    pub edit_max_bytes: u64,
 }
 
 impl Default for Config {
@@ -53,6 +55,7 @@ impl Default for Config {
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),
             drive_low_free: 0.15,
+            edit_max_bytes: 1024 * 1024,
         }
     }
 }

@@ -287,12 +287,12 @@ fn archive(path: &Path, format: crate::archive::Format, p: &mut Preview) {
 
 // ----- text -----
 
-fn syntax_set() -> &'static syntect::parsing::SyntaxSet {
+pub fn syntax_set() -> &'static syntect::parsing::SyntaxSet {
     static S: OnceLock<syntect::parsing::SyntaxSet> = OnceLock::new();
     S.get_or_init(syntect::parsing::SyntaxSet::load_defaults_newlines)
 }
 
-fn theme_set() -> &'static syntect::highlighting::Theme {
+pub fn theme_set() -> &'static syntect::highlighting::Theme {
     static T: OnceLock<syntect::highlighting::Theme> = OnceLock::new();
     T.get_or_init(|| {
         let ts = syntect::highlighting::ThemeSet::load_defaults();
@@ -320,12 +320,18 @@ fn text(path: &Path, max: u64, p: &mut Preview) {
     p.body = Body::Text(highlight(path, &s, 5000));
 }
 
-fn highlight(path: &Path, s: &str, max_lines: usize) -> Vec<Line<'static>> {
-    use syntect::easy::HighlightLines;
+/// The syntax for a file: by extension, by name (Makefile), by its first line (#!).
+pub fn find_syntax(path: &Path, first_line: &str) -> Option<&'static syntect::parsing::SyntaxReference> {
     let ss = syntax_set();
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-    let syntax = ss.find_syntax_by_extension(&ext).or_else(|| ss.find_syntax_by_extension(&name)).or_else(|| s.lines().next().and_then(|l| ss.find_syntax_by_first_line(l)));
+    ss.find_syntax_by_extension(&ext).or_else(|| ss.find_syntax_by_extension(&name)).or_else(|| ss.find_syntax_by_first_line(first_line))
+}
+
+fn highlight(path: &Path, s: &str, max_lines: usize) -> Vec<Line<'static>> {
+    use syntect::easy::HighlightLines;
+    let ss = syntax_set();
+    let syntax = find_syntax(path, s.lines().next().unwrap_or(""));
     let Some(syntax) = syntax else {
         return s.lines().take(max_lines).map(|l| Line::styled(l.replace('\t', "    "), Style::default().fg(theme::SUBTEXT))).collect();
     };

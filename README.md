@@ -352,10 +352,34 @@ names, the file gets the rest.
 |---|---|
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll the file |
 | `Shift+↑` `Shift+↓` | The previous / next file, still reading |
+| `→` | Edit it ([quick edit](#quick-edit)) |
 | `←` `Esc` | Back to the list |
 
 Any other key leaves reading and does what it does in the list (typing filters, `Enter`
 opens).
+
+### Quick edit
+
+For small changes to small text files, without leaving lazyfile: while reading a file,
+`→` again edits it, from the top line shown. Text files up to 1 MB (`edit_max_bytes`),
+UTF-8 only. Colors as in the preview; line numbers on the left, and a bar where lines
+changed (peach), were added (green) or removed (red `▔`) since it was opened.
+
+| Key | Action |
+|---|---|
+| typing, `Enter`, `Backspace`, `Del`, `Tab` | Edit (`Enter` keeps the indentation; `Tab` indents as the file does) |
+| `←→↑↓` `PgUp` `PgDn` | Move |
+| `Home` / `End` | First non-blank, again: line start / line end |
+| `Ctrl+←` `Ctrl+→` | By word |
+| `Ctrl+Home` `Ctrl+End` | Start / end of the file |
+| `Ctrl+S` | Save (and keep editing) |
+| `Esc` | Done; with unsaved changes it asks: `y` save, `n` discard, other keys keep editing |
+
+Saving is safe: it refuses when the file changed on disk since you opened it, keeps line
+endings (LF or CRLF), a missing last newline and a BOM as they were, writes a new file
+beside it and renames it over (no half-written file), and keeps the old content so `U`
+undoes the save like any other operation (as long as the file wasn't changed since). Old
+contents are kept for a month in lazyfile's state folder (`saved/`).
 
 ## Files & configuration
 
@@ -383,6 +407,7 @@ size_format = "magnitude" # or "bytes"
 search_max_entries = 2000000   # paths the search lists at most
 drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /media, /mnt
 drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
+edit_max_bytes = 1048576  # quick edit opens text files up to this size
 size_underline = true     # bytes: underline the first digit of each group of three
 ```
 
