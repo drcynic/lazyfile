@@ -252,9 +252,10 @@ combine; each part keeps counting as if its own filter weren't set (the sizes of
 `.png` files, the extensions between 10k and 100k).
 
 `Enter` opens a file with its app (the search stays open) or enters a folder; `Esc`
-closes the search at the hit's folder, with the hit focused (`←` goes back to where you
-searched from). Since the search ignores case, capitals stay commands: `Q`
-quits, and `D`, `R`, `E`, `O`, … go to the hit first and act on it.
+closes the search at the hit's folder, with the hit focused. Since the search ignores
+case, capitals stay commands: `Q` quits; `R` renames the hit (or the selection) and comes
+back to the search, showing the new name; `D`, `E`, `O`, … go to the hit first and act
+on it.
 
 ## Mouse
 

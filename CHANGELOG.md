@@ -29,6 +29,9 @@ First version.
 - Rename dialog: fields left, every item right (old name muted beside the new one,
   scrollable); colors show matches, `$&`, numbers, regex groups and typed text, in the
   inputs, a legend and the preview. `Alt+1/2/3` are gone (type the codes).
+- `R` in the search renames the hit (or the selection) and returns to the search.
+- Rename dialog: codes in the inputs and the legend sit on a faint background of their
+  color; matches in the old names are dimmed.
 - Dates are shaded relative to the folder: its newest item 60 %, its oldest 30 % (on a
   log scale of age), so a folder of old files still shows which are newer.
 - The cursor row stands out more: a lavender tint and a bar on its left.

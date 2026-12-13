@@ -193,6 +193,8 @@ pub struct App {
     pub preview_scroll: Option<(PathBuf, usize)>,
     /// Reading a file: the preview is wide and ↑↓ scroll it (→ on a file, ← back).
     pub reading: bool,
+    /// A search set aside while renaming one of its hits (it comes back after).
+    pub parked_search: Option<Box<crate::search::Search>>,
     /// Asked for a preview that hasn't come yet.
     pub preview_waiting: bool,
     /// The folder whose stats were last asked of the size scanner.
@@ -234,6 +236,7 @@ impl App {
             flights: Vec::new(),
             preview_scroll: None,
             reading: false,
+            parked_search: None,
             listed: None,
             watcher: None,
             watch: env.watch,
@@ -697,6 +700,17 @@ impl App {
             }
             // the search ignores case, so capitals are free for commands: they act on
             // the hit as if Enter went there first (Q just quits)
+            // R renames and comes back to the search
+            KeyCode::Char('R') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                let hit = s.focused();
+                let Mode::Search(s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+                self.parked_search = Some(s);
+                let items = if self.selection.is_empty() { hit.into_iter().collect() } else { self.ordered_selection() };
+                self.rename_paths(items);
+                if matches!(self.mode, Mode::Normal) {
+                    self.unpark_search();
+                }
+            }
             KeyCode::Char(c) if c.is_ascii_uppercase() && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 let hit = s.focused();
                 s.cancel();
@@ -764,7 +778,7 @@ impl App {
     }
 
     pub fn preview_entry(&self) -> Option<Entry> {
-        if let Mode::Search(s) = &self.mode {
+        if let Some(s) = self.search() {
             return s.focused().and_then(|p| Entry::from_path(&p));
         }
         self.focused().cloned()
@@ -831,7 +845,12 @@ impl App {
                 }
             }
             Msg::Found(g, batch, done) => {
-                if let Mode::Search(s) = &mut self.mode
+                let s = match (&mut self.mode, &mut self.parked_search) {
+                    (Mode::Search(s), _) => Some(s),
+                    (_, Some(s)) => Some(s),
+                    _ => None,
+                };
+                if let Some(s) = s
                     && s.generation == g
                 {
                     s.add(batch, done);
@@ -1137,6 +1156,34 @@ impl App {
         }
     }
 
+    /// Rename these: one inline, several in the dialog.
+    fn rename_paths(&mut self, items: Vec<PathBuf>) {
+        match items.as_slice() {
+            [] => {}
+            [one] => {
+                let name = one.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                self.mode = Mode::Input { kind: InputKind::Rename, input: TextInput::for_rename(&name), target: Some(one.clone()) };
+            }
+            _ => self.mode = Mode::MultiRename(crate::rename::Dialog::new(items)),
+        }
+    }
+
+    /// Back to the search set aside for renaming.
+    fn unpark_search(&mut self) {
+        if let Some(s) = self.parked_search.take() {
+            self.mode = Mode::Search(s);
+        }
+    }
+
+    /// The search, also while set aside.
+    pub fn search(&self) -> Option<&crate::search::Search> {
+        match (&self.mode, &self.parked_search) {
+            (Mode::Search(s), _) => Some(s),
+            (_, Some(s)) => Some(s),
+            _ => None,
+        }
+    }
+
     /// The selection in list order (this folder), then others by path.
     pub fn ordered_selection(&self) -> Vec<PathBuf> {
         let pos = |p: &PathBuf| self.view.iter().position(|&i| self.entries[i].path == *p);
@@ -1155,6 +1202,10 @@ impl App {
         if pairs.is_empty() {
             self.info("No names changed");
             return;
+        }
+        // a search shows the new names at once
+        if let Some(s) = self.parked_search.as_mut() {
+            s.renamed(&pairs);
         }
         for (a, b) in &pairs {
             if self.selection.remove(a) {
@@ -1330,6 +1381,9 @@ impl App {
         }
         if !matches!(self.mode, Mode::Normal) {
             self.on_mode_key(k);
+            if matches!(self.mode, Mode::Normal) {
+                self.unpark_search();
+            }
             return;
         }
         if self.reading && self.on_reading_key(k) {
@@ -2291,6 +2345,25 @@ pub mod tests {
         app.on_key(ch('/'));
         app.on_key(ch('Q'));
         assert!(app.quit);
+    }
+
+    #[test]
+    fn rename_from_the_search_comes_back_to_it() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.on_key(ch('/'));
+        type_text(&mut app, "main");
+        wait_search(&mut app);
+        app.on_key(ch('R'));
+        assert!(matches!(app.mode, Mode::Input { kind: InputKind::Rename, .. }));
+        assert!(app.search().is_some(), "the search waits");
+        app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        type_text(&mut app, "mainx");
+        app.on_key(key(KeyCode::Enter));
+        let Mode::Search(s) = &app.mode else { panic!("back in the search") };
+        assert_eq!(s.focused(), Some(r.join("src/mainx.rs")), "shows the new name");
+        settle(&mut app);
+        assert!(r.join("src/mainx.rs").exists());
     }
 
     #[test]

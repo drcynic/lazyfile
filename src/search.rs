@@ -191,6 +191,22 @@ impl Search {
 
     /// Match the query again if it or the paths changed. While the listing grows, at
     /// most every 300 ms (matching millions of paths takes a moment).
+    /// Items were renamed (old path → new path, folders included): follow them.
+    pub fn renamed(&mut self, pairs: &[(PathBuf, PathBuf)]) {
+        for item in &mut self.paths {
+            let full = self.root.join(&item.0);
+            if let Some((a, b)) = pairs.iter().find(|(a, _)| full.starts_with(a))
+                && let Ok(rest) = full.strip_prefix(a)
+                && let Ok(rel) = b.join(rest).strip_prefix(&self.root)
+            {
+                item.0 = rel.to_string_lossy().into_owned();
+            }
+        }
+        self.positions.clear();
+        self.matched_query = None;
+        self.refresh();
+    }
+
     pub fn refresh(&mut self) {
         let q = self.input.text();
         let key = (q.clone(), self.paths.len(), self.fuzzy);

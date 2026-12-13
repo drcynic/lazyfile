@@ -101,7 +101,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.hits.facets.clear();
     app.hits.summary = Rect::default();
     draw_sidebar(f, cols[0], app);
-    if matches!(app.mode, Mode::Search(_)) {
+    if app.search().is_some() {
         draw_search(f, cols[1], app);
     } else {
         draw_list(f, cols[1], app);
@@ -168,7 +168,7 @@ fn draw_sidebar(f: &mut Frame, area: Rect, app: &mut App) {
     let body = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
     // spaces on top, then the summary of a search, then the selection
     let used = app.spaces.used().len() as u16;
-    let searching = matches!(app.mode, Mode::Search(_));
+    let searching = app.search().is_some();
     let spaces_h = if app.selection.is_empty() && !searching { body.height } else { (used.max(2) + 1).min(body.height / 3) };
     draw_spaces(f, Rect { height: spaces_h, ..body }, app);
     let mut y = body.y + spaces_h + 1;
@@ -367,7 +367,7 @@ fn size_lines(v: &StatsView, width: usize) -> (Vec<Line<'static>>, Vec<Click>) {
 }
 
 fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
-    let Mode::Search(s) = &app.mode else { return 0 };
+    let Some(s) = app.search() else { return 0 };
     if area.height < 3 {
         return 0;
     }
@@ -1014,7 +1014,11 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
 
 fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
-    let Mode::Search(s) = &mut app.mode else { return };
+    let s = match (&mut app.mode, &mut app.parked_search) {
+        (Mode::Search(s), _) => s,
+        (_, Some(s)) => s,
+        _ => return,
+    };
     let ic = icons();
     let border = PEACH;
     let filters: Vec<String> = s.ext_filter.iter().map(|e| if e.is_empty() { "no extension".to_string() } else { format!(".{e}") }).chain(s.size_filter.map(|b| format!("{}–{}", crate::search::SIZE_LABELS[b], crate::search::SIZE_LABELS.get(b + 1).unwrap_or(&"")))).collect();
@@ -1338,7 +1342,7 @@ fn draw_input(f: &mut Frame, area: Rect, app: &App) {
     };
     let w = area.width.saturating_sub(4).min(80);
     // rename: over the focused row; others: near the top of the list
-    let row_y = if *kind == InputKind::Rename && app.cursor >= app.hits.list_offset {
+    let row_y = if *kind == InputKind::Rename && app.parked_search.is_none() && app.cursor >= app.hits.list_offset {
         app.hits.list.y + (app.cursor - app.hits.list_offset) as u16
     } else {
         area.y + 2
@@ -1369,12 +1373,12 @@ fn seg_color(seg: crate::rename::Seg) -> Color {
 const MATCH_COLOR: Color = PEACH;
 
 /// An input with a color per character, the cursor shown when `cursor` is set.
-fn colored_input(chars: &[char], colors: &[Color], cursor: Option<usize>, width: usize) -> Line<'static> {
+fn colored_input(chars: &[char], styles: &[Style], cursor: Option<usize>, width: usize) -> Line<'static> {
     let at = cursor.unwrap_or(0);
     let start = at.saturating_sub(width.saturating_sub(2));
     let mut spans: Vec<Span<'static>> = Vec::new();
     for (i, c) in chars.iter().enumerate().skip(start) {
-        let style = if Some(i) == cursor { Style::default().fg(BASE).bg(LAVENDER) } else { fg(colors.get(i).copied().unwrap_or(TEXT)) };
+        let style = if Some(i) == cursor { Style::default().fg(BASE).bg(LAVENDER) } else { styles.get(i).copied().unwrap_or(fg(TEXT)) };
         spans.push(Span::styled(c.to_string(), style));
     }
     if cursor.is_some_and(|c| c >= chars.len()) {
@@ -1429,20 +1433,21 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
     let left = Rect { x: cols[0].x + 1, width: cols[0].width.saturating_sub(2), ..cols[0] };
     let fw = left.width as usize;
     let mut lines = Vec::new();
-    let to_colors = |text: &[char], regex: bool| -> Vec<Color> {
+    // codes ($&, $n, …) on a faint background of their color, so they stand out as codes
+    let to_styles = |text: &[char], regex: bool| -> Vec<Style> {
         let s: String = text.iter().collect();
-        let mut colors = vec![seg_color(Seg::Literal); text.len()];
+        let mut styles = vec![fg(seg_color(Seg::Literal)); text.len()];
         for (rg, seg) in crate::rename::tokens(&s, regex) {
-            for c in &mut colors[rg] {
-                *c = seg_color(seg);
+            for st in &mut styles[rg] {
+                *st = fg(seg_color(seg)).bg(blend(seg_color(seg), BASE, 0.18));
             }
         }
-        colors
+        styles
     };
-    let fields: [(&str, &crate::input::TextInput, &str, Vec<Color>); 3] = [
-        ("Match (optional)", &d.find, "the whole name", vec![MATCH_COLOR; d.find.chars.len()]),
-        ("Rename to", &d.to, "$& keeps the name", to_colors(&d.to.chars, d.regex)),
-        ("Start numbers at", &d.start, "1", vec![seg_color(Seg::Number); d.start.chars.len()]),
+    let fields: [(&str, &crate::input::TextInput, &str, Vec<Style>); 3] = [
+        ("Match (optional)", &d.find, "the whole name", vec![fg(MATCH_COLOR); d.find.chars.len()]),
+        ("Rename to", &d.to, "$& keeps the name", to_styles(&d.to.chars, d.regex)),
+        ("Start numbers at", &d.start, "1", vec![fg(seg_color(Seg::Number)); d.start.chars.len()]),
     ];
     for (i, (label, inp, ph, colors)) in fields.into_iter().enumerate() {
         let focused = d.field == i;
@@ -1460,14 +1465,24 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
     // the legend: code first, then what it means
     let legend = |code: &str, color: Color, text: &str, dim: bool| {
         let k = if dim { 0.45 } else { 1.0 };
-        Line::from(vec![Span::styled(format!(" {code:<8}"), fg(blend(color, BASE, k)).bold()), Span::styled(text.to_string(), fg(blend(SUBTEXT, BASE, k)))])
+        let c = blend(color, BASE, k);
+        // each code on the same faint background as in the input
+        let mut spans = vec![Span::raw(" ")];
+        for (i, part) in code.split(' ').enumerate() {
+            if i > 0 {
+                spans.push(Span::raw(" "));
+            }
+            spans.push(Span::styled(part.to_string(), fg(c).bold().bg(blend(color, BASE, 0.18 * k))));
+        }
+        let used: usize = spans.iter().map(|s| s.width()).sum();
+        spans.push(Span::raw(" ".repeat(9usize.saturating_sub(used))));
+        spans.push(Span::styled(text.to_string(), fg(blend(SUBTEXT, BASE, k))));
+        Line::from(spans)
     };
     lines.push(legend("$&", seg_color(Seg::Name), "the current name", false));
     lines.push(legend("$n $nnn", seg_color(Seg::Number), "number counting up, padded", false));
     lines.push(legend("$N $NNN", seg_color(Seg::Number), "number counting down", false));
     lines.push(legend("$1 $2", seg_color(Seg::Group), "regex groups", !d.regex));
-    lines.push(legend("text", seg_color(Seg::Literal), "typed text", false));
-    lines.push(legend("abc", MATCH_COLOR, "matched in the old name", false));
     lines.push(Line::raw(""));
     let check = |on: bool| if on { "[x]" } else { "[ ]" };
     lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.keep_ext)), fg(LAVENDER)), Span::styled("keep extension  ", fg(SUBTEXT)), Span::styled("alt-e", fg(OVERLAY0))]));
@@ -1497,7 +1512,7 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
         let mut old_parts: Vec<(String, Style)> = Vec::new();
         for (i, c) in old.char_indices() {
             let hit = applied.matched.iter().any(|m| m.contains(&i));
-            let st = if hit && !same { fg(MATCH_COLOR) } else { fg(OVERLAY0) };
+            let st = if hit && !same { fg(blend(MATCH_COLOR, BASE, 0.7)) } else { fg(OVERLAY0) };
             match old_parts.last_mut() {
                 Some((t, s)) if *s == st => t.push(c),
                 _ => old_parts.push((c.to_string(), st)),
