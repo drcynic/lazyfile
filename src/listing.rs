@@ -98,21 +98,29 @@ pub struct Sort {
 /// Folders beyond this many in one listing aren't checked for being empty.
 const EMPTY_CHECKS: usize = 2000;
 
+/// Which folders aren't checked for being empty: see [`empty_folders`].
 pub fn read_dir(dir: &Path) -> std::io::Result<Vec<Entry>> {
     let mut out = Vec::new();
-    let mut checked = 0;
     for e in std::fs::read_dir(dir)? {
         let Ok(e) = e else { continue };
-        if let Some(mut entry) = Entry::from_path(&e.path()) {
-            // an empty folder: opening it yields nothing (symlinked folders aren't entered)
-            if entry.is_dir && !entry.is_symlink && checked < EMPTY_CHECKS {
-                checked += 1;
-                entry.empty = std::fs::read_dir(&entry.path).is_ok_and(|mut r| r.next().is_none());
-            }
+        if let Some(entry) = Entry::from_path(&e.path()) {
             out.push(entry);
         }
     }
     Ok(out)
+}
+
+/// The folders among `entries` that are empty (opening them yields nothing; symlinked
+/// folders aren't entered), at most [`EMPTY_CHECKS`] looked at. Slow on some file
+/// systems (exFAT reads a whole big folder for its first entry): run it in a worker.
+pub fn empty_folders(entries: &[Entry]) -> Vec<PathBuf> {
+    entries
+        .iter()
+        .filter(|e| e.is_dir && !e.is_symlink)
+        .take(EMPTY_CHECKS)
+        .filter(|e| std::fs::read_dir(&e.path).is_ok_and(|mut r| r.next().is_none()))
+        .map(|e| e.path.clone())
+        .collect()
 }
 
 /// Natural, case-insensitive comparison: "file2" before "file10".
@@ -222,13 +230,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn empty_folders() {
+    fn empty_folders_are_found() {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir(d.path().join("none")).unwrap();
         std::fs::create_dir_all(d.path().join("some/inner")).unwrap();
         std::fs::write(d.path().join("file"), "x").unwrap();
         let entries = read_dir(d.path()).unwrap();
-        let empty = |n: &str| entries.iter().find(|e| e.name == n).unwrap().empty;
+        let found = empty_folders(&entries);
+        let empty = |n: &str| found.contains(&d.path().join(n));
         assert!(empty("none"));
         assert!(!empty("some"));
         assert!(!empty("file"));

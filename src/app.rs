@@ -8,7 +8,7 @@ use crate::spaces::{PinState, Spaces};
 use std::sync::Arc;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -32,6 +32,8 @@ pub enum Msg {
     Ejected(String, PathBuf, Result<bool, String>),
     /// Output or the end of a command from the command line (its run id).
     Cmd(u64, crate::command::Event),
+    /// The empty folders of a listed folder (checked in a worker).
+    Empty(PathBuf, Vec<PathBuf>),
 }
 
 /// Where operations keep their state; tests use a temporary folder and a folder trash.
@@ -479,7 +481,19 @@ impl App {
             self.watch_dir();
         }
         match listing::read_dir(dir) {
-            Ok(entries) => {
+            Ok(mut entries) => {
+                // empty folders: known ones at once, the check in a worker (it can take
+                // most of a second per big folder on exFAT)
+                if self.listed.as_deref() == Some(dir) {
+                    let was: HashSet<&Path> = self.entries.iter().filter(|e| e.empty).map(|e| e.path.as_path()).collect();
+                    for e in &mut entries {
+                        e.empty = was.contains(e.path.as_path());
+                    }
+                }
+                let (tx, folder, check) = (self.tx.clone(), dir.to_path_buf(), entries.clone());
+                std::thread::spawn(move || {
+                    let _ = tx.send(Msg::Empty(folder, listing::empty_folders(&check)));
+                });
                 // new or changed entries flash; not on the first look at a folder
                 if self.listed.as_deref() == Some(dir) {
                     let old: HashMap<&Path, Option<std::time::SystemTime>> = self.entries.iter().map(|e| (e.path.as_path(), e.modified)).collect();
@@ -1241,6 +1255,14 @@ impl App {
             Msg::Drives(d) => {
                 self.drives = d;
                 self.number_drives();
+            }
+            Msg::Empty(dir, found) => {
+                if self.listed.as_ref() == Some(&dir) {
+                    let found: HashSet<PathBuf> = found.into_iter().collect();
+                    for e in &mut self.entries {
+                        e.empty = found.contains(&e.path);
+                    }
+                }
             }
             Msg::Cmd(id, e) => {
                 let done = matches!(e, crate::command::Event::Done(_));
@@ -3996,6 +4018,26 @@ pub mod tests {
         app.on_key(key(KeyCode::Backspace));
         let Mode::Search(s) = &app.mode else { panic!() };
         assert!(!s.in_grep && !s.grepping());
+    }
+
+    #[test]
+    fn empty_folders_are_marked_after_the_list_shows() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::create_dir(r.join("hollow")).unwrap();
+        app.reload();
+        let hollow = |app: &App| app.entries.iter().find(|e| e.name == "hollow").unwrap().empty;
+        let t = Instant::now();
+        while !hollow(&app) && t.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        assert!(hollow(&app), "marked by the worker");
+        assert!(!app.entries.iter().find(|e| e.name == "src").unwrap().empty);
+        // reading the folder again keeps the mark until the check confirms it
+        app.reload();
+        assert!(hollow(&app), "no flicker");
     }
 
     #[test]

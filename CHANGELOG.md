@@ -4,6 +4,9 @@
 
 First version.
 
+- Leaving a folder next to big folders is quick on exFAT drives: the check that marks
+  empty folders `(empty)` runs in the background (it took most of a second per big
+  folder) and the mark follows a moment after the list.
 - A folder still being counted shows what is known so far (`~421.9G`): at first the
   sum of its subfolders already counted, then the running total, instead of `…`.
 - Two key schemes: `keys = "vim"`, the default, or `"commander"` (typing filters,
