@@ -1,0 +1,54 @@
+# Target panel (experimental)
+
+Issue #2. A thin second column showing another space: where files go. Classic two-panel
+sorting without giving up the single-panel layout. Experimental: if it doesn't earn its
+place after some days of use, it goes again.
+
+```
+ Spaces ─────── │ ▸ exports        │ ~/Pictures/2026 ──────────────── │ Preview ────
+ ▌Pictures    1 │   2024/          │   photo-001.jpg     2.1M  10:31  │
+  exports     2 │   2025/          │ ▌ photo-002.jpg     2.3M  10:32  │
+                │   cover.jpg      │   photo-003.jpg     1.9M  10:33  │
+ Selection ──── │   draft.png  ✦   │                                  │
+  2025        2 │                  │                                  │
+```
+
+## Decisions
+
+| Topic | Decision | Why |
+|-------|----------|-----|
+| Where | Its own column between the sidebar and the list; the sidebar, list and preview give up width | The sidebar keeps the spaces and the selection list in view |
+| Narrow terminals | The preview gives way first (below ~110 columns), then the panel doesn't open (with a message) | The list must stay usable; the preview is still there in reading mode |
+| Contents | Names only (folders with `/`), scrolling with the wheel, a scrollbar; no sizes or dates | Thin; it shows where things go, not what they are |
+| Anchored | The panel shows one space (or drive) and follows it: it is that space's current folder. Moving around in that space later (after a swap) moves the panel with it | A connected tab: the target is a place you chose, not a copy of a folder |
+| Focus | The panel has no cursor and no selection of its own. Swapping makes it the main list, and the main folder's space becomes the panel | One place for selection and keys; swapping is how you work "over there" |
+| Default target | With the panel open, `M` and `C` go to the panel's folder instead of "here". Without it, they work as now | No new keys: the panel *is* the target. The footer hint says where (`M move → exports`) and the panel's border is highlighted, so it's never a surprise |
+| Move or copy | `M` moves, `C` copies, also across disks (copy, verify, trash) | The keys say what they do; the auto choice belongs to Shift+digit sends |
+| Landing | Files arriving get the existing landing glow in the panel | Shows it worked, where you are looking |
+| Animation | ~250 ms slide when opening, closing and swapping, on the flights' timer | Makes the swap readable; no new machinery |
+
+## Keys (proposed, to try)
+
+- `Ctrl+←` opens the panel with the last target (first time: the spaces picker asks
+  which). With the panel open, `Ctrl+←` swaps it with the main list.
+- `Ctrl+→` closes it.
+- In the spaces picker: `←` on a space or drive opens it as the panel (anchors it).
+- A click on the panel swaps; the wheel scrolls it.
+
+Konsole keeps `Shift+←→` and `Ctrl+Shift+←→`, not `Ctrl+←→`; to check there.
+
+## Stages
+
+- [ ] 1. The panel: open/close (`Ctrl+←→`, picker `←`), anchored to a space, names,
+      scrolling, scrollbar, layout with the narrow-terminal rule.
+- [ ] 2. Default target: `M`/`C` into the panel, footer hint, highlighted border,
+      landing glow in the panel.
+- [ ] 3. Swapping (`Ctrl+←` and click), the panel's space follows the folder.
+- [ ] 4. The slide animation; remembering the open panel between runs.
+
+## Open questions
+
+- Reading mode (wide preview) with the panel open: hide the panel while reading?
+- Paste-like flows (`Shift+C` copy here with a selection elsewhere) when the panel is
+  open: does "here" still need a way? Maybe `M` with the panel focused after a swap.
+- Is the panel shown while searching (results span folders)?
