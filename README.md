@@ -105,8 +105,9 @@ There is no second panel. Instead:
 2. go to the target folder,
 3. `M` moves the selection here, `C` copies it here.
 
-Or, without walking there: `Ctrl+Shift+1…9` moves the selection into a [space](#spaces);
-`Tab`, `m`/`c`, digit moves or copies it there. Copying into the folder the files are in makes
+Or, without walking there: `Ctrl+Shift+1…9` sends the selection into a [space](#spaces)
+or [drive](#drives): moved when it's on the same disk, copied to another one (a USB
+stick); `Tab`, `m`/`c`, digit moves or copies it there explicitly. Copying into the folder the files are in makes
 duplicates (`name (2).ext`). When names exist already a dialog asks: keep both,
 overwrite (the old files go to the trash) or skip.
 
@@ -125,8 +126,10 @@ space's folder: keycap, space name, `▸`, the folders inside it (`1 project ▸
 - `Shift+1…9` goes to space 1…9, back to where you were in it; pressed again (already in
   that space) it goes to the space's own folder. (`keyboard_layout` in the
   config says which characters Shift+digit makes on your keyboard.)
-- `Ctrl+Shift+1…9` moves the selection (or, without one, the focused item) into space
-  1…9; it flies there. Many terminals send nothing different for Ctrl+Shift+digit:
+- `Ctrl+Shift+1…9` sends the selection (or, without one, the focused item) into space
+  1…9; it flies there. On the same disk it is moved; on another disk (a space on an
+  external drive, a USB stick) it is copied, the label flies in teal with a `+`, and the
+  message says so. Many terminals send nothing different for Ctrl+Shift+digit:
   `Alt+Shift+1…9` does the same and works everywhere.
 - `Tab` opens the spaces picker:
   - `1…9` goes to that space, back to where you were in it;
@@ -144,9 +147,13 @@ in a **Drives** section below the spaces, and leave it when they're unmounted. E
 shows its name and its free space; the free space turns peach when less than 15 % is
 left and red below 5 % (`drive_low_free`). Click a drive to go there.
 
+While plugged in, a drive borrows a free space number (its keycap): `Shift+digit` goes
+there, `Ctrl+Shift+digit` copies the selection onto it, `Tab` `m`/`c` digit moves or
+copies explicitly. A drive never becomes a space, and plugged in again it gets the
+same number back (while lazyfile runs, if that number is still free).
+
 lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/media` and
-`/mnt` (set `drive_roots` to change that). Network mounts aren't drives. Keys to go to
-and send files to a drive come next (see `agentic/plans/drives.md`).
+`/mnt` (set `drive_roots` to change that). Network mounts aren't drives.
 
 ### Undo
 
@@ -206,7 +213,7 @@ New or changed files **flash** green for a moment, also when another program wri
 | `M` `F6` | Move the selection here |
 | `C` `F5` | Copy the selection here |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
-| `Ctrl+Shift+1…9` `Alt+Shift+1…9` | Move the selection (or the focused item) into space 1…9 |
+| `Ctrl+Shift+1…9` `Alt+Shift+1…9` | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another |
 | `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
 | `W` | Make this folder a space; on a space: pin / unpin |
 | `R` `F2` | Rename (several items: the rename dialog) |

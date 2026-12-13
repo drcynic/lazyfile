@@ -13,6 +13,8 @@ pub struct Drive {
     pub fs: String,
     pub free: u64,
     pub total: u64,
+    /// The space number it borrows (0-based) while plugged in: set by the app.
+    pub slot: Option<usize>,
 }
 
 impl Drive {
@@ -71,6 +73,21 @@ fn unescape(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Whether `a` and `b` are on the same file system (a move there is a rename).
+#[cfg(unix)]
+pub fn same_fs(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::symlink_metadata(a), std::fs::metadata(b)) {
+        (Ok(x), Ok(y)) => x.dev() == y.dev(),
+        _ => true,
+    }
+}
+
+#[cfg(not(unix))]
+pub fn same_fs(_a: &Path, _b: &Path) -> bool {
+    true
+}
+
 /// Free and total bytes of the file system holding `p`.
 #[cfg(unix)]
 pub fn space(p: &Path) -> Option<(u64, u64)> {
@@ -98,7 +115,7 @@ pub fn scan(roots: &[PathBuf]) -> Vec<Drive> {
         .filter_map(|(root, fs)| {
             let (free, total) = space(&root)?;
             let label = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.display().to_string());
-            Some(Drive { root, label, fs, free, total })
+            Some(Drive { root, label, fs, free, total, slot: None })
         })
         .collect()
 }

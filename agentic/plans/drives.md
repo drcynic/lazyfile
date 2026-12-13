@@ -27,8 +27,13 @@ Written 2026-12-13 from the user's use case ("copy files to a USB stick").
       `space` via statvfs; `watch` polls every 2 s and sends `Msg::Drives` on change).
       Config `drive_roots`, `drive_low_free` (0.15; red below a third of it). A click on
       a drive goes there. Network mounts are left out (open question settled).
-- [ ] 2. Drives as temporary spaces (keycaps, `Shift+digit`, picker); send = move or copy
+- [x] 2. Drives as temporary spaces (keycaps, `Shift+digit`, picker); send = move or copy
       by file system, for spaces and drives alike; the flight and message say which.
+      Built: `Drive.slot`, `App::number_drives` (each tick and on `Msg::Drives`; remembers
+      numbers by mount point for the session), `same_fs` (device ids), copies fly teal
+      with `+`. Drive rows join `hits.spaces`, so clicks and flights work as for spaces.
+      Moving into a drive never makes it a space. The picker list itself still shows
+      only spaces; its digits and m/c reach drives too.
 - [ ] 3. Free space check and FAT checks before copying.
 - [ ] 4. Eject.
 

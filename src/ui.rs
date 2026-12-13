@@ -154,7 +154,8 @@ fn draw_flights(f: &mut Frame, app: &App) {
         }
         let r = Rect { x, y, width: w, height: 1 };
         f.render_widget(Clear, r);
-        f.render_widget(Paragraph::new(Line::styled(label, Style::default().fg(BASE).bg(YELLOW).bold())), r);
+        let color = if fl.copy { TEAL } else { YELLOW };
+        f.render_widget(Paragraph::new(Line::styled(label, Style::default().fg(BASE).bg(color).bold())), r);
     }
 }
 
@@ -568,7 +569,7 @@ fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
         // a file just landed here: the row glows yellow and fades
         if let Some(fl) = app.flights.iter().filter(|fl| fl.slot == i).find(|fl| fl.start.elapsed() >= FLIGHT) {
             let k = 1.0 - (fl.start.elapsed() - FLIGHT).as_secs_f32() / LANDING.as_secs_f32();
-            line = line.style(Style::default().bg(blend(YELLOW, BASE, 0.35 * k.max(0.0))));
+            line = line.style(Style::default().bg(blend(if fl.copy { TEAL } else { YELLOW }, BASE, 0.35 * k.max(0.0))));
         }
         lines.push(line);
         app.hits.spaces.push((Rect { x: area.x, y, width: area.width, height: 1 }, i));
@@ -585,6 +586,9 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
     let rule = width.saturating_sub(7);
     let mut lines = vec![Line::from(vec![Span::styled("Drives", fg(BLUE)), Span::styled(format!(" {}", "─".repeat(rule)), fg(SURFACE1))])];
     let low = app.cfg.drive_low_free;
+    let picking = matches!(app.mode, Mode::Spaces { .. });
+    // "free" after the sizes only when every name keeps some room (icon, bar, keycap: 6)
+    let say_free = app.drives.iter().all(|d| width.saturating_sub(6 + crate::listing::human_size(d.free).width() + 6) >= d.label.width().min(8));
     for (i, d) in app.drives.iter().enumerate() {
         let y = area.y + lines.len() as u16;
         if y >= area.y + area.height {
@@ -599,19 +603,40 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
         } else {
             OVERLAY0
         };
-        let free = format!(" {} free", crate::listing::human_size(d.free));
         let icon = format!("{} ", icons().drive);
-        let room = width.saturating_sub(1 + icon.width() + free.width());
+        // its borrowed space number, as a keycap like the spaces'
+        let key = d.slot.map(|n| format!(" {} ", n + 1)).unwrap_or_default();
+        let free = format!(" {}{}", crate::listing::human_size(d.free), if say_free { " free" } else { "" });
+        let room = width.saturating_sub(1 + icon.width() + free.width() + key.width());
         let name = trunc(&d.label, room);
         let pad = room.saturating_sub(name.width());
-        lines.push(Line::from(vec![
+        let (kf, kb) = if here {
+            (BASE, LAVENDER)
+        } else if picking {
+            (TEXT, SURFACE1)
+        } else {
+            (OVERLAY0, BASE)
+        };
+        let mut line = Line::from(vec![
             Span::styled(if here { "▌" } else { " " }, fg(LAVENDER)),
             Span::styled(icon, fg(if here { LAVENDER } else { TEAL })),
             Span::styled(name, if here { fg(LAVENDER).bold() } else { fg(SUBTEXT) }),
             Span::raw(" ".repeat(pad)),
             Span::styled(free, if free_color == OVERLAY0 { fg(free_color) } else { fg(free_color).bold() }),
-        ]));
-        app.hits.drives.push((Rect { x: area.x, y, width: area.width, height: 1 }, i));
+            Span::styled(key, Style::default().fg(kf).bg(kb).bold()),
+        ]);
+        let rect = Rect { x: area.x, y, width: area.width, height: 1 };
+        if let Some(n) = d.slot {
+            // files just landed here: the row glows and fades
+            if let Some(fl) = app.flights.iter().filter(|fl| fl.slot == n).find(|fl| fl.start.elapsed() >= FLIGHT) {
+                let k = 1.0 - (fl.start.elapsed() - FLIGHT).as_secs_f32() / LANDING.as_secs_f32();
+                line = line.style(Style::default().bg(blend(if fl.copy { TEAL } else { YELLOW }, BASE, 0.35 * k.max(0.0))));
+            }
+            // a space number like any: flights land here, clicks go here
+            app.hits.spaces.push((rect, n));
+        }
+        lines.push(line);
+        app.hits.drives.push((rect, i));
     }
     f.render_widget(Paragraph::new(lines), area);
 }
@@ -1756,7 +1781,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("tab  p  x  u", "Pin / remove the space under the cursor / undo"),
     ("tab  ⇧↑↓ J K", "Move the space up / down (renumbers it)"),
     ("shift-1…9", "Go to space 1…9 (again: its root)"),
-    ("ctrl/alt-shift-1…9", "Move the selection (or the focused item) into space 1…9"),
+    ("ctrl/alt-shift-1…9", "Send the selection into space 1…9 (other disk: copy)"),
     ("W", "Make this folder a space; on a space: pin / unpin"),
     ("", "View"),
     ("G  ctrl-l", "Go to a path (tab completes)"),
@@ -1873,7 +1898,7 @@ mod tests {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
         term.draw(|f| draw(f, &mut app)).unwrap();
         let start = std::time::Instant::now() - FLIGHT / 2;
-        app.flights.push(Flight { label: "flying.txt".into(), from: (60, 20), slot: 0, start });
+        app.flights.push(Flight { label: "flying.txt".into(), copy: false, from: (60, 20), slot: 0, start });
         term.draw(|f| draw(f, &mut app)).unwrap();
         let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(text.contains("flying.txt"), "the label is on screen mid-flight");

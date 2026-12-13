@@ -116,6 +116,8 @@ type PreviewKey = (PathBuf, Option<std::time::SystemTime>, (u32, u32), u32);
 /// A file flying from the list into a space (moved there with Shift+digit).
 pub struct Flight {
     pub label: String,
+    /// Copied, not moved (drawn in another color).
+    pub copy: bool,
     /// Where it starts: the focused row.
     pub from: (u16, u16),
     /// The space it lands in.
@@ -198,6 +200,8 @@ pub struct App {
     pub spaces: Spaces,
     /// Removable drives mounted now (from the drives watcher).
     pub drives: Vec<crate::drives::Drive>,
+    /// The number each drive had (by mount point), so a stick plugged in again gets it back.
+    drive_memory: HashMap<PathBuf, usize>,
     /// Folder to make a space when the next operation finishes.
     touch_after: Option<PathBuf>,
     preview_tx: Sender<crate::preview::Job>,
@@ -261,6 +265,7 @@ impl App {
             focus_after: None,
             spaces: Spaces::load(env.spaces.clone(), cfg.spaces_recent),
             drives: Vec::new(),
+            drive_memory: HashMap::new(),
             touch_after: None,
             preview_tx: {
                 let ptx = tx.clone();
@@ -627,6 +632,8 @@ impl App {
 
     /// Called every frame.
     pub fn tick(&mut self) {
+        // spaces may have taken a drive's number
+        self.number_drives();
         self.flights.retain(|f| f.start.elapsed() < FLIGHT + LANDING);
         if let Some((_, err, t)) = &self.message
             && t.elapsed() > Duration::from_secs(if *err { 8 } else { 3 })
@@ -936,7 +943,10 @@ impl App {
                     self.reload_due = Some(Instant::now());
                 }
             }
-            Msg::Drives(d) => self.drives = d,
+            Msg::Drives(d) => {
+                self.drives = d;
+                self.number_drives();
+            }
             Msg::Sizes => {
                 if self.sort.key == listing::SortKey::Size && self.resort_due.is_none() {
                     self.resort_due = Some(Instant::now());
@@ -1217,6 +1227,7 @@ impl App {
         if kind == DoneKind::Do
             && let Some(dir) = self.touch_after.take()
             && dir.is_dir()
+            && !self.drives.iter().any(|d| dir.starts_with(&d.root))
         {
             self.spaces.touch(&dir);
         }
@@ -1579,10 +1590,10 @@ impl App {
             }
             KeyCode::Char('u') if ctrl => self.set_filter(String::new()),
             // Ctrl+Shift+digit (or Alt+Shift+digit, for terminals that don't report the
-            // former): move the selection into that space
+            // former): send the selection there (moved on the same disk, else copied)
             KeyCode::Char(c) if (ctrl || alt) && self.space_digit(c, shift).is_some() => {
                 let n = self.space_digit(c, shift).unwrap_or(0);
-                self.send_to_space(n, true);
+                self.send_to_space(n, None);
             }
             KeyCode::Char(c) if !ctrl && !alt => self.on_char(c),
             _ => {}
@@ -1656,18 +1667,21 @@ impl App {
 
     /// Ctrl/Alt+Shift+1…9 (or the picker's m/c): move or copy the selection into space n.
     /// Move or copy the selection into the folder of space `slot`.
-    fn send_to_space(&mut self, slot: usize, moving: bool) {
-        let Some(sp) = self.spaces.get(slot) else {
+    /// Move (`Some(true)`), copy (`Some(false)`) or send (`None`: move on the same disk,
+    /// copy to another one) the selection or the focused item into space or drive `slot`.
+    fn send_to_space(&mut self, slot: usize, moving: Option<bool>) {
+        let Some(dest) = self.slot_root(slot) else {
             self.fail(format!("Space {} is empty", slot + 1));
             return;
         };
-        let dest = sp.root.clone();
         if !dest.is_dir() {
             self.fail(format!("{} is gone", crate::ui::tilde(&dest)));
             return;
         }
         // the selection, or else the focused item
         let sources = self.targets();
+        let auto = moving.is_none();
+        let moving = moving.unwrap_or_else(|| sources.iter().all(|s| crate::drives::same_fs(s, &dest)));
         let label = match sources.as_slice() {
             [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             many => format!("{} items", many.len()),
@@ -1676,18 +1690,49 @@ impl App {
         let row = self.cursor.checked_sub(self.hits.list_offset).filter(|&r| r < self.hits.list.height as usize);
         let from = row.map(|r| (self.hits.list.x + 2, self.hits.list.y + r as u16));
         let before = self.pending;
+        let n = sources.len();
+        let name = self.slot_name(slot);
         self.transfer_paths(sources, dest, moving);
-        if let Some(from) = from
-            && self.pending > before
-        {
-            self.flights.push(Flight { label, from, slot, start: Instant::now() });
+        if self.pending > before {
+            if let Some(from) = from {
+                self.flights.push(Flight { label: if moving { label } else { format!("+ {label}") }, copy: !moving, from, slot, start: Instant::now() });
+            }
+            if auto && !moving {
+                let what = if n == 1 { "1 item".to_string() } else { format!("{n} items") };
+                self.info(format!("Copying {what} to {name} (another disk: copied, not moved)"));
+            }
+        }
+    }
+
+    /// The folder of space or drive `slot`.
+    fn slot_root(&self, slot: usize) -> Option<PathBuf> {
+        self.spaces.get(slot).map(|s| s.root.clone()).or_else(|| self.drives.iter().find(|d| d.slot == Some(slot)).map(|d| d.root.clone()))
+    }
+
+    fn slot_name(&self, slot: usize) -> String {
+        self.spaces.get(slot).map(|s| s.name()).or_else(|| self.drives.iter().find(|d| d.slot == Some(slot)).map(|d| d.label.clone())).unwrap_or_default()
+    }
+
+    /// Give each drive a free space number: the one it had before when that is free.
+    fn number_drives(&mut self) {
+        let mut taken: Vec<usize> = self.spaces.used();
+        for i in 0..self.drives.len() {
+            let root = self.drives[i].root.clone();
+            let free = |n: &usize| !taken.contains(n);
+            let slot = self.drive_memory.get(&root).copied().filter(free).or_else(|| (0..crate::spaces::SLOTS).find(free));
+            if let Some(n) = slot {
+                taken.push(n);
+                self.drive_memory.insert(root, n);
+            }
+            self.drives[i].slot = slot;
         }
     }
 
     /// Go to space `slot`, where you were last in it; already in it: to its root.
     pub fn activate_space(&mut self, slot: usize) {
         let here = self.spaces.containing(&self.cwd) == Some(slot);
-        match self.spaces.get(slot).map(|s| if here { s.root.clone() } else { s.target() }) {
+        let drive = self.drives.iter().find(|d| d.slot == Some(slot)).map(|d| d.root.clone());
+        match self.spaces.get(slot).map(|s| if here { s.root.clone() } else { s.target() }).or(drive) {
             Some(p) => {
                 self.mode = Mode::Normal;
                 self.go_to(&p);
@@ -1698,7 +1743,7 @@ impl App {
 
     fn open_spaces(&mut self) {
         let used = self.spaces.used();
-        if used.is_empty() {
+        if used.is_empty() && self.drives.iter().all(|d| d.slot.is_none()) {
             self.info("No spaces yet: W adds this folder; folders you move or copy into join");
             return;
         }
@@ -1714,16 +1759,32 @@ impl App {
         {
             if k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
                 self.mode = Mode::Normal;
-                self.send_to_space(n, true);
+                self.send_to_space(n, None);
             } else {
                 self.activate_space(n);
+            }
+            return;
+        }
+        // a digit, also with only drives listed
+        if let (KeyCode::Char(d @ '1'..='9'), Mode::Spaces { then, .. }) = (k.code, &mut self.mode) {
+            let n = d as usize - '1' as usize;
+            match then.take() {
+                Some(op) => {
+                    self.mode = Mode::Normal;
+                    self.send_to_space(n, Some(op == 'm'));
+                }
+                None => self.activate_space(n),
             }
             return;
         }
         let used = self.spaces.used();
         let Mode::Spaces { cursor, then } = &mut self.mode else { return };
         if used.is_empty() {
-            self.mode = Mode::Normal;
+            match k.code {
+                KeyCode::Char('m') | KeyCode::Char('M') => *then = Some('m'),
+                KeyCode::Char('c') | KeyCode::Char('C') => *then = Some('c'),
+                _ => self.mode = Mode::Normal,
+            }
             return;
         }
         *cursor = (*cursor).min(used.len() - 1);
@@ -1756,7 +1817,7 @@ impl App {
                 match then.take() {
                     Some(op) => {
                         self.mode = Mode::Normal;
-                        self.send_to_space(n, op == 'm');
+                        self.send_to_space(n, Some(op == 'm'));
                     }
                     None => self.activate_space(n),
                 }
@@ -1790,7 +1851,7 @@ impl App {
     fn toggle_pin(&mut self) {
         let cwd = self.cwd.clone();
         match self.spaces.toggle_pin(&cwd) {
-            PinState::Added(i) => self.info(format!("Space {} (Shift+{}: go here, Ctrl+Shift+{}: move the selection here)", i + 1, i + 1, i + 1)),
+            PinState::Added(i) => self.info(format!("Space {} (Shift+{}: go here, Ctrl+Shift+{}: send the selection here)", i + 1, i + 1, i + 1)),
             PinState::Pinned(i) => self.info(format!("Space {} pinned: never replaced", i + 1)),
             PinState::Unpinned(i) => self.info(format!("Space {} unpinned", i + 1)),
             PinState::Full => self.fail("All nine spaces are pinned: unpin one first (Tab, p)"),
@@ -2690,7 +2751,7 @@ pub mod tests {
         let (d, mut app) = fixture();
         let r = root(&d);
         // a "drive" that is just a folder of the fixture; low on space
-        app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), free: 1_000_000, total: 100_000_000 }];
+        app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), free: 1_000_000, total: 100_000_000, slot: None }];
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
@@ -2702,6 +2763,59 @@ pub mod tests {
         // a click goes there
         app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: row.x + 3, row: row.y, modifiers: KeyModifiers::NONE });
         assert_eq!(app.cwd, r.join("src"));
+    }
+
+    #[test]
+    fn drives_borrow_space_numbers() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::create_dir(d.path().join("stick")).unwrap();
+        let stick = d.path().join("stick");
+        // a space in slot 1; the drive takes the next free number
+        app.on_key(ch('W'));
+        let drive = |slot| crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), free: 1, total: 2, slot };
+        app.on_msg(Msg::Drives(vec![drive(None)]));
+        assert_eq!(app.drives[0].slot, Some(1), "number 2");
+        // Shift+2 goes there
+        app.on_key(ch('@'));
+        assert_eq!(app.cwd, stick);
+        app.go_to(&r);
+        // Ctrl+Shift+2 sends the focused file; same disk here, so it moves
+        type_text(&mut app, "alpha");
+        app.on_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
+        settle(&mut app);
+        assert!(stick.join("alpha.txt").exists() && !r.join("alpha.txt").exists(), "moved");
+        assert_eq!(app.spaces.used(), vec![0], "a drive never becomes a space");
+        // the picker's c copies explicitly
+        app.on_key(key(KeyCode::Esc));
+        type_text(&mut app, "beta");
+        app.on_key(key(KeyCode::Tab));
+        app.on_key(ch('c'));
+        app.on_key(ch('2'));
+        settle(&mut app);
+        assert!(stick.join("beta.rs").exists() && r.join("beta.rs").exists(), "copied");
+        // unplugged and back: the same number, even when 2 has become a space meanwhile
+        app.on_msg(Msg::Drives(vec![]));
+        app.on_msg(Msg::Drives(vec![drive(None)]));
+        assert_eq!(app.drives[0].slot, Some(1));
+    }
+
+    #[test]
+    fn sending_to_another_disk_copies() {
+        // two temporary folders on different file systems, when the machine has them
+        let shm = std::path::Path::new("/dev/shm");
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let Ok(other) = tempfile::tempdir_in(shm) else { return };
+        if crate::drives::same_fs(&r, other.path()) {
+            return;
+        }
+        let stick = other.path().to_path_buf();
+        app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), free: 1, total: 2, slot: None }]));
+        type_text(&mut app, "alpha");
+        app.on_key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
+        settle(&mut app);
+        assert!(stick.join("alpha.txt").exists() && r.join("alpha.txt").exists(), "copied, the original stays");
     }
 
     #[test]
