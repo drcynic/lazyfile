@@ -39,6 +39,13 @@ pub struct Config {
     pub edit_max_bytes: u64,
     /// Long lines wrap in the preview and in quick edit (Alt+Z toggles).
     pub wrap: bool,
+    /// "default" (typing filters) or "vim" (h j k l move, gg G, `/` filters).
+    pub keys: String,
+    /// What → on a file being read does: "quick" (quick edit in the preview) or
+    /// "external" (the editor below).
+    pub editor: String,
+    /// The editor for `E` (and → with editor = "external"); empty: $VISUAL, $EDITOR, vi.
+    pub editor_command: String,
 }
 
 impl Default for Config {
@@ -59,6 +66,9 @@ impl Default for Config {
             drive_low_free: 0.15,
             edit_max_bytes: 1024 * 1024,
             wrap: true,
+            keys: "default".into(),
+            editor: "quick".into(),
+            editor_command: String::new(),
         }
     }
 }
@@ -71,6 +81,25 @@ pub fn path() -> PathBuf {
 impl Config {
     pub fn magnitude_sizes(&self) -> bool {
         self.size_format != "bytes"
+    }
+
+    /// h j k l move, `/` filters.
+    pub fn vim_keys(&self) -> bool {
+        self.keys.eq_ignore_ascii_case("vim")
+    }
+
+    /// → on a file being read opens the external editor, not quick edit.
+    pub fn external_editor(&self) -> bool {
+        self.editor.eq_ignore_ascii_case("external")
+    }
+
+    /// The editor command: the config's, else $VISUAL, $EDITOR, vi (notepad on Windows).
+    pub fn editor_cmd(&self) -> String {
+        Some(self.editor_command.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .or_else(|| std::env::var("VISUAL").ok().filter(|s| !s.is_empty()))
+            .or_else(|| std::env::var("EDITOR").ok().filter(|s| !s.is_empty()))
+            .unwrap_or_else(|| if cfg!(windows) { "notepad".into() } else { "vi".into() })
     }
 }
 

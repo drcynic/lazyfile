@@ -4,6 +4,11 @@
 
 First version.
 
+- `keys = "vim"`: `h` `j` `k` `l` move, `gg` `G`, `J` `K` extend the selection, `/`
+  starts the quick filter (Enter keeps it, Esc clears it).
+- `editor = "external"`: `→` on a file being read opens your editor instead of quick
+  edit; `editor_command` sets the editor (else `$VISUAL`, `$EDITOR`). `E` is shown in the
+  footer while reading.
 - Packaging: CI on Linux, macOS and Windows; a Nix flake (`nix run github:pixtur/lazyfile`);
   AUR recipes (`lazyfile`, `lazyfile-bin`, `lazyfile-git`) in `packaging/`.
 - Command line (`:`): run a shell command in the shown folder; its output in the preview

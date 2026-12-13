@@ -275,7 +275,7 @@ fn run_in_terminal(terminal: &mut DefaultTerminal, command: &str, dir: &std::pat
 
 /// Run $VISUAL / $EDITOR on a file, with the terminal handed over.
 fn run_editor(terminal: &mut DefaultTerminal, app: &mut App, path: &std::path::Path) -> bool {
-    let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR")).unwrap_or_else(|_| if cfg!(windows) { "notepad".into() } else { "vi".into() });
+    let editor = app.cfg.editor_cmd();
     restore_terminal();
     #[cfg(not(windows))]
     let status = std::process::Command::new("sh").arg("-c").arg(format!("{editor} \"$1\"")).arg("sh").arg(path).status();

@@ -1122,10 +1122,15 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let mut title = vec![Span::styled(" ", fg(border))];
     title.extend(path_title(app, area.width as usize * 3 / 4));
     title.push(Span::raw(" "));
-    if !app.filter.is_empty() {
-        let none = app.match_count() == 0;
+    if !app.filter.is_empty() || app.filtering {
+        let none = !app.filter.is_empty() && app.match_count() == 0;
         title.push(Span::styled(format!("{} ", ic.filter), fg(if none { RED } else { PEACH })));
-        title.push(Span::styled(format!("{} ", app.filter), fg(if none { RED } else { PEACH }).bold()));
+        title.push(Span::styled(app.filter.clone(), fg(if none { RED } else { PEACH }).bold()));
+        // keys = "vim": typing into it after /
+        if app.filtering {
+            title.push(Span::styled(" ", Style::default().bg(PEACH)));
+        }
+        title.push(Span::raw(" "));
     }
     let mut bottom: Vec<(String, Color)> = Vec::new();
     if selecting {
@@ -1956,7 +1961,8 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
             Some(crate::theme::Kind::Video) => &[("↑↓ pgup pgdn", "seek"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
             Some(_) => &[("↑↓ pgup pgdn", "turn pages"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
-            None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
+            None if app.cfg.external_editor() => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→ E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
+            None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
@@ -1974,6 +1980,8 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
     } else if let Mode::Conflict { .. } = app.mode {
         &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
+    } else if app.filtering {
+        &[("type", "filter"), ("enter", "keep"), ("esc", "clear"), ("bksp", "delete")]
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     } else if !app.selection.is_empty() && app.selection_dirs().iter().all(|d| *d == app.cwd) {
@@ -1985,6 +1993,18 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
     let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
+    // keys = "vim": / filters, h and l move
+    if app.cfg.vim_keys() && matches!(app.mode, Mode::Normal) && !app.filtering {
+        for (k, _) in hints.iter_mut() {
+            match k.as_str() {
+                "type" => *k = "/".into(),
+                "←" => *k = "h ←".into(),
+                "→" => *k = "l →".into(),
+                "↑↓" => *k = "jk".into(),
+                _ => {}
+            }
+        }
+    }
     // the target panel open: M and C go there
     if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
         let to = app.panel_name();
@@ -2348,6 +2368,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("/  ctrl-f", "Search below this folder (ctrl-f inside: text / fuzzy)"),
     (":", "Command line: run a command here (!cmd: in the terminal)"),
     ("esc", "Clear filter, then selection"),
+    ("keys = \"vim\"", "Config: h j k l move, gg G, / filters"),
     ("", "Selection (kept across folders)"),
     ("space ins", "Toggle select and move down"),
     ("shift-↑↓", "Extend selection"),
@@ -2362,7 +2383,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("shift-del", "Delete for good (asks)"),
     ("U  ctrl-z", "Undo (also after a restart)"),
     ("Y  ctrl-y", "Redo"),
-    ("E", "Edit in $EDITOR"),
+    ("E", "Edit in $EDITOR (editor_command in the config)"),
     ("P", "Copy the paths to the clipboard"),
     ("ctrl-c", "Copy the files to the clipboard (paste into any app)"),
     ("ctrl-v", "Paste files from the clipboard here (copy)"),

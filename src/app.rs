@@ -277,6 +277,10 @@ pub struct App {
     pub edit: Option<PathBuf>,
     /// Items whose names to edit in $EDITOR (the main loop does it).
     pub rename_in_editor: Option<Vec<PathBuf>>,
+    /// keys = "vim": typing into the quick filter after `/` (Enter keeps it, Esc clears).
+    pub filtering: bool,
+    /// keys = "vim": the first `g` of `gg`.
+    g_pending: bool,
     /// The command line (`:`): shown from the first `:` until Esc hides it.
     pub cmd: crate::command::CmdLine,
     pub cmd_shown: bool,
@@ -364,6 +368,8 @@ impl App {
             reload_due: None,
             edit: None,
             rename_in_editor: None,
+            filtering: false,
+            g_pending: false,
             cmd: Default::default(),
             cmd_shown: false,
             shell: None,
@@ -1056,6 +1062,11 @@ impl App {
     /// Quick edit of the file being read, from the top line shown.
     fn start_edit(&mut self) {
         let Some(e) = self.preview_entry().filter(|e| !e.is_dir) else { return };
+        // editor = "external": the editor, not quick edit
+        if self.cfg.external_editor() {
+            self.edit = Some(e.path.clone());
+            return;
+        }
         let mut ed = match crate::editor::Editor::open(&e.path, self.cfg.edit_max_bytes) {
             Ok(ed) => ed,
             Err(why) => {
@@ -1846,6 +1857,14 @@ impl App {
             self.help = false;
             return;
         }
+        let k = if self.cfg.vim_keys() {
+            match self.vim_key(k) {
+                Some(k) => k,
+                None => return,
+            }
+        } else {
+            k
+        };
         if !matches!(self.mode, Mode::Normal) {
             self.on_mode_key(k);
             if matches!(self.mode, Mode::Normal) {
@@ -1872,6 +1891,71 @@ impl App {
             return;
         }
         self.on_list_key(k);
+    }
+
+    /// keys = "vim": h j k l, gg, G, J K as the arrows, Home, End and Shift+arrows; `/`
+    /// starts typing into the quick filter. Returns the key to handle, or None if it was
+    /// handled here. Only in the list (and reading) and the spaces picker.
+    fn vim_key(&mut self, k: KeyEvent) -> Option<KeyEvent> {
+        let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let arrow = |code, shift: bool| KeyEvent::new(code, if shift { KeyModifiers::SHIFT } else { KeyModifiers::NONE });
+        if matches!(self.mode, Mode::Spaces { .. }) {
+            return Some(match k.code {
+                KeyCode::Char('j') if plain => arrow(KeyCode::Down, false),
+                KeyCode::Char('k') if plain => arrow(KeyCode::Up, false),
+                _ => k,
+            });
+        }
+        if !matches!(self.mode, Mode::Normal) {
+            return Some(k);
+        }
+        let g = std::mem::take(&mut self.g_pending);
+        if self.filtering {
+            match k.code {
+                KeyCode::Char(c) if plain => self.set_filter(format!("{}{c}", self.filter)),
+                KeyCode::Backspace if self.filter.is_empty() => self.filtering = false,
+                KeyCode::Backspace => {
+                    let mut f = self.filter.clone();
+                    f.pop();
+                    self.set_filter(f);
+                }
+                KeyCode::Enter => self.filtering = false,
+                KeyCode::Esc => {
+                    self.filtering = false;
+                    self.set_filter(String::new());
+                }
+                _ => return Some(k),
+            }
+            return None;
+        }
+        if !plain {
+            return Some(k);
+        }
+        Some(match k.code {
+            KeyCode::Char('j') => arrow(KeyCode::Down, false),
+            KeyCode::Char('k') => arrow(KeyCode::Up, false),
+            KeyCode::Char('h') => arrow(KeyCode::Left, false),
+            KeyCode::Char('l') => arrow(KeyCode::Right, false),
+            KeyCode::Char('J') => arrow(KeyCode::Down, true),
+            KeyCode::Char('K') => arrow(KeyCode::Up, true),
+            KeyCode::Char('G') => arrow(KeyCode::End, false),
+            KeyCode::Char('g') if g => arrow(KeyCode::Home, false),
+            KeyCode::Char('g') => {
+                self.g_pending = true;
+                return None;
+            }
+            KeyCode::Char('/') => {
+                self.reading = false;
+                self.filtering = true;
+                return None;
+            }
+            // other plain letters and digits don't filter here
+            KeyCode::Char(c) if c.is_ascii_lowercase() || (c.is_ascii_digit() && !k.modifiers.contains(KeyModifiers::SHIFT)) => {
+                self.info("/ filters, ctrl-f searches below (keys = \"vim\")");
+                return None;
+            }
+            _ => k,
+        })
     }
 
     fn on_list_key(&mut self, k: KeyEvent) {
@@ -3014,6 +3098,74 @@ pub mod tests {
         assert!(matches!(app.mode, Mode::Command), "the row keeps the focus");
         app.on_mouse(wheel(MouseEventKind::Down(MouseButton::Left), 5));
         assert!(matches!(app.mode, Mode::Normal), "a click elsewhere goes back to the list");
+    }
+
+    /// The fixture with another config.
+    fn fixture_with(cfg: Config) -> (tempfile::TempDir, App) {
+        let (d, _) = fixture();
+        let app = App::new(Config { show_hidden: false, ..cfg }, root(&d), test_env(d.path()));
+        (d, app)
+    }
+
+    #[test]
+    fn vim_keys_move_and_slash_filters() {
+        let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
+        // src/, alpha.txt, beta.rs, Cargo.toml
+        app.on_key(ch('j'));
+        app.on_key(ch('j'));
+        assert_eq!(app.cursor, 2);
+        app.on_key(ch('k'));
+        assert_eq!(app.cursor, 1);
+        app.on_key(ch('G'));
+        assert_eq!(app.cursor, 3, "G: the last");
+        app.on_key(ch('g'));
+        app.on_key(ch('g'));
+        assert_eq!(app.cursor, 0, "gg: the first");
+        app.on_key(ch('l'));
+        assert_eq!(app.cwd, root(&d).join("src"), "l: into the folder");
+        app.on_key(ch('h'));
+        assert_eq!(app.cwd, root(&d), "h: back up");
+        // plain letters don't filter; / does, Enter keeps it, Esc clears it
+        app.on_key(ch('b'));
+        assert!(app.filter.is_empty());
+        app.on_key(ch('/'));
+        for c in "beta".chars() {
+            app.on_key(ch(c));
+        }
+        assert_eq!(app.filter, "beta");
+        assert!(app.filtering);
+        app.on_key(key(KeyCode::Enter));
+        assert!(!app.filtering && app.filter == "beta", "Enter keeps the filter");
+        assert_eq!(app.focused().map(|e| e.name.as_str()), Some("beta.rs"));
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.filter.is_empty());
+        // Shift commands stay: H shows hidden files
+        app.on_key(ch('H'));
+        assert!(app.show_hidden);
+        // J: extend the selection downwards
+        app.on_key(ch('g'));
+        app.on_key(ch('g'));
+        app.on_key(ch('J'));
+        assert_eq!(app.selection.len(), 2);
+    }
+
+    #[test]
+    fn default_keys_still_filter_by_typing() {
+        let (_d, mut app) = fixture();
+        app.on_key(ch('j'));
+        assert_eq!(app.filter, "j");
+    }
+
+    #[test]
+    fn editor_external_opens_the_editor_instead_of_quick_edit() {
+        let (d, mut app) = fixture_with(Config { editor: "external".into(), editor_command: "my-editor --wait".into(), ..Config::default() });
+        assert_eq!(app.cfg.editor_cmd(), "my-editor --wait");
+        app.on_key(key(KeyCode::Down)); // alpha.txt
+        app.on_key(key(KeyCode::Right)); // read it
+        assert!(app.reading);
+        app.on_key(key(KeyCode::Right)); // edit: the editor, not quick edit
+        assert_eq!(app.edit.as_deref(), Some(root(&d).join("alpha.txt").as_path()));
+        assert!(!matches!(app.mode, Mode::Edit(_)));
     }
 
     #[test]

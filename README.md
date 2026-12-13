@@ -158,6 +158,13 @@ from it (and goes up a folder when it is empty).
 **Commands are Shift+letter** (the filter ignores case, so capitals are free) and a few
 Ctrl keys. Total Commander's F2/F5/F6/F7/F8 work too.
 
+**Vim keys.** With `keys = "vim"` in the config, plain letters move instead: `j` `k`
+down and up, `h` up a folder, `l` into a folder (or read the file; `l` again edits it),
+`gg` and `G` to the first and last row, `J` `K` extend the selection. `/` starts the
+quick filter: type, `Enter` keeps it (`j` `k` then jump between the matches, as `n`/`N`
+in vim), `Esc` clears it. Search below the folder is `Ctrl+F`; the Shift commands stay
+the same (`G` excepted: go to a path is `Ctrl+L`). In the spaces picker `j` `k` move too.
+
 ### Selection across folders
 
 `Space` (or `Insert`) selects. The selection is a set of paths and **stays when you
@@ -489,7 +496,8 @@ opens).
 ### Quick edit
 
 For small changes to small text files, without leaving lazyfile: while reading a file,
-`→` again edits it, from the top line shown. Coming from a content search (`/`, `Tab`,
+`→` again edits it, from the top line shown. (`E` opens it in your own editor instead;
+with `editor = "external"` in the config, `→` does that too.) Coming from a content search (`/`, `Tab`,
 a word), the cursor starts on the word where the preview showed it, and the word is
 marked wherever it occurs. Long lines wrap, here and in the preview; `Alt+Z` turns that
 off and on for both (the choice holds for the session; `wrap` in the config sets the
@@ -550,6 +558,9 @@ drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /
 drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
 wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
+keys = "default"          # "vim": h j k l move, gg G, / filters (see Typing filters)
+editor = "quick"          # → on a file being read: "quick" edit, or "external" (below)
+editor_command = ""       # the editor for E (and editor = "external"); empty: $VISUAL, $EDITOR, vi
 size_underline = true     # bytes: underline the first digit of each group of three
 ```
 
