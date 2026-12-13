@@ -322,6 +322,10 @@ on it.
   the extensions and sizes inside (like a folder), and its first level. A tar bigger
   than 512 MB isn't listed (it would have to be read through). Browsing into archives
   comes next (see `agentic/plans/archives.md`).
+- **Markdown** reads like a page: paragraphs joined and wrapped, headings without `#`
+  (the top ones underlined), links as underlined text, bullets, task boxes, quotes,
+  code blocks highlighted by their language, rules across the width. Images show as
+  their alt text. Quick edit (`→` `→`) shows the source, on the line you were reading.
 - **Text and code** with syntax highlighting (the first 5000 lines, up to
   `preview_max_bytes`); the mouse wheel over it scrolls it. Binary files as a short hex dump.
 - **Images** in the terminal's own graphics (kitty, sixel, iTerm2; in Konsole kitty

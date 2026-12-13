@@ -829,8 +829,18 @@ impl App {
         match self.preview_scroll.as_ref().filter(|(p, _)| p == path) {
             Some(s) => s.1,
             // a content search hit: start a few lines above the match
-            None => self.grep_line(path).map_or(0, |l| (l as usize).saturating_sub(4)),
+            None => self.grep_line(path).map_or(0, |l| self.shown_line(path, l.saturating_sub(1) as usize).saturating_sub(3)),
         }
+    }
+
+    /// Where source line `src` of `path` is in its preview (Markdown is rendered: lines
+    /// join), and back.
+    pub fn shown_line(&self, path: &Path, src: usize) -> usize {
+        self.preview.as_ref().filter(|p| p.path == path).map_or(src, |p| p.shown_line(src))
+    }
+
+    fn source_line(&self, path: &Path, shown: usize) -> usize {
+        self.preview.as_ref().filter(|p| p.path == path).map_or(shown, |p| p.source_line(shown))
     }
 
     /// The line (1-based) where the content search matched in the focused hit `path`.
@@ -912,10 +922,15 @@ impl App {
         ed.wrap = self.wrap;
         // from a content search hit: the cursor on the match (when it's in view), the word
         // marked, the view where the preview was
-        let top = self.preview_offset(&e.path);
+        let shown = self.preview_offset(&e.path);
+        let top = self.source_line(&e.path, shown);
+        // the last source line in view (past the last shown line: the end of the file)
+        let below = shown + (self.hits.preview.height as usize).max(8);
+        let shown_count = self.preview.as_ref().filter(|p| p.path == e.path).and_then(|p| p.line_map.as_ref().map(|m| m.len()));
+        let bottom = if shown_count.is_some_and(|n| below >= n) { usize::MAX } else { self.source_line(&e.path, below) };
         ed.find = self.search().filter(|s| s.grepping()).map(|s| s.grep.text());
         match self.grep_line(&e.path).map(|l| l.saturating_sub(1) as usize) {
-            Some(m) if m >= top && m < top + (self.hits.preview.height as usize).max(8) => ed.go_to_match(m, top),
+            Some(m) if m >= top && m <= bottom => ed.go_to_match(m, top),
             _ => ed.go_to_line(top),
         }
         // a search waits behind the editor
@@ -977,7 +992,8 @@ impl App {
         self.mode = Mode::Normal;
         self.unpark_search();
         self.reading = true;
-        self.preview_scroll = Some((path, top));
+        let shown = self.shown_line(&path, top);
+        self.preview_scroll = Some((path, shown));
     }
 
     pub fn preview_entry(&self) -> Option<Entry> {
@@ -2619,7 +2635,7 @@ pub mod tests {
     fn wheel_over_the_preview_scrolls_the_text() {
         let (d, mut app) = fixture();
         let text: String = (0..300).map(|i| format!("line {i}\n")).collect();
-        std::fs::write(root(&d).join("long.md"), text).unwrap();
+        std::fs::write(root(&d).join("long.txt"), text).unwrap();
         app.reload();
         type_text(&mut app, "long");
         app.on_key(key(KeyCode::Esc));
@@ -2641,7 +2657,7 @@ pub mod tests {
         let cursor = app.cursor;
         app.on_mouse(wheel(MouseEventKind::ScrollDown));
         app.on_mouse(wheel(MouseEventKind::ScrollDown));
-        let path = root(&d).join("long.md");
+        let path = root(&d).join("long.txt");
         assert_eq!(app.preview_offset(&path), 6);
         assert_eq!(app.cursor, cursor, "the list didn't move");
         assert_eq!(app.offset, 0);
@@ -2656,7 +2672,7 @@ pub mod tests {
     fn right_on_a_file_reads_it() {
         let (d, mut app) = fixture();
         let text: String = (0..300).map(|i| format!("line {i}\n")).collect();
-        std::fs::write(root(&d).join("long.md"), text).unwrap();
+        std::fs::write(root(&d).join("long.txt"), text).unwrap();
         app.reload();
         type_text(&mut app, "long");
         app.on_key(key(KeyCode::Esc));
@@ -2675,7 +2691,7 @@ pub mod tests {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        let path = root(&d).join("long.md");
+        let path = root(&d).join("long.txt");
         app.on_key(key(KeyCode::Down));
         app.on_key(key(KeyCode::Down));
         assert_eq!(app.preview_offset(&path), 2);
@@ -2966,6 +2982,7 @@ pub mod tests {
             stats: None,
             page: 0,
             pages: Some(3),
+            line_map: None,
         }));
         app.on_key(key(KeyCode::Right));
         assert!(app.reading);
@@ -3180,11 +3197,11 @@ pub mod tests {
         let (d, mut app) = fixture();
         let r = root(&d);
         let text: String = (1..=30).map(|i| if i == 20 { "the needle is here\n".to_string() } else { format!("line {i}\n") }).collect();
-        std::fs::write(r.join("notes.md"), text).unwrap();
+        std::fs::write(r.join("notes.txt"), text).unwrap();
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
         app.on_key(ch('/'));
         wait_search(&mut app);
-        type_text(&mut app, ".md");
+        type_text(&mut app, "notes");
         app.on_key(key(KeyCode::Tab));
         type_text(&mut app, "NEEDLE");
         let t = Instant::now();
@@ -3231,6 +3248,59 @@ pub mod tests {
         app.on_key(ch('U'));
         settle(&mut app);
         assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("Undone") && m.0.ends_with("· Y to redo")), "{:?}", app.message);
+    }
+
+    #[test]
+    fn markdown_preview_maps_back_to_the_source() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let mut text = String::from("# Title\n\n");
+        for i in 0..20 {
+            text.push_str(&format!("Paragraph {i} starts\nand goes on\n\n"));
+        }
+        text.push_str("Last one with\nthe NEEDLE here\n");
+        std::fs::write(r.join("doc.md"), text).unwrap();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
+        app.on_key(ch('/'));
+        wait_search(&mut app);
+        type_text(&mut app, "doc");
+        app.on_key(key(KeyCode::Tab));
+        type_text(&mut app, "needle");
+        let t = Instant::now();
+        while !matches!(&app.mode, Mode::Search(s) if s.grep_done && !s.grep_hits.is_empty()) {
+            app.tick();
+            if let Mode::Search(s) = &mut app.mode {
+                s.refresh();
+            }
+            while let Ok(m) = app.rx.try_recv() {
+                app.on_msg(m);
+            }
+            assert!(t.elapsed() < Duration::from_secs(5), "content search timed out");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // the preview (rendered: paragraphs joined) arrives
+        for _ in 0..200 {
+            app.ask_preview();
+            while let Ok(m) = app.rx.try_recv() {
+                app.on_msg(m);
+            }
+            term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            if app.preview.as_ref().is_some_and(|p| p.line_map.is_some()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let p = r.join("doc.md");
+        let shown = app.preview.as_ref().unwrap().shown_line(63);
+        assert!(shown < 63, "fewer lines shown than in the source");
+        app.on_key(key(KeyCode::Right));
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        app.on_key(key(KeyCode::Right));
+        let Mode::Edit(ed) = &app.mode else { panic!("editing") };
+        assert_eq!((ed.row, ed.col), (63, 4), "on the word, in the source");
+        // back: the preview shows that part again
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.preview_offset(&p) <= shown);
     }
 
     #[test]

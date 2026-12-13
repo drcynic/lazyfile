@@ -37,6 +37,26 @@ pub struct Preview {
     /// shown, of `VIDEO_STEPS`.
     pub page: u32,
     pub pages: Option<u32>,
+    /// Rendered text (Markdown): for each shown line, the source line it starts at.
+    pub line_map: Option<Vec<usize>>,
+}
+
+impl Preview {
+    /// The shown line where source line `src` (0-based) is.
+    pub fn shown_line(&self, src: usize) -> usize {
+        match &self.line_map {
+            Some(m) => m.iter().rposition(|&s| s <= src).unwrap_or(0),
+            None => src,
+        }
+    }
+
+    /// The source line shown line `shown` starts at.
+    pub fn source_line(&self, shown: usize) -> usize {
+        match &self.line_map {
+            Some(m) => m.get(shown).or(m.last()).copied().unwrap_or(0),
+            None => shown,
+        }
+    }
 }
 
 /// Extensions (name, count, bytes; most first) and file counts by size bucket.
@@ -135,7 +155,7 @@ fn worker(rx: Receiver<Job>, out: impl Fn(Arc<Preview>)) {
 }
 
 fn make(req: &Request) -> Preview {
-    let mut p = Preview { path: req.path.clone(), png: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None };
+    let mut p = Preview { path: req.path.clone(), png: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None };
     if req.is_dir {
         folder(&req.path, &mut p);
         return p;
@@ -317,6 +337,14 @@ fn text(path: &Path, max: u64, p: &mut Preview) {
     let s = String::from_utf8_lossy(&buf).into_owned();
     let line_count = s.lines().count();
     p.facts.push(("Lines".into(), if buf.len() as u64 >= max { format!("{line_count}+") } else { line_count.to_string() }));
+    // Markdown reads like a page (the source is what quick edit shows)
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if matches!(ext.as_str(), "md" | "markdown" | "mdown" | "mkd") {
+        let (lines, map) = crate::markdown::render(&s, 5000);
+        p.body = Body::Text(lines);
+        p.line_map = Some(map);
+        return;
+    }
     p.body = Body::Text(highlight(path, &s, 5000));
 }
 
@@ -326,6 +354,11 @@ pub fn find_syntax(path: &Path, first_line: &str) -> Option<&'static syntect::pa
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
     ss.find_syntax_by_extension(&ext).or_else(|| ss.find_syntax_by_extension(&name)).or_else(|| ss.find_syntax_by_first_line(first_line))
+}
+
+/// Text highlighted as `path`'s kind (code blocks in Markdown use a made-up name).
+pub fn highlight_text(path: &Path, s: &str, max_lines: usize) -> Vec<Line<'static>> {
+    highlight(path, s, max_lines)
 }
 
 fn highlight(path: &Path, s: &str, max_lines: usize) -> Vec<Line<'static>> {

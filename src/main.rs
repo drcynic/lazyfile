@@ -4,6 +4,7 @@ mod config;
 mod dates;
 mod drives;
 mod editor;
+mod markdown;
 mod filter;
 mod input;
 mod kitty;

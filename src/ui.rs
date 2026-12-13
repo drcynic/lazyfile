@@ -1462,8 +1462,12 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             app.hits.preview = body;
             app.hits.preview_lines = t.len();
             // a content search hit: its line marked
-            let mark = app.grep_line(&e.path).map(|l| l as usize - 1);
-            let shown: Vec<Line> = t.iter().enumerate().skip(at).take(h).map(|(n, l)| if Some(n) == mark { l.clone().style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { l.clone() }).collect();
+            let mark = app.grep_line(&e.path).map(|l| p.shown_line(l.saturating_sub(1) as usize));
+            let mut shown: Vec<Line> = t.iter().enumerate().skip(at).take(h).map(|(n, l)| if Some(n) == mark { l.clone().style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { l.clone() }).collect();
+            // Markdown: list items and quotes wrap under their text, rules span the width
+            if p.line_map.is_some() && app.wrap {
+                shown = crate::markdown::hang_wrap(shown, body.width as usize);
+            }
             // long lines wrap, like in quick edit (Alt+Z switches both)
             let widths: Vec<usize> = shown.iter().map(|l| l.width()).collect();
             let para = Paragraph::new(shown);

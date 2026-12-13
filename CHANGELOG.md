@@ -56,6 +56,9 @@ First version.
   spaces with their free space (peach when low, red when nearly full); click to go there.
 - Messages after an operation say how to take it back ("· U to undo", after an undo
   "· Y to redo").
+- Markdown preview reads like a page: joined paragraphs, headings without `#`, links as
+  underlined text, bullets and task boxes, quotes, highlighted code blocks; search hits,
+  scrolling and quick edit still find the right source line.
 - Quick edit: selection (keyboard keys that work in Konsole, and the mouse), copy/cut/
   paste, undo/redo inside the editor, `Alt+↑↓` moves lines, `Tab`/`Shift+Tab` indent
   lines; lines cut off at the edge are marked `‹ ›` when not wrapping (the preview too).
