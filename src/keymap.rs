@@ -77,6 +77,8 @@ pub const ACTIONS: &[Action] = &[
     a("panel", "ctrl-left", "", "Target panel: show the folder / move the file there"),
     a("swap_panel", "ctrl-right", "", "Target panel: swap with the list"),
     a("quit", "Q", "q", "Quit"),
+    // without a key: commands (`:index_drive`), which can be bound
+    a("index_drive", "", "", "Count this drive in full and keep an index of it"),
 ];
 
 impl Action {
@@ -85,6 +87,7 @@ impl Action {
         Some(match self.name {
             "filter" => Target::Filter,
             n if n.starts_with("space_") => Target::Space(n[6..].parse::<usize>().unwrap_or(1).saturating_sub(1)),
+            n if self.key.is_empty() => Target::Named(n),
             _ => Target::Key(parse(self.key).ok()?),
         })
     }
@@ -104,6 +107,8 @@ pub enum Target {
     Filter,
     /// Go to space n (0-based).
     Space(usize),
+    /// An action without a key (a command), by name.
+    Named(&'static str),
 }
 
 /// A binding in the config: one key or several.
@@ -309,8 +314,9 @@ mod tests {
     #[test]
     fn every_action_has_a_working_key() {
         for a in ACTIONS {
-            let special = a.name == "filter" || a.name.starts_with("space_");
-            assert!(special || parse(a.key).is_ok(), "{}: {}", a.name, a.key);
+            // key-less actions are commands: they still do something
+            assert!(a.key.is_empty() || parse(a.key).is_ok(), "{}: {}", a.name, a.key);
+            assert!(a.target().is_some(), "{}: does nothing", a.name);
         }
         let mut names: Vec<_> = ACTIONS.iter().map(|a| a.name).collect();
         names.sort_unstable();

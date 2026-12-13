@@ -89,7 +89,7 @@ pub fn words(s: &str) -> Vec<String> {
 }
 
 /// Other names for commands: vim's and the shell's habits.
-pub const ALIASES: &[(&str, &str)] = &[("q", "quit"), ("cd", "goto"), ("mkdir", "new_folder"), ("touch", "new_file")];
+pub const ALIASES: &[(&str, &str)] = &[("q", "quit"), ("cd", "goto"), ("mkdir", "new_folder"), ("touch", "new_file"), ("indexdrive", "index_drive")];
 
 /// The action a command name means (an action's name or an alias).
 pub fn find(name: &str) -> Option<&'static crate::keymap::Action> {

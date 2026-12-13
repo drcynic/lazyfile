@@ -44,13 +44,15 @@ pub struct Index {
     pub saved: Option<SystemTime>,
     /// Changed since read or saved.
     pub dirty: bool,
+    /// When this session started using it.
+    pub attached: std::time::Instant,
 }
 
 impl Index {
     /// Read the index kept in `file` for the drive mounted at `root` (empty if there is
     /// none or it can't be read).
     pub fn load(root: &Path, file: &Path) -> Index {
-        let mut ix = Index { root: root.to_path_buf(), file: file.to_path_buf(), dirs: HashMap::new(), saved: None, dirty: false };
+        let mut ix = Index { root: root.to_path_buf(), file: file.to_path_buf(), dirs: HashMap::new(), saved: None, dirty: false, attached: std::time::Instant::now() };
         let Ok(f) = std::fs::File::open(file) else { return ix };
         ix.saved = f.metadata().and_then(|m| m.modified()).ok();
         let mut lines = BufReader::new(flate2::read::GzDecoder::new(f)).lines();

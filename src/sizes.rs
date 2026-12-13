@@ -97,6 +97,11 @@ struct State {
     indexes: Vec<crate::index::Index>,
     /// Stats computed from an index, until the index changes.
     index_stats: HashMap<PathBuf, Stats>,
+    /// Folders to count in full when nothing else waits (a drive being indexed); kept
+    /// when navigating, resumed after being interrupted.
+    background: Vec<PathBuf>,
+    /// Folders asked to be counted in full, until done.
+    background_wanted: HashSet<PathBuf>,
 }
 
 pub struct Sizes {
@@ -268,6 +273,21 @@ impl Sizes {
         });
     }
 
+    /// Count `root` in full in the background (after what's shown), resuming when
+    /// navigating interrupts it: fills a drive's index.
+    pub fn count_all(&self, root: &Path) {
+        if !self.enabled {
+            return;
+        }
+        let (m, cv) = &*self.state;
+        let mut st = m.lock().unwrap();
+        st.background_wanted.insert(root.to_path_buf());
+        if !st.background.iter().any(|b| b == root) {
+            st.background.push(root.to_path_buf());
+        }
+        cv.notify_all();
+    }
+
     /// When the index a folder's estimate comes from was saved (None: not from an index,
     /// or confirmed by now).
     pub fn index_age(&self, p: &Path) -> Option<std::time::SystemTime> {
@@ -304,7 +324,7 @@ impl Sizes {
     pub fn busy(&self) -> bool {
         let (m, _) = &*self.state;
         let st = m.lock().unwrap();
-        st.scanning.is_some() || !st.queue.is_empty()
+        st.scanning.is_some() || !st.queue.is_empty() || !st.background.is_empty()
     }
 
     /// Save the totals of folders that were shown (at most 20 000).
@@ -344,10 +364,10 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
             let (m, cv) = &*state;
             let mut st = m.lock().unwrap();
             st.scanning = None;
-            while st.queue.is_empty() {
+            while st.queue.is_empty() && st.background.is_empty() {
                 st = cv.wait(st).unwrap();
             }
-            let root = st.queue.remove(0);
+            let root = if st.queue.is_empty() { st.background.remove(0) } else { st.queue.remove(0) };
             st.scanning = Some(root.clone());
             (root, generation.load(Ordering::Relaxed))
         };
@@ -356,12 +376,19 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
         }
         let Ok(meta) = std::fs::symlink_metadata(&root) else { continue };
         let mut seen = HashSet::new();
-        let index = state.0.lock().unwrap().indexes.iter().any(|i| root.starts_with(&i.root));
+        let index = state.0.lock().unwrap().indexes.iter().find(|i| root.starts_with(&i.root)).map(|i| i.attached);
         let mut ctx = Scan { state: &state, generation: &generation, my_gen, dev: dev_of(&meta), seen: &mut seen, index };
         let mut stats = Stats::default();
         let finished = ctx.dir(&root, &meta, Some(&mut stats), true).is_some();
+        let mut st = state.0.lock().unwrap();
         if finished {
+            st.background.retain(|b| *b != root);
+            st.background_wanted.remove(&root);
+            drop(st);
             done();
+        } else if st.background_wanted.contains(&root) && !st.background.contains(&root) {
+            // interrupted by navigating: later, from where it got (what's indexed is kept)
+            st.background.push(root);
         }
     }
 }
@@ -372,8 +399,9 @@ struct Scan<'a> {
     my_gen: u64,
     dev: u64,
     seen: &'a mut HashSet<(u64, u64)>,
-    /// The folders read go into a drive's index.
-    index: bool,
+    /// The folders read go into a drive's index (attached then: totals confirmed before
+    /// aren't reused, they never went into the index).
+    index: Option<Instant>,
 }
 
 impl Scan<'_> {
@@ -389,7 +417,7 @@ impl Scan<'_> {
             // a fresh total is reused; when stats are wanted, only if it has them
             if let Some(n) = st.nodes.get(path)
                 && n.mtime == mtime
-                && n.confirmed.is_some_and(|c| c.elapsed() < REUSE)
+                && n.confirmed.is_some_and(|c| c.elapsed() < REUSE && self.index.is_none_or(|a| c > a))
                 && (stats.is_none() || n.stats.is_some())
             {
                 if let (Some(acc), Some(own)) = (stats.as_deref_mut(), n.stats.as_deref()) {
@@ -413,7 +441,7 @@ impl Scan<'_> {
                     let (b, f) = self.dir(&e.path(), &m, stats.as_deref_mut(), false)?;
                     bytes += b;
                     files += f;
-                    if self.index {
+                    if self.index.is_some() {
                         entry.subdirs.push(e.file_name().to_string_lossy().into_owned());
                     }
                     if root {
@@ -422,7 +450,7 @@ impl Scan<'_> {
                         *v = (*v).max(bytes);
                     }
                 } else {
-                    if self.index {
+                    if self.index.is_some() {
                         entry.files.push(crate::index::FileRec { name: e.file_name().to_string_lossy().into_owned(), size: m.len(), mtime: dir_mtime(&m) });
                     }
                     if let Some(key) = hard_link_key(&m)
@@ -441,7 +469,7 @@ impl Scan<'_> {
         let own = if root { stats.map(|s| Box::new(s.clone())) } else { None };
         let mut st = self.state.0.lock().unwrap();
         st.partial.remove(path);
-        if self.index
+        if self.index.is_some()
             && let Some(ix) = st.indexes.iter_mut().find(|i| path.starts_with(&i.root))
         {
             let rel = path.strip_prefix(&ix.root).unwrap_or(path).to_path_buf();
@@ -571,6 +599,32 @@ mod tests {
         assert!(s3.index_age(&drive.join("photos")).is_none(), "confirmed: no longer from the index");
         let st = s3.state.0.lock().unwrap();
         assert!(!st.indexes[0].dirs.contains_key(Path::new("photos/2026")), "the gone folder left the index");
+    }
+
+    #[test]
+    fn counting_a_drive_in_full_fills_its_index_even_with_folders_counted_before() {
+        let d = tempfile::tempdir().unwrap();
+        let drive = d.path().join("drive");
+        std::fs::create_dir_all(drive.join("a/deep")).unwrap();
+        std::fs::create_dir_all(drive.join("b")).unwrap();
+        std::fs::write(drive.join("a/deep/x"), vec![0u8; 100]).unwrap();
+        std::fs::write(drive.join("b/y"), vec![0u8; 10]).unwrap();
+        let s = Sizes::start(true, false, None, || {});
+        // counted before there was an index
+        s.want(vec![drive.join("a")]);
+        assert_eq!(wait(&s, &drive.join("a")), Size::Exact(100));
+        s.attach_index(drive.clone(), d.path().join("ix.gz"));
+        let t = Instant::now();
+        while s.state.0.lock().unwrap().indexes.is_empty() && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        s.count_all(&drive);
+        assert_eq!(wait(&s, &drive), Size::Exact(110));
+        let st = s.state.0.lock().unwrap();
+        for rel in ["", "a", "a/deep", "b"] {
+            assert!(st.indexes[0].dirs.contains_key(Path::new(rel)), "{rel:?} in the index");
+        }
+        assert!(st.background.is_empty() && st.background_wanted.is_empty());
     }
 
     #[test]

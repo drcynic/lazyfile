@@ -306,11 +306,17 @@ aren't entered, hard links count once. Sort by size (`S`) re-sorts as totals arr
 A folder still being counted shows what is known so far (`~421.9G`).
 
 **Big, slow drives.** Some drives take minutes to count (an exFAT backup drive with a
-few hundred thousand files). Give them an index:
+few hundred thousand files). Give them an index: on the drive, run `:index_drive`, or
+list them in the config:
 
 ```toml
 index = ["Backup*"]             # drive names; or mount points: "/run/media/*/Backup"
 ```
+
+`:index_drive` also counts the whole drive in the background, after the folders you
+look at (moving around pauses it; it goes on from where it got), so the index is
+complete. A drive indexed once keeps its index whenever it's plugged in; to stop, delete
+its file in `~/.cache/lazyfile/index/`.
 
 lazyfile then keeps a list of every folder and file on that drive (names, sizes,
 dates), on this computer, not on the drive (in `~/.cache/lazyfile/index/`, one file per
@@ -514,6 +520,7 @@ a file (not in the dialogs, the search or quick edit).
 | `panel` | `ctrl-left` | `ctrl-left` | Target panel: show the folder / move the file there |
 | `swap_panel` | `ctrl-right` | `ctrl-right` | Target panel: swap with the list |
 | `quit` | `Q` | `q` | Quit |
+| `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](#folder-sizes)) |
 
 ### Command line
 

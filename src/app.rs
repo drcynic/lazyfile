@@ -479,8 +479,10 @@ impl App {
         let now: Vec<(PathBuf, String)> = self
             .drives
             .iter()
-            .filter(|d| crate::index::wanted(&self.cfg.index, &d.root, &d.label))
-            .filter_map(|d| Some((d.root.clone(), crate::drives::fs_uuid(&d.dev)?)))
+            .filter_map(|d| Some((d, crate::drives::fs_uuid(&d.dev)?)))
+            // in the config, or indexed before (:index_drive): its index file is there
+            .filter(|(d, uuid)| crate::index::wanted(&self.cfg.index, &d.root, &d.label) || dir.join(format!("{uuid}.gz")).exists() || self.indexed.contains(&d.root))
+            .map(|(d, uuid)| (d.root.clone(), uuid))
             .collect();
         for gone in self.indexed.iter().filter(|r| !now.iter().any(|(n, _)| n == *r)) {
             self.sizes.detach_index(gone);
@@ -2026,7 +2028,29 @@ impl App {
             }
             crate::keymap::Target::Filter => self.info("Type to filter"),
             crate::keymap::Target::Space(n) => self.activate_space(n),
+            crate::keymap::Target::Named("index_drive") => self.index_drive(),
+            crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
         }
+    }
+
+    /// `:index_drive`: an index for the drive of the shown folder (kept from now on,
+    /// whenever the drive is plugged in), and the whole drive counted in the
+    /// background to fill it.
+    fn index_drive(&mut self) {
+        let Some(d) = self.drives.iter().find(|d| self.cwd.starts_with(&d.root)) else {
+            return self.fail("Not on a drive: indexes are for drives in the sidebar");
+        };
+        let Some(dir) = self.index_dir.clone() else { return };
+        let Some(uuid) = crate::drives::fs_uuid(&d.dev) else {
+            return self.fail(format!("{}: can't tell this drive's file system id", d.label));
+        };
+        let (root, label) = (d.root.clone(), d.label.clone());
+        if !self.indexed.contains(&root) {
+            self.sizes.attach_index(root.clone(), dir.join(format!("{uuid}.gz")));
+            self.indexed.push(root.clone());
+        }
+        self.sizes.count_all(&root);
+        self.info(format!("Indexing {label}: counting it in the background (the folders you look at come first)"));
     }
 
     /// Run a named command (`:sort size`) from the list. Err: what was wrong, shown in

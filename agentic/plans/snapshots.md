@@ -136,6 +136,11 @@ In lazyfile:
       `index_age` for the preview; saved on `detach_index` and quit.
       Changed from the plan: no zstd (flate2 was there); the cache format is text.
       Linux only for now (UUIDs); macOS later.
+      Added: `:index_drive` (a key-less action, `Target::Named`): attaches an index for
+      the shown folder's drive and counts it in full (`Sizes::count_all`: a background
+      queue after the shown folders, resumed when navigation interrupts it; totals
+      confirmed before the index was attached aren't reused). A drive with an index file
+      is indexed whenever plugged in; the config isn't written (the file is the record).
 - [ ] 2. Search from the index: results at once, then corrected by the real walk
       (new ones appear, gone ones disappear); the index is updated by that walk.
 - [ ] 3. Named commands (command-line stage 1b); `:snapshot`, `:compare`, `:verify` use them.
