@@ -219,6 +219,8 @@ pub struct Progress {
     pub done: u64,
     pub total: u64,
     pub current: String,
+    /// Where the items go (copies and moves): they show up there one by one.
+    pub dest: Option<PathBuf>,
 }
 
 /// The journal: one JSON line per event, appended.
@@ -454,7 +456,7 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
         bail!("{problem}");
     }
     let total: u64 = if moving { 0 } else { items.iter().filter(|i| !i.2).map(|i| i.1).sum() };
-    let mut prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new() };
+    let mut prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: Some(dest.to_path_buf()) };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     for src in sources {
         let Some(name) = src.file_name() else { continue };
@@ -505,7 +507,7 @@ fn zip_all(folders: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> 
         bail!("not enough room for the zip beside the folder ({} free, up to {} needed)", crate::listing::human_size(free), crate::listing::human_size(bytes));
     }
     // read twice: packing, then checking
-    let mut prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new() };
+    let mut prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), dest: None };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     for f in folders {
         let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();

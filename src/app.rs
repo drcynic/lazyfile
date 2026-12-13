@@ -1421,7 +1421,15 @@ impl App {
                     s.add_grep(batch, done);
                 }
             }
-            Msg::Ops(ops::Event::Progress(p)) => self.progress = Some(p),
+            Msg::Ops(ops::Event::Progress(p)) => {
+                // the next item started: the one before is done; show it where it went
+                // (the last one comes with the reload when everything is done)
+                let finished = self.progress.as_ref().filter(|o| o.current != p.current && !o.current.is_empty() && o.label == p.label).map(|o| o.current.clone());
+                if let (Some(name), Some(dest)) = (finished, p.dest.clone()) {
+                    self.arrived_in(&dest, &name);
+                }
+                self.progress = Some(p);
+            }
             Msg::Preview(p) => {
                 // the shown entry (for a PDF: the page wanted now)
                 if self.preview_entry().is_some_and(|e| e.path == p.path && (!matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) || self.preview_offset(&e.path) as u32 == p.page)) {
@@ -2802,6 +2810,22 @@ impl App {
     }
 
     /// Read the panel's folder again (after operations, on reload).
+    /// An item is arriving in `dest` (a copy or move running): the target panel or the
+    /// list showing `dest` reads it again, and the item glows as it lands.
+    fn arrived_in(&mut self, dest: &Path, name: &str) {
+        let shown_in_panel = self.panel.as_ref().is_some_and(|p| p.dir == dest);
+        if !shown_in_panel && self.cwd != dest {
+            return;
+        }
+        self.flash.insert(dest.join(name), Instant::now());
+        if shown_in_panel {
+            self.refresh_panel();
+        }
+        if self.cwd == dest {
+            self.reload();
+        }
+    }
+
     pub fn refresh_panel(&mut self) {
         let show_hidden = self.show_hidden;
         let sort = self.sort;
@@ -4630,6 +4654,34 @@ pub mod tests {
         app.on_key(key(KeyCode::Right));
         assert_eq!(app.panel.as_ref().unwrap().dir, out);
         assert!(matches!(app.mode, Mode::Normal));
+    }
+
+    #[test]
+    fn copies_show_up_in_the_target_panel_one_by_one() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        app.open_panel(&out);
+        app.on_key(ch('A'));
+        assert!(app.selection.len() >= 4);
+        app.on_key(ch('C'));
+        // the messages one at a time: something lands in the panel before it's all done
+        let mut before_done = 0;
+        let t = Instant::now();
+        while app.pending > 0 && t.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(50)) {
+                let done = matches!(m, Msg::Ops(ops::Event::Done { .. }));
+                app.on_msg(m);
+                if !done && app.pending > 0 {
+                    before_done = before_done.max(app.panel.as_ref().unwrap().entries.len());
+                }
+            }
+        }
+        assert!(before_done > 0, "items arrived in the panel while copying");
+        assert!(app.flash.keys().any(|p| p.starts_with(&out)), "they glow as they land");
+        assert_eq!(app.panel.as_ref().unwrap().entries.len(), 4, "all there at the end");
+        let _ = r;
     }
 
     #[test]

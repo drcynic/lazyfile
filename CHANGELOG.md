@@ -4,6 +4,9 @@
 
 First version.
 
+- Copying or moving several items: each shows up in the target panel (or the list,
+  when it's the destination) as soon as it's done, with the landing glow, not all at
+  the end.
 - `:zip` packs folders into zips beside them, reads each zip back to check it, then
   moves the folder to the trash. Undoable.
 - A folder on a drive shows the drive's name as a tab at the start of the path, as
