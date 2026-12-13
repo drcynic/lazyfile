@@ -71,9 +71,12 @@ pub fn spawn(out: impl Fn(Arc<Preview>) + Send + 'static) -> Sender<Job> {
     tx
 }
 
+type CacheKey = (PathBuf, u32);
+
 struct Cache {
-    map: HashMap<(PathBuf, u32), (Arc<Preview>, (u32, u32))>,
-    order: Vec<(PathBuf, u32)>,
+    /// (path, page) → (preview, pixel size it was made for).
+    map: HashMap<CacheKey, (Arc<Preview>, (u32, u32))>,
+    order: Vec<CacheKey>,
 }
 
 impl Cache {

@@ -106,6 +106,9 @@ pub struct Hits {
     pub ext_rows: usize,
 }
 
+/// What a preview was asked for: path, mtime, pixel size, PDF page.
+type PreviewKey = (PathBuf, Option<std::time::SystemTime>, (u32, u32), u32);
+
 /// A file flying from the list into a space (moved there with Shift+digit).
 pub struct Flight {
     pub label: String,
@@ -193,7 +196,7 @@ pub struct App {
     touch_after: Option<PathBuf>,
     preview_tx: Sender<crate::preview::Job>,
     /// What was last asked of the preview worker (path, mtime, pixel size).
-    preview_asked: Option<(PathBuf, Option<std::time::SystemTime>, (u32, u32), u32)>,
+    preview_asked: Option<PreviewKey>,
     pub preview: Option<Arc<crate::preview::Preview>>,
     /// How far the preview text is scrolled, for the file it was scrolled in.
     pub preview_scroll: Option<(PathBuf, usize)>,
