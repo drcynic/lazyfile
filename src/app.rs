@@ -172,6 +172,12 @@ pub struct Flight {
 /// How long the flight takes, and the landing glow after it.
 pub const FLIGHT: Duration = Duration::from_millis(420);
 pub const LANDING: Duration = Duration::from_millis(500);
+/// Whether the history list's filter matches `p`: its short form (~/…) or its full
+/// path (home itself is just "~" in short).
+fn history_match(p: &Path, f: &str) -> bool {
+    filter::matches(&crate::ui::tilde(p), f).is_some() || filter::matches(&p.to_string_lossy(), f).is_some()
+}
+
 /// Folders kept in the history.
 const HISTORY: usize = 100;
 /// Staying this long in a folder makes it a visit, also when only passing through.
@@ -2092,7 +2098,7 @@ impl App {
     /// What the history list shows with its filter (matched on the path, `~` for home).
     pub fn history_shown(&self) -> Vec<PathBuf> {
         let Mode::History(h) = &self.mode else { return Vec::new() };
-        h.items.iter().filter(|p| filter::matches(&crate::ui::tilde(p), &h.filter).is_some()).cloned().collect()
+        h.items.iter().filter(|p| history_match(p, &h.filter)).cloned().collect()
     }
 
     /// The folder under the history list's cursor.
@@ -3619,6 +3625,15 @@ pub mod tests {
         app.on_key(key(KeyCode::Enter));
         assert_eq!(app.cwd, r);
         assert_eq!(app.back.last(), Some(&a));
+    }
+
+    #[test]
+    fn history_filter_finds_home_by_name() {
+        // only the path's text: nothing is read
+        let home = dirs::home_dir().unwrap();
+        let name = home.file_name().unwrap().to_string_lossy().to_lowercase();
+        assert!(history_match(&home, &name[..1]), "home shows as ~ but its name matches");
+        assert!(history_match(&home.join("project"), "proj"));
     }
 
     #[test]
