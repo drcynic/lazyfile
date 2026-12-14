@@ -32,6 +32,8 @@ pub const ACTIONS: &[Action] = &[
     a("bottom", "end", "G", "Last row"),
     a("page_up", "pgup", "", "A page up"),
     a("page_down", "pgdn", "", "A page down"),
+    a("half_page_up", "", "ctrl-u", "Half a page up"),
+    a("half_page_down", "", "ctrl-d", "Half a page down"),
     a("home_folder", "~", "", "Home folder"),
     a("back", "alt-left", "H", "Back through the folders visited"),
     a("forward", "alt-right", "L", "Forward through the folders visited"),

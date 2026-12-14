@@ -4,6 +4,8 @@
 
 First version.
 
+- Vim keys: `ctrl-d` and `ctrl-u` move half a page down and up in the list, and
+  scroll half a page while reading a file (actions `half_page_down`, `half_page_up`).
 - Renaming by place: `$P` (`Alt+P`) is where the photo or video was taken, looked up
   offline in a built-in list of cities (GeoNames, about 400 KB). A Place row sets how
   it's written (`city`, `city, country`, …); files without a position get none.

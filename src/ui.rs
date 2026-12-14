@@ -2190,7 +2190,7 @@ pub fn vim_label(k: &str) -> String {
         "type" => return "/".into(),
         "/  ctrl-f" => return "ctrl-f".into(),
         "← →" => return "h l  ← →".into(),
-        "↑↓ PgUp PgDn" => return "j k  ↑↓ PgUp PgDn".into(),
+        "↑↓ PgUp PgDn" => return "j k ↑↓  ctrl-d u".into(),
         "Home End" => return "gg G  Home End".into(),
         "shift-↑↓" => return "J K  shift-↑↓".into(),
         "shift-1…9" => return "1…9  shift-1…9".into(),
