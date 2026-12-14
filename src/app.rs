@@ -275,6 +275,8 @@ pub struct App {
     quit_when_idle: bool,
     /// ... and stop what runs (else let it finish).
     quit_cancels: bool,
+    /// Folders made in this session, newest last: the history list offers them first.
+    made: Vec<PathBuf>,
     pub hits: Hits,
     pub tx: Sender<Msg>,
     pub rx: Receiver<Msg>,
@@ -485,6 +487,7 @@ impl App {
             quit: false,
             quit_when_idle: false,
             quit_cancels: false,
+            made: Vec::new(),
             hits: Hits::default(),
             tx,
             rx,
@@ -1756,6 +1759,15 @@ impl App {
 
     fn op_done(&mut self, batch: Batch, error: Option<String>, kind: DoneKind) {
         self.pending = self.pending.saturating_sub(1);
+        // a new folder: likely where things go next
+        if kind != DoneKind::Undo {
+            for s in &batch.steps {
+                if let ops::Step::Created { path, dir: true } = s {
+                    self.made.retain(|p| p != path);
+                    self.made.push(path.clone());
+                }
+            }
+        }
         if self.quit_when_idle {
             // stopping: keep cancelling what was queued behind it
             if self.pending > 0 {
@@ -2624,10 +2636,14 @@ impl App {
         self.stepping = false;
     }
 
-    /// The history, newest first, each folder once, not the shown one. Picking a target
-    /// (M/C), the spaces follow.
+    /// The history, newest first, each folder once, not the shown one; folders made in
+    /// this session lead. Picking a target (M/C), the spaces follow.
     fn history_items(&self, sending: bool) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = Vec::new();
+        // folders just made first (newest first, a few)
+        for p in self.made.iter().rev().filter(|p| **p != self.cwd && p.is_dir()).take(3) {
+            out.push(p.clone());
+        }
         let spaces: Vec<PathBuf> = if sending { self.spaces.used().iter().filter_map(|&i| self.spaces.get(i).map(|s| s.root.clone())).collect() } else { Vec::new() };
         for p in self.back.iter().rev().chain(self.forward.iter().rev()).chain(spaces.iter()) {
             if *p != self.cwd && !out.contains(p) && p.is_dir() {
@@ -5003,6 +5019,21 @@ pub mod tests {
         assert!(app.quit, "asked again while stopping: quits now");
         app.worker.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
         let _ = r;
+    }
+
+    #[test]
+    fn a_new_folder_leads_the_list_of_where_to_move() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.send(Request::Create { path: r.join("sorted"), dir: true });
+        settle(&mut app);
+        // visited since; picking where to move something leads with it all the same
+        app.go_to(&r.join("src"));
+        assert_eq!(app.history_items(true).first(), Some(&r.join("sorted")), "the folder just made comes first");
+        // undone: gone from the list
+        app.undo_last();
+        settle(&mut app);
+        assert!(!app.history_items(true).contains(&r.join("sorted")));
     }
 
     #[test]

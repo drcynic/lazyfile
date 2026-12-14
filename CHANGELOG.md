@@ -4,6 +4,8 @@
 
 First version.
 
+- Folders made in this session come first in the list of where to move or copy to
+  (and in the history list).
 - Drive indexes: an index left unfinished (lazyfile closed during `:index_drive`) is
   filled in by itself the next time, reading only the folders it lacks. The preview
   shows how far a drive's index is, and folders the count stopped inside show their
