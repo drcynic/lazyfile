@@ -180,6 +180,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     match &app.mode {
         Mode::Input { .. } => draw_input(f, if show_preview { cols[1] } else { main }, app),
         Mode::Conflict { .. } => draw_conflict(f, main, app),
+        Mode::QuitBusy => draw_quit_busy(f, main, app),
         Mode::MultiRename(_) => {}
         _ => {}
     }
@@ -2499,6 +2500,36 @@ fn draw_conflict(f: &mut Frame, area: Rect, app: &App) {
         Paragraph::new(lines).block(panel_block(PEACH).style(Style::default().bg(BASE)).title(Span::styled(format!(" {verb}: names taken "), fg(PEACH).bold()))),
         r,
     );
+}
+
+/// Quit asked while something runs: what runs, and the three ways on.
+fn draw_quit_busy(f: &mut Frame, area: Rect, app: &App) {
+    let mut lines = vec![Line::raw("")];
+    if let Some(p) = &app.progress {
+        let mut spans = vec![Span::styled(format!(" ⟳ {}", p.label), fg(YELLOW).bold())];
+        if p.total > 0 {
+            spans.push(Span::styled(format!("  {} {}%", braille_bar(p.done as f64 / p.total as f64, 10), (p.done * 100 / p.total).min(100)), fg(YELLOW)));
+        }
+        lines.push(Line::from(spans));
+        if !p.current.is_empty() {
+            lines.push(Line::styled(format!("   now: {}", trunc(&p.current, 50)), fg(OVERLAY0)));
+        }
+    }
+    if app.pending > 1 {
+        lines.push(Line::styled(format!("   and {} more waiting", app.pending - 1), fg(OVERLAY0)));
+    }
+    lines.push(Line::raw(""));
+    for (k, d) in [
+        ("w enter", "wait until it's done, then quit"),
+        ("s q", "stop it and quit: what's copied stays, a half-copied file is removed"),
+        ("esc", "keep working"),
+    ] {
+        lines.push(Line::from(vec![Span::styled(format!("   {k:<9}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))]));
+    }
+    let w = lines.iter().map(|l| l.width()).max().unwrap_or(40) as u16 + 4;
+    let r = centered(area, w.max(44), lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    f.render_widget(Paragraph::new(lines).block(panel_block(PEACH).style(Style::default().bg(BASE)).title(Span::styled(" Quit while working? ", fg(PEACH).bold()))), r);
 }
 
 fn draw_toast(f: &mut Frame, area: Rect, app: &App) {

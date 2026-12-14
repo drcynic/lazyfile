@@ -83,6 +83,8 @@ pub enum Mode {
     Normal,
     Input { kind: InputKind, input: TextInput, target: Option<PathBuf> },
     Confirm { question: String, request: Request },
+    /// Quit asked while operations run: wait for them, stop them, or keep working.
+    QuitBusy,
     /// Names exist in the target folder: skip, overwrite or keep both.
     Conflict { request: Request, clashes: Vec<PathBuf> },
     /// Renaming several items.
@@ -271,6 +273,8 @@ pub struct App {
     pub quit: bool,
     /// Quit once the running operation has stopped.
     quit_when_idle: bool,
+    /// ... and stop what runs (else let it finish).
+    quit_cancels: bool,
     pub hits: Hits,
     pub tx: Sender<Msg>,
     pub rx: Receiver<Msg>,
@@ -480,6 +484,7 @@ impl App {
             help: false,
             quit: false,
             quit_when_idle: false,
+            quit_cancels: false,
             hits: Hits::default(),
             tx,
             rx,
@@ -1697,17 +1702,37 @@ impl App {
         }
     }
 
-    /// Quit; a running operation is cancelled first (a half-written copy is removed).
+    /// Quit; while operations run a popup asks first: wait for them, stop them, or stay.
     pub fn request_quit(&mut self) {
         if self.pending == 0 {
             self.quit = true;
-        } else if self.quit_when_idle {
-            // asked twice: go now
+        } else if self.quit_when_idle && self.quit_cancels {
+            // asked again while stopping: go now
             self.quit = true;
         } else {
-            self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-            self.quit_when_idle = true;
-            self.info("Stopping the running operation, then quitting (again: quit now)");
+            self.mode = Mode::QuitBusy;
+        }
+    }
+
+    /// The answer in the quit popup.
+    fn on_quit_busy_key(&mut self, k: KeyEvent) {
+        self.mode = Mode::Normal;
+        match k.code {
+            KeyCode::Char('w') | KeyCode::Enter => {
+                self.quit_when_idle = true;
+                self.quit_cancels = false;
+                self.info("Quitting when everything is done (q: ask again)");
+            }
+            KeyCode::Char('s') | KeyCode::Char('q') => {
+                self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.quit_when_idle = true;
+                self.quit_cancels = true;
+                self.info("Stopping, then quitting (q again: quit now)");
+            }
+            _ => {
+                self.quit_when_idle = false;
+                self.info("Still running");
+            }
         }
     }
 
@@ -1732,9 +1757,11 @@ impl App {
     fn op_done(&mut self, batch: Batch, error: Option<String>, kind: DoneKind) {
         self.pending = self.pending.saturating_sub(1);
         if self.quit_when_idle {
-            // keep cancelling what was queued behind it
+            // stopping: keep cancelling what was queued behind it
             if self.pending > 0 {
-                self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                if self.quit_cancels {
+                    self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
             } else {
                 self.quit = true;
             }
@@ -2049,6 +2076,7 @@ impl App {
                     self.info("Cancelled");
                 }
             },
+            Mode::QuitBusy => self.on_quit_busy_key(k),
             Mode::Conflict { .. } => match k.code {
                 KeyCode::Char('s') | KeyCode::Char('S') => self.resolve_conflict(Conflict::Skip),
                 KeyCode::Char('o') | KeyCode::Char('O') => self.resolve_conflict(Conflict::Overwrite),
@@ -4938,6 +4966,43 @@ pub mod tests {
         assert!(out.join("big").join("f2999.bin").exists() && r.join("Cargo.toml").exists());
         assert!(r.join("f0.bin").exists(), "the file moved out after it was copied");
         assert!(app.lane_main.is_empty() && app.lane_quick.is_empty());
+    }
+
+    #[test]
+    fn quitting_while_copying_asks_first() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        // as if a copy were running (nothing is sent: the answers are what's tested)
+        app.pending = 1;
+        app.progress = Some(ops::Progress { label: "Copy 462 items".into(), done: 39, total: 100, current: "Rock".into(), dest: None });
+        app.on_key(ch('Q'));
+        assert!(!app.quit && matches!(app.mode, Mode::QuitBusy), "a popup, no quitting yet");
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("Quit while working?") && screen.contains("Copy 462 items") && screen.contains("wait until it's done"));
+        // Esc: keep working
+        app.on_key(key(KeyCode::Esc));
+        assert!(!app.quit && matches!(app.mode, Mode::Normal) && !app.quit_when_idle);
+        // w: wait; nothing is cancelled, and it quits when the work is done
+        app.on_key(ch('Q'));
+        app.on_key(ch('w'));
+        assert!(!app.worker.cancel.load(std::sync::atomic::Ordering::Relaxed));
+        app.op_done(ops::Batch::new("Copy 462 items"), None, DoneKind::Do);
+        assert!(app.quit, "quits once done");
+        // s: stop, then quit
+        app.quit = false;
+        app.quit_when_idle = false;
+        app.pending = 1;
+        app.on_key(ch('Q'));
+        app.on_key(ch('s'));
+        assert!(app.worker.cancel.load(std::sync::atomic::Ordering::Relaxed) && !app.quit);
+        app.on_key(ch('Q'));
+        assert!(app.quit, "asked again while stopping: quits now");
+        app.worker.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
+        let _ = r;
     }
 
     #[test]
