@@ -4865,7 +4865,7 @@ pub mod tests {
         let t = Instant::now();
         while app.pending > 0 && t.elapsed() < Duration::from_secs(10) {
             if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(50)) {
-                if let Msg::Ops(ops::Event::Done { batch, .. }) = &m {
+                if let Msg::Ops(ops::Event::Done { batch, .. }) | Msg::QuickOps(ops::Event::Done { batch, .. }) = &m {
                     order.push(batch.label.clone());
                 }
                 app.on_msg(m);
