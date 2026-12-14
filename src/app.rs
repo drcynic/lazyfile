@@ -2155,6 +2155,8 @@ impl App {
             crate::keymap::Target::Space(n) => self.activate_space(n),
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
             crate::keymap::Target::Named("zip") => self.zip_targets(),
+            crate::keymap::Target::Named("half_page_up") => self.half_page(false),
+            crate::keymap::Target::Named("half_page_down") => self.half_page(true),
             crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
         }
     }
@@ -2342,6 +2344,12 @@ impl App {
             };
             return Some(KeyEvent::new(code, KeyModifiers::ALT));
         }
+        // Ctrl+D U: half a page down and up (as in vim; ctrl-u clears the filter while
+        // typing it)
+        if k.modifiers == KeyModifiers::CONTROL && matches!(k.code, KeyCode::Char('d' | 'u')) {
+            self.half_page(k.code == KeyCode::Char('d'));
+            return None;
+        }
         if !plain {
             return Some(k);
         }
@@ -2382,6 +2390,17 @@ impl App {
             }
             _ => k,
         })
+    }
+
+    /// Half a page down or up: the cursor in the list, the text while reading a file.
+    fn half_page(&mut self, down: bool) {
+        let rows = if self.reading { self.hits.preview.height } else { self.hits.list.height };
+        let d = (rows as isize / 2).max(1) * if down { 1 } else { -1 };
+        if self.reading {
+            self.scroll_preview_by(d);
+        } else {
+            self.move_cursor(d);
+        }
     }
 
     fn on_list_key(&mut self, k: KeyEvent) {
@@ -3800,6 +3819,25 @@ pub mod tests {
         app.on_key(ch('h'));
         app.on_key(ch('H'));
         assert_eq!(app.cwd, root(&d).join("src"), "H: back where we were");
+    }
+
+    #[test]
+    fn vim_keys_half_page() {
+        let (_d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
+        // src/, alpha.txt, beta.rs, Cargo.toml in a list of 4 rows: half a page is 2
+        app.hits.list = Rect::new(0, 0, 40, 4);
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        app.on_key(ctrl('d'));
+        assert_eq!(app.cursor, 2);
+        app.on_key(ctrl('d'));
+        assert_eq!(app.cursor, 3, "stops at the last row");
+        app.on_key(ctrl('u'));
+        assert_eq!(app.cursor, 1);
+        // while typing the filter, ctrl-u clears it
+        app.on_key(ch('/'));
+        app.on_key(ch('b'));
+        app.on_key(ctrl('u'));
+        assert!(app.filter.is_empty());
     }
 
     #[test]
