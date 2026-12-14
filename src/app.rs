@@ -140,6 +140,10 @@ pub struct Hits {
     pub list_offset: usize,
     /// The target panel's rows (a click swaps, the wheel scrolls it).
     pub panel: Rect,
+    /// The ✕ in the panel's title.
+    pub panel_close: Rect,
+    /// "ctrl-c stop" beside the progress in the footer.
+    pub stop: Rect,
     /// The width of the screen at the last frame (0 before the first).
     pub width: u16,
     /// The text body of the preview (the wheel there scrolls it), and its line count.
@@ -274,6 +278,8 @@ pub struct App {
     shift_digits: Vec<char>,
     pub mode: Mode,
     worker: ops::Worker,
+    /// New folders and files: instant, so they don't wait behind a long copy.
+    quick: ops::Worker,
     pub undo: Vec<Batch>,
     pub redo: Vec<Batch>,
     undo_path: Option<PathBuf>,
@@ -372,9 +378,14 @@ impl App {
         let worker = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), move |e| {
             let _ = wtx.send(Msg::Ops(e));
         });
+        let qtx = tx.clone();
+        let quick = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), move |e| {
+            let _ = qtx.send(Msg::Ops(e));
+        });
         let mut app = App {
             mode: Mode::Normal,
             worker,
+            quick,
             undo: ops::load_undo(env.undo.as_deref()),
             redo: Vec::new(),
             undo_path: env.undo.clone(),
@@ -1427,7 +1438,7 @@ impl App {
             Msg::Ops(ops::Event::Progress(p)) => {
                 // the next item started: the one before is done; show it where it went
                 // (the last one comes with the reload when everything is done)
-                let finished = self.progress.as_ref().filter(|o| o.current != p.current && !o.current.is_empty() && o.label == p.label).map(|o| o.current.clone());
+                let finished = self.progress.as_ref().filter(|o| o.current != p.current && !o.current.is_empty() && !p.current.is_empty() && o.label == p.label).map(|o| o.current.clone());
                 if let (Some(name), Some(dest)) = (finished, p.dest.clone()) {
                     self.arrived_in(&dest, &name);
                 }
@@ -1459,6 +1470,15 @@ impl App {
         if let Some(d) = self.read_only_drive(&req) {
             let hint = if d.fs == "hfsplus" { " (Linux mounts journaled Mac drives read-only)" } else { "" };
             return self.fail(format!("{} is read-only ({}): nothing can be changed there{hint}", d.label, d.fs));
+        }
+        // making something new touches nothing else: it doesn't queue behind a copy
+        if matches!(req, Request::Create { .. }) {
+            if self.pending == 0 {
+                self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
+            }
+            self.pending += 1;
+            let _ = self.quick.tx.send(req);
+            return;
         }
         self.pending += 1;
         self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
@@ -2838,19 +2858,30 @@ impl App {
     }
 
     /// Read the panel's folder again (after operations, on reload).
-    /// An item is arriving in `dest` (a copy or move running): the target panel or the
-    /// list showing `dest` reads it again, and the item glows as it lands.
+    /// An item arrived in `dest` (a copy or move running): it's added to the target
+    /// panel or the list showing `dest`, and glows as it lands. Only the item is read: a
+    /// big folder on a slow drive isn't read again for every item.
     fn arrived_in(&mut self, dest: &Path, name: &str) {
+        let path = dest.join(name);
         let shown_in_panel = self.panel.as_ref().is_some_and(|p| p.dir == dest);
         if !shown_in_panel && self.cwd != dest {
             return;
         }
-        self.flash.insert(dest.join(name), Instant::now());
+        let Some(e) = Entry::from_path(&path) else { return };
+        if e.hidden && !self.show_hidden {
+            return;
+        }
+        self.flash.insert(path.clone(), Instant::now());
         if shown_in_panel {
-            self.refresh_panel();
+            let sort = self.sort;
+            let p = self.panel.as_mut().expect("shown");
+            p.entries.retain(|x| x.path != path);
+            p.entries.push(e);
+            listing::sort_entries(&mut p.entries, sort, &|_: &Entry| None);
         }
         if self.cwd == dest {
-            self.reload();
+            // the list keeps its own state (view, filter, sizes): a reload soon, once
+            self.reload_due.get_or_insert(Instant::now());
         }
     }
 
@@ -3198,6 +3229,16 @@ impl App {
             return;
         }
         let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+        let click = matches!(m.kind, MouseEventKind::Down(MouseButton::Left));
+        if click && self.pending > 0 && inside(self.hits.stop) {
+            self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.info("Cancelling…");
+            return;
+        }
+        if click && self.panel.is_some() && inside(self.hits.panel_close) {
+            self.close_panel();
+            return;
+        }
         // the target panel: a click swaps, the wheel scrolls it
         if self.panel.is_some() && inside(self.hits.panel) {
             let h = self.hits.panel.height as usize;
@@ -4780,6 +4821,62 @@ pub mod tests {
         let year = chrono::Local::now().format("%Y").to_string();
         let names: Vec<String> = std::fs::read_dir(&r).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(names.iter().filter(|n| n.starts_with(&year)).count(), n, "{names:?}");
+    }
+
+    #[test]
+    fn a_new_folder_does_not_wait_behind_a_copy() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        // many files keep the copy busy for a while
+        std::fs::create_dir_all(r.join("big")).unwrap();
+        for j in 0..3000 {
+            std::fs::write(r.join("big").join(format!("f{j}.bin")), "data").unwrap();
+        }
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        app.transfer_paths(vec![r.join("big")], out.clone(), false);
+        app.send(Request::Create { path: r.join("fresh"), dir: true });
+        assert_eq!(app.pending, 2);
+        let mut order = Vec::new();
+        let t = Instant::now();
+        while app.pending > 0 && t.elapsed() < Duration::from_secs(10) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(50)) {
+                if let Msg::Ops(ops::Event::Done { batch, .. }) = &m {
+                    order.push(batch.label.clone());
+                }
+                app.on_msg(m);
+            }
+        }
+        assert!(order.first().is_some_and(|l| l.contains("fresh")), "the folder came first: {order:?}");
+        assert!(r.join("fresh").is_dir() && out.join("big").join("f2999.bin").exists());
+    }
+
+    #[test]
+    fn the_footer_shows_progress_and_how_to_stop_and_the_panel_closes_with_a_click() {
+        assert_eq!(crate::ui::braille_bar(0.0, 4), "⣀⣀⣀⣀");
+        assert_eq!(crate::ui::braille_bar(0.375, 4), "⣿⡇⣀⣀");
+        assert_eq!(crate::ui::braille_bar(1.0, 4), "⣿⣿⣿⣿");
+        let (d, mut app) = fixture();
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        app.open_panel(&out);
+        // as if a copy were running
+        app.pending = 1;
+        app.progress = Some(ops::Progress { label: "Copy 3 items".into(), done: 50, total: 100, current: "photos".into(), dest: None });
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("Copy 3 items ⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀ 50% · photos  ctrl-c stop"), "progress with a bar and the way to stop");
+        assert!(screen.contains("✕"));
+        let at = |r: ratatui::layout::Rect| MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE };
+        let stop = app.hits.stop;
+        app.on_mouse(at(stop));
+        assert!(app.worker.cancel.load(std::sync::atomic::Ordering::Relaxed), "a click on stop cancels");
+        app.worker.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
+        let close = app.hits.panel_close;
+        app.on_mouse(at(close));
+        assert!(app.panel.is_none(), "the ✕ closes the panel");
+        app.pending = 0;
     }
 
     #[test]

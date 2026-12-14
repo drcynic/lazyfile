@@ -4,6 +4,12 @@
 
 First version.
 
+- The progress of a running copy shows as a bar of braille dots, with `ctrl-c stop`
+  beside it (clickable). The target panel has a `✕` to close it.
+- New folders and files are made at once, even while a long copy runs (they waited
+  behind it, so pressing `n` again made a second request that failed with "exists").
+- Fixed: the footer flickered during copies, switching between the item's name and
+  none, and the target panel was read again over and over.
 - Renaming by date: `$T` in the multi-rename dialog (`Alt+T` puts it in) is when the
   photo or video was taken (EXIF, or the creation time inside MP4/MOV files; else the
   file date, shaded). A Date row sets the format (`YYYY-MM-DD hhmmss`, `YYYY-MM`, …);

@@ -456,7 +456,7 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
         bail!("{problem}");
     }
     let total: u64 = if moving { 0 } else { items.iter().filter(|i| !i.2).map(|i| i.1).sum() };
-    let mut prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: Some(dest.to_path_buf()) };
+    let prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: Some(dest.to_path_buf()) };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     for src in sources {
         let Some(name) = src.file_name() else { continue };
@@ -477,8 +477,7 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
                 Conflict::Overwrite => do_step(Planned::Trash(target.clone()), batch, ctx)?,
             }
         }
-        prog.current = name.to_string_lossy().into_owned();
-        (ctx.progress)(&prog);
+        start_item(ctx, &name.to_string_lossy());
         if moving {
             do_step(Planned::Move(src.clone(), target), batch, ctx)?;
         } else {
@@ -507,7 +506,7 @@ fn zip_all(folders: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> 
         bail!("not enough room for the zip beside the folder ({} free, up to {} needed)", crate::listing::human_size(free), crate::listing::human_size(bytes));
     }
     // read twice: packing, then checking
-    let mut prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), dest: None };
+    let prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), dest: None };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     for f in folders {
         let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -515,8 +514,7 @@ fn zip_all(folders: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> 
         if exists(&to) {
             bail!("{} exists", to.display());
         }
-        prog.current = name;
-        (ctx.progress)(&prog);
+        start_item(ctx, &name);
         do_step(Planned::Pack(f.clone(), to), batch, ctx)?;
         do_step(Planned::Trash(f.clone()), batch, ctx)?;
     }
@@ -655,13 +653,26 @@ thread_local! {
     static LAST_REPORT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
+/// The next item of a batch starts: one progress (bytes done and the item's name), sent now.
+fn start_item(ctx: &mut Ctx, name: &str) {
+    let p = PROGRESS.with(|p| {
+        let mut p = p.borrow_mut();
+        p.current = name.to_string();
+        p.clone()
+    });
+    LAST_REPORT.with(|l| l.set(Some(Instant::now())));
+    (ctx.progress)(&p);
+}
+
 fn report(ctx: &mut Ctx, bytes: u64, force: bool) {
     let p = PROGRESS.with(|p| {
         let mut p = p.borrow_mut();
         p.done += bytes;
         p.clone()
     });
-    let due = LAST_REPORT.with(|l| l.get().is_none_or(|t| t.elapsed() > Duration::from_millis(100)));
+    // tests see every report
+    let every = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(100) };
+    let due = LAST_REPORT.with(|l| l.get().is_none_or(|t| t.elapsed() >= every));
     if due || force {
         LAST_REPORT.with(|l| l.set(Some(Instant::now())));
         (ctx.progress)(&p);
@@ -850,6 +861,15 @@ mod tests {
             let mut p = |_: &Progress| {};
             let mut ctx = Ctx { trash: &self.trash, journal: &self.journal, cancel: &cancel, progress: &mut p };
             run(req, &mut ctx)
+        }
+        fn run_reporting(&self, req: Request) -> Vec<Progress> {
+            let cancel = AtomicBool::new(false);
+            let mut seen = Vec::new();
+            let mut p = |x: &Progress| seen.push(x.clone());
+            let mut ctx = Ctx { trash: &self.trash, journal: &self.journal, cancel: &cancel, progress: &mut p };
+            let (_, e) = run(req, &mut ctx);
+            assert!(e.is_none(), "{e:?}");
+            seen
         }
         fn ok(&self, req: Request) -> Batch {
             let (b, e) = self.run(req);
@@ -1142,5 +1162,29 @@ mod tests {
         let back = load_undo(Some(&p));
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].steps[0], Step::Moved { from: "/a".into(), to: "/b".into() });
+    }
+
+    #[test]
+    fn progress_names_the_item_and_never_goes_back() {
+        let t = setup();
+        let big = "x".repeat(300_000);
+        for i in 0..3 {
+            for j in 0..40 {
+                t.write(&format!("src/item{i}/f{j}.bin"), &big);
+            }
+        }
+        fs::create_dir(t.p("out")).unwrap();
+        let sources = (0..3).map(|i| t.p(&format!("src/item{i}"))).collect();
+        let seen = t.run_reporting(Request::Copy { sources, dest: t.p("out"), conflict: Conflict::Skip });
+        let mut last_done = 0;
+        let mut started = false;
+        for p in &seen {
+            started |= !p.current.is_empty();
+            assert!(!started || !p.current.is_empty(), "a report without the item's name");
+            assert!(p.done >= last_done, "bytes done went back: {} after {}", p.done, last_done);
+            last_done = p.done;
+        }
+        let names: Vec<&str> = seen.iter().map(|p| p.current.as_str()).collect();
+        assert!(names.contains(&"item0") && names.contains(&"item2"));
     }
 }

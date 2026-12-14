@@ -381,7 +381,11 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let inner = Rect { x: lx + 2, y: area.y, width: area.width.saturating_sub(3), height: area.height };
     let w = inner.width as usize;
-    f.render_widget(Paragraph::new(Line::styled(trunc(&name, w), fg(PEACH).bold())), Rect { height: 1, ..inner });
+    f.render_widget(Paragraph::new(Line::styled(trunc(&name, w.saturating_sub(3)), fg(PEACH).bold())), Rect { height: 1, ..inner });
+    // ✕ closes the panel (as Esc)
+    let close = Rect { x: inner.x + inner.width.saturating_sub(2), y: inner.y, width: 2, height: 1 };
+    f.render_widget(Paragraph::new(Line::styled(" ✕", fg(blend(PEACH, BASE, 0.8)))), close);
+    app.hits.panel_close = close;
     // a rule under the name
     f.render_widget(Paragraph::new(Line::styled("─".repeat(w), fg(blend(PEACH, BASE, 0.35)))), Rect { y: inner.y + 1, height: 1, ..inner });
     let rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
@@ -2010,7 +2014,7 @@ pub fn group_digits(n: u64) -> String {
 
 // ----- footer, toast, help -----
 
-fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
+fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Block::default().style(Style::default().bg(MANTLE)), area);
     if let Mode::Confirm { question, request } = &app.mode {
         let color = if matches!(request, crate::ops::Request::Delete { .. }) { RED } else { PEACH };
@@ -2024,10 +2028,22 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         f.render_widget(Paragraph::new(line), area);
         return;
     }
-    let right = if let Some(p) = &app.progress {
-        let pct = if p.total > 0 { format!(" {}%", p.done * 100 / p.total.max(1)) } else { String::new() };
-        let cur = if p.current.is_empty() { String::new() } else { format!(" · {}", trunc(&p.current, 24)) };
-        Span::styled(format!("⟳ {}{pct}{cur} ", p.label), fg(YELLOW))
+    let mut stop_at: Option<u16> = None;
+    let right: Line = if let Some(p) = &app.progress {
+        // label, a bar of braille dots, percent, the item now; how to stop it
+        let mut spans = vec![Span::styled(format!("⟳ {} ", p.label), fg(YELLOW))];
+        if p.total > 0 {
+            spans.push(Span::styled(braille_bar(p.done as f64 / p.total as f64, 10), fg(YELLOW)));
+            spans.push(Span::styled(format!(" {}%", (p.done * 100 / p.total).min(100)), fg(YELLOW)));
+        }
+        if !p.current.is_empty() {
+            spans.push(Span::styled(format!(" · {}", trunc(&p.current, 24)), fg(OVERLAY0)));
+        }
+        stop_at = Some(spans.iter().map(|s| s.width() as u16).sum::<u16>() + 2);
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled("ctrl-c", fg(LAVENDER).bold()));
+        spans.push(Span::styled(" stop ", fg(OVERLAY0)));
+        Line::from(spans)
     } else if !app.undo.is_empty() {
         // how many steps back there are; just after an operation it lights up, fading
         let key = if app.cfg.vim_keys() { "u" } else { "U" };
@@ -2037,12 +2053,12 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
         match app.undo_flash.map(|t| t.elapsed()).filter(|e| *e < crate::app::UNDO_FLASH) {
             Some(e) => {
                 let k = 1.0 - e.as_secs_f32() / crate::app::UNDO_FLASH.as_secs_f32();
-                Span::styled(text, fg(blend(BASE, OVERLAY0, k)).bg(blend(PEACH, MANTLE, k)).bold())
+                Line::from(Span::styled(text, fg(blend(BASE, OVERLAY0, k)).bg(blend(PEACH, MANTLE, k)).bold()))
             }
-            None => Span::styled(text, fg(OVERLAY0)),
+            None => Line::from(Span::styled(text, fg(OVERLAY0))),
         }
     } else {
-        Span::raw("")
+        Line::raw("")
     };
     let sending = if let Mode::History(h) = &app.mode { Some(h.send) } else { None };
     let hints: &[(&str, &str)] = if sending == Some(Some(true)) {
@@ -2130,10 +2146,27 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
     let w = right.width() as u16;
+    app.hits.stop = Rect::default();
     if w > 0 && w < area.width {
         let r = Rect { x: area.x + area.width - w, width: w, ..area };
+        if let Some(at) = stop_at {
+            // "ctrl-c stop" is clickable
+            app.hits.stop = Rect { x: r.x + at, width: w.saturating_sub(at), ..r };
+        }
         f.render_widget(Paragraph::new(right).style(Style::default().bg(MANTLE)), r);
     }
+}
+
+/// A progress bar of braille dots: two steps per cell, the rest as a faint track.
+pub fn braille_bar(share: f64, cells: usize) -> String {
+    let steps = (share.clamp(0.0, 1.0) * (cells * 2) as f64).round() as usize;
+    (0..cells)
+        .map(|i| match steps.saturating_sub(i * 2) {
+            0 => '⣀',
+            1 => '⡇',
+            _ => '⣿',
+        })
+        .collect()
 }
 
 /// A key as the help and the footer show it with keys = "vim": the Shift commands

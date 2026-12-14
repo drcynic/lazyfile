@@ -146,7 +146,9 @@ end
   The frame turns yellow while anything is selected.
 - **Right:** the [preview](#preview) of the focused item.
 - **Footer:** the keys that matter right now, and the last undoable action or the
-  progress of a running copy.
+  progress of a running copy: a bar, the item being copied, and `ctrl-c stop` (press it
+  or click it; `Esc` never stops a copy). New folders and files don't wait for a running
+  copy.
 
 ## Concepts
 
@@ -285,7 +287,8 @@ next one is focused, so pressing it again sends one file after another. Moving i
 doesn't make its folder a space. The footer
 says where (`M move → exports`). The panel has no cursor of its own: `Ctrl+→`, or a click
 on it, swaps the two (the selection stays), so you can work over there and send things
-back. `Esc` closes it, after clearing the filter and the selection first. It steps aside while reading a file or searching, and the
+back. `Esc` closes it, after clearing the filter and the selection first, as does a click
+on the `✕` in its title (neither stops a running copy). It steps aside while reading a file or searching, and the
 preview gives way to it on narrow screens.
 
 This is an experiment: see `agentic/plans/target-panel.md`.
