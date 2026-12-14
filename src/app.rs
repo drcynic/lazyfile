@@ -19,6 +19,8 @@ pub enum Msg {
     FsChanged(PathBuf),
     /// From the file operation worker.
     Ops(ops::Event),
+    /// From the quick lane (new items, renames, moves on one drive).
+    QuickOps(ops::Event),
     Preview(Arc<crate::preview::Preview>),
     /// A folder total is known.
     Sizes,
@@ -278,8 +280,12 @@ pub struct App {
     shift_digits: Vec<char>,
     pub mode: Mode,
     worker: ops::Worker,
-    /// New folders and files: instant, so they don't wait behind a long copy.
+    /// New items, renames and moves on one drive: instant, so they don't wait behind a
+    /// long copy (unless they touch what it touches).
     quick: ops::Worker,
+    /// What the requests in each lane touch, oldest first (popped as each is done).
+    lane_main: std::collections::VecDeque<Option<Vec<PathBuf>>>,
+    lane_quick: std::collections::VecDeque<Option<Vec<PathBuf>>>,
     pub undo: Vec<Batch>,
     pub redo: Vec<Batch>,
     undo_path: Option<PathBuf>,
@@ -380,12 +386,14 @@ impl App {
         });
         let qtx = tx.clone();
         let quick = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), move |e| {
-            let _ = qtx.send(Msg::Ops(e));
+            let _ = qtx.send(Msg::QuickOps(e));
         });
         let mut app = App {
             mode: Mode::Normal,
             worker,
             quick,
+            lane_main: Default::default(),
+            lane_quick: Default::default(),
             undo: ops::load_undo(env.undo.as_deref()),
             redo: Vec::new(),
             undo_path: env.undo.clone(),
@@ -1459,7 +1467,16 @@ impl App {
                     self.preview_waiting = false;
                 }
             }
-            Msg::Ops(ops::Event::Done { batch, error, kind }) => self.op_done(batch, error, kind),
+            Msg::Ops(ops::Event::Done { batch, error, kind }) => {
+                self.lane_main.pop_front();
+                self.op_done(batch, error, kind)
+            }
+            // the quick lane's progress isn't shown: it's over at once
+            Msg::QuickOps(ops::Event::Progress(_)) => {}
+            Msg::QuickOps(ops::Event::Done { batch, error, kind }) => {
+                self.lane_quick.pop_front();
+                self.op_done(batch, error, kind)
+            }
         }
     }
 
@@ -1471,17 +1488,24 @@ impl App {
             let hint = if d.fs == "hfsplus" { " (Linux mounts journaled Mac drives read-only)" } else { "" };
             return self.fail(format!("{} is read-only ({}): nothing can be changed there{hint}", d.label, d.fs));
         }
-        // making something new touches nothing else: it doesn't queue behind a copy
-        if matches!(req, Request::Create { .. }) {
+        // which lane: what is quick doesn't wait behind a long copy, unless it touches
+        // what is queued there; whatever touches what the quick lane has follows it
+        let touches = req.touches();
+        let with_main = self.lane_main.iter().any(|t| ops::overlap(t, &touches));
+        let with_quick = self.lane_quick.iter().any(|t| ops::overlap(t, &touches));
+        let quick = !with_main && (with_quick || req.quick());
+        if quick {
             if self.pending == 0 {
                 self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
             }
             self.pending += 1;
+            self.lane_quick.push_back(touches);
             let _ = self.quick.tx.send(req);
             return;
         }
         self.pending += 1;
         self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
+        self.lane_main.push_back(touches);
         let _ = self.worker.tx.send(req);
     }
 
@@ -4877,6 +4901,43 @@ pub mod tests {
         app.on_mouse(at(close));
         assert!(app.panel.is_none(), "the ✕ closes the panel");
         app.pending = 0;
+    }
+
+    #[test]
+    fn renames_and_moves_on_one_drive_pass_a_copy_unless_they_touch_it() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::create_dir_all(r.join("big")).unwrap();
+        for j in 0..3000 {
+            std::fs::write(r.join("big").join(format!("f{j}.bin")), "data").unwrap();
+        }
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        app.transfer_paths(vec![r.join("big")], out.clone(), false);
+        // free of the copy: these go ahead
+        app.send(Request::Rename { pairs: vec![(r.join("alpha.txt"), r.join("first.txt"))] });
+        app.send(Request::Move { sources: vec![r.join("beta.rs")], dest: r.join("src"), conflict: ops::Conflict::Skip });
+        // the copy's own source, and the name it is about to make: these wait for it
+        app.send(Request::Rename { pairs: vec![(r.join("Cargo.toml"), out.join("big"))] });
+        app.send(Request::Move { sources: vec![r.join("big").join("f0.bin")], dest: r.clone(), conflict: ops::Conflict::Skip });
+        let mut order = Vec::new();
+        let t = Instant::now();
+        while app.pending > 0 && t.elapsed() < Duration::from_secs(10) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(50)) {
+                if let Msg::Ops(ops::Event::Done { batch, error, .. }) | Msg::QuickOps(ops::Event::Done { batch, error, .. }) = &m {
+                    order.push((batch.label.clone(), error.is_some()));
+                }
+                app.on_msg(m);
+            }
+        }
+        let labels: Vec<&str> = order.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, ["Rename 1 item", "Move 1 item", "Copy 1 item", "Rename 1 item", "Move 1 item"], "{order:?}");
+        assert!(r.join("first.txt").exists() && r.join("src").join("beta.rs").exists());
+        // the waiting rename found the copy's folder there: refused, nothing overwritten
+        assert!(order[3].1, "renaming onto the copied folder fails: {order:?}");
+        assert!(out.join("big").join("f2999.bin").exists() && r.join("Cargo.toml").exists());
+        assert!(r.join("f0.bin").exists(), "the file moved out after it was copied");
+        assert!(app.lane_main.is_empty() && app.lane_quick.is_empty());
     }
 
     #[test]

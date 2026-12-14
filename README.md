@@ -147,8 +147,9 @@ end
 - **Right:** the [preview](#preview) of the focused item.
 - **Footer:** the keys that matter right now, and the last undoable action or the
   progress of a running copy: a bar, the item being copied, and `ctrl-c stop` (press it
-  or click it; `Esc` never stops a copy). New folders and files don't wait for a running
-  copy.
+  or click it; `Esc` never stops a copy). New folders and files, renames, and moves on
+  the same drive don't wait for a running copy, unless they touch what it touches (its
+  sources, or the names it is making): those wait their turn.
 
 ## Concepts
 

@@ -121,6 +121,35 @@ pub enum Request {
 }
 
 impl Request {
+    /// The paths this request reads or changes, for telling whether two requests can
+    /// run side by side: sources, and what they become (`dest/<name>`, not all of
+    /// `dest`). `None`: anything (undo and redo).
+    pub fn touches(&self) -> Option<Vec<PathBuf>> {
+        let into = |sources: &[PathBuf], dest: &Path| {
+            let mut v = sources.to_vec();
+            v.extend(sources.iter().filter_map(|s| s.file_name()).map(|n| dest.join(n)));
+            v
+        };
+        Some(match self {
+            Request::Copy { sources, dest, .. } | Request::Move { sources, dest, .. } => into(sources, dest),
+            Request::Trash { paths } | Request::Delete { paths } => paths.clone(),
+            Request::Rename { pairs } => pairs.iter().flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
+            Request::Create { path, .. } | Request::Write { path, .. } => vec![path.clone()],
+            Request::Zip { folders } => folders.iter().flat_map(|f| [f.clone(), f.with_file_name(format!("{}.zip", f.file_name().unwrap_or_default().to_string_lossy()))]).collect(),
+            Request::Undo(_) | Request::Redo(_) => return None,
+        })
+    }
+
+    /// Done in an instant whatever the size: making something, renaming, moving on the
+    /// same file system (a rename too). A move to another drive is a copy: not quick.
+    pub fn quick(&self) -> bool {
+        match self {
+            Request::Create { .. } | Request::Rename { .. } => true,
+            Request::Move { sources, dest, .. } => sources.iter().all(|s| same_device(s, dest)),
+            _ => false,
+        }
+    }
+
     pub fn label(&self) -> String {
         let n = |v: usize| if v == 1 { "1 item".to_string() } else { format!("{v} items") };
         match self {
@@ -763,6 +792,27 @@ fn move_any(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
     }
 }
 
+#[cfg(unix)]
+fn same_device(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let dev = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| m.dev());
+    // a source that can't be read: not quick (the move reports the error in turn)
+    matches!((dev(a), dev(b)), (Some(x), Some(y)) if x == y)
+}
+
+#[cfg(not(unix))]
+fn same_device(_a: &Path, _b: &Path) -> bool {
+    false
+}
+
+/// Two sets of paths share something: one path is the other or inside it.
+pub fn overlap(a: &Option<Vec<PathBuf>>, b: &Option<Vec<PathBuf>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.iter().any(|x| b.iter().any(|y| x.starts_with(y) || y.starts_with(x))),
+        _ => true,
+    }
+}
+
 fn same_file_ignoring_case(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
@@ -1186,5 +1236,21 @@ mod tests {
         }
         let names: Vec<&str> = seen.iter().map(|p| p.current.as_str()).collect();
         assert!(names.contains(&"item0") && names.contains(&"item2"));
+    }
+
+    #[test]
+    fn what_requests_touch_and_which_are_quick() {
+        let t = setup();
+        t.write("a/x.txt", "x");
+        fs::create_dir(t.p("b")).unwrap();
+        let copy = Request::Copy { sources: vec![t.p("a/x.txt")], dest: t.p("b"), conflict: Conflict::Skip };
+        assert_eq!(copy.touches(), Some(vec![t.p("a/x.txt"), t.p("b/x.txt")]));
+        let in_b = Some(vec![t.p("b/other.txt")]);
+        assert!(!overlap(&copy.touches(), &in_b), "another name in the same folder is free");
+        assert!(overlap(&copy.touches(), &Some(vec![t.p("a")])), "the folder holding a source isn't");
+        assert!(overlap(&copy.touches(), &Request::Undo(Batch::new("x")).touches()), "undo touches anything");
+        assert!(Request::Move { sources: vec![t.p("a/x.txt")], dest: t.p("b"), conflict: Conflict::Skip }.quick());
+        assert!(!copy.quick());
+        assert!(!Request::Move { sources: vec![t.p("gone")], dest: t.p("b"), conflict: Conflict::Skip }.quick());
     }
 }
