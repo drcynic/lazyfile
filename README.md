@@ -342,8 +342,13 @@ index = ["Backup*"]             # drive names; or mount points: "/run/media/*/Ba
 
 `:index_drive` also counts the whole drive in the background, after the folders you
 look at (moving around pauses it; it goes on from where it got), so the index is
-complete. A drive indexed once keeps its index whenever it's plugged in; to stop, delete
-its file in `~/.cache/lazyfile/index/`.
+complete. A folder goes into the index once everything below it is counted, so quitting
+before the end leaves the folders being counted unfinished; the next time, lazyfile
+fills in just those gaps by itself (the folders the index has, unchanged, aren't read
+again). The preview of any folder on the drive says how far the index is: `Index
+complete · saved 2h ago`, `unfinished, filling in the gaps…`, or `unfinished`. A drive
+indexed once keeps its index whenever it's plugged in; to stop, delete its file in
+`~/.cache/lazyfile/index/`.
 
 lazyfile then keeps a list of every folder and file on that drive (names, sizes,
 dates), on this computer, not on the drive (in `~/.cache/lazyfile/index/`, one file per

@@ -1856,6 +1856,19 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             crate::sizes::Size::Scanning => lines.push(kv("Total", "counting…".into())),
             crate::sizes::Size::Unknown => {}
         }
+        // on a drive with an index: how far it is
+        if let Some((state, saved)) = app.sizes.index_state(&e.path) {
+            use crate::sizes::IndexState;
+            let ago = saved.map(|t| format!(" · saved {}", dates::ago(t, std::time::SystemTime::now()))).unwrap_or_default();
+            lines.push(kv(
+                "Index",
+                match state {
+                    IndexState::Complete => format!("complete{ago}"),
+                    IndexState::Filling => "unfinished, filling in the gaps…".into(),
+                    IndexState::Unfinished => "unfinished · :index_drive counts it".into(),
+                },
+            ));
+        }
     }
     if let Some(t) = e.modified {
         let ago = dates::ago(t, std::time::SystemTime::now());

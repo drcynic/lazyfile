@@ -4,6 +4,10 @@
 
 First version.
 
+- Drive indexes: an index left unfinished (lazyfile closed during `:index_drive`) is
+  filled in by itself the next time, reading only the folders it lacks. The preview
+  shows how far a drive's index is, and folders the count stopped inside show their
+  extension and size charts from what the index has.
 - Quitting while a copy (or anything else) runs opens a popup: wait until it's done and
   then quit, stop it and quit, or keep working. Before, it stopped the copy at once.
 - The progress of a running copy shows as a bar of braille dots, with `ctrl-c stop`

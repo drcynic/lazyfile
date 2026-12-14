@@ -154,6 +154,17 @@ impl Index {
     }
 
     /// The path inside the drive of an absolute path on it.
+    /// The whole drive is in it: its top folder is (a folder goes in once all below
+    /// it has been counted).
+    pub fn complete(&self) -> bool {
+        self.dirs.contains_key(Path::new(""))
+    }
+
+    /// The folder at `rel` is in it, as it was at `mtime`.
+    pub fn has(&self, rel: &Path, mtime: i64) -> bool {
+        self.dirs.get(rel).is_some_and(|d| d.mtime == mtime)
+    }
+
     pub fn rel<'a>(&self, p: &'a Path) -> Option<&'a Path> {
         p.strip_prefix(&self.root).ok()
     }
@@ -206,7 +217,18 @@ impl Index {
     /// What the folder holds (by extension, by size), from the index; None if the folder
     /// isn't in it.
     pub fn stats(&self, rel: &Path) -> Option<Stats> {
-        self.dirs.get(rel)?;
+        if !self.dirs.contains_key(rel) {
+            // not finished (a count stopped inside it): what's there below it
+            let mut st = Stats::default();
+            for (r, d) in &self.dirs {
+                if r.starts_with(rel) {
+                    for f in &d.files {
+                        st.add(&f.name, f.size);
+                    }
+                }
+            }
+            return (!st.exts.is_empty()).then_some(st);
+        }
         let mut st = Stats::default();
         let mut stack = vec![rel.to_path_buf()];
         while let Some(r) = stack.pop() {

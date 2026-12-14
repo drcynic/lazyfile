@@ -102,6 +102,18 @@ struct State {
     background: Vec<PathBuf>,
     /// Folders asked to be counted in full, until done.
     background_wanted: HashSet<PathBuf>,
+    /// Drives whose unfinished index is being filled in: folders it has, unchanged, are
+    /// taken from it instead of read again (`:index_drive` counts afresh).
+    resuming: HashSet<PathBuf>,
+}
+
+/// How far a drive's index is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndexState {
+    Complete,
+    /// Not complete; being counted now (or waiting its turn).
+    Filling,
+    Unfinished,
 }
 
 pub struct Sizes {
@@ -240,6 +252,7 @@ impl Sizes {
     /// to date from then on.
     pub fn attach_index(&self, root: PathBuf, file: PathBuf) {
         let state = self.state.clone();
+        let enabled = self.enabled;
         std::thread::spawn(move || {
             let ix = crate::index::Index::load(&root, &file);
             let totals = ix.totals();
@@ -256,8 +269,33 @@ impl Sizes {
                 let mtime = ix.dirs.get(&rel).map_or(0, |d| d.mtime);
                 st.nodes.insert(path, Node { bytes, files, mtime, confirmed: None, stats: None });
             }
+            // a count stopped before the end (lazyfile closed): carry on filling the gaps
+            let unfinished = !ix.complete() && !ix.dirs.is_empty();
             st.indexes.push(ix);
+            if unfinished && enabled {
+                st.resuming.insert(root.clone());
+                st.background_wanted.insert(root.clone());
+                if !st.background.contains(&root) {
+                    st.background.push(root);
+                }
+                state.1.notify_all();
+            }
         });
+    }
+
+    /// How far the index of the drive holding `p` is (None: no index).
+    pub fn index_state(&self, p: &Path) -> Option<(IndexState, Option<std::time::SystemTime>)> {
+        let (m, _) = &*self.state;
+        let st = m.lock().unwrap();
+        let ix = st.indexes.iter().find(|i| p.starts_with(&i.root))?;
+        let state = if ix.complete() {
+            IndexState::Complete
+        } else if st.background.contains(&ix.root) || st.scanning.as_deref() == Some(ix.root.as_path()) {
+            IndexState::Filling
+        } else {
+            IndexState::Unfinished
+        };
+        Some((state, ix.saved))
     }
 
     /// The drive at `root` went away: save its index and let go of it.
@@ -288,6 +326,8 @@ impl Sizes {
         }
         let (m, cv) = &*self.state;
         let mut st = m.lock().unwrap();
+        // asked for: counted afresh, nothing taken from the index
+        st.resuming.remove(root);
         st.background_wanted.insert(root.to_path_buf());
         if !st.background.iter().any(|b| b == root) {
             st.background.push(root.to_path_buf());
@@ -383,14 +423,18 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
         }
         let Ok(meta) = std::fs::symlink_metadata(&root) else { continue };
         let mut seen = HashSet::new();
-        let index = state.0.lock().unwrap().indexes.iter().find(|i| root.starts_with(&i.root)).map(|i| i.attached);
-        let mut ctx = Scan { state: &state, generation: &generation, my_gen, dev: dev_of(&meta), seen: &mut seen, index };
+        let (index, resume) = {
+            let st = state.0.lock().unwrap();
+            (st.indexes.iter().find(|i| root.starts_with(&i.root)).map(|i| i.attached), st.resuming.contains(&root))
+        };
+        let mut ctx = Scan { state: &state, generation: &generation, my_gen, dev: dev_of(&meta), seen: &mut seen, index, resume };
         let mut stats = Stats::default();
         let finished = ctx.dir(&root, &meta, Some(&mut stats), true).is_some();
         let mut st = state.0.lock().unwrap();
         if finished {
             st.background.retain(|b| *b != root);
             st.background_wanted.remove(&root);
+            st.resuming.remove(&root);
             drop(st);
             done();
         } else if st.background_wanted.contains(&root) && !st.background.contains(&root) {
@@ -409,6 +453,8 @@ struct Scan<'a> {
     /// The folders read go into a drive's index (attached then: totals confirmed before
     /// aren't reused, they never went into the index).
     index: Option<Instant>,
+    /// Filling in an unfinished index: folders in it, unchanged, aren't read again.
+    resume: bool,
 }
 
 impl Scan<'_> {
@@ -429,6 +475,21 @@ impl Scan<'_> {
             {
                 if let (Some(acc), Some(own)) = (stats.as_deref_mut(), n.stats.as_deref()) {
                     acc.merge(own);
+                }
+                return Some((n.bytes, n.files));
+            }
+            // filling in an index: a folder it has (so all below it), unchanged, is taken
+            // from it; only the gaps are read
+            if self.resume
+                && !root
+                && let Some(n) = st.nodes.get(path).filter(|n| n.confirmed.is_none() && n.mtime == mtime)
+                && let Some(ix) = st.indexes.iter().find(|i| path.starts_with(&i.root))
+                && ix.rel(path).is_some_and(|r| ix.has(r, mtime))
+            {
+                if let Some(acc) = stats.as_deref_mut()
+                    && let Some(own) = ix.rel(path).and_then(|r| ix.stats(r))
+                {
+                    acc.merge(&own);
                 }
                 return Some((n.bytes, n.files));
             }
@@ -632,6 +693,46 @@ mod tests {
             assert!(st.indexes[0].dirs.contains_key(Path::new(rel)), "{rel:?} in the index");
         }
         assert!(st.background.is_empty() && st.background_wanted.is_empty());
+    }
+
+    #[test]
+    fn an_unfinished_index_is_filled_in_without_reading_what_it_has() {
+        let d = tempfile::tempdir().unwrap();
+        let drive = d.path().join("drive");
+        let file = d.path().join("ix.gz");
+        std::fs::create_dir_all(drive.join("a/deep")).unwrap();
+        std::fs::create_dir_all(drive.join("b")).unwrap();
+        std::fs::write(drive.join("a/deep/x.jpg"), vec![0u8; 100]).unwrap();
+        std::fs::write(drive.join("b/y.txt"), vec![0u8; 10]).unwrap();
+        // the last session: a count stopped inside b (b and the top never went in)
+        let mut ix = crate::index::Index::load(&drive, &file);
+        for (rel, mtime) in [("a/deep", &drive.join("a/deep")), ("a", &drive.join("a"))] {
+            let m = std::fs::metadata(mtime).unwrap();
+            let mut dir = crate::index::Dir { mtime: dir_mtime(&m), ..Default::default() };
+            if rel == "a/deep" {
+                dir.files.push(crate::index::FileRec { name: "x.jpg".into(), size: 100, mtime: 0 });
+            }
+            ix.update(Path::new(rel), dir);
+        }
+        assert!(!ix.complete());
+        ix.save().unwrap();
+        // since then x grew, but its folder's date didn't change: the index's 100 stays
+        std::fs::write(drive.join("a/deep/x.jpg"), vec![0u8; 200]).unwrap();
+        let s = Sizes::start(true, false, None, || {});
+        s.attach_index(drive.clone(), file.clone());
+        let t = Instant::now();
+        while s.state.0.lock().unwrap().indexes.is_empty() && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // charts for the unfinished top at once, from what the index has
+        assert!(s.stats(&drive).is_some_and(|st| st.exts.contains_key("jpg")));
+        // it carries on by itself: only b is read
+        assert_eq!(wait(&s, &drive), Size::Exact(110), "a from the index, b read");
+        assert_eq!(s.index_state(&drive).map(|x| x.0), Some(IndexState::Complete));
+        {
+            let st = s.state.0.lock().unwrap();
+            assert!(st.indexes[0].dirs.contains_key(Path::new("b")) && st.resuming.is_empty());
+        }
     }
 
     #[test]
