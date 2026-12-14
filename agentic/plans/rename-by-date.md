@@ -14,7 +14,7 @@ Written 2026-12-14 from the user's request: cameras and phones name files `IMG_4
 | Fallback shown | Names from the file date are drawn shaded in the preview, with "file date" after them | The user sees which files had no capture date |
 | Reading dates | In a worker when `$T` first appears; the preview header shows "reading dates…" until done and Enter says so instead of renaming | Many photos on a slow drive take a while; the dialog stays responsive |
 | Same second | Names that would collide (burst shots, or an existing file) get ` (2)`, ` (3)` before the extension, only for patterns with `$T` | A date can't be unique; refusing would make the feature useless for bursts |
-| Place (`$P`) | Built-in GeoNames city list (cities > 15 000, ~34 000 entries; stripped and gzipped: ~330 KB, plus regions ~32 KB and country names): nearest city within ~30 km, else region and country. A **Place** row: city / region / country / city, country | Measured 2026-12-14; under the user's 1 MB budget. Offline: no photo positions sent anywhere. CC BY 4.0: credit in the README |
+| Place (`$P`) | Built-in GeoNames city list (cities > 15 000 without city districts (PPLX: "Mitte" for Berlin), ~31 000 entries, with regions and country names: 406 KB gzipped TSV, `data/places.tsv.gz`, made by `tools/places.py`): nearest city within 30 km, else region and country of the nearest within 300 km. A **Place** row with the words `city`, `region`, `country` as a template, like the Date row; missing or repeated parts drop out with their separator | Measured 2026-12-14; under the user's 1 MB budget. Offline: no photo positions sent anywhere. CC BY 4.0: credit in the README |
 | Place source | Photos: EXIF GPS; videos: the `©xyz` box (ISO 6709, e.g. `+52.5200+013.4050/`) | iPhones and most cameras write these |
 
 ## Stages
@@ -22,7 +22,7 @@ Written 2026-12-14 from the user's request: cameras and phones name files `IMG_4
 - [x] 1. `$T` with the Date row: `src/taken.rs` (EXIF, MP4 `mvhd`, file date), the
       worker, the Date row, `Alt+T`, shading for file dates, ` (2)` on collisions,
       README and tests.
-- [ ] 2. `$P` with the Place row: the city data (build script or a checked-in compact
+- [x] 2. `$P` with the Place row: the city data (build script or a checked-in compact
       file), nearest-city lookup, GPS from EXIF and `©xyz`.
 - [ ] 3. Maybe: `$T` in the single rename (one file) too; time zones for videos from
       `com.apple.quicktime.creationdate`.
@@ -33,3 +33,11 @@ Written 2026-12-14 from the user's request: cameras and phones name files `IMG_4
   sticks?
 - `$P` for files without GPS: empty, or the text "unknown"? (Empty, with the double
   space around it tidied.)
+
+## Notes from building stage 2
+
+- Lookup is a linear scan over the cities: 0.3 ms each, 10 ms to load the list (only
+  when `$P` is used). Fast enough; no spatial index needed.
+- Videos: only `udta/©xyz` is read. Apple also writes
+  `com.apple.quicktime.location.ISO6709` in `moov/meta`; add it if iPhone videos turn
+  up without a place.

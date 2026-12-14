@@ -8,8 +8,10 @@
 //! dialog can color where each part came from.
 //! With "keep extension" (the default) all of this applies to the name without its
 //! extension, and the extension is put back.
-//! With `$T`, names that would collide get ` (2)`, ` (3)`…: photos taken in the same
-//! second are common.
+//! `$P` is where it was taken (see [`crate::places`]), in the *Place* format; without a
+//! position it's left out, with the space around it.
+//! With `$T` or `$P`, names that would collide get ` (2)`, ` (3)`…: photos taken in the
+//! same second or place are common.
 use crate::input::TextInput;
 use crate::taken::Taken;
 use std::collections::HashSet;
@@ -29,9 +31,13 @@ pub struct Dialog {
     pub keep_ext: bool,
     /// First preview row shown.
     pub scroll: usize,
+    /// The `$P` format (shown while "Rename to" uses `$P`).
+    pub place: TextInput,
     /// When each item was taken, once read (in the order of `items`).
     pub taken: Option<Vec<Option<Taken>>>,
-    taken_rx: Option<Receiver<Vec<Option<Taken>>>>,
+    /// Where, looked up with the dates.
+    pub places: Option<Vec<Option<crate::places::Place>>>,
+    taken_rx: Option<Receiver<Read>>,
 }
 
 impl Dialog {
@@ -42,11 +48,13 @@ impl Dialog {
             to: TextInput::new("$&"),
             start: TextInput::new("1"),
             date: TextInput::new(crate::taken::DEFAULT_FORMAT),
+            place: TextInput::new("city"),
             field: 1,
             regex: false,
             keep_ext: true,
             scroll: 0,
             taken: None,
+            places: None,
             taken_rx: None,
         }
     }
@@ -56,6 +64,7 @@ impl Dialog {
             0 => &mut self.find,
             1 => &mut self.to,
             3 => &mut self.date,
+            4 => &mut self.place,
             _ => &mut self.start,
         }
     }
@@ -65,9 +74,34 @@ impl Dialog {
         tokens(&self.to.text(), self.regex).iter().any(|(_, s)| *s == Seg::Time)
     }
 
-    /// The fields in the order shown: the Date row only while `$T` is used.
+    /// "Rename to" uses `$P`.
+    pub fn uses_place(&self) -> bool {
+        tokens(&self.to.text(), self.regex).iter().any(|(_, s)| *s == Seg::Place)
+    }
+
+    /// The fields in the order shown: the Date and Place rows only while used.
     pub fn fields(&self) -> Vec<usize> {
-        if self.uses_time() { vec![0, 1, 3, 2] } else { vec![0, 1, 2] }
+        let mut f = vec![0, 1];
+        if self.uses_time() {
+            f.push(3);
+        }
+        if self.uses_place() {
+            f.push(4);
+        }
+        f.push(2);
+        f
+    }
+
+    /// `Alt+P`: `$P` into "Rename to" (in place of the plain `$&`).
+    pub fn insert_place(&mut self) {
+        let to = self.to.text();
+        if to.trim().is_empty() || to == "$&" {
+            self.to.set("$P");
+        } else if !self.uses_place() {
+            self.to.set(&format!("{to} $P"));
+        }
+        self.field = 1;
+        self.want_dates();
     }
 
     /// Tab / Shift+Tab: the next or previous field shown.
@@ -91,13 +125,15 @@ impl Dialog {
 
     /// With `$T` in use, the dates are read in a worker (once).
     pub fn want_dates(&mut self) {
-        if self.taken.is_some() || self.taken_rx.is_some() || !self.uses_time() {
+        if self.taken.is_some() || self.taken_rx.is_some() || !(self.uses_time() || self.uses_place()) {
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let items = self.items.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(items.iter().map(|p| crate::taken::read(p)).collect());
+            let taken: Vec<Option<Taken>> = items.iter().map(|p| crate::taken::read(p)).collect();
+            let places = taken.iter().map(|t| t.and_then(|t| t.pos).and_then(|(la, lo)| crate::places::at(la, lo))).collect();
+            let _ = tx.send((taken, places));
         });
         self.taken_rx = Some(rx);
     }
@@ -106,8 +142,9 @@ impl Dialog {
     pub fn poll(&mut self) -> bool {
         let Some(rx) = &self.taken_rx else { return false };
         match rx.try_recv() {
-            Ok(t) => {
+            Ok((t, p)) => {
                 self.taken = Some(t);
+                self.places = Some(p);
                 self.taken_rx = None;
                 true
             }
@@ -121,7 +158,7 @@ impl Dialog {
 
     /// The dates are still being read (and are needed).
     pub fn reading_dates(&self) -> bool {
-        self.uses_time() && self.taken.is_none()
+        (self.uses_time() || self.uses_place()) && self.taken.is_none()
     }
 
     pub fn rule(&self) -> Rule {
@@ -131,6 +168,17 @@ impl Dialog {
             start: self.start.text().trim().parse().unwrap_or(1),
             regex: self.regex,
             keep_ext: self.keep_ext,
+        }
+    }
+
+    /// Item `i`'s `$P` text ("" without a position), and whether it has none.
+    fn place_of(&self, i: usize) -> (String, bool) {
+        match &self.places {
+            None => ("…".to_string(), false),
+            Some(v) => match v.get(i).cloned().flatten() {
+                Some(p) => (crate::places::format(&p, &self.place.text()), false),
+                None => (String::new(), true),
+            },
         }
     }
 
@@ -153,14 +201,20 @@ impl Dialog {
         let rule = self.rule();
         let n = self.items.len();
         let uses_time = self.uses_time();
+        let uses_place = self.uses_place();
         let names: Vec<Result<Applied, String>> = self
             .items
             .iter()
             .enumerate()
             .map(|(i, p)| {
                 let (time, file_date) = if uses_time { self.time_of(i) } else { (String::new(), false) };
-                rule.apply_parts(&p.file_name().unwrap_or_default().to_string_lossy(), i, n, &time).map(|mut a| {
+                let (place, no_place) = if uses_place { self.place_of(i) } else { (String::new(), false) };
+                rule.apply_parts(&p.file_name().unwrap_or_default().to_string_lossy(), i, n, &time, &place).map(|mut a| {
                     a.file_date = uses_time && file_date;
+                    a.no_place = uses_place && no_place;
+                    if a.no_place {
+                        a.tidy();
+                    }
                     a
                 })
             })
@@ -175,7 +229,7 @@ impl Dialog {
                 Ok(mut applied) => {
                     let taken = |t: &PathBuf, seen: &HashSet<PathBuf>| seen.contains(t) || (t != p && crate::ops::exists(t) && !sources.contains(t));
                     // dates repeat (burst shots): a number makes the name free
-                    if uses_time && !applied.name().is_empty() {
+                    if (uses_time || uses_place) && !applied.name().is_empty() {
                         let base = applied.parts.clone();
                         let mut k = 2;
                         while taken(&p.with_file_name(applied.name()), &seen) && k < 10_000 {
@@ -230,7 +284,12 @@ pub enum Seg {
     Ext,
     /// `$T`: when it was taken.
     Time,
+    /// `$P`: where it was taken.
+    Place,
 }
+
+/// Dates and places read in the worker, in the order of the items.
+type Read = (Vec<Option<Taken>>, Vec<Option<crate::places::Place>>);
 
 /// A rule applied to one name: the matched ranges of the old name (byte ranges) and
 /// the new name in pieces.
@@ -240,11 +299,52 @@ pub struct Applied {
     pub parts: Vec<(String, Seg)>,
     /// `$T` came from the modification date (no date in the file).
     pub file_date: bool,
+    /// `$P` used, but no position in the file.
+    pub no_place: bool,
 }
 
 impl Applied {
     pub fn name(&self) -> String {
         self.parts.iter().map(|p| p.0.as_str()).collect()
+    }
+
+    /// A code that came out empty leaves doubled or dangling spaces and dashes: tidied
+    /// (`$T $P` without a place: "2026-08-27 140355", not "2026-08-27 140355 ").
+    fn tidy(&mut self) {
+        let mut prev_space = true; // at the start, spaces go
+        for (t, seg) in self.parts.iter_mut() {
+            if *seg == Seg::Ext {
+                continue;
+            }
+            let mut out = String::new();
+            for c in t.chars() {
+                if c == ' ' && prev_space {
+                    continue;
+                }
+                prev_space = c == ' ';
+                out.push(c);
+            }
+            *t = out;
+        }
+        // at the end of the name (before the extension): spaces and separators go
+        let end = if self.parts.last().is_some_and(|p| p.1 == Seg::Ext) { self.parts.len() - 1 } else { self.parts.len() };
+        for (t, _) in self.parts[..end].iter_mut().rev() {
+            let trimmed = t.trim_end_matches([' ', '-', '_', ',']).to_string();
+            let done = !trimmed.is_empty();
+            *t = trimmed;
+            if done {
+                break;
+            }
+        }
+        for (t, _) in self.parts[..end].iter_mut() {
+            let trimmed = t.trim_start_matches([' ', '-', '_', ',']).to_string();
+            let done = !trimmed.is_empty();
+            *t = trimmed;
+            if done {
+                break;
+            }
+        }
+        self.parts.retain(|p| !p.0.is_empty());
     }
 
     /// ` (k)` before the extension.
@@ -268,12 +368,12 @@ impl Rule {
     /// The new name of item `index` of `count`.
     #[cfg(test)]
     pub fn apply(&self, name: &str, index: usize, count: usize) -> Result<String, String> {
-        self.apply_parts(name, index, count, "").map(|a| a.name())
+        self.apply_parts(name, index, count, "", "").map(|a| a.name())
     }
 
     /// The new name of item `index` of `count`, in pieces, and what matched; `time`
-    /// is what `$T` becomes.
-    pub fn apply_parts(&self, name: &str, index: usize, count: usize, time: &str) -> Result<Applied, String> {
+    /// is what `$T` becomes, `place` what `$P` does.
+    pub fn apply_parts(&self, name: &str, index: usize, count: usize, time: &str, place: &str) -> Result<Applied, String> {
         let (stem, ext) = match name.rfind('.') {
             Some(i) if self.keep_ext && i > 0 => (&name[..i], &name[i..]),
             _ => (name, ""),
@@ -282,7 +382,7 @@ impl Rule {
         let down = self.start + (count - 1 - index) as i64;
         let mut out = Applied::default();
         if self.find.is_empty() {
-            expand_into(&mut out, &self.to, stem, up, down, &[], time);
+            expand_into(&mut out, &self.to, stem, up, down, &[], time, place);
         } else if self.regex {
             let re = regex::Regex::new(&self.find).map_err(|e| format!("regex: {}", e.to_string().lines().last().unwrap_or("")))?;
             let mut last = 0;
@@ -290,7 +390,7 @@ impl Rule {
                 let m = caps.get(0).expect("group 0");
                 out.push(&stem[last..m.start()], Seg::Kept);
                 let groups: Vec<&str> = caps.iter().map(|g| g.map_or("", |g| g.as_str())).collect();
-                expand_into(&mut out, &self.to, stem, up, down, &groups, time);
+                expand_into(&mut out, &self.to, stem, up, down, &groups, time, place);
                 out.matched.push(m.range());
                 last = m.end();
             }
@@ -299,7 +399,7 @@ impl Rule {
             let mut last = 0;
             for (i, m) in stem.match_indices(self.find.as_str()) {
                 out.push(&stem[last..i], Seg::Kept);
-                expand_into(&mut out, &self.to, stem, up, down, &[], time);
+                expand_into(&mut out, &self.to, stem, up, down, &[], time, place);
                 out.matched.push(i..i + m.len());
                 last = i + m.len();
             }
@@ -329,6 +429,10 @@ pub fn tokens(pattern: &str, regex: bool) -> Vec<(std::ops::Range<usize>, Seg)> 
                     j += 1;
                     Some(Seg::Time)
                 }
+                'P' => {
+                    j += 1;
+                    Some(Seg::Place)
+                }
                 'n' | 'N' => {
                     while j < chars.len() && chars[j] == c {
                         j += 1;
@@ -356,7 +460,8 @@ pub fn tokens(pattern: &str, regex: bool) -> Vec<(std::ops::Range<usize>, Seg)> 
 
 /// Expand a pattern: `$&` → name, `$n…` / `$N…` → numbers padded to the count of n's,
 /// `$1`… → regex groups (when given).
-fn expand_into(out: &mut Applied, pattern: &str, name: &str, up: i64, down: i64, groups: &[&str], time: &str) {
+#[allow(clippy::too_many_arguments)]
+fn expand_into(out: &mut Applied, pattern: &str, name: &str, up: i64, down: i64, groups: &[&str], time: &str, place: &str) {
     let chars: Vec<char> = pattern.chars().collect();
     let mut last = 0;
     for (r, seg) in tokens(pattern, !groups.is_empty()) {
@@ -365,6 +470,7 @@ fn expand_into(out: &mut Applied, pattern: &str, name: &str, up: i64, down: i64,
         match seg {
             Seg::Name => out.push(name, Seg::Name),
             Seg::Time => out.push(time, Seg::Time),
+            Seg::Place => out.push(place, Seg::Place),
             Seg::Number => {
                 let width = tok.len() - 1;
                 let v = if tok.as_bytes()[1] == b'n' { up } else { down };
@@ -486,7 +592,7 @@ mod tests {
         let t = std::time::Instant::now();
         while !dlg.poll() && t.elapsed() < std::time::Duration::from_secs(5) {}
         assert!(!dlg.reading_dates());
-        let at = |s: &str, exact| Some(Taken { time: chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap(), exact });
+        let at = |s: &str, exact| Some(Taken { time: chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap(), exact, pos: None });
         dlg.taken = Some(vec![at("2020-01-02 10:00:00", true), at("2020-01-02 11:00:00", true), at("2020-01-02 12:00:00", true), at("2021-05-06 07:08:09", false)]);
         dlg.date.set("YYYY-MM-DD");
         let p = dlg.preview_parts();
@@ -504,16 +610,48 @@ mod tests {
     }
 
     #[test]
+    fn renaming_by_place() {
+        let d = tempfile::tempdir().unwrap();
+        let items: Vec<PathBuf> = ["IMG_1.jpg", "IMG_2.jpg", "IMG_3.jpg"].iter().map(|n| d.path().join(n)).collect();
+        for p in &items {
+            std::fs::write(p, "").unwrap();
+        }
+        let mut dlg = Dialog::new(items);
+        dlg.to.set("trip");
+        dlg.insert_place();
+        assert_eq!(dlg.to.text(), "trip $P");
+        dlg.insert_time();
+        assert_eq!(dlg.to.text(), "trip $P $T");
+        assert_eq!(dlg.fields(), vec![0, 1, 3, 4, 2], "date and place rows below Rename to");
+        let t = std::time::Instant::now();
+        while !dlg.poll() && t.elapsed() < std::time::Duration::from_secs(5) {}
+        let at = |s: &str| Some(Taken { time: chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap(), exact: true, pos: None });
+        dlg.taken = Some(vec![at("2020-01-02 10:00:00"), at("2020-01-02 10:00:00"), at("2020-01-02 10:00:00")]);
+        let berlin = crate::places::Place { city: Some("Berlin".into()), region: Some("Berlin".into()), country: Some("Germany".into()) };
+        dlg.places = Some(vec![Some(berlin.clone()), Some(berlin), None]);
+        dlg.date.set("YYYY");
+        dlg.place.set("city, country");
+        dlg.to.set("$P $T");
+        let p = dlg.preview_parts();
+        let names: Vec<String> = p.iter().map(|(_, a, _)| a.name()).collect();
+        assert_eq!(names, ["Berlin, Germany 2020.jpg", "Berlin, Germany 2020 (2).jpg", "2020.jpg"], "numbered when equal; no place: tidied");
+        assert!(p[2].1.no_place && !p[0].1.no_place);
+        // a place at the end, missing: no trailing space or dash
+        dlg.to.set("$T - $P");
+        assert_eq!(dlg.preview()[2].1, "2020.jpg");
+    }
+
+    #[test]
     fn pieces_and_matches() {
         let r = rule("06", "x$nn");
-        let a = r.apply_parts("female_06ya.jpg", 0, 1, "").unwrap();
+        let a = r.apply_parts("female_06ya.jpg", 0, 1, "", "").unwrap();
         assert_eq!(a.matched, vec![7..9]);
         let segs: Vec<Seg> = a.parts.iter().map(|p| p.1).collect();
         assert_eq!(segs, vec![Seg::Kept, Seg::Literal, Seg::Number, Seg::Kept, Seg::Ext]);
         assert_eq!(a.name(), "female_x01ya.jpg");
         let mut r = rule(r"_(\d+)", "-$1");
         r.regex = true;
-        let a = r.apply_parts("female_06ya.jpg", 0, 1, "").unwrap();
+        let a = r.apply_parts("female_06ya.jpg", 0, 1, "", "").unwrap();
         assert_eq!(a.name(), "female-06ya.jpg");
         assert!(a.parts.iter().any(|p| p == &("06".to_string(), Seg::Group)));
         assert_eq!(tokens("$& $nnn $1", true).iter().map(|t| t.1).collect::<Vec<_>>(), vec![Seg::Name, Seg::Number, Seg::Group]);

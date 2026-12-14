@@ -4,6 +4,9 @@
 
 First version.
 
+- Renaming by place: `$P` (`Alt+P`) is where the photo or video was taken, looked up
+  offline in a built-in list of cities (GeoNames, about 400 KB). A Place row sets how
+  it's written (`city`, `city, country`, …); files without a position get none.
 - Folders made in this session come first in the list of where to move or copy to
   (and in the history list).
 - Drive indexes: an index left unfinished (lazyfile closed during `:index_drive`) is

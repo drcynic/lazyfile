@@ -1964,6 +1964,7 @@ impl App {
             KeyCode::PageUp => d.scroll = d.scroll.saturating_sub(10),
             KeyCode::PageDown => d.scroll += 10,
             KeyCode::Char('t') if alt => d.insert_time(),
+            KeyCode::Char('p') if alt => d.insert_place(),
             KeyCode::Char('r') if alt => d.regex = !d.regex,
             KeyCode::Char('e') if alt => d.keep_ext = !d.keep_ext,
             KeyCode::Char('e') if ctrl => {
@@ -3245,7 +3246,7 @@ impl App {
                 && let Some(&(rect, n)) = self.hits.rename_fields.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
             {
                 match n {
-                    0..=3 => {
+                    0..=4 => {
                         d.field = n;
                         // on the input line: the cursor goes where clicked
                         if y == rect.y + 1 {

@@ -14,6 +14,7 @@ mod kitty;
 mod listing;
 mod ops;
 mod pack;
+mod places;
 mod preview;
 mod rename;
 mod search;

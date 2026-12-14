@@ -436,17 +436,20 @@ click), or a switch to flip it.
 - **Match** (optional): the text to replace; empty means the whole name. With
   "regex" on (`Alt+R`), `$1`, `$2` refer to its groups.
 - **Rename to**: `$&` is the current name, `$n` a number counting up, `$N` counting down;
-  `$nnn` pads to three digits; `$T` when the photo or video was taken.
+  `$nnn` pads to three digits; `$T` when the photo or video was taken, `$P` where.
 - **Date** (shown while `$T` is used): how `$T` is written. `YYYY YY MM DD hh mm ss`
   are replaced, anything else is kept: `YYYY-MM-DD hhmmss` (the default), `YYYY-MM`,
   `YYMMDD_hhmmss`.
+- **Place** (shown while `$P` is used): how `$P` is written. The words `city`,
+  `region` and `country` are replaced: `city` (the default), `city, country`,
+  `country-region-city`.
 - **Start numbers at.**
 - "keep extension" (`Alt+E`, on by default): all of it applies to the name without its
   extension.
 
 Colors show where each part comes from, the same in the inputs, the legend and the
 preview: the match in the old names (peach), the current name `$&` (green), numbers
-(sapphire), regex groups (mauve), dates (orange), typed text (yellow). Clashes and
+(sapphire), regex groups (mauve), dates (orange), places (teal), typed text (yellow). Clashes and
 duplicates show in red and block the rename.
 
 **Renaming photos and videos by date.** `Alt+T` puts `$T` into "Rename to", so
@@ -456,6 +459,15 @@ videos, from the creation time inside the file; no other tools are needed. Files
 without it fall back to their modification date, shown shaded with "file date" in the
 preview. Dates repeat (burst shots), so with `$T` a name that is taken gets ` (2)`,
 ` (3)` instead of blocking the rename.
+
+**And by place.** `Alt+P` adds `$P`: `$T $P` makes `2026-08-27 140355 Berlin.JPG`. The
+position comes from the photo's GPS data or a video's location (`©xyz`, as phones write
+it). lazyfile looks it up offline, in a list of the world's cities over 15 000 people
+built into it (about 400 KB): the nearest city within 30 km, else the region (and
+country) of the nearest one within 300 km, else nothing. Nothing is sent anywhere.
+Files without a position get no place, marked "no place" in the preview, and the
+space or dash around `$P` goes with it. Without a city near, `city` says the region
+(`Kansas`), and nothing is said twice (`city, region` in the country: `Brandenburg`).
 
 `Ctrl+E` instead opens all the names in `$EDITOR`, one per line: change the lines, save
 and quit, and lazyfile renames each item to its line (lines can't be added or removed).
@@ -775,3 +787,7 @@ layouts without a terminal).
 ## License
 
 [MIT](LICENSE)
+
+The place names for renaming by place come from [GeoNames](https://www.geonames.org/)
+(CC BY 4.0): cities over 15 000 people, their regions and countries, in
+`data/places.tsv.gz`, made by `tools/places.py`.

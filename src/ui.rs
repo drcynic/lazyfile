@@ -2267,6 +2267,7 @@ fn seg_color(seg: crate::rename::Seg) -> Color {
         Seg::Group => MAUVE,
         Seg::Ext => blend(TEXT, BASE, 0.8),
         Seg::Time => PEACH,
+        Seg::Place => TEAL,
     }
 }
 
@@ -2369,11 +2370,32 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
         }
         styles
     };
+    // the place format: its words like codes
+    let place_styles = |text: &[char]| -> Vec<Style> {
+        let s: String = text.iter().collect();
+        let mut styles = vec![fg(SUBTEXT); text.len()];
+        let cs: Vec<char> = s.chars().collect();
+        let mut i = 0;
+        while i < cs.len() {
+            let rest: String = cs[i..].iter().collect();
+            match ["city", "region", "country"].into_iter().find(|w| rest.starts_with(w)) {
+                Some(w) => {
+                    for st in &mut styles[i..i + w.len()] {
+                        *st = fg(seg_color(Seg::Place)).bg(blend(seg_color(Seg::Place), BASE, 0.18));
+                    }
+                    i += w.len();
+                }
+                None => i += 1,
+            }
+        }
+        styles
+    };
     let field = |i: usize| -> (&str, &crate::input::TextInput, &str, Vec<Style>) {
         match i {
             0 => ("Match (optional)", &d.find, "the whole name", vec![fg(MATCH_COLOR); d.find.chars.len()]),
             1 => ("Rename to", &d.to, "$& keeps the name", to_styles(&d.to.chars, d.regex)),
             3 => ("Date  YYYY MM DD hh mm ss", &d.date, crate::taken::DEFAULT_FORMAT, date_styles(&d.date.chars)),
+            4 => ("Place  city region country", &d.place, "city", place_styles(&d.place.chars)),
             _ => ("Start numbers at", &d.start, "1", vec![fg(seg_color(Seg::Number)); d.start.chars.len()]),
         }
     };
@@ -2414,6 +2436,7 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
     };
     lines.push(legend("$&", seg_color(Seg::Name), "the current name", false));
     lines.push(legend("$T", seg_color(Seg::Time), "when taken (alt-t)", false));
+    lines.push(legend("$P", seg_color(Seg::Place), "where taken (alt-p)", false));
     lines.push(legend("$n $nnn", seg_color(Seg::Number), "number counting up, padded", false));
     lines.push(legend("$N $NNN", seg_color(Seg::Number), "number counting down", false));
     lines.push(legend("$1 $2", seg_color(Seg::Group), "regex groups", !d.regex));
@@ -2475,6 +2498,9 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
                     .collect();
                 if applied.file_date {
                     v.push(("  file date".to_string(), fg(OVERLAY0).italic()));
+                }
+                if applied.no_place {
+                    v.push(("  no place".to_string(), fg(OVERLAY0).italic()));
                 }
                 v
             }
