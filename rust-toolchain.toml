@@ -1,0 +1,5 @@
+# The Rust version lazyfile is built with, locally and in CI. Raised on purpose, so a new
+# stable release (new lints, new warnings) doesn't break the build by itself.
+[toolchain]
+channel = "1.98"
+components = ["clippy"]
