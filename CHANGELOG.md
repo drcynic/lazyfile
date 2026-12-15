@@ -4,6 +4,9 @@
 
 First version.
 
+- Typing in the search stays quick in big lists (a million files): matching runs in
+  slices of a few milliseconds between keys, the old hits shown until the new ones are
+  ready.
 - The rename dialog stays quick with many files: the shown rows are made at once, all
   names (collisions, numbering) in the background; folders are listed once instead of
   asking the disk about every new name (slow on a phone).

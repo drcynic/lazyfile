@@ -504,7 +504,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
+        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
     }
 
     pub fn on_msg(&mut self, m: Msg) {

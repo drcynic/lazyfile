@@ -178,6 +178,10 @@ pub struct Search {
     skipped: Arc<std::sync::Mutex<Vec<String>>>,
     matched_query: Option<(String, usize, bool, bool)>,
     matched_at: Instant,
+    /// A matching pass under way.
+    matching: Option<Matching>,
+    /// How long one slice of it may take.
+    slice: Duration,
     /// Text to look for inside the files (Tab switches to it).
     pub grep: crate::input::TextInput,
     /// Typing goes into `grep` instead of the name query.
@@ -198,6 +202,24 @@ pub struct Search {
     seen: Vec<bool>,
     /// Entries the listing reported (to tell whether it stopped at the limit).
     walked: usize,
+}
+
+/// How long one slice of matching may take (then keys and drawing get a turn).
+const SLICE: Duration = Duration::from_millis(6);
+
+/// A matching pass, done in slices.
+struct Matching {
+    /// The query, how many paths, fuzzy, regex.
+    key: (String, usize, bool, bool),
+    scorer: Scorer,
+    /// What hides hits, with how many each hid, and how it's shown.
+    hide: Vec<regex::Regex>,
+    entries: Vec<(String, String, bool)>,
+    counts: Vec<usize>,
+    hits: Vec<Score>,
+    /// The next path to look at.
+    next: usize,
+    same_query: bool,
 }
 
 /// A file whose content matches: path index, line number (1-based), the line.
@@ -254,6 +276,8 @@ impl Search {
             hidden_open: false,
             matched_query: None,
             matched_at: Instant::now(),
+            matching: None,
+            slice: if cfg!(test) { Duration::MAX } else { SLICE },
             grep: Default::default(),
             in_grep: false,
             grep_hits: HashMap::new(),
@@ -393,6 +417,14 @@ impl Search {
     pub fn refresh(&mut self) {
         let q = self.input.text();
         let key = (q.clone(), self.paths.len(), self.fuzzy, self.regex);
+        // a pass under way for this query goes on (over what the listing added, too)
+        if let Some(m) = &mut self.matching {
+            if (&m.key.0, m.key.2, m.key.3) == (&q, self.fuzzy, self.regex) && self.paths.len() >= m.key.1 {
+                m.key.1 = self.paths.len();
+                return self.work();
+            }
+            self.matching = None;
+        }
         if self.matched_query.as_ref() == Some(&key) {
             return;
         }
@@ -400,48 +432,75 @@ impl Search {
         if same_query && !self.done && self.matched_at.elapsed() < Duration::from_millis(300) {
             return;
         }
-        self.matched_query = Some(key);
+        self.matched_query = Some(key.clone());
         self.matched_at = Instant::now();
-        self.positions.clear();
         self.bad_regex = false;
         // after `|`: what to hide (not in regex mode, where `|` means "or")
         let (q, hide) = if self.regex { (q.as_str(), Vec::new()) } else { split_query(&q) };
-        let q = q.to_string();
-        self.ranked = if self.fuzzy {
-            rank(&self.paths, &q)
+        let scorer = if self.fuzzy {
+            Scorer::fuzzy(q)
         } else {
-            match patterns(&q, self.regex) {
-                Some(Ok(res)) => rank_patterns(&self.paths, &res),
+            match patterns(q, self.regex) {
+                Some(Ok(res)) => Scorer::Patterns(res),
                 Some(Err(_)) => {
                     self.bad_regex = true;
-                    Vec::new()
+                    self.ranked = Vec::new();
+                    self.positions.clear();
+                    self.hidden.clear();
+                    self.apply_filters();
+                    return;
                 }
-                None => rank_text(&self.paths, &q),
+                None => Scorer::text(q),
             }
         };
-        self.hidden.clear();
         // the config's first (not in regex mode either: its hits stay as typed)
         let mut entries: Vec<(String, String, bool)> = if self.regex { Vec::new() } else { self.standing.iter().map(|(w, p)| (w.clone(), p.clone(), true)).collect() };
         entries.extend(hide.iter().map(|w| (w.to_string(), w.to_string(), false)));
-        if !entries.is_empty() {
-            let res: Vec<regex::Regex> = entries.iter().map(|e| regex::RegexBuilder::new(&exclude_regex(&e.1)).case_insensitive(true).build().expect("escaped")).collect();
-            let mut counts = vec![0usize; res.len()];
-            let paths = &self.paths;
-            self.ranked.retain(|&i| {
-                let (p, d, _) = &paths[i];
-                let s = subject(p, *d);
-                match res.iter().position(|r| r.is_match(&s)) {
-                    Some(k) => {
-                        counts[k] += 1;
-                        false
+        let hide: Vec<regex::Regex> = entries.iter().map(|e| regex::RegexBuilder::new(&exclude_regex(&e.1)).case_insensitive(true).build().expect("escaped")).collect();
+        let counts = vec![0; hide.len()];
+        self.matching = Some(Matching { key, scorer, hide, entries, counts, hits: Vec::new(), next: 0, same_query });
+        self.work();
+    }
+
+    /// Matching is under way (the hits shown are the last query's until it's done).
+    pub fn matching(&self) -> bool {
+        self.matching.is_some()
+    }
+
+    /// The next slice of the pass, a few milliseconds: keys aren't held up by a big
+    /// list. Done: the hits are the new ones.
+    fn work(&mut self) {
+        let Some(m) = &mut self.matching else { return };
+        let budget = self.slice;
+        let t = Instant::now();
+        while m.next < self.paths.len() {
+            let end = (m.next + 4096).min(self.paths.len());
+            for (i, it) in self.paths.iter().enumerate().take(end).skip(m.next) {
+                let Some(sc) = m.scorer.score(i, it) else { continue };
+                if !m.hide.is_empty() {
+                    let s = subject(&it.0, it.1);
+                    if let Some(k) = m.hide.iter().position(|r| r.is_match(&s)) {
+                        m.counts[k] += 1;
+                        continue;
                     }
-                    None => true,
                 }
-            });
-            self.hidden = entries.into_iter().zip(counts).map(|((w, _, standing), n)| (w, n, standing)).collect();
+                m.hits.push(sc);
+            }
+            m.next = end;
+            if t.elapsed() > budget {
+                return;
+            }
         }
+        let Some(mut m) = self.matching.take() else { return };
+        if !matches!(m.scorer, Scorer::All) {
+            m.hits.sort_unstable();
+        }
+        self.ranked = m.hits.into_iter().map(|h| h.3 as usize).collect();
+        self.matched_query = Some(m.key);
+        self.positions.clear();
+        self.hidden = m.entries.into_iter().zip(m.counts).map(|((w, _, standing), n)| (w, n, standing)).collect();
         self.apply_filters();
-        if !same_query {
+        if !m.same_query {
             self.cursor = 0;
             self.offset = 0;
         }
@@ -619,23 +678,90 @@ fn lower_chars(s: &str) -> Vec<char> {
 
 /// Plain text: every word of the query appears in the path (any case). Hits in the
 /// file name come first, then shallower and shorter paths. All matches, best first.
-pub fn rank_text(paths: &[Item], query: &str) -> Vec<usize> {
-    let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
-    if words.is_empty() {
+/// How well a path matches, as a key that sorts best first: (fewer words in the name
+/// last, depth, length, index).
+type Score = (u32, u32, u32, u32);
+
+/// A query made ready for scoring paths one by one (so a big list can be gone through
+/// in slices).
+pub enum Scorer {
+    All,
+    Text { words: Vec<String>, ascii: bool, wchars: Vec<Vec<char>> },
+    Patterns(Vec<regex::Regex>),
+    Fuzzy { m: Box<Matcher>, pat: Pattern, buf: Vec<char> },
+}
+
+impl Scorer {
+    pub fn text(query: &str) -> Scorer {
+        let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
+        if words.is_empty() {
+            return Scorer::All;
+        }
+        let ascii = words.iter().all(|w| w.is_ascii());
+        let wchars = words.iter().map(|w| w.chars().collect()).collect();
+        Scorer::Text { words, ascii, wchars }
+    }
+
+    pub fn fuzzy(query: &str) -> Scorer {
+        if query.trim().is_empty() {
+            return Scorer::All;
+        }
+        let mut cfg = Config::DEFAULT;
+        cfg.set_match_paths();
+        Scorer::Fuzzy { m: Box::new(Matcher::new(cfg)), pat: Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart), buf: Vec::new() }
+    }
+
+    pub fn score(&mut self, i: usize, item: &Item) -> Option<Score> {
+        let (p, is_dir, _) = item;
+        match self {
+            Scorer::All => Some((0, 0, 0, i as u32)),
+            Scorer::Text { words, ascii, wchars } => text_score(p, words, *ascii, wchars).map(|in_name| {
+                let depth = p.bytes().filter(|&c| c == b'/').count() as u32;
+                (u32::MAX - in_name, depth, p.len() as u32, i as u32)
+            }),
+            Scorer::Patterns(res) => {
+                let name_start = p.rfind('/').map_or(0, |x| x + 1);
+                let s = subject(p, *is_dir);
+                let mut in_name = 0;
+                for re in res.iter() {
+                    // the last match counts (the file name is at the end)
+                    in_name += u32::from(match_start(re, &s)? >= name_start);
+                }
+                let depth = p.bytes().filter(|&c| c == b'/').count() as u32;
+                Some((u32::MAX - in_name, depth, p.len() as u32, i as u32))
+            }
+            // best score first; shorter paths win ties
+            Scorer::Fuzzy { m, pat, buf } => pat.score(Utf32Str::new(p, buf), m).map(|sc| (u32::MAX - sc, p.len() as u32, 0, i as u32)),
+        }
+    }
+}
+
+/// Every path scored and sorted best first.
+#[cfg(test)]
+fn rank_all(paths: &[Item], mut sc: Scorer) -> Vec<usize> {
+    if matches!(sc, Scorer::All) {
         return (0..paths.len()).collect();
     }
-    let ascii = words.iter().all(|w| w.is_ascii());
-    let wchars: Vec<Vec<char>> = words.iter().map(|w| w.chars().collect()).collect();
-    // (fewer words in the name last, depth, length, index): sorts best first
-    let mut hits: Vec<(u32, u32, u32, u32)> = Vec::new();
-    for (i, (p, _, _)) in paths.iter().enumerate() {
+    let mut hits: Vec<Score> = paths.iter().enumerate().filter_map(|(i, it)| sc.score(i, it)).collect();
+    hits.sort_unstable();
+    hits.into_iter().map(|h| h.3 as usize).collect()
+}
+
+#[cfg(test)]
+pub fn rank_text(paths: &[Item], query: &str) -> Vec<usize> {
+    rank_all(paths, Scorer::text(query))
+}
+
+/// How many of the words are in the file name; None when one is missing.
+fn text_score(p: &str, words: &[String], ascii: bool, wchars: &[Vec<char>]) -> Option<u32> {
+    {
         let in_name = if ascii {
             // fast path: bytes, no allocation
             let b = p.as_bytes();
             let name_start = b.iter().rposition(|&c| c == b'/').map(|x| x + 1).unwrap_or(0);
             let mut n = 0;
             let mut ok = true;
-            for w in &words {
+            for w in words {
                 match rfind_ascii(b, w.as_bytes()) {
                     Some(s) => n += u32::from(s >= name_start),
                     None => {
@@ -645,22 +771,16 @@ pub fn rank_text(paths: &[Item], query: &str) -> Vec<usize> {
                 }
             }
             if !ok {
-                continue;
+                return None;
             }
             n
         } else {
             let lower = lower_chars(p);
             let name_start = lower.iter().rposition(|&c| c == '/').map(|x| x + 1).unwrap_or(0);
-            match text_match(&lower, &wchars) {
-                Some(starts) => starts.iter().filter(|&&s| s >= name_start).count() as u32,
-                None => continue,
-            }
+            text_match(&lower, wchars)?.iter().filter(|&&s| s >= name_start).count() as u32
         };
-        let depth = p.bytes().filter(|&c| c == b'/').count() as u32;
-        hits.push((u32::MAX - in_name, depth, p.len() as u32, i as u32));
+        Some(in_name)
     }
-    hits.sort_unstable();
-    hits.into_iter().map(|h| h.3 as usize).collect()
 }
 
 /// A word that is a pattern (gitignore style), not plain text.
@@ -785,30 +905,9 @@ fn last_match(re: &regex::Regex, s: &str) -> Option<std::ops::Range<usize>> {
 }
 
 /// Paths every pattern matches; hits in the file name first, then shallower and shorter.
+#[cfg(test)]
 pub fn rank_patterns(paths: &[Item], res: &[regex::Regex]) -> Vec<usize> {
-    let mut hits: Vec<(u32, u32, u32, u32)> = Vec::new();
-    for (i, (p, is_dir, _)) in paths.iter().enumerate() {
-        let name_start = p.rfind('/').map_or(0, |x| x + 1);
-        let s = subject(p, *is_dir);
-        let mut in_name = 0;
-        let mut ok = true;
-        for re in res {
-            // the last match counts (the file name is at the end)
-            match match_start(re, &s) {
-                Some(start) => in_name += u32::from(start >= name_start),
-                None => {
-                    ok = false;
-                    break;
-                }
-            }
-        }
-        if ok {
-            let depth = p.bytes().filter(|&c| c == b'/').count() as u32;
-            hits.push((u32::MAX - in_name, depth, p.len() as u32, i as u32));
-        }
-    }
-    hits.sort_unstable();
-    hits.into_iter().map(|h| h.3 as usize).collect()
+    rank_all(paths, Scorer::Patterns(res.to_vec()))
 }
 
 /// The characters of `path` the patterns matched (the last match of each).
@@ -839,20 +938,9 @@ pub fn text_positions(path: &str, query: &str) -> Vec<u32> {
 }
 
 /// All fuzzy matches of `query`, best first; without a query all paths (shallow first).
+#[cfg(test)]
 pub fn rank(paths: &[Item], query: &str) -> Vec<usize> {
-    if query.trim().is_empty() {
-        return (0..paths.len()).collect();
-    }
-    let mut cfg = Config::DEFAULT;
-    cfg.set_match_paths();
-    let mut m = Matcher::new(cfg);
-    let pat = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
-    let mut buf = Vec::new();
-    let mut scored: Vec<(u32, u32, u32)> =
-        paths.iter().enumerate().filter_map(|(i, (p, _, _))| pat.score(Utf32Str::new(p, &mut buf), &mut m).map(|s| (u32::MAX - s, p.len() as u32, i as u32))).collect();
-    // best score first; shorter paths win ties
-    scored.sort_unstable();
-    scored.into_iter().map(|h| h.2 as usize).collect()
+    rank_all(paths, Scorer::fuzzy(query))
 }
 
 /// The characters of `path` the fuzzy query matched.
@@ -1140,6 +1228,33 @@ mod tests {
         s.refresh();
         assert_eq!(s.focused().unwrap(), d.path().join("a/b/deep.txt"));
         assert!(!s.capped());
+    }
+
+    #[test]
+    fn a_big_list_is_matched_in_slices_and_keys_go_on() {
+        let d = tempfile::tempdir().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        // a list from the index alone: 20 000 paths, no listing needed for the test
+        let seed: Vec<Item> = (0..20_000).map(|i| (format!("dir{}/photo-{i:05}.jpg", i % 50), false, i as u64)).collect();
+        let mut s = Search::start(d.path().to_path_buf(), true, 100_000, &skip_default(), seed.clone(), move |g, b, done| {
+            let _ = tx.send((g, b, done));
+        });
+        s.slice = Duration::ZERO;
+        s.input.set("photo-1");
+        s.refresh();
+        assert!(s.matching(), "one slice, not all of it");
+        // a key meanwhile: the pass starts again for the new query
+        s.input.set("photo-12");
+        let mut rounds = 0;
+        while {
+            s.refresh();
+            s.matching()
+        } {
+            rounds += 1;
+        }
+        assert!(rounds >= 3, "{rounds} slices");
+        assert_eq!(s.ranked, rank_text(&s.paths, "photo-12"), "the same as all at once");
+        drop(rx);
     }
 
     #[test]
