@@ -616,15 +616,20 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             bottom.insert(0, (format!("≠ {} differ, neither newer", t.differ - t.newer_left - t.newer_right), state_color(State::Differs)));
         }
         bottom.insert(0, (format!("= {} same", t.same), OVERLAY0));
-        // what a sync would copy each way (c)
-        let [(rn, rb, _), (ln, lb, _)] = c.plan();
+        // what a sync would copy each way: the chosen rows (yellow), else all that could
+        // go (dim)
+        let chosen = c.plan(false);
+        let any = chosen[0].0 + chosen[1].0 > 0;
+        let [(rn, rb, _), (ln, lb, _)] = if any { chosen } else { c.plan(true) };
+        let (lead, rc, lc) = if any { ("chosen", YELLOW, YELLOW) } else { ("could go", OVERLAY0, OVERLAY0) };
         if ln > 0 {
-            bottom.insert(0, (format!("◀ {ln} · {}", human_size(lb)), BLUE));
+            bottom.insert(0, (format!("◀ {ln} · {}", human_size(lb)), lc));
         }
         if rn > 0 {
-            bottom.insert(0, (format!("sync ▶ {rn} · {}", human_size(rb)), GREEN));
-        } else if ln > 0 {
-            bottom[0].0.insert_str(0, "sync ");
+            bottom.insert(0, (format!("▶ {rn} · {}", human_size(rb)), rc));
+        }
+        if rn + ln > 0 {
+            bottom[0].0.insert_str(0, &format!("{lead} "));
         }
     }
     // the options in the bottom rule, on the left
@@ -724,7 +729,9 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let name_w = half.saturating_sub(cols_w + 1);
     // one half: the name (folder part dimmed), size, date. `ghost`: not there, but would
     // be copied there: the name very faint. `tone`: how strong (faded when the same).
-    let side = |rel: &str, dir: bool, m: Option<&crate::compare::Meta>, ghost: bool, tone: f32, accent: Color| -> Vec<Span<'static>> {
+    // `role`: 1 copied from here (chosen: selection yellow), 2 replaced by the copy (the
+    // sync armed: crossed out), 0 neither
+    let side = |rel: &str, dir: bool, m: Option<&crate::compare::Meta>, ghost: bool, tone: f32, accent: Color, role: u8| -> Vec<Span<'static>> {
         let name = if dir { format!("{rel}/") } else { rel.to_string() };
         let shown = trunc_middle(&name, name_w);
         // the folder part dim: up to the last / still shown (also when shortened)
@@ -738,7 +745,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             let faint = fg(blend(TEXT, BASE, 0.12));
             return vec![Span::styled(format!("{head}{tail}"), faint), Span::raw(pad), Span::raw(" ".repeat(cols_w))];
         };
-        let name_c = if dir { BLUE } else { accent };
+        let name_c = if role == 1 { YELLOW } else if dir { BLUE } else { accent };
         let mut v = vec![
             Span::styled(head.to_string(), fg(blend(OVERLAY0, BASE, tone))),
             Span::styled(tail.to_string(), { let st = fg(blend(name_c, BASE, tone)); if dir { st.bold() } else { st } }),
@@ -751,8 +758,14 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             let date = if m.is_dir && m.files > 0 { format!("{} files", m.files) } else { m.modified.map(|t| crate::dates::list(t, now)).unwrap_or_default() };
             v.push(Span::styled(format!("{date:<16} "), fg(blend(TEXT, BASE, fresh(m.modified) * tone))));
         }
+        if role == 2 {
+            for s in v.iter_mut().filter(|s| !s.content.trim().is_empty()) {
+                s.style = s.style.add_modifier(Modifier::CROSSED_OUT);
+            }
+        }
         v
     };
+    let armed = c.asking.is_some();
     let mut lines = Vec::new();
     for (row, &i) in c.view.iter().enumerate().skip(c.offset).take(h) {
         let r = &o.rows[i];
@@ -773,34 +786,46 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             Dir::Skip => (TEXT, TEXT),
         };
         // state and direction in one: ≠▶ different, to the right; ▶ only left, to the
-        // right; a row left as it is: ≠, or · when it's on one side only
-        let mid = match (go, r.state, both) {
-            (_, State::Same, _) => " = ",
-            (Dir::ToRight, _, true) => " ≠▶",
-            (Dir::ToLeft, _, true) => "◀≠ ",
-            (Dir::ToRight, _, false) => "  ▶",
-            (Dir::ToLeft, _, false) => "◀  ",
-            (Dir::Skip, _, true) => " ≠ ",
-            (Dir::Skip, _, false) => " · ",
+        // right; a row without a direction: ≠, or · when it's on one side only. Not
+        // chosen: the direction small and dim
+        let chosen = go != Dir::Skip && c.chosen.contains(&r.rel);
+        let (to_r, to_l) = if chosen { ('▶', '◀') } else { ('▸', '◂') };
+        let mid: String = match (go, r.state, both) {
+            (_, State::Same, _) => " = ".into(),
+            (Dir::ToRight, _, true) => format!(" ≠{to_r}"),
+            (Dir::ToLeft, _, true) => format!("{to_l}≠ "),
+            (Dir::ToRight, _, false) => format!("  {to_r}"),
+            (Dir::ToLeft, _, false) => format!("{to_l}  "),
+            (Dir::Skip, _, true) => " ≠ ".into(),
+            (Dir::Skip, _, false) => " · ".into(),
         };
-        // ≠ always peach; the arrow in its side's color, mauve when set by hand
+        // the arrow: hot (peach) while the sync is armed; else its side's color, mauve
+        // when set by hand; dim when not chosen
         let arrow_c = match go {
+            _ if chosen && armed => PEACH,
             _ if by_hand => MAUVE,
             Dir::ToLeft => state_color(State::Right),
             _ => state_color(State::Left),
         };
+        let arrow_k = if chosen { tone } else { 0.45 };
+        // chosen: the source in selection yellow; armed: what it replaces crossed out
+        let (lrole, rrole) = match go {
+            Dir::ToRight if chosen => (1, if armed { 2 } else { 0 }),
+            Dir::ToLeft if chosen => (if armed { 2 } else { 0 }, 1),
+            _ => (0, 0),
+        };
         let mut spans = vec![Span::styled(if cursor { "▌" } else { " " }, fg(LAVENDER))];
-        spans.extend(side(&r.rel, dir, r.left.as_ref(), go == Dir::ToLeft && r.left.is_none(), tone, lc));
+        spans.extend(side(&r.rel, dir, r.left.as_ref(), go == Dir::ToLeft && r.left.is_none(), tone, lc, lrole));
         for ch in mid.chars() {
-            let c = match ch {
-                '≠' => PEACH,
-                '▶' | '◀' => arrow_c,
-                _ => state_color(State::Same),
+            let st = match ch {
+                '≠' => fg(blend(PEACH, BASE, tone)),
+                '▶' | '◀' | '▸' | '◂' => fg(blend(arrow_c, BASE, arrow_k)).bold(),
+                _ => fg(blend(state_color(State::Same), BASE, tone)),
             };
-            spans.push(Span::styled(ch.to_string(), fg(blend(c, BASE, tone)).bold()));
+            spans.push(Span::styled(ch.to_string(), st));
         }
         spans.push(Span::raw(" "));
-        spans.extend(side(&r.rel, dir, r.right.as_ref(), go == Dir::ToRight && r.right.is_none(), tone, rc));
+        spans.extend(side(&r.rel, dir, r.right.as_ref(), go == Dir::ToRight && r.right.is_none(), tone, rc, rrole));
         let mut line = Line::from(spans);
         if cursor {
             line = line.style(Style::default().bg(SURFACE0));
@@ -2997,7 +3022,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
             Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("w", "wrap"), ("← esc", "back to the list")],
-            _ => &[("↑↓", "move"), ("→", "differences"), ("< > space", "direction"), ("c", "sync"), ("f", "filter"), ("b", "content / quick"), ("F5", "again"), ("w", "wrap"), ("ctrl-x", "swap"), ("esc", "back")],
+            _ => &[("↑↓", "move"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("b", "content / quick"), ("F5", "again"), ("w", "wrap"), ("ctrl-x", "swap"), ("esc", "back")],
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]

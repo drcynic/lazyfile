@@ -147,8 +147,12 @@ pub struct CompareView {
     diff_for: Option<String>,
     /// Directions set by hand (by relative path); the rest as proposed.
     pub dirs: HashMap<String, crate::compare::Dir>,
-    /// `c`: the sync asked about (the footer asks; y or Enter runs it).
+    /// The rows chosen to sync (`Space`, `a`, `<` `>`), by relative path.
+    pub chosen: std::collections::HashSet<String>,
+    /// `c`: the sync armed, asked about in the footer (y or Enter runs it).
     pub asking: Option<String>,
+    /// `c` with nothing chosen chose every row: cancelling unchooses them again.
+    auto_chosen: bool,
     /// A sync sent: once it's done, compared again.
     pub syncing: bool,
     /// `→`: the differences wide, scrolled this far.
@@ -195,12 +199,23 @@ impl CompareView {
         self.dirs.get(&r.rel).copied().filter(|d| r.allows(*d)).unwrap_or_else(|| r.proposed())
     }
 
-    /// What a sync would do, over the rows listed: (to the right: items, bytes, of which
-    /// replacing), (to the left: the same).
-    pub fn plan(&self) -> [(usize, u64, usize); 2] {
+    /// The rows listed that have a direction (that can be chosen).
+    pub fn movable(&self) -> impl Iterator<Item = &crate::compare::Row> {
+        self.view.iter().filter_map(|&i| self.outcome.as_ref().map(|o| &o.rows[i])).filter(|r| self.dir(r) != crate::compare::Dir::Skip)
+    }
+
+    /// The rows a sync would copy: listed, with a direction, chosen.
+    fn to_sync(&self) -> impl Iterator<Item = &crate::compare::Row> {
+        self.movable().filter(|r| self.chosen.contains(&r.rel))
+    }
+
+    /// What a sync would do: (to the right: items, bytes, of which replacing), (to the
+    /// left: the same); over the chosen rows, or with `all` over every one that could be.
+    pub fn plan(&self, all: bool) -> [(usize, u64, usize); 2] {
         use crate::compare::Dir;
         let mut out = [(0, 0, 0); 2];
-        for r in self.view.iter().filter_map(|&i| self.outcome.as_ref().map(|o| &o.rows[i])) {
+        let rows: Vec<&crate::compare::Row> = if all { self.movable().collect() } else { self.to_sync().collect() };
+        for r in rows {
             let (k, from, to) = match self.dir(r) {
                 Dir::ToRight => (0, &r.left, &r.right),
                 Dir::ToLeft => (1, &r.right, &r.left),
@@ -224,7 +239,7 @@ impl CompareView {
             }
         };
         let mut out = Vec::new();
-        for r in self.view.iter().filter_map(|&i| self.outcome.as_ref().map(|o| &o.rows[i])) {
+        for r in self.to_sync() {
             let (from_root, to_root, from, to) = match self.dir(r) {
                 Dir::ToRight => (&self.left, &self.right, &r.left, &r.right),
                 Dir::ToLeft => (&self.right, &self.left, &r.right, &r.left),
@@ -3686,7 +3701,9 @@ impl App {
             diff_gen: 0,
             diff_for: None,
             dirs: HashMap::new(),
+            chosen: Default::default(),
             asking: None,
+            auto_chosen: false,
             syncing: false,
             reading: false,
             diff_scroll: 0,
@@ -3708,6 +3725,7 @@ impl App {
         c.started = Instant::now();
         c.forget_diffs();
         c.dirs.clear();
+        c.chosen.clear();
         let (l, r, opts, g, seen, stop) = (c.left.clone(), c.right.clone(), c.opts, c.generation, c.seen.clone(), c.stop.clone());
         std::thread::spawn(move || {
             if let Some(o) = crate::compare::compare(&l, &r, opts, &skip, &seen, &|| stop.load(std::sync::atomic::Ordering::Relaxed)) {
@@ -3761,6 +3779,7 @@ impl App {
         if let Mode::Compare(c) = &mut self.mode
             && c.asking.take().is_some()
         {
+            let auto = std::mem::take(&mut c.auto_chosen);
             if matches!(k.code, KeyCode::Char('y') | KeyCode::Enter) {
                 let copies = c.copies();
                 if copies.is_empty() {
@@ -3768,6 +3787,9 @@ impl App {
                 }
                 c.syncing = true;
                 self.send(Request::Sync { copies });
+            } else if auto {
+                // chosen only for this: as before
+                c.chosen.clear();
             }
             return;
         }
@@ -3837,17 +3859,12 @@ impl App {
             }
             // F5 only: r renames in the list
             KeyCode::F(5) => self.run_compare(),
-            // which way the focused row goes: > to the right, < to the left, space leaves
-            // it (again: as proposed); then on to the next row
-            KeyCode::Char(ch @ ('>' | '<' | ' ')) => {
+            // which way the focused row goes: > to the right, < to the left; chosen, and on
+            // to the next row
+            KeyCode::Char(ch @ ('>' | '<')) => {
                 use crate::compare::Dir;
                 let Some(r) = c.focused().cloned() else { return };
-                let want = match ch {
-                    '>' => Dir::ToRight,
-                    '<' => Dir::ToLeft,
-                    _ if c.dir(&r) == Dir::Skip => r.proposed(),
-                    _ => Dir::Skip,
-                };
+                let want = if ch == '>' { Dir::ToRight } else { Dir::ToLeft };
                 if !r.allows(want) {
                     let why = if r.left.as_ref().zip(r.right.as_ref()).is_some_and(|(a, b)| a.is_dir || b.is_dir) { "a file and a folder of the same name: nothing is replaced" } else { "nothing on that side to copy" };
                     return self.info(format!("Can't: {why}"));
@@ -3857,16 +3874,42 @@ impl App {
                 } else {
                     c.dirs.insert(r.rel.clone(), want);
                 }
+                c.chosen.insert(r.rel.clone());
                 step(c, 1);
+            }
+            // Space: the focused row chosen to sync or not, then on to the next
+            KeyCode::Char(' ') => {
+                let Some(r) = c.focused().cloned() else { return };
+                if c.dir(&r) == crate::compare::Dir::Skip {
+                    return self.info("Neither is newer: < or > says which way it goes");
+                }
+                if !c.chosen.remove(&r.rel) {
+                    c.chosen.insert(r.rel.clone());
+                }
+                step(c, 1);
+            }
+            // a: every listed row that can go chosen (again: none)
+            KeyCode::Char('a') => {
+                let all: Vec<String> = c.movable().map(|r| r.rel.clone()).collect();
+                if all.iter().all(|r| c.chosen.contains(r)) {
+                    c.chosen.clear();
+                } else {
+                    c.chosen.extend(all);
+                }
             }
             // undo (the last sync, or whatever was last), then compared again
             KeyCode::Char('u' | 'U') => {
                 c.syncing = !self.undo.is_empty();
                 self.undo_last();
             }
-            // sync: asked once, with the totals
+            // sync: armed and asked once, with the totals; nothing chosen: everything
             KeyCode::Char('c' | 'C') => {
-                let [(rn, rb, rr), (ln, lb, lr)] = c.plan();
+                if c.chosen.is_empty() || c.to_sync().next().is_none() {
+                    let all: Vec<String> = c.movable().map(|r| r.rel.clone()).collect();
+                    c.auto_chosen = !all.is_empty();
+                    c.chosen.extend(all);
+                }
+                let [(rn, rb, rr), (ln, lb, lr)] = c.plan(false);
                 if rn + ln == 0 {
                     return self.info("Nothing to sync: every row listed is left as it is");
                 }
@@ -4837,15 +4880,24 @@ pub mod tests {
             }
         };
         pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()));
-        // proposed: what's on one side goes across, both ways
+        // proposed: what's on one side goes across, both ways; nothing chosen yet
         let Mode::Compare(c) = &mut app.mode else { panic!() };
-        assert_eq!(c.plan(), [(2, 5, 0), (2, 5, 0)]);
-        // keep-mine.txt stays on the right only: space leaves it
+        assert_eq!(c.plan(true), [(2, 5, 0), (2, 5, 0)]);
+        assert_eq!(c.plan(false), [(0, 0, 0), (0, 0, 0)]);
+        // c with nothing chosen chooses all; any other key: as before
+        app.on_key(ch('c'));
+        assert!(matches!(&app.mode, Mode::Compare(c) if c.asking.is_some() && c.chosen.len() == 4));
+        app.on_key(key(KeyCode::Esc));
+        assert!(matches!(&app.mode, Mode::Compare(c) if c.asking.is_none() && c.chosen.is_empty()));
+        // a: all; Space on keep-mine.txt: not that one
+        app.on_key(ch('a'));
+        let Mode::Compare(c) = &mut app.mode else { panic!() };
         c.cursor = c.view.iter().position(|&i| c.outcome.as_ref().unwrap().rows[i].rel == "keep-mine.txt").unwrap();
         app.on_key(ch(' '));
         let Mode::Compare(c) = &app.mode else { panic!() };
+        assert!(!c.chosen.contains("keep-mine.txt") && c.chosen.len() == 3);
         let row = c.outcome.as_ref().unwrap().rows.iter().find(|r| r.rel == "keep-mine.txt").unwrap();
-        assert_eq!(c.dir(row), Dir::Skip);
+        assert_eq!(c.dir(row), Dir::ToLeft, "its direction stays, it's just not chosen");
         app.on_key(ch('c'));
         assert!(matches!(&app.mode, Mode::Compare(c) if c.asking.as_ref().is_some_and(|q| q.contains("▶ 2") && q.contains("◀ 1"))));
         app.on_key(ch('y'));

@@ -27,10 +27,11 @@ First version.
   `Shift+Q` quits from it, as from the list; `Ctrl+X` swaps the sides;
   `f` cycles what's listed (changed + new, all, changed); folders first.
   `F5` compares again (the list's `d` and `r` mean nothing here).
-  Syncing: each row has a direction (the newer one, or the one only there, goes
-  across), `>` `<` `Space` change it, `c` copies every listed row its way as one
-  undoable batch (replaced files to the trash, nothing changed since the comparison
-  overwritten), then compares again; `u` undoes it.
+  Syncing, like a selection: each row has a direction (the newer one, or the one only
+  there, goes across); `Space` and `a` choose rows, `>` `<` set a direction; `c` arms
+  it (nothing chosen: all), shows what's replaced crossed out and asks once; then the
+  chosen rows are copied their way as one undoable batch (replaced files to the trash,
+  nothing changed since the comparison overwritten) and compared again; `u` undoes it.
 - After trashing or moving away the focused item, the focus goes on in the direction
   you were browsing: the item above after moving up, below after moving down.
 - The list's bottom left shows the free space of the drive the folder is on, also the

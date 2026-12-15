@@ -38,7 +38,7 @@ existed; snapshots as a side stay there and come in a later stage here.
       question, the batch through the ops worker, undo as one, the re-check after.
       Built 2026-12-15: `Request::Sync` (each copy carries both sides' stamps as
       compared: anything changed since stops it; replaced files to the trash first; fit
-      checked per destination file system). Keys: `>` `<` `Space` on the focused row
+      checked per destination file system). Then (the user: "closer to merging") a selection: `Space` and `a` choose rows, `>` `<` set a direction and choose; `c` arms (nothing chosen: all, cancel unchooses), arrows orange, replaced crossed out, sources yellow; unchosen rows a small dim arrow. Before that: `>` `<` `Space` on the focused row
       (then down), `c` asks in the footer, `u` undoes and compares again. Proposed:
       newer / one-sided goes across, `≠` with neither newer stays; ≠ peach, arrows by
       side, mauve when set by hand. Only listed rows sync (`f` decides). Not yet: setting
