@@ -458,40 +458,65 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         }
         bottom.push((if c.view.is_empty() { "no differences".into() } else { format!("{}/{}", c.cursor + 1, c.view.len()) }, OVERLAY0));
     }
-    let block = panel_block(border).title(title).title_bottom(segs(&bottom, border));
+    let t = c.tally();
+    if c.outcome.is_some() {
+        // the counts that belong to neither side
+        if t.differ > t.newer_left + t.newer_right {
+            bottom.insert(0, (format!("≠ {} differ, neither newer", t.differ - t.newer_left - t.newer_right), state_color(State::Differs)));
+        }
+        bottom.insert(0, (format!("= {} same", t.same), OVERLAY0));
+    }
+    // the options in the bottom rule, on the left
+    let rule = fg(blend(border, BASE, 0.6));
+    let options = Line::from(vec![
+        Span::styled("─ ", fg(border)),
+        Span::styled("dates ", fg(OVERLAY0)),
+        Span::styled(if c.opts.ignore_dates { "ignored" } else { "compared" }, dates_c),
+        Span::styled(" (d)", fg(OVERLAY0)),
+        Span::styled(" · ", rule),
+        Span::styled("showing ", fg(OVERLAY0)),
+        Span::styled(c.show.label(), shown_c),
+        Span::styled(" (s) ", fg(OVERLAY0)),
+    ]);
+    let block = panel_block(border).title(title).title_bottom(options).title_bottom(segs(&bottom, border));
     let inner = block.inner(list_area);
     f.render_widget(block, list_area);
-    if inner.height < 3 {
+    if inner.height < 2 {
         return;
     }
-    // top line: the options and how many of each
-    let mut top = vec![Span::styled(" dates ", fg(OVERLAY0)), Span::styled(if c.opts.ignore_dates { "ignored" } else { "compared" }, dates_c), Span::styled(" (d)", fg(OVERLAY0))];
-    top.push(Span::styled("  ·  showing ", fg(OVERLAY0)));
-    top.push(Span::styled(c.show.label(), shown_c));
-    top.push(Span::styled(" (s)", fg(OVERLAY0)));
-    if c.outcome.is_some() {
-        top.push(Span::styled("    ", fg(OVERLAY0)));
-        // how many of each: different first, which way only for those
-        let t = c.tally();
-        let mut part = |mark: &str, n: usize, what: &str, col: Color| {
-            top.push(Span::styled(format!("{mark} {n} "), fg(col)));
-            top.push(Span::styled(format!("{what}   "), fg(OVERLAY0)));
-        };
-        part("▶", t.only_left, "only left", state_color(State::Left));
-        part("◀", t.only_right, "only right", state_color(State::Right));
-        let how = if t.differ > 0 { format!("differ ({} newer left, {} newer right)", t.newer_left, t.newer_right) } else { "differ".into() };
-        part("≠", t.differ, &how, state_color(State::Differs));
-        part("=", t.same, "same", state_color(State::Same));
-    }
-    f.render_widget(Paragraph::new(Line::from(top)), Rect { height: 1, ..inner });
-    // the two folders over their halves
+    // each folder over its half, with its counts at the half's end: only there, and newer
+    // there (with the marks the rows use)
     {
         let half = (inner.width as usize).saturating_sub(5) / 2;
-        let head = |p: &Path, c: Color| Span::styled(format!("{:<half$}", trunc_middle(&tilde(p), half.saturating_sub(1))), fg(c).bold());
-        let line = Line::from(vec![Span::raw(" "), head(&c.left, GREEN), Span::raw("    "), head(&c.right, BLUE)]);
-        f.render_widget(Paragraph::new(line), Rect { y: inner.y + 1, height: 1, ..inner });
+        let counts = |only: usize, newer: usize, left: bool| -> Vec<Span<'static>> {
+            if c.outcome.is_none() {
+                return Vec::new();
+            }
+            let col = if left { GREEN } else { BLUE };
+            let n = |k: usize| fg(if k == 0 { OVERLAY0 } else { col });
+            let (m1, m2) = if left { ("▶", "≠▶") } else { ("◀", "◀≠") };
+            vec![
+                Span::styled(format!("{m1} {only}"), n(only)),
+                Span::styled(" only  ", fg(OVERLAY0)),
+                Span::styled(format!("{m2} {newer}"), n(newer)),
+                Span::styled(" newer ", fg(OVERLAY0)),
+            ]
+        };
+        let head = |p: &Path, col: Color, tail: Vec<Span<'static>>| -> Vec<Span<'static>> {
+            let tw: usize = tail.iter().map(|s| s.content.width()).sum();
+            let room = half.saturating_sub(tw + 1);
+            let path = trunc_middle(&tilde(p), room);
+            let mut v = vec![Span::styled(path.clone(), fg(col).bold()), Span::raw(" ".repeat(half.saturating_sub(path.width() + tw)))];
+            v.extend(tail);
+            v
+        };
+        let mut line = vec![Span::raw(" ")];
+        line.extend(head(&c.left, GREEN, counts(t.only_left, t.newer_left, true)));
+        line.push(Span::raw("    "));
+        line.extend(head(&c.right, BLUE, counts(t.only_right, t.newer_right, false)));
+        f.render_widget(Paragraph::new(Line::from(line)), Rect { height: 1, ..inner });
     }
-    let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
+    let list = Rect { y: inner.y + 1, height: inner.height - 1, ..inner };
     app.hits.list = list;
     let Some(o) = &c.outcome else {
         let n = c.seen.load(std::sync::atomic::Ordering::Relaxed);

@@ -366,8 +366,10 @@ the date differs").
   stacked (the address once, the left bytes and their text, the right ones under them),
   the differing bytes bright. `→` (`Enter`) widens it to read: `↑↓` `PgUp` `PgDn` scroll, `Shift+↑↓` the
   next pair, `←` `Esc` back.
-- The top line counts: only left, only right, different (and of those, which side is
-  newer), the same. Whether two files differ comes first: the same size and date count
+- Each folder's heading counts its side: `▶ 55 only` (only on the left), `≠▶ 3 newer`
+  (on both, different, newer here); the right one with `◀` and `◀≠`. The bottom rule
+  has the options (`d`, `s`) on the left and the same files counted on the right
+  (and those that differ with neither newer, if any). Whether two files differ comes first: the same size and date count
   as the same without reading them, another size as different, the same size with other
   dates is decided by reading both. The date only says which way a different file
   would go.
