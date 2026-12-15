@@ -514,7 +514,7 @@ pub fn history_parent(p: &Path) -> String {
 }
 
 /// Folders kept in the history.
-const HISTORY: usize = 100;
+const HISTORY: usize = 300;
 /// A folder to show: one on disk, an archive, or a folder inside one.
 fn listable(p: &Path) -> bool {
     p.is_dir() || crate::archive::split(p).is_some_and(|(a, inner)| inner.is_empty() || crate::archive::index(&a).is_ok_and(|l| crate::archive::children(&l, &inner).is_some()))
@@ -981,6 +981,12 @@ impl App {
         // the history ends where lazyfile was left
         let mut history: Vec<PathBuf> = self.back.iter().filter(|p| **p != self.cwd).cloned().collect();
         history.push(self.cwd.clone());
+        // other lazyfiles may have saved since this one started: their folders are kept,
+        // this one's come after (newer), none twice
+        let saved = crate::session::Session::load(Some(f)).history;
+        let mut merged: Vec<PathBuf> = saved.into_iter().filter(|p| !history.contains(p)).collect();
+        merged.append(&mut history);
+        let mut history = merged;
         let skip = history.len().saturating_sub(HISTORY);
         let s = crate::session::Session {
             show_hidden: Some(self.show_hidden),
@@ -5695,6 +5701,26 @@ pub mod tests {
         let p = app.panel.as_ref().expect("two panels");
         assert_eq!(p.dir, r.join("src.ncdu.json"));
         assert!(p.entries.iter().any(|e| e.name == "main.rs"), "{:?}", p.entries.iter().map(|e| &e.name).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn two_lazyfiles_quitting_keep_both_histories() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("root");
+        for n in ["a", "b", "c"] {
+            std::fs::create_dir_all(r.join(n)).unwrap();
+        }
+        let env = || test_env(d.path());
+        let mut one = App::new(Config::default(), r.clone(), env());
+        let mut two = App::new(Config::default(), r.clone(), env());
+        one.back = vec![r.join("a")];
+        two.back = vec![r.join("b")];
+        one.save_session();
+        two.go_to(&r.join("c"));
+        two.save_session();
+        let h = crate::session::Session::load(Some(&d.path().join("side/session.json"))).history;
+        assert!(h.contains(&r.join("a")) && h.contains(&r.join("b")), "the first one's folders kept: {h:?}");
+        assert_eq!(h.last(), Some(&two.cwd), "ends where the last one was left");
     }
 
     #[test]

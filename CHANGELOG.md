@@ -4,6 +4,8 @@
 
 First version.
 
+- The folder history keeps 300 folders, and several lazyfiles quitting merge theirs
+  instead of the last one replacing the others'.
 - Archives and snapshots that open as folders have a `/` after their name (mauve), and
   say what they are where the name doesn't: `(snapshot)`, `(zip)` for `.nupkg`, `.jar`;
   `Ctrl+←`/`Ctrl+→` on one opens it as the other list.
