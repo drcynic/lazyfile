@@ -20,7 +20,7 @@ impl App {
             let (m, c) = if self.cfg.keys == "vim" { ("m", "c") } else { ("M", "C") };
             return self.info(format!("{m} moves it to the other list, {c} copies"));
         } else if self.panel.is_none() {
-            let dir = self.last_panel.clone().filter(|p| p.is_dir()).unwrap_or_else(|| self.cwd.clone());
+            let dir = self.last_panel.clone().filter(|p| super::listable(p)).unwrap_or_else(|| self.cwd.clone());
             self.open_panel(&dir);
         }
         if self.panel.is_some() && self.active_left == left {
@@ -398,7 +398,8 @@ impl App {
 
     pub fn swap_panel(&mut self) {
         let Some(p) = self.panel.take() else { return };
-        if !p.dir.is_dir() {
+        // (an archive or snapshot shown as a folder is a file: still there)
+        if !super::listable(&p.dir) {
             self.fail(format!("{} is gone", crate::ui::tilde(&p.dir)));
             self.panel = Some(p);
             return;

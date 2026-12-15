@@ -834,6 +834,10 @@ fn a_snapshot_shows_a_slash_and_opens_in_the_other_list() {
     let p = app.panel.as_ref().expect("two panels");
     assert_eq!(p.dir, r.join("src.ncdu.json"));
     assert!(p.entries.iter().any(|e| e.name == "main.rs"), "{:?}", p.entries.iter().map(|e| &e.name).collect::<Vec<_>>());
+    // Tab: the lists swap, the snapshot isn't "gone"
+    app.swap_panel();
+    assert!(!app.message.as_ref().is_some_and(|(_, failed, _)| *failed), "{:?}", app.message);
+    assert_eq!(app.cwd, r.join("src.ncdu.json"));
 }
 
 #[test]

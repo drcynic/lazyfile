@@ -4,6 +4,7 @@
 
 First version.
 
+- Tab with a snapshot or archive in the other list no longer says it "is gone".
 - A phone plugged in again after it was unplugged while lazyfile wasn't running shows up
   again: the dead mount left behind is unmounted and the phone mounted anew.
 - TOML files (config.toml, Cargo.toml, Cargo.lock, …) are highlighted in the preview and
