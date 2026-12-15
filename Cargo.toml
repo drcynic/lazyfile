@@ -22,7 +22,7 @@ kamadak-exif = "0.6.2"
 libc = "0.2.191"
 notify = "9.0.0"
 nucleo-matcher = "0.3.1"
-jpeg2k = { version = "0.10.1", default-features = false, features = ["image", "openjp2", "file-io"] }
+jpeg2k = { version = "0.11", default-features = false, features = ["image"] }
 ratatui = "0.30.2"
 ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }
 regex = "1.13.2"
