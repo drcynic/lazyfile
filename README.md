@@ -88,7 +88,8 @@ nix run github:pixtur/lazyfile
 ```
 
 On Arch, `packaging/aur/lazyfile-git` builds the latest commit (`makepkg -si` there).
-Ready-made binaries for Linux, macOS and Windows will come with the first release; see
+Ready-made binaries for Linux, macOS and Windows are on the
+[releases page](https://github.com/pixtur/lazyfile/releases); see also
 [packaging](packaging/README.md).
 
 A [Nerd Font](https://www.nerdfonts.com/) gives the file icons; without one, set
