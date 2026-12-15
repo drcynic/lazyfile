@@ -811,13 +811,14 @@ pub fn split_query(q: &str) -> (&str, Vec<&str>) {
 }
 
 /// An entry of the config's `search_hide` as a pattern for a search below `root`: a
-/// name pattern (`obj/`) as it is; a place on disk (`~/.claude/`, `/mnt/x/`) as a path
+/// name pattern (`obj/`) as it is; a place on disk (`~/.claude/`, `/mnt/x/`, `C:\x\`) as a path
 /// from `root`, anchored. None when the place isn't below `root` (nothing to hide), or is
 /// `root` itself or holds it (searching in there is on purpose).
 pub fn standing_pattern(w: &str, root: &Path, home: Option<&Path>) -> Option<String> {
     let abs = if let Some(rest) = w.strip_prefix("~/") {
         home?.join(rest)
-    } else if w.starts_with('/') {
+    } else if w.starts_with('/') || Path::new(w).is_absolute() {
+        // (on Windows also C:\… and C:/…)
         PathBuf::from(w)
     } else {
         return Some(w.to_string());
@@ -826,7 +827,8 @@ pub fn standing_pattern(w: &str, root: &Path, home: Option<&Path>) -> Option<Str
     if rel.as_os_str().is_empty() {
         return None;
     }
-    Some(format!("/{}{}", slashed(rel), if w.ends_with('/') { "/" } else { "" }))
+    let folder = w.ends_with('/') || (cfg!(windows) && w.ends_with('\\'));
+    Some(format!("/{}{}", slashed(rel), if folder { "/" } else { "" }))
 }
 
 /// What a word after `|` hides, as a regex on [`subject`]: a gitignore pattern (here a
@@ -1109,6 +1111,11 @@ mod tests {
         assert_eq!(super::standing_pattern("~/.claude/", Path::new("/home/me/Documents"), Some(home)), None, "not below the search");
         assert_eq!(super::standing_pattern("~/.claude/", Path::new("/home/me/.claude/projects"), Some(home)), None, "searching in there");
         assert_eq!(super::standing_pattern("/mnt/data/cache/", Path::new("/mnt"), Some(home)).as_deref(), Some("/data/cache/"));
+        #[cfg(windows)]
+        {
+            assert_eq!(super::standing_pattern("C:\\data\\cache\\", Path::new("C:\\data"), None).as_deref(), Some("/cache/"));
+            assert_eq!(super::standing_pattern("C:/data/cache/", Path::new("C:\\data"), None).as_deref(), Some("/cache/"));
+        }
     }
 
     #[test]
