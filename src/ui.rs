@@ -542,19 +542,33 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     // there (with the marks the rows use)
     {
         let half = (inner.width as usize).saturating_sub(5) / 2;
+        // what would go across, mirrored: "3 new ▶  28 newer ≠▶" on the left (copied
+        // over: missing there / replacing an older one), "◀≠ 0 newer  ◀ 55 new" on the right
         let counts = |only: usize, newer: usize, left: bool| -> Vec<Span<'static>> {
             if c.outcome.is_none() {
                 return Vec::new();
             }
             let col = if left { GREEN } else { BLUE };
             let n = |k: usize| fg(if k == 0 { OVERLAY0 } else { col });
-            let (m1, m2) = if left { ("▶", "≠▶") } else { ("◀", "◀≠") };
-            vec![
-                Span::styled(format!("{m1} {only}"), n(only)),
-                Span::styled(" only  ", fg(OVERLAY0)),
-                Span::styled(format!("{m2} {newer}"), n(newer)),
-                Span::styled(" newer ", fg(OVERLAY0)),
-            ]
+            if left {
+                vec![
+                    Span::styled(format!("{only}"), n(only)),
+                    Span::styled(" new ", fg(OVERLAY0)),
+                    Span::styled("▶   ", n(only)),
+                    Span::styled(format!("{newer}"), n(newer)),
+                    Span::styled(" newer ", fg(OVERLAY0)),
+                    Span::styled("≠▶", n(newer)),
+                ]
+            } else {
+                vec![
+                    Span::styled("◀≠ ", n(newer)),
+                    Span::styled(format!("{newer}"), n(newer)),
+                    Span::styled(" newer   ", fg(OVERLAY0)),
+                    Span::styled("◀ ", n(only)),
+                    Span::styled(format!("{only}"), n(only)),
+                    Span::styled(" new", fg(OVERLAY0)),
+                ]
+            }
         };
         // both against the middle: the left ones end there, the right ones start there
         let mut line = vec![Span::raw(" ")];

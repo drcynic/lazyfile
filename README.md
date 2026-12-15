@@ -373,9 +373,9 @@ for slow drives, phones and network folders.
   next pair, `←` `Esc` back.
 - The two folders meet in the middle of the top rule, at `⇄`, short: the part that
   tells them apart bright, one parent before it dim (`…/Debug/net10.0 ⇄
-  …/Debug/net10.0-keep`). Under each, its side's
-  counts: `▶ 55 only` (only on the left), `≠▶ 3 newer`
-  (on both, different, newer here); the right one with `◀` and `◀≠`. The bottom rule
+  …/Debug/net10.0-keep`). Under them, what would go across, mirrored: `3 new ▶  28 newer ≠▶`
+  on the left (missing on the right / replacing an older one there), `◀≠ 0 newer  ◀ 55
+  new` on the right. The bottom rule
   has the options (`b`, `f`) on the left and the same files counted on the right
   (and those that differ with neither newer, if any).
 - `f` (filter) cycles what's listed: changed and new (files on one side only; the start),
