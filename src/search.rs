@@ -471,13 +471,13 @@ impl Search {
     pub fn positions(&mut self, i: usize) -> &[u32] {
         let q = self.input.text();
         let (fuzzy, regex) = (self.fuzzy, self.regex);
-        let path = &self.paths[i].0;
+        let (path, is_dir) = (&self.paths[i].0, self.paths[i].1);
         self.positions.entry(i).or_insert_with(|| {
             if fuzzy {
                 return fuzzy_positions(path, &q);
             }
             match patterns(&q, regex) {
-                Some(Ok(res)) => pattern_positions(path, &res),
+                Some(Ok(res)) => pattern_positions(&subject(path, is_dir), &res),
                 Some(Err(_)) => Vec::new(),
                 None => text_positions(path, &q),
             }
@@ -556,43 +556,95 @@ pub fn rank_text(paths: &[Item], query: &str) -> Vec<usize> {
     hits.into_iter().map(|h| h.3 as usize).collect()
 }
 
+/// A word that is a pattern (gitignore style), not plain text.
+fn is_pattern(w: &str) -> bool {
+    w.contains(['*', '?']) || w.starts_with('/') || w.ends_with('/')
+}
+
+/// What patterns are matched against: the path, with a `/` at the end for a folder
+/// (so `build/` matches folders only, as in gitignore).
+pub fn subject(path: &str, is_dir: bool) -> std::borrow::Cow<'_, str> {
+    if is_dir { format!("{path}/").into() } else { path.into() }
+}
+
+/// A gitignore-style pattern as a regex (the part to mark in the group `m`):
+/// - no `/`: a whole name at any depth (`*.obj`, `pro*t`);
+/// - a trailing `/`: folders only (`build/`);
+/// - a leading `/`: right below the search folder (`/src/*.rs`);
+/// - a `/` inside: the end of the path, name by name, at any depth (`assets*/*.obj`;
+///   gitignore would anchor it at the top, a search looks anywhere below);
+/// - `*`: any characters within a name, `?`: one, `**`: any number of folders.
+pub fn glob_regex(w: &str) -> String {
+    let (anchored, body) = match w.strip_prefix('/') {
+        Some(rest) => (true, rest),
+        None => (false, w),
+    };
+    let mut p = String::new();
+    let mut rest = body;
+    while !rest.is_empty() {
+        if let Some(r) = rest.strip_prefix("**/") {
+            p.push_str("(?:.*/)?");
+            rest = r;
+        } else if let Some(r) = rest.strip_prefix("**") {
+            p.push_str(".*");
+            rest = r;
+        } else {
+            let c = rest.chars().next().expect("not empty");
+            match c {
+                '*' => p.push_str("[^/]*"),
+                '?' => p.push_str("[^/]"),
+                c => p.push_str(&regex::escape(&c.to_string())),
+            }
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    format!("{}(?P<m>{p})$", if anchored { "^" } else { "(?:^|/)" })
+}
+
 /// The query as regular expressions, when it needs them: in regex mode the whole query
-/// is one; otherwise words with `*` (anything) or `?` (one character) are wildcards and
-/// the other words plain text. None: plain text only (the fast path).
+/// is one; otherwise words with `*` or `?`, or starting or ending with `/`, are
+/// patterns ([`glob_regex`]) and the other words plain text (anywhere in the path).
+/// None: plain text only (the fast path).
 pub fn patterns(query: &str, regex: bool) -> Option<Result<Vec<regex::Regex>, regex::Error>> {
     let build = |p: &str| regex::RegexBuilder::new(p).case_insensitive(true).build();
     if regex {
         let q = query.trim();
         return if q.is_empty() { None } else { Some(build(q).map(|r| vec![r])) };
     }
-    if !query.contains(['*', '?']) {
+    if !query.split_whitespace().any(is_pattern) {
         return None;
     }
-    let words = query.split_whitespace().map(|w| {
-        let mut p = String::new();
-        for c in w.chars() {
-            match c {
-                '*' => p.push_str(".*"),
-                '?' => p.push('.'),
-                c => p.push_str(&regex::escape(&c.to_string())),
-            }
-        }
-        build(&p)
-    });
+    let words = query.split_whitespace().map(|w| if is_pattern(w) { build(&glob_regex(w)) } else { build(&format!("(?P<m>{})", regex::escape(w))) });
     Some(words.collect())
+}
+
+/// Where a pattern matched last in `s`, fast (no groups): a pattern's match may begin
+/// with the `/` before the name, which isn't part of what it marks.
+fn match_start(re: &regex::Regex, s: &str) -> Option<usize> {
+    let m = re.find_iter(s).last()?;
+    let slash = m.as_str().starts_with('/') && re.capture_names().any(|n| n == Some("m"));
+    Some(m.start() + usize::from(slash))
+}
+
+/// Where a pattern matched last in `s`: its marked part (group `m`), else all of it.
+fn last_match(re: &regex::Regex, s: &str) -> Option<std::ops::Range<usize>> {
+    let caps = re.captures_iter(s).last()?;
+    let m = caps.name("m").or_else(|| caps.get(0))?;
+    Some(m.range())
 }
 
 /// Paths every pattern matches; hits in the file name first, then shallower and shorter.
 pub fn rank_patterns(paths: &[Item], res: &[regex::Regex]) -> Vec<usize> {
     let mut hits: Vec<(u32, u32, u32, u32)> = Vec::new();
-    for (i, (p, _, _)) in paths.iter().enumerate() {
+    for (i, (p, is_dir, _)) in paths.iter().enumerate() {
         let name_start = p.rfind('/').map_or(0, |x| x + 1);
+        let s = subject(p, *is_dir);
         let mut in_name = 0;
         let mut ok = true;
         for re in res {
             // the last match counts (the file name is at the end)
-            match re.find_iter(p).last() {
-                Some(m) => in_name += u32::from(m.start() >= name_start),
+            match match_start(re, &s) {
+                Some(start) => in_name += u32::from(start >= name_start),
                 None => {
                     ok = false;
                     break;
@@ -611,10 +663,12 @@ pub fn rank_patterns(paths: &[Item], res: &[regex::Regex]) -> Vec<usize> {
 /// The characters of `path` the patterns matched (the last match of each).
 pub fn pattern_positions(path: &str, res: &[regex::Regex]) -> Vec<u32> {
     let mut idx: Vec<u32> = Vec::new();
+    // a folder's trailing `/` (see `subject`) isn't shown
+    let shown = path.trim_end_matches('/').chars().count() as u32;
     for re in res {
-        if let Some(m) = re.find_iter(path).last() {
-            let start = path[..m.start()].chars().count();
-            idx.extend((start..start + m.as_str().chars().count()).map(|x| x as u32));
+        if let Some(m) = last_match(re, path) {
+            let start = path[..m.start].chars().count();
+            idx.extend((start..start + path[m].chars().count()).map(|x| x as u32).filter(|&x| x < shown));
         }
     }
     idx.sort_unstable();
@@ -772,18 +826,60 @@ mod tests {
     fn wildcards_and_regex() {
         let paths: Vec<super::Item> = ["Editor/ProjectXml.cs", "Editor/Project.cs", "Core/readme.md", "Editor/project/notes.txt"].iter().map(|p| (p.to_string(), false, 0)).collect();
         let names = |v: Vec<usize>| v.into_iter().map(|i| paths[i].0.clone()).collect::<Vec<_>>();
-        // wildcards in text mode
+        // wildcards in text mode: a whole name
         let res = super::patterns("project*.cs", false).unwrap().unwrap();
         assert_eq!(names(super::rank_patterns(&paths, &res)), vec!["Editor/Project.cs", "Editor/ProjectXml.cs"]);
         let res = super::patterns("proj?ct.cs", false).unwrap().unwrap();
         assert_eq!(names(super::rank_patterns(&paths, &res)), vec!["Editor/Project.cs"]);
+        assert!(names(super::rank_patterns(&paths, &super::patterns("pro*t", false).unwrap().unwrap())).is_empty(), "a name starting with pro, ending in t: none");
         // no wildcard: the plain text path
         assert!(super::patterns("project", false).is_none());
         // regex mode
         let res = super::patterns(r"project.*\.cs$", true).unwrap().unwrap();
         assert_eq!(names(super::rank_patterns(&paths, &res)).len(), 2);
         assert!(super::patterns("(", true).unwrap().is_err());
-        assert_eq!(super::pattern_positions("Editor/Project.cs", &super::patterns("pro*t", false).unwrap().unwrap()), vec![7, 8, 9, 10, 11, 12, 13]);
+        assert_eq!(super::pattern_positions("Editor/Project.cs", &super::patterns("pro*.cs", false).unwrap().unwrap()), (7..17).collect::<Vec<u32>>());
+    }
+
+    #[test]
+    fn commander_and_gitignore_patterns() {
+        let paths: Vec<super::Item> = [
+            ("model.obj", false),
+            ("assets/tree.obj", false),
+            ("assets2/deep/rock.obj", false),
+            ("textures.obj.bak/notes.txt", false),
+            ("src/build", true),
+            ("build", true),
+            ("build/out.obj", false),
+            ("docs/build.md", false),
+        ]
+        .iter()
+        .map(|(p, d)| (p.to_string(), *d, 0))
+        .collect();
+        let find = |q: &str| -> Vec<String> {
+            let res = super::patterns(q, false).unwrap().unwrap();
+            let mut v: Vec<String> = super::rank_patterns(&paths, &res).into_iter().map(|i| paths[i].0.clone()).collect();
+            v.sort();
+            v
+        };
+        // a name at any depth, not "contains"
+        assert_eq!(find("*.obj"), ["assets/tree.obj", "assets2/deep/rock.obj", "build/out.obj", "model.obj"]);
+        // a file in a folder, at any depth
+        assert_eq!(find("assets*/*.obj"), ["assets/tree.obj"]);
+        // ** crosses folders (none too)
+        assert_eq!(find("assets*/**/*.obj"), ["assets/tree.obj", "assets2/deep/rock.obj"]);
+        // a leading / anchors at the search folder
+        assert_eq!(find("/*.obj"), ["model.obj"]);
+        // a trailing / is folders only
+        assert_eq!(find("build/"), ["build", "src/build"]);
+        assert_eq!(find("/build/"), ["build"]);
+        // plain words beside a pattern stay "contains"
+        assert_eq!(find("*.obj tree"), ["assets/tree.obj"]);
+        // marks: the name, not the anchoring slash; a folder's trailing / isn't marked
+        let res = super::patterns("*.obj", false).unwrap().unwrap();
+        assert_eq!(super::pattern_positions("assets/tree.obj", &res), (7..15).collect::<Vec<u32>>());
+        let res = super::patterns("build/", false).unwrap().unwrap();
+        assert_eq!(super::pattern_positions(&super::subject("src/build", true), &res), (4..9).collect::<Vec<u32>>());
     }
 
     #[test]
@@ -960,5 +1056,11 @@ mod bench {
         let t = Instant::now();
         let n = rank(&paths, "sfn19").len();
         println!("fuzzy sfn19: {n} hits in {:?}", t.elapsed());
+        for q in ["*.txt", "sub3*/*-19??.txt", "/dir1/**/*.txt name", "*-1999.txt"] {
+            let res = patterns(q, false).unwrap().unwrap();
+            let t = Instant::now();
+            let n = rank_patterns(&paths, &res).len();
+            println!("pattern {q:>18}: {n:>8} hits in {:?}", t.elapsed());
+        }
     }
 }

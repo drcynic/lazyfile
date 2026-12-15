@@ -1,0 +1,56 @@
+# Plan: commander wildcards and hiding junk in the search
+
+From issue #16 (2026-12-15): `*.obj`, `someFolder*/*.obj` as in Total Commander; search
+results cluttered with build output, wanting a quick way to cut whole folders out,
+"like uBlock Origin's element picker", pinned at the top, maybe collapsible.
+
+## Where we are
+
+- `/` (and `Ctrl+F`) list everything below the folder; the query matches the path
+  relative to it. Plain words: every word appears somewhere in the path (any case).
+- Words with `*` or `?` become regexes (`patterns`), but `*` is `.*`: it crosses `/`
+  and the pattern isn't anchored. `*.obj` also finds `textures.obj.bak/notes.txt`;
+  `someFolder*/*.obj` doesn't mean "a file in a folder".
+- The walk skips `.git` and `node_modules` (`search::SKIP`), hidden names unless shown.
+- Filters by extension and size (clicks on the sidebar summary) narrow the hits.
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Syntax | gitignore's pattern syntax (the user's suggestion), with one change for searching: no `/`: a name at any depth; trailing `/`: folders only; `**`: any number of folders; leading `/`: anchored at the search folder. The change: a `/` in the middle doesn't anchor (gitignore anchors `a/*.obj` at the root; a search looks anywhere below, so it matches at any depth) | A standard many know, and Total Commander's meaning agrees with it; the same matcher can read `.gitignore` files later |
+| Wildcard words | A word with `*` or `?` matches a whole name: `*` is any run of characters within one name (not `/`), `?` one character. `*.obj`: names ending in `.obj`; `pro*t`: starting with "pro" and ending in "t" | Total Commander's meaning, what the issue asks; plain words stay "contains" (the fast path) |
+| With `/` | A word with `/` matches the end of the path, name by name: `someFolder*/*.obj` is a `.obj` file directly in a folder starting with "someFolder", at any depth; `/src/*.obj` only right below the search folder; `**` crosses folders (`src/**/*.obj`, zero or more levels); `build/` matches folders only | Commander's `folder\*.ext`; gitignore's `/` and `**` |
+| Exclusions in the query | ` \| ` splits the query: words after it hide what they match. `*.obj \| build/ bin/`: a word ending in `/` hides folders of that name (and all below); other words hide matching names (`\| *.tmp`) | Total Commander's own syntax (`*.obj \| bin\ obj\`); typed or picked, one form; visible and editable in the query |
+| Hiding by picking | `X` on a hit hides its folder: appends `name/` (the hit's parent) after the `\|`. `X` again on the same hit walks one level up (replaces it with the grandparent's path, `a/b/` → `a/`), like uBlock's picker widening the selection | The issue's "walk up the path"; capitals are commands in the search already (`A`, `S`, `R`, `D`) |
+| A hidden folder's path | Picking writes a path from the search root when the name alone would hide too much: `Assets/build/` (anchored) if other `build/` folders hold hits not below this one; plain `build/` otherwise | `build/` alone is usually what's wanted (every build output); the anchored form when it would hide real hits |
+| Showing what's hidden | One row pinned above the hits: `hidden: build/ (1 234) · bin/ (87)`; click a chip (or `Backspace` on the empty query, as for the facet filters) to bring it back | The issue's "pinned at the top"; counts show the clutter removed |
+| Collapse | Not now: hiding covers it with less machinery; a collapsed folder row ("build/ — 1 234 hits") is stage 4 if hiding turns out too blunt | Keep the list flat; the hidden row already gives counts |
+| Remembering | Hidden folders stay for this search session only; a config `search_hide = ["bin/", "obj/", "target/"]` (default empty) adds standing ones, shown in the hidden row like the others | Build folders differ per language; the user decides. `.gitignore` support is an open question |
+
+## Stages
+
+- [x] 1. Commander wildcards: whole-name matching, `/` path patterns, `**`; ranking and
+      highlighting follow; README and tests.
+- [ ] 2. Exclusions after ` | ` (names and `folder/`), the hidden row with counts and
+      chips to bring a folder back.
+- [ ] 3. `X` picks a hit's folder to hide, `X` again widens by one level; the anchored
+      path when the bare name would hide other hits.
+- [ ] 4. Maybe: `search_hide` in the config; collapsing instead of hiding.
+
+## Open questions
+
+- Honour `.gitignore` (build output usually is ignored)? Strong effect for code
+  projects, none for photo folders; a toggle (`Ctrl+G`?) rather than always. With the
+  same pattern syntax, its lines would become hidden-row entries (`!` lines bring
+  things back, as in git).
+- Should hidden folders also be left out of the walk (faster), or only out of the hits
+  (bring back without walking again)? First: only the hits.
+
+## Notes from building stage 1
+
+- Folders are matched as `path/` (`search::subject`), so a trailing `/` in a pattern
+  means folders, as in gitignore.
+- Ranking uses `find` and steps over the anchoring `/` (`match_start`); the named group
+  `m` is only used for highlighting the rows shown. Over 2 million paths: 160 ms for
+  `*.txt` (all hit), ~40 ms for narrow patterns; plain text is ~130 ms.

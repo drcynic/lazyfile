@@ -4,6 +4,10 @@
 
 First version.
 
+- Search patterns work as in `.gitignore` and Total Commander: `*.obj` matches whole
+  names (before: anywhere in the path, `*` crossing folders), `assets*/*.obj` a file in
+  a folder, `**` any number of folders, a leading `/` anchors, a trailing `/` means
+  folders.
 - Renaming by place: `$P` (`Alt+P`) is where the photo or video was taken, looked up
   offline in a built-in list of cities (GeoNames, about 400 KB). A Place row sets how
   it's written (`city`, `city, country`, …); files without a position get none.

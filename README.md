@@ -477,9 +477,24 @@ Numbers follow the list order. The whole rename is one undo step.
 
 `/` lists everything below the shown folder (breadth first, without `.git` and
 `node_modules`, up to `search_max_entries`, 2 million by default) and matches what you type against the paths (with file sizes): as plain text by default
-(every word must appear; hits in the file name first; `*` and `?` are wildcards, so
-`project*.cs` works), fuzzy after `Ctrl+F`, a regular expression after `Ctrl+R`
-(`project.*\.cs$`; any case; the title says when it doesn't compile). The frame counts `12345 files` listed, or `123/12345 files` once you type or filter. `Space` adds hits
+(every word must appear; hits in the file name first), fuzzy after `Ctrl+F`, a regular
+expression after `Ctrl+R` (`project.*\.cs$`; any case; the title says when it doesn't
+compile).
+
+Words with wildcards are patterns, written as in `.gitignore` (and meaning what they do
+in Total Commander):
+
+| Pattern | Finds |
+|---|---|
+| `*.obj` | names ending in `.obj`, at any depth (`*` stays within one name, `?` is one character) |
+| `project*.cs` | names starting with `project`, ending in `.cs` |
+| `assets*/*.obj` | `.obj` files directly in a folder starting with `assets`, at any depth |
+| `assets/**/*.obj` | `.obj` files anywhere below an `assets` folder (`**`: any number of folders) |
+| `/*.obj` | only right in the searched folder (a leading `/` anchors there) |
+| `build/` | folders only (a trailing `/`) |
+
+Unlike `.gitignore`, a `/` inside a pattern doesn't tie it to the top: a search looks
+anywhere below. Plain words beside a pattern still match anywhere (`*.obj tree`). The frame counts `12345 files` listed, or `123/12345 files` once you type or filter. `Space` adds hits
 to the selection, so you can gather files from many folders and move them at once;
 While searching, the sidebar sums up the matches (everything listed, before you type):
 number of files and folders, total size, a bar of the file extensions (like GitHub's
