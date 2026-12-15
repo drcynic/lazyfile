@@ -627,7 +627,7 @@ mod tests {
         while !dlg.poll() && t.elapsed() < std::time::Duration::from_secs(5) {}
         let at = |s: &str| Some(Taken { time: chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap(), exact: true, pos: None });
         dlg.taken = Some(vec![at("2020-01-02 10:00:00"), at("2020-01-02 10:00:00"), at("2020-01-02 10:00:00")]);
-        let berlin = crate::places::Place { city: Some("Berlin".into()), region: Some("Berlin".into()), country: Some("Germany".into()) };
+        let berlin = crate::places::Place { city: Some("Berlin".into()), region: Some("Berlin".into()), country: Some("Germany".into()), code: Some("DE".into()) };
         dlg.places = Some(vec![Some(berlin.clone()), Some(berlin), None]);
         dlg.date.set("YYYY");
         dlg.place.set("city, country");

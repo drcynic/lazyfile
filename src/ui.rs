@@ -2656,7 +2656,7 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
         let mut i = 0;
         while i < cs.len() {
             let rest: String = cs[i..].iter().collect();
-            match ["city", "region", "country"].into_iter().find(|w| rest.starts_with(w)) {
+            match crate::places::WORDS.into_iter().find(|w| rest.starts_with(w)) {
                 Some(w) => {
                     for st in &mut styles[i..i + w.len()] {
                         *st = fg(seg_color(Seg::Place)).bg(blend(seg_color(Seg::Place), BASE, 0.18));
@@ -2673,7 +2673,7 @@ fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
             0 => ("Match (optional)", &d.find, "the whole name", vec![fg(MATCH_COLOR); d.find.chars.len()]),
             1 => ("Rename to", &d.to, "$& keeps the name", to_styles(&d.to.chars, d.regex)),
             3 => ("Date  YYYY MM DD hh mm ss", &d.date, crate::taken::DEFAULT_FORMAT, date_styles(&d.date.chars)),
-            4 => ("Place  city region country", &d.place, "city", place_styles(&d.place.chars)),
+            4 => ("Place  city region country code", &d.place, "city", place_styles(&d.place.chars)),
             _ => ("Start numbers at", &d.start, "1", vec![fg(seg_color(Seg::Number)); d.start.chars.len()]),
         }
     };

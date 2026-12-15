@@ -504,8 +504,8 @@ click), or a switch to flip it.
   are replaced, anything else is kept: `YYYY-MM-DD hhmmss` (the default), `YYYY-MM`,
   `YYMMDD_hhmmss`.
 - **Place** (shown while `$P` is used): how `$P` is written. The words `city`,
-  `region` and `country` are replaced: `city` (the default), `city, country`,
-  `country-region-city`.
+  `region`, `country` and `code` (the country's two-letter ISO code: `DE`, `US`) are
+  replaced: `city` (the default), `city, country`, `city, code`, `code-region-city`.
 - **Start numbers at.**
 - "keep extension" (`Alt+E`, on by default): all of it applies to the name without its
   extension.

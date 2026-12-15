@@ -18,7 +18,12 @@ pub struct Place {
     pub city: Option<String>,
     pub region: Option<String>,
     pub country: Option<String>,
+    /// The country's ISO code: "DE", "US".
+    pub code: Option<String>,
 }
+
+/// The words a place format replaces.
+pub const WORDS: [&str; 4] = ["city", "region", "country", "code"];
 
 struct City {
     lat: f32,
@@ -80,10 +85,12 @@ pub fn at(lat: f64, lon: f64) -> Option<Place> {
         city: (dist <= CITY_KM).then(|| c.name.clone()),
         region: d.regions.get(&format!("{}.{}", c.country, c.region)).cloned(),
         country: d.countries.get(&c.country).cloned(),
+        code: (!c.country.is_empty()).then(|| c.country.clone()),
     })
 }
 
-/// A place written in `format`: the words `city`, `region` and `country` are replaced.
+/// A place written in `format`: the words `city`, `region`, `country` and `code` (the
+/// country's ISO code, "DE") are replaced.
 /// No city near: `city` is the region (then the country). What's missing, or already
 /// said, is left out with the separator before it ("city, country" far from cities:
 /// "Brandenburg, Germany"; at sea: "").
@@ -93,12 +100,13 @@ pub fn format(p: &Place, format: &str) -> String {
     let mut words: Vec<Option<String>> = Vec::new();
     let mut rest = format;
     while !rest.is_empty() {
-        let word = ["city", "region", "country"].into_iter().find(|w| rest.starts_with(w));
+        let word = WORDS.into_iter().find(|w| rest.starts_with(w));
         match word {
             Some(w) => {
                 let v = match w {
                     "city" => p.city.clone().or_else(|| p.region.clone()).or_else(|| p.country.clone()),
                     "region" => p.region.clone().or_else(|| p.country.clone()),
+                    "code" => p.code.clone(),
                     _ => p.country.clone(),
                 };
                 words.push(v);
@@ -160,8 +168,10 @@ mod tests {
         let p = at(52.517, 13.389).unwrap();
         assert_eq!(p.city.as_deref(), Some("Berlin"));
         assert_eq!(p.country.as_deref(), Some("Germany"));
+        assert_eq!(p.code.as_deref(), Some("DE"));
         // Detroit
-        assert_eq!(at(42.331, -83.046).unwrap().city.as_deref(), Some("Detroit"));
+        let d = at(42.331, -83.046).unwrap();
+        assert_eq!((d.city.as_deref(), d.code.as_deref()), (Some("Detroit"), Some("US")));
         // somewhere in rural Kansas, far from a city of the list: the region
         let k = at(38.8, -99.3).map(|p| (p.city.is_some(), p.region));
         assert!(matches!(k, Some((_, Some(ref r))) if r == "Kansas"), "{k:?}");
@@ -171,7 +181,10 @@ mod tests {
 
     #[test]
     fn formats() {
-        let full = Place { city: Some("Potsdam".into()), region: Some("Brandenburg".into()), country: Some("Germany".into()) };
+        let full = Place { city: Some("Potsdam".into()), region: Some("Brandenburg".into()), country: Some("Germany".into()), code: Some("DE".into()) };
+        assert_eq!(format(&full, "city, code"), "Potsdam, DE");
+        assert_eq!(format(&full, "city, country (code)"), "Potsdam, Germany (DE)");
+        assert_eq!(format(&full, "code-city"), "DE-Potsdam");
         let rural = Place { city: None, ..full.clone() };
         assert_eq!(format(&full, "city"), "Potsdam");
         assert_eq!(format(&full, "city, country"), "Potsdam, Germany");

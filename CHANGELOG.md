@@ -4,6 +4,8 @@
 
 First version.
 
+- Rename by date and place: `code` in the Place format is the country's ISO code
+  (`city, code`: "Potsdam, DE").
 - Stepping through pictures no longer flickers in terminals with directly placed kitty
   graphics (Konsole): the next picture is placed before the old one is removed, and the
   old one stays while the next preview is on its way.
