@@ -371,7 +371,10 @@ the date differs").
   as the same without reading them, another size as different, the same size with other
   dates is decided by reading both. The date only says which way a different file
   would go.
-- `d`: compare by size only (dates ignored), `=`: list the same files too, `r` compare
+- `s` cycles what's listed: changed and new (files on one side only; the start),
+  all (the same files too), changed (only files on both sides that differ). Folders come
+  first, as in the list.
+- `d`: compare by size only (dates ignored), `r` compare
   again, `Ctrl+X` swaps the sides (the two panels too), `Esc` back to the two panels.
 - `search_skip` (`.git`, `node_modules`) is left out on both sides and counted in the
   bottom border.

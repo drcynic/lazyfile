@@ -194,8 +194,9 @@ fn walk(left: &Path, right: &Path, rel: &str, opts: Options, skip: &[String], se
     names.sort_by(|a, b| crate::listing::natural_cmp(a, b));
     names.dedup();
     let join = |n: &str| if rel.is_empty() { n.to_string() } else { format!("{rel}/{n}") };
-    // files first, then folders (as the list shows them: a folder's rows after it)
-    let mut folders = Vec::new();
+    // folders first, as in the list: one on one side only as its row, one on both sides
+    // as its rows (at once, in name order); then the files
+    let mut files = Vec::new();
     for n in names {
         let (lm, rm) = (l.get(n), r.get(n));
         let is_dir = lm.or(rm).is_some_and(|m| m.is_dir);
@@ -205,28 +206,28 @@ fn walk(left: &Path, right: &Path, rel: &str, opts: Options, skip: &[String], se
         }
         seen.fetch_add(1, Ordering::Relaxed);
         match (lm, rm) {
-            (Some(a), Some(b)) if a.is_dir && b.is_dir => folders.push(n.clone()),
-            (Some(a), Some(b)) => out.rows.push(Row { rel: join(n), left: Some(a.clone()), right: Some(b.clone()), state: state_of(a, b, opts), same_content: false }),
+            (Some(a), Some(b)) if a.is_dir && b.is_dir => walk(&left.join(n), &right.join(n), &join(n), opts, skip, seen, stop, out)?,
+            (Some(a), Some(b)) => files.push(Row { rel: join(n), left: Some(a.clone()), right: Some(b.clone()), state: state_of(a, b, opts), same_content: false }),
             (Some(a), None) => {
                 let mut a = a.clone();
                 if a.is_dir {
                     (a.files, a.size) = total(&left.join(n), skip, seen);
                 }
-                out.rows.push(Row { rel: join(n), left: Some(a), right: None, state: State::Left, same_content: false });
+                let row = Row { rel: join(n), left: Some(a), right: None, state: State::Left, same_content: false };
+                if row.is_dir() { out.rows.push(row) } else { files.push(row) }
             }
             (None, Some(b)) => {
                 let mut b = b.clone();
                 if b.is_dir {
                     (b.files, b.size) = total(&right.join(n), skip, seen);
                 }
-                out.rows.push(Row { rel: join(n), left: None, right: Some(b), state: State::Right, same_content: false });
+                let row = Row { rel: join(n), left: None, right: Some(b), state: State::Right, same_content: false };
+                if row.is_dir() { out.rows.push(row) } else { files.push(row) }
             }
             (None, None) => {}
         }
     }
-    for n in folders {
-        walk(&left.join(&n), &right.join(&n), &join(&n), opts, skip, seen, stop, out)?;
-    }
+    out.rows.extend(files);
     Some(())
 }
 

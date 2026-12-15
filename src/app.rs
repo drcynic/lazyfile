@@ -126,7 +126,7 @@ pub struct CompareView {
     /// None while comparing.
     pub outcome: Option<crate::compare::Outcome>,
     /// Which states are listed (the same ones are not, at first).
-    pub show: Vec<crate::compare::State>,
+    pub show: Show,
     /// The rows listed: indices into the outcome's rows.
     pub view: Vec<usize>,
     pub cursor: usize,
@@ -150,7 +150,7 @@ impl CompareView {
     pub fn refilter(&mut self) {
         let at = self.focused().map(|r| r.rel.clone());
         self.view = match &self.outcome {
-            Some(o) => (0..o.rows.len()).filter(|&i| self.show.contains(&o.rows[i].state)).collect(),
+            Some(o) => (0..o.rows.len()).filter(|&i| self.show.lists(&o.rows[i])).collect(),
             None => Vec::new(),
         };
         let rows = self.outcome.as_ref().map(|o| &o.rows);
@@ -198,6 +198,45 @@ impl CompareView {
             }
         }
         t
+    }
+}
+
+/// Which rows the compare view lists (`s` cycles).
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum Show {
+    /// Files on both sides that differ.
+    Changed,
+    /// Those, and what's on one side only (what a sync would do).
+    #[default]
+    ChangedNew,
+    /// Everything, the same too.
+    All,
+}
+
+impl Show {
+    pub fn next(self) -> Show {
+        match self {
+            Show::ChangedNew => Show::All,
+            Show::All => Show::Changed,
+            Show::Changed => Show::ChangedNew,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Show::Changed => "changed",
+            Show::ChangedNew => "changed + new",
+            Show::All => "all",
+        }
+    }
+
+    pub fn lists(self, r: &crate::compare::Row) -> bool {
+        let same = r.state == crate::compare::State::Same;
+        match self {
+            Show::All => true,
+            Show::ChangedNew => !same,
+            Show::Changed => !same && r.left.is_some() && r.right.is_some(),
+        }
     }
 }
 
@@ -3485,7 +3524,7 @@ impl App {
             right,
             opts: crate::compare::Options::default(),
             outcome: None,
-            show: vec![crate::compare::State::Left, crate::compare::State::Right, crate::compare::State::Differs],
+            show: Show::default(),
             view: Vec::new(),
             cursor: 0,
             offset: 0,
@@ -3595,14 +3634,9 @@ impl App {
             KeyCode::PageDown => step(c, page),
             KeyCode::Home => c.cursor = 0,
             KeyCode::End => c.cursor = n.saturating_sub(1),
-            // the same files listed or not
-            KeyCode::Char('=') => {
-                let same = crate::compare::State::Same;
-                if c.show.contains(&same) {
-                    c.show.retain(|s| *s != same);
-                } else {
-                    c.show.push(same);
-                }
+            // which rows: changed, changed + new, all
+            KeyCode::Char('s') => {
+                c.show = c.show.next();
                 c.refilter();
                 self.light(Lit::CompareShown);
             }
@@ -4436,9 +4470,13 @@ pub mod tests {
         // counted: on one side only, and the same; nothing on both sides differs
         let Mode::Compare(c) = &app.mode else { panic!() };
         assert_eq!(c.tally(), Tally { only_left: 1, only_right: 1, same: 1, ..Default::default() });
-        // = lists the same files too
-        app.on_key(ch('='));
+        // s: all, the same files too; then only what changed (nothing here); then back
+        app.on_key(ch('s'));
         assert!(rows(&app).contains(&("same.txt".into(), State::Same)));
+        app.on_key(ch('s'));
+        assert!(rows(&app).is_empty(), "nothing on both sides differs");
+        app.on_key(ch('s'));
+        app.on_key(ch('s'));
         assert!(app.lit(Lit::CompareShown).is_some());
         // drawn: the title and the states
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 20)).unwrap();

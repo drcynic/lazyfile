@@ -466,9 +466,9 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     }
     // top line: the options and how many of each
     let mut top = vec![Span::styled(" dates ", fg(OVERLAY0)), Span::styled(if c.opts.ignore_dates { "ignored" } else { "compared" }, dates_c), Span::styled(" (d)", fg(OVERLAY0))];
-    top.push(Span::styled("  ·  same files ", fg(OVERLAY0)));
-    top.push(Span::styled(if c.show.contains(&State::Same) { "shown" } else { "hidden" }, shown_c));
-    top.push(Span::styled(" (=)", fg(OVERLAY0)));
+    top.push(Span::styled("  ·  showing ", fg(OVERLAY0)));
+    top.push(Span::styled(c.show.label(), shown_c));
+    top.push(Span::styled(" (s)", fg(OVERLAY0)));
     if c.outcome.is_some() {
         top.push(Span::styled("    ", fg(OVERLAY0)));
         // how many of each: different first, which way only for those
@@ -564,9 +564,11 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         let both = r.left.is_some() && r.right.is_some();
         // the same: faded; differing: in full
         let tone = if r.state == State::Same { 0.45 } else { 1.0 };
+        // the newer name bright, the one it would replace clearly dimmer
+        let older = blend(SUBTEXT, BASE, 0.55);
         let (lc, rc) = match r.state {
-            State::Left => (TEXT, SUBTEXT),
-            State::Right => (SUBTEXT, TEXT),
+            State::Left => (TEXT, older),
+            State::Right => (older, TEXT),
             _ => (TEXT, TEXT),
         };
         // state and direction in one: ≠▶ left newer, ◀≠ right newer, ▶ only left
@@ -2756,7 +2758,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
             Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("← esc", "back to the list")],
-            _ => &[("↑↓", "move"), ("→", "differences"), ("=", "same files"), ("d", "dates"), ("r", "compare again"), ("ctrl-x", "swap sides"), ("esc", "back"), ("Q", "quit")],
+            _ => &[("↑↓", "move"), ("→", "differences"), ("s", "show"), ("d", "dates"), ("r", "compare again"), ("ctrl-x", "swap sides"), ("esc", "back"), ("Q", "quit")],
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
@@ -3360,7 +3362,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("ctrl-c", "… while copying: cancel"),
     (":duplicate", "A copy beside it, under a new name"),
     (":zip", "Each folder into a zip beside it (checked)"),
-    (":compare", "Two panels: compare their folders (=, d, esc)"),
+    (":compare", "Two panels: compare their folders (s, d, esc)"),
     ("", "Two panels"),
     ("ctrl-← →", "On a folder: the other list, on that side"),
     ("ctrl-← →", "On a file: send it to the list on that side"),
