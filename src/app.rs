@@ -30,6 +30,8 @@ pub enum Msg {
     Grep(u64, Vec<crate::search::GrepHit>, bool),
     /// The mounted drives changed.
     Drives(Vec<crate::drives::Drive>),
+    /// Something to tell from a worker (e.g. a phone that couldn't be mounted).
+    Note(String),
     /// A drive was ejected (its name; powered off too) or couldn't be.
     Ejected(String, PathBuf, Result<bool, String>),
     /// Output or the end of a command from the command line (its run id).
@@ -1592,6 +1594,7 @@ impl App {
                     }
                 }
             }
+            Msg::Note(n) => self.info(n),
             Msg::Ejected(label, root, res) => match res {
                 Ok(off) => {
                     self.drives.retain(|d| d.root != root);

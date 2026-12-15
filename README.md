@@ -272,6 +272,15 @@ cached) and powers the stick off, through `udisksctl` when installed (else `gio`
 lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/media` and
 `/mnt` (set `drive_roots` to change that). Network mounts aren't drives.
 
+**iPhone and iPad:** plugged in over USB, unlocked and trusted, a phone shows up as a
+drive under its name, with the folders a desktop file manager shows (`DCIM` for photos,
+`Downloads`, …; not each app's own documents). lazyfile mounts it with `ifuse`
+(libimobiledevice: `ifuse`, `idevice_id`, `idevicename`) in a folder of its own below
+`$XDG_RUNTIME_DIR/lazyfile/phones`, and unmounts it when it's unplugged. Eject unmounts it
+until it's plugged in again. A phone that isn't trusted yet says so: unlock it, tap
+"Trust", and it comes up a few seconds later. Phones mounted with `ifuse` by hand are
+listed too. `mount_phones = false` turns this off; without the tools nothing happens.
+
 A drive mounted read-only says `read-only` instead of its free space, and lazyfile
 refuses to change anything on it right away, with a message (Linux mounts Mac drives
 formatted with journaled HFS+ read-only). Copying from it works as usual.
@@ -847,6 +856,7 @@ image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblo
 size_format = "magnitude" # or "bytes"
 search_max_entries = 2000000   # paths the search lists at most
 drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /media, /mnt
+mount_phones = true       # mount iPhones/iPads plugged in (needs ifuse) and list them as drives
 drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
 index = []                # drives that get an index (names or mount points, * for anything)
 search_hide = []          # hidden in every search, counted: "obj/" (everywhere), "~/.claude/" (that place)

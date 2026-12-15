@@ -19,6 +19,7 @@ mod preview;
 mod rename;
 mod search;
 mod sizes;
+mod phones;
 mod session;
 mod taken;
 mod spaces;
@@ -66,6 +67,7 @@ fn main() -> Result<()> {
     let (cfg, warning) = config::load();
     theme::set_icon_style(cfg.icons);
     let drive_roots = if cfg.drive_roots.is_empty() { drives::default_roots() } else { cfg.drive_roots.clone() };
+    let mount_phones = cfg.mount_phones;
     let mut app = App::new(cfg, start, app::Env::system());
     // contents kept for undoing quick-edit saves: a month
     ops::Journal::at(ops::Journal::default_path()).prune_saved(30);
@@ -117,9 +119,17 @@ fn main() -> Result<()> {
     let mut terminal = init_terminal();
     setup_images(&mut app);
     let tx = app.tx.clone();
-    drives::watch(drive_roots, move |d| {
-        let _ = tx.send(app::Msg::Drives(d));
-    });
+    let tx2 = app.tx.clone();
+    drives::watch(
+        drive_roots,
+        mount_phones,
+        move |d| {
+            let _ = tx.send(app::Msg::Drives(d));
+        },
+        move |n| {
+            let _ = tx2.send(app::Msg::Note(n));
+        },
+    );
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if std::thread::current().name() == Some("main") {

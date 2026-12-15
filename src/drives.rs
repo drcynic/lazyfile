@@ -60,11 +60,13 @@ pub fn parse(mounts: &str, roots: &[PathBuf]) -> Vec<(PathBuf, String, String, b
         let (Some(dev), Some(mp), Some(fs)) = (it.next(), it.next(), it.next()) else { continue };
         let ro = it.next().is_some_and(|o| o.split(',').any(|o| o == "ro"));
         // local disks only: network mounts aren't drives to plug out
-        if !dev.starts_with("/dev/") {
+        // phones (ifuse) count wherever they are mounted
+        let phone = fs == crate::phones::FS;
+        if !dev.starts_with("/dev/") && !phone {
             continue;
         }
         let mp = PathBuf::from(unescape(mp));
-        if roots.iter().any(|r| mp.starts_with(r) && mp != *r) && !out.iter().any(|(p, ..)| *p == mp) {
+        if (phone || roots.iter().any(|r| mp.starts_with(r) && mp != *r)) && !out.iter().any(|(p, ..)| *p == mp) {
             out.push((mp, fs.to_string(), dev.to_string(), ro));
         }
     }
@@ -167,6 +169,16 @@ pub fn eject_commands(d: &Drive, have: impl Fn(&str) -> bool) -> Vec<Vec<String>
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
     let root = d.root.to_string_lossy().into_owned();
     let mut out = Vec::new();
+    // a phone: a FUSE mount
+    if d.fs == crate::phones::FS {
+        for t in ["fusermount3", "fusermount"] {
+            if have(t) {
+                out.push(s(&[t, "-u", &root]));
+            }
+        }
+        out.push(s(&["umount", &root]));
+        return out;
+    }
     if have("udisksctl") {
         out.push(s(&["udisksctl", "unmount", "--no-user-interaction", "-b", &d.dev]));
     }
@@ -180,6 +192,9 @@ pub fn eject_commands(d: &Drive, have: impl Fn(&str) -> bool) -> Vec<Vec<String>
 /// Unmount (flushing what's still being written), then power the stick off when udisks is
 /// there. Ok(powered off) or the last error.
 pub fn eject(d: &Drive) -> Result<bool, String> {
+    if d.fs == crate::phones::FS {
+        crate::phones::ejected(&d.root);
+    }
     let have = |t: &str| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(t).is_file()));
     let mut last = String::from("no way to unmount");
     for cmd in eject_commands(d, have) {
@@ -230,12 +245,21 @@ pub fn scan(roots: &[PathBuf]) -> Vec<Drive> {
 
 /// Poll the drives every two seconds; `out` gets the list whenever it changed (drives
 /// came or went, or their free space moved).
-pub fn watch(roots: Vec<PathBuf>, out: impl Fn(Vec<Drive>) + Send + 'static) {
+pub fn watch(roots: Vec<PathBuf>, phones: bool, out: impl Fn(Vec<Drive>) + Send + 'static, note: impl Fn(String) + Send + 'static) {
     std::thread::Builder::new()
         .name("drives".into())
         .spawn(move || {
             let mut last: Option<Vec<Drive>> = None;
+            let mut failed = Vec::new();
             loop {
+                // phones plugged in are mounted (and unmounted when they're gone)
+                if phones {
+                    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+                    let mounted: Vec<PathBuf> = parse(&mounts, &[]).into_iter().filter(|m| m.1 == crate::phones::FS).map(|m| m.0).collect();
+                    if let Some(n) = crate::phones::tend(&mounted, &mut failed) {
+                        note(n);
+                    }
+                }
                 let now = scan(&roots);
                 if last.as_ref() != Some(&now) {
                     out(now.clone());
@@ -259,6 +283,7 @@ mod tests {
 /dev/sdb1 /run/media/me/STICK vfat rw 0 0
 /dev/sdc1 /run/media/me/My\\040Card exfat ro,nosuid 0 0
 //server/share /mnt/share cifs rw 0 0
+ifuse /run/user/1000/lazyfile/phones/Phone fuse.ifuse rw,nosuid,nodev 0 0
 tmpfs /run/media/me/tmp tmpfs rw 0 0
 /dev/sdd1 /mnt ext4 rw 0 0
 ";
@@ -267,10 +292,15 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
             found,
             vec![
                 (PathBuf::from("/run/media/me/STICK"), "vfat".to_string(), "/dev/sdb1".to_string(), false),
-                (PathBuf::from("/run/media/me/My Card"), "exfat".to_string(), "/dev/sdc1".to_string(), true)
+                (PathBuf::from("/run/media/me/My Card"), "exfat".to_string(), "/dev/sdc1".to_string(), true),
+                (PathBuf::from("/run/user/1000/lazyfile/phones/Phone"), "fuse.ifuse".to_string(), "ifuse".to_string(), false)
             ],
-            "block devices below a root only"
+            "block devices below a root, and phones wherever they are"
         );
+        // a phone comes off with fusermount, never udisks
+        let phone = Drive { root: PathBuf::from("/x/Phone"), label: "Phone".into(), fs: "fuse.ifuse".into(), dev: "ifuse".into(), free: 1, total: 2, slot: None, read_only: false };
+        let cmds = eject_commands(&phone, |t| t != "fusermount");
+        assert_eq!(cmds.iter().map(|c| c[0].as_str()).collect::<Vec<_>>(), ["fusermount3", "umount"]);
     }
 
     #[test]

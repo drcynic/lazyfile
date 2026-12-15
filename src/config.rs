@@ -32,6 +32,8 @@ pub struct Config {
     /// Folders where removable drives get mounted; empty: /run/media/$USER, /media/$USER,
     /// /media, /mnt.
     pub drive_roots: Vec<PathBuf>,
+    /// Mount iPhones and iPads plugged in over USB (with ifuse) and list them as drives.
+    pub mount_phones: bool,
     /// Free space on a drive is drawn as low (peach) below this share, critical (red)
     /// below a third of it.
     pub drive_low_free: f64,
@@ -79,6 +81,7 @@ impl Default for Config {
             size_format: "magnitude".into(),
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),
+            mount_phones: true,
             drive_low_free: 0.15,
             index: Vec::new(),
             search_hide: Vec::new(),

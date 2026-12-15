@@ -4,6 +4,8 @@
 
 First version.
 
+- iPhones and iPads plugged in over USB show up as drives: mounted with `ifuse` when
+  trusted, unmounted when unplugged or ejected (`mount_phones`).
 - Archives open like folders: `Enter`/`→` on a zip, tar or tar.gz goes in, with the
   list, filter, sort, selection, history and the preview of files inside. Read-only
   for now.
