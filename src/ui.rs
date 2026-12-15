@@ -1176,6 +1176,7 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
 /// Quick edit: the file's lines with numbers, highlighted, changed lines marked on the
 /// left (peach changed, green added, a red mark where lines were removed).
 fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
+    let wrap_style = lit_style(app, Lit::Wrap, OVERLAY0);
     let Mode::Edit(ed) = &mut app.mode else { return };
     if area.height < 4 || area.width < 12 {
         return;
@@ -1187,7 +1188,7 @@ fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
         Span::styled(trunc(&name, (area.width as usize).saturating_sub(24)), fg(LAVENDER).bold()),
         Span::styled("  editing", fg(PEACH)),
     ];
-    head.push(Span::styled(if ed.wrap { "  wrap" } else { "  no wrap" }, fg(OVERLAY0)));
+    head.push(Span::styled(if ed.wrap { "  wrap" } else { "  no wrap" }, wrap_style));
     if ed.saving {
         head.push(Span::styled("  saving…", fg(YELLOW)));
     } else if ed.dirty() {
@@ -1347,20 +1348,16 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     if app.sort.reverse {
         sort.push_str(" ↑");
     }
-    // just changed (S, I): lit up, fading back
-    let sort_c = match app.sort_flash.map(|t| t.elapsed()).filter(|e| *e < crate::app::UNDO_FLASH) {
-        Some(e) => blend(OVERLAY0, PEACH, e.as_secs_f32() / crate::app::UNDO_FLASH.as_secs_f32()),
-        None => OVERLAY0,
-    };
-    bottom.push((sort, sort_c));
+    bottom.push((sort, lit_color(app, Lit::Sort, OVERLAY0)));
     if app.show_hidden {
-        bottom.push(("hidden shown".into(), OVERLAY0));
+        bottom.push(("hidden shown".into(), lit_color(app, Lit::Hidden, OVERLAY0)));
     }
     if app.sizes.busy() {
         bottom.push(("⟳ sizes".into(), OVERLAY0));
     }
     let count = if app.filter.is_empty() { format!("{}/{}", app.cursor + 1, app.view.len()) } else { format!("{} match", app.match_count()) };
-    bottom.push((if app.view.is_empty() { "empty".into() } else { count }, OVERLAY0));
+    // the count changes with hidden files: lit with them
+    bottom.push((if app.view.is_empty() { "empty".into() } else { count }, lit_color(app, Lit::Hidden, OVERLAY0)));
     let block = panel_block(border).title(Line::from(title)).title_bottom(segs(&bottom, border));
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -1785,6 +1782,7 @@ fn fade_spans(spans: &mut [Span<'static>], bg: Color, k: f32) {
 
 fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
+    let (sort_c, matching_style) = (lit_color(app, Lit::Sort, OVERLAY0), lit_style(app, Lit::Matching, OVERLAY0));
     let s = match (&mut app.mode, &mut app.parked_search) {
         (Mode::Search(s), _) => s,
         (_, Some(s)) => s,
@@ -1808,11 +1806,6 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     if s.grepping() && !s.grep_done {
         bottom.push(("searching inside…".to_string(), PEACH));
     }
-    // just changed (S): lit up, fading back
-    let sort_c = match app.sort_flash.map(|t| t.elapsed()).filter(|e| *e < crate::app::UNDO_FLASH) {
-        Some(e) => blend(OVERLAY0, PEACH, e.as_secs_f32() / crate::app::UNDO_FLASH.as_secs_f32()),
-        None => OVERLAY0,
-    };
     bottom.insert(0, (if s.sort.is_some() { format!("by {}", s.sort_label()) } else { s.sort_label().to_string() }, sort_c));
     if !filters.is_empty() {
         bottom.insert(0, (filters.join(" · "), PEACH));
@@ -1837,7 +1830,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
             if s.bad_regex {
                 Span::styled("regex: invalid ", fg(RED))
             } else {
-                Span::styled(if s.fuzzy { "fuzzy " } else if s.regex { "regex " } else { "text " }, fg(OVERLAY0))
+                Span::styled(if s.fuzzy { "fuzzy " } else if s.regex { "regex " } else { "text " }, matching_style)
             },
         ]))
         .title_bottom(segs(&bottom, border));
@@ -2317,13 +2310,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         let n = app.undo.len();
         let count = if n > 1 { format!(" ({n})") } else { String::new() };
         let text = format!(" {key} undo{count}: {} ", trunc(&app.undo.last().map(|b| b.label.clone()).unwrap_or_default(), 30));
-        match app.undo_flash.map(|t| t.elapsed()).filter(|e| *e < crate::app::UNDO_FLASH) {
-            Some(e) => {
-                let k = 1.0 - e.as_secs_f32() / crate::app::UNDO_FLASH.as_secs_f32();
-                Line::from(Span::styled(text, fg(blend(BASE, OVERLAY0, k)).bg(blend(PEACH, MANTLE, k)).bold()))
-            }
-            None => Line::from(Span::styled(text, fg(OVERLAY0))),
-        }
+        Line::from(Span::styled(text, lit_style(app, Lit::Undo, OVERLAY0)))
     } else {
         Line::raw("")
     };
@@ -2891,6 +2878,18 @@ pub fn wrap_words(s: &str, width: usize) -> Vec<String> {
         out.push(line);
     }
     out
+}
+
+/// A label in its color, or lit up when its state just changed: orange, fading back
+/// (the one way the app shows "this changed", see [`Lit`]).
+pub fn lit_color(app: &App, l: Lit, base: Color) -> Color {
+    app.lit(l).map_or(base, |k| blend(PEACH, base, k))
+}
+
+/// [`lit_color`] as a style: bold while lit.
+pub fn lit_style(app: &App, l: Lit, base: Color) -> Style {
+    let s = fg(lit_color(app, l, base));
+    if app.lit(l).is_some() { s.bold() } else { s }
 }
 
 pub const HELP: &[(&str, &str)] = &[

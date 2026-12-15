@@ -292,8 +292,24 @@ fn is_archive(e: &Entry) -> bool {
 const DWELL: Duration = Duration::from_millis(700);
 /// How long a new space's row pulses.
 pub const BORN: Duration = Duration::from_millis(1800);
-/// How long the undo hint lights up after an operation.
-pub const UNDO_FLASH: Duration = Duration::from_millis(2500);
+/// How long a label that just changed stays lit (see [`Lit`]).
+pub const LIT_FOR: Duration = Duration::from_millis(2500);
+
+/// A label showing a state that just changed: lit up the same way everywhere (orange,
+/// bold, fading back over [`LIT_FOR`]), so a key that changes something shows where.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lit {
+    /// The undo hint, after an operation.
+    Undo,
+    /// The order ("by name"), in the list and in the search.
+    Sort,
+    /// Hidden files shown or not ("hidden shown" and the count).
+    Hidden,
+    /// The search's way of matching (text / fuzzy / regex).
+    Matching,
+    /// Wrapping long lines (quick edit's "wrap").
+    Wrap,
+}
 /// How long the two panels' divider slides.
 pub const SLIDE: Duration = Duration::from_millis(150);
 
@@ -408,10 +424,8 @@ pub struct App {
     pub rename_in_editor: Option<Vec<PathBuf>>,
     /// The config's key bindings.
     pub keymap: crate::keymap::Keymap,
-    /// When the last operation finished: the undo hint lights up for a moment.
-    pub undo_flash: Option<Instant>,
-    /// When the search's order changed (S): the bottom border's "by …" lights up.
-    pub sort_flash: Option<Instant>,
+    /// Labels that just changed, and when (see [`Lit`]).
+    pub lit: Vec<(Lit, Instant)>,
     /// keys = "vim": typing into the quick filter after `/` (Enter keeps it, Esc clears).
     pub filtering: bool,
     /// keys = "vim": the first `g` of `gg`.
@@ -530,8 +544,7 @@ impl App {
             list_wait: if cfg!(test) { Duration::from_secs(10) } else { LIST_WAIT },
             edit: None,
             rename_in_editor: None,
-            undo_flash: None,
-            sort_flash: None,
+            lit: Vec::new(),
             keymap: crate::keymap::Keymap::new(&cfg.bindings, &cfg.unbind, cfg.vim_keys()),
             filtering: false,
             g_pending: false,
@@ -1200,6 +1213,8 @@ impl App {
             KeyCode::Char('f') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                 s.fuzzy = !s.fuzzy;
                 s.regex = false;
+                self.lit.retain(|(l, _)| *l != Lit::Matching);
+                self.lit.push((Lit::Matching, Instant::now()));
                 s.refresh();
             }
             // Ctrl+R: the query is a regular expression
@@ -1207,6 +1222,8 @@ impl App {
                 s.regex = !s.regex;
                 s.fuzzy = false;
                 s.refresh();
+                self.lit.retain(|(l, _)| *l != Lit::Matching);
+                self.lit.push((Lit::Matching, Instant::now()));
             }
             KeyCode::Up => s.cursor = s.cursor.saturating_sub(1),
             KeyCode::Down => s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1)),
@@ -1268,6 +1285,7 @@ impl App {
             // H: hidden files in or out; the search lists again and stays
             KeyCode::Char('H') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 self.show_hidden = !self.show_hidden;
+                self.light(Lit::Hidden);
                 self.restart_search();
                 self.rebuild(None);
                 self.info(if self.show_hidden { "Showing hidden files" } else { "Hiding hidden files" });
@@ -1276,7 +1294,7 @@ impl App {
             KeyCode::Char('S') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 s.next_sort();
                 let label = s.sort_label();
-                self.sort_flash = Some(Instant::now());
+                self.light(Lit::Sort);
                 self.info(format!("Sorted by {label}"));
             }
             // R renames and comes back to the search
@@ -1434,7 +1452,13 @@ impl App {
     fn on_edit_key(&mut self, k: KeyEvent) {
         let page = (self.hits.preview.height as usize).saturating_sub(1).max(1);
         let Mode::Edit(ed) = &mut self.mode else { return };
-        match ed.on_key(k, page) {
+        let wrap = ed.wrap;
+        let action = ed.on_key(k, page);
+        if ed.wrap != wrap {
+            self.lit.retain(|(x, _)| *x != Lit::Wrap);
+            self.lit.push((Lit::Wrap, Instant::now()));
+        }
+        match action {
             crate::editor::Action::None => {}
             crate::editor::Action::Leave => self.leave_edit(),
             crate::editor::Action::Copy(text) => {
@@ -1553,7 +1577,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.undo_flash.is_some_and(|t| t.elapsed() < UNDO_FLASH) || self.sort_flash.is_some_and(|t| t.elapsed() < UNDO_FLASH) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
+        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
     }
 
     pub fn on_msg(&mut self, m: Msg) {
@@ -1998,7 +2022,7 @@ impl App {
                     self.undo.push(batch.clone());
                     self.redo.clear();
                     // the way back lights up for a moment
-                    self.undo_flash = Some(Instant::now());
+                    self.light(Lit::Undo);
                 }
                 DoneKind::Undo => self.redo.push(batch.clone()),
                 DoneKind::Redo => self.undo.push(batch.clone()),
@@ -2446,7 +2470,7 @@ impl App {
                     .find(|k| k.label() == arg || matches!((k, arg.as_str()), (SortKey::Modified, "modified" | "time") | (SortKey::Extension, "extension" | "ext")))
                     .ok_or_else(|| format!("sort by name, date, size or type, not \"{arg}\""))?;
                 self.sort.key = key;
-                self.sort_flash = Some(Instant::now());
+                self.light(Lit::Sort);
                 self.rebuild(None);
                 self.info(format!("Sorted by {}", key.label()));
             }
@@ -2740,18 +2764,19 @@ impl App {
             'A' => self.select_all(),
             'H' => {
                 self.show_hidden = !self.show_hidden;
+                self.light(Lit::Hidden);
                 self.rebuild(None);
                 self.info(if self.show_hidden { "Showing hidden files" } else { "Hiding hidden files" });
             }
             'S' => {
                 self.sort.key = self.sort.key.next();
-                self.sort_flash = Some(Instant::now());
+                self.light(Lit::Sort);
                 self.rebuild(None);
                 self.info(format!("Sorted by {}", self.sort.key.label()));
             }
             'I' => {
                 self.sort.reverse = !self.sort.reverse;
-                self.sort_flash = Some(Instant::now());
+                self.light(Lit::Sort);
                 self.rebuild(None);
             }
             'O' => {
@@ -3269,6 +3294,17 @@ impl App {
 
     /// Tab with two panels: the other list becomes the active one, with its folder,
     /// cursor, filter and history; this one becomes the target. The selection stays.
+    /// A label's state just changed: it lights up (see [`Lit`]).
+    pub fn light(&mut self, l: Lit) {
+        self.lit.retain(|(x, _)| *x != l);
+        self.lit.push((l, Instant::now()));
+    }
+
+    /// How lit a label is: 1 just changed, fading to 0; None when not lit.
+    pub fn lit(&self, l: Lit) -> Option<f32> {
+        self.lit.iter().find(|(x, _)| *x == l).map(|(_, t)| t.elapsed()).filter(|e| *e < LIT_FOR).map(|e| 1.0 - e.as_secs_f32() / LIT_FOR.as_secs_f32())
+    }
+
     /// Ctrl+X: the two lists change sides; the active one keeps its folder, cursor and
     /// selection, and stays active.
     pub fn swap_sides(&mut self) {
@@ -4185,7 +4221,7 @@ pub mod tests {
         app.on_key(ch('d'));
         settle(&mut app);
         assert!(!root(&d).join("alpha.txt").exists());
-        assert!(app.undo_flash.is_some() && app.animating(), "the undo hint lights up");
+        assert!(app.lit(Lit::Undo).is_some() && app.animating(), "the undo hint lights up");
         app.on_key(ch('u'));
         settle(&mut app);
         assert!(root(&d).join("alpha.txt").exists(), "u: undo");
@@ -5665,16 +5701,22 @@ pub mod tests {
         let (_d, mut app) = fixture();
         app.on_key(ch('/'));
         wait_search(&mut app);
-        assert!(app.sort_flash.is_none());
+        assert!(app.lit(Lit::Sort).is_none());
         app.on_key(ch('S'));
-        assert!(app.sort_flash.is_some() && app.animating(), "lit, and drawn again while it fades");
+        assert!(app.lit(Lit::Sort).is_some() && app.animating(), "lit, and drawn again while it fades");
         // in the list too (S and I), not only in the search
         let (_d, mut app) = fixture();
         app.on_key(ch('S'));
-        assert!(app.sort_flash.is_some() && app.animating());
-        app.sort_flash = None;
+        assert!(app.lit(Lit::Sort).is_some() && app.animating());
+        app.lit.clear();
         app.on_key(ch('I'));
-        assert!(app.sort_flash.is_some());
+        assert!(app.lit(Lit::Sort).is_some());
+        // hidden files: the same light, on "hidden shown" and the count
+        app.on_key(ch('H'));
+        assert!(app.lit(Lit::Hidden).is_some());
+        assert_eq!(crate::ui::lit_color(&app, Lit::Hidden, crate::theme::OVERLAY0), crate::theme::PEACH, "just changed: orange");
+        app.lit.clear();
+        assert_eq!(crate::ui::lit_color(&app, Lit::Hidden, crate::theme::OVERLAY0), crate::theme::OVERLAY0);
     }
 
     /// Click "n hidden" in the search's bottom border; the screen after.

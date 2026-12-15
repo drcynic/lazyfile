@@ -4,8 +4,9 @@
 
 First version.
 
-- The order in the list's bottom border lights up when it changes (`S`, `I`, `:sort`),
-  as it already did in the search.
+- A label whose state just changed lights up, the same way everywhere (orange, fading
+  back): the order (`S`, `I`, `:sort`), hidden files shown (`H`/`.`, with the count),
+  the search's text/fuzzy/regex, quick edit's wrap, the undo hint after an operation.
 - Image previews are turned upright as the photo's EXIF orientation says (iPhone
   portraits were shown lying on their side).
 - HEIC/HEIF previews (iPhone photos), through `heif-dec`/`heif-convert` or ImageMagick.
