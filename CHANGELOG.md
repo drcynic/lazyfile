@@ -9,7 +9,7 @@ First version.
   tolerant of FAT's 2 s steps and time-zone hours. Two equal halves with the names on
   both sides (faintly where a copy would go), state and direction in one mark (`≠▶`).
   What differs inside two files: text line by line, other files byte by byte in hex.
-  Read-only for now.
+  `Shift+Q` quits from it, as from the list. Read-only for now.
 - After trashing or moving away the focused item, the focus goes on in the direction
   you were browsing: the item above after moving up, below after moving down.
 - The list's bottom left shows the free space of the drive the folder is on, also the

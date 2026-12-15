@@ -3507,6 +3507,14 @@ impl App {
     }
 
     fn compare_key(&mut self, k: KeyEvent) {
+        // quitting works here as in the list (q alone goes back)
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        if matches!(k.code, KeyCode::Char('Q') | KeyCode::F(10)) || (ctrl && matches!(k.code, KeyCode::Char('q'))) {
+            if let Mode::Compare(c) = &self.mode {
+                c.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            return self.request_quit();
+        }
         let page = (self.hits.list.height as isize - 1).max(1);
         let Mode::Compare(c) = &mut self.mode else { return };
         let n = c.view.len();
@@ -4408,6 +4416,10 @@ pub mod tests {
         assert!(screen.contains("left words") && screen.contains("right words") && screen.contains("1 line only left"), "{screen}");
         app.on_key(key(KeyCode::Left));
         assert!(matches!(&app.mode, Mode::Compare(c) if !c.reading));
+        // Shift+Q quits from here too
+        app.on_key(ch('Q'));
+        assert!(app.quit);
+        app.quit = false;
         // Esc: back to the two panels
         app.on_key(key(KeyCode::Esc));
         assert!(matches!(app.mode, Mode::Normal) && app.panel.is_some());

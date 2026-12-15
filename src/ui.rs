@@ -2681,7 +2681,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
             Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("← esc", "back to the list")],
-            _ => &[("↑↓", "move"), ("→", "differences"), ("=", "same files"), ("d", "dates"), ("r", "compare again"), ("esc", "back")],
+            _ => &[("↑↓", "move"), ("→", "differences"), ("=", "same files"), ("d", "dates"), ("r", "compare again"), ("esc", "back"), ("Q", "quit")],
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
