@@ -12,6 +12,8 @@ First version.
   `commander` (typing filters, commands on Shift, Total Commander's F-keys).
 - Vim keys: `ctrl-d` and `ctrl-u` move half a page down and up in the list, and scroll
   half a page while reading a file.
+- Vim keys: `1`…`9` go to a space, `Shift+1`…`9` send the selection into it (`:!` for
+  a shell command where `!` is `Shift+1`).
 - A calm list: names tinted by kind, extensions and dates shaded (dates by age within
   the folder), sizes coloured by magnitude with a faint bar, `(empty)` and `(no files)`
   folders, new and changed files flash. Hidden files shown by default.

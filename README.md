@@ -148,7 +148,7 @@ end
  ▌car              2 │                                    ││ …                        │
   Pictures         1 │                                    ││                          │
                      ╰──────── 3 selected in 2 folders ───╯╰──────────────────────────╯
- M move here  C copy here  ^⇧1-9 move to space  spc select  esc clear selection  ? help
+ m move here  c copy here  ⇧1-9 move to space  spc select  esc clear selection  ? help
 ```
 
 - **Left:** the [spaces](#spaces), and below them, while anything is selected, the
@@ -184,7 +184,9 @@ show the keys of the scheme in use.
   there), `Esc` clears it. Search below the folder is `Ctrl+F`.
 - Commands are single letters: `r` rename, `d` trash, `m` move, `c` copy, `n` new
   folder, `u` undo, … (`Shift` plus the letter works too). `.` shows hidden files; go to a
-  path is `Ctrl+L`; `1`…`9` go to a space. In the spaces picker `j` `k` move too.
+  path is `Ctrl+L`; `1`…`9` go to a space, `Shift+1`…`9` send the selection (or the
+  focused item) into it: sorting into buckets, one key each. `!` is `Shift+1` on many
+  keyboards, so a shell command is `:!`. In the spaces picker `j` `k` move too.
 - **Keyboard guard.** Mashed keys or a cat on the keyboard shouldn't empty a folder.
   When two *different* weighty commands (trash, delete, move, copy, undo, redo) come
   within half a second, the second is held back with a note ("Cat on the keyboard?
@@ -219,7 +221,8 @@ There is no second panel. Instead:
 2. go to the target folder,
 3. `M` moves the selection here, `C` copies it here.
 
-Or, without walking there: `Ctrl+Shift+1…9` sends the selection into a [space](#spaces)
+Or, without walking there: `Shift+1…9` (vim scheme; `Ctrl+Shift+1…9` in the commander
+scheme) sends the selection into a [space](#spaces)
 or [drive](#drives): moved when it's on the same disk, copied to another one (a USB
 stick); `Tab`, `m`/`c`, digit moves or copies it there explicitly. Copying into the folder the files are in makes
 duplicates (`name (2).ext`); `:duplicate` makes one under a name you type (it starts
@@ -241,14 +244,14 @@ A space is like a tab: it remembers where you were inside it. The space you are 
 the active one (bar on the left, highlighted keycap); the list title then starts at the
 space's folder, as a tab (`project▶ car/`), and a line joins the space's row to the list.
 
-- `Shift+1…9` goes to space 1…9, back to where you were in it; pressed again (already in
-  that space) it goes to the space's own folder. (`keyboard_layout` in the
-  config says which characters Shift+digit makes on your keyboard.)
-- `Ctrl+Shift+1…9` sends the selection (or, without one, the focused item) into space
-  1…9; it flies there. On the same disk it is moved; on another disk (a space on an
-  external drive, a USB stick) it is copied, the label flies in teal with a `+`, and the
-  message says so. Many terminals send nothing different for Ctrl+Shift+digit:
-  `Alt+Shift+1…9` does the same and works everywhere.
+- `1…9` (commander: `Shift+1…9`) goes to space 1…9, back to where you were in it;
+  pressed again (already in that space) it goes to the space's own folder.
+- `Shift+1…9` (commander: `Ctrl+Shift+1…9`) sends the selection (or, without one, the
+  focused item) into space 1…9; it flies there. On the same disk it is moved; on another
+  disk (a space on an external drive, a USB stick) it is copied, the label flies in teal
+  with a `+`, and the message says so. `Alt+Shift+1…9` does the same in both schemes
+  (many terminals send nothing different for Ctrl+Shift+digit). `keyboard_layout` in the
+  config says which characters Shift+digit makes on your keyboard.
 - `Tab` opens the spaces picker:
   - `1…9` goes to that space, back to where you were in it;
   - `m` or `c` then a digit moves or copies the selection into that space;
@@ -664,7 +667,7 @@ they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden fi
 | `Tab` (two panels) | Switch lists (`Shift+Tab`: the spaces picker) |
 | `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
-| `Ctrl+Shift+1…9` `Alt+Shift+1…9` | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another |
+| `Ctrl+Shift+1…9` `Alt+Shift+1…9` (vim: `Shift+1…9`) | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another |
 | `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
 | `W` | Make this folder a space; on a space: pin / unpin |
 | `R` `F2` | Rename (several items: the rename dialog) |
@@ -940,8 +943,8 @@ commands take arguments:
 Other names: `:q` quits, `:mkdir` and `:touch` make a folder and a file. Arguments with
 spaces go in quotes (`:cd "My Pictures"`). A mistake keeps the line for fixing.
 
-**Shell commands.** `:!du -sh *` (or `!` in the vim scheme, which opens the line with `!`
-typed) runs the command in the shown folder (the prompt shows which), in the
+**Shell commands.** `:!du -sh *` (or `!` in the vim scheme where `!` isn't `Shift+1`,
+which opens the line with `!` typed) runs the command in the shown folder (the prompt shows which), in the
 background. Its output fills the preview area, widened as for reading a file (the wheel
 or `PgUp`/`PgDn` scroll it; long lines run past the edge, marked `›`, `Alt+Z` wraps
 them), the row shows how it went (`✓`, or the exit code), and the folder is read again

@@ -383,7 +383,12 @@ impl App {
                 self.filtering = true;
                 return None;
             }
-            // !: a shell command (as in ranger)
+            // Shift+1…9: send the selection into that space (digits alone go there; on a
+            // layout whose Shift gives the digits, only with Shift reported)
+            KeyCode::Char(c) if self.space_digit(c, k.modifiers.contains(KeyModifiers::SHIFT)).is_some() && (!c.is_ascii_digit() || k.modifiers.contains(KeyModifiers::SHIFT)) => {
+                KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT | KeyModifiers::SHIFT)
+            }
+            // !: a shell command (as in ranger), unless Shift+1 sends to space 1 (`:!`)
             KeyCode::Char('!') => {
                 self.open_command();
                 self.cmd.input.set("!");
@@ -472,7 +477,7 @@ impl App {
             KeyCode::F(6) => self.move_or_copy(true),
             KeyCode::F(7) => self.start_input(InputKind::NewFolder),
             KeyCode::F(8) => self.trash_targets(false),
-            KeyCode::Char(d @ '1'..='9') if alt => self.activate_space(d as usize - '1' as usize),
+            KeyCode::Char(d @ '1'..='9') if alt && !shift => self.activate_space(d as usize - '1' as usize),
             // two panels: Tab switches lists, Shift+Tab opens the spaces
             KeyCode::Tab if self.panel_shown() => self.swap_panel(),
             KeyCode::BackTab if self.panel_shown() => self.open_spaces(),

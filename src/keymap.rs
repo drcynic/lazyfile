@@ -204,9 +204,11 @@ fn builtin_owner(key: (KeyCode, KeyModifiers), vim: bool) -> Option<&'static str
 }
 
 /// A key as compared: Shift folded into the character (`R`, not Shift+r), Shift dropped
-/// from other characters (`?` arrives with or without it).
+/// from other characters (`?` arrives with or without it); kept on digits (Shift+1 as
+/// some terminals report it is not 1).
 fn norm(k: KeyEvent) -> (KeyCode, KeyModifiers) {
     match k.code {
+        KeyCode::Char(c) if c.is_ascii_digit() => (k.code, k.modifiers),
         KeyCode::Char(c) => {
             let shift = k.modifiers.contains(KeyModifiers::SHIFT);
             let c = if shift && c.is_ascii_lowercase() { c.to_ascii_uppercase() } else { c };

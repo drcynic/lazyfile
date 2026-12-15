@@ -670,7 +670,8 @@ fn the_zip_command_packs_the_focused_folder() {
 
 #[test]
 fn bang_opens_the_command_line_for_a_shell_command_in_vim() {
-    let (_d, mut app) = fixture_with(Config::default());
+    // (US keyboard: ! is Shift+1, which sends to space 1; on others it stays the shell)
+    let (_d, mut app) = fixture_with(Config { keyboard_layout: "fr".into(), ..Config::default() });
     app.on_key(ch('!'));
     assert!(matches!(app.mode, Mode::Command));
     assert_eq!(app.cmd.input.text(), "!");
@@ -3454,4 +3455,29 @@ fn m_with_the_cursor_on_a_folder_offers_it_first() {
     app.selection.insert(r.join("src"));
     app.go_to_item(&r.join("src"));
     assert_eq!(app.offered_folder(), None);
+}
+
+#[test]
+fn vim_shift_digit_sends_into_the_space_and_the_digit_goes_there() {
+    let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
+    let r = root(&d);
+    app.spaces.touch(&r.join("src"));
+    app.hits.list = Rect::new(20, 1, 40, 20);
+    // the cursor on alpha.txt, selected; Shift+1 (`!` on a US keyboard) sends it to space 1
+    app.go_to_item(&r.join("alpha.txt"));
+    app.on_key(ch(' '));
+    app.on_key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::SHIFT));
+    assert_eq!(app.flights.len(), 1);
+    settle(&mut app);
+    assert!(r.join("src/alpha.txt").exists() && !r.join("alpha.txt").exists());
+    assert_eq!(app.cwd, r, "stays here");
+    assert!(matches!(app.mode, Mode::Normal), "no shell command");
+    // with Shift reported on the digit (kitty keyboard protocol): the same
+    app.go_to_item(&r.join("beta.rs"));
+    app.on_key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::SHIFT));
+    settle(&mut app);
+    assert!(r.join("src/beta.rs").exists());
+    // the digit alone goes there
+    app.on_key(ch('1'));
+    assert_eq!(app.cwd, r.join("src"));
 }

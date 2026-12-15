@@ -213,7 +213,10 @@ pub fn vim_label(k: &str) -> String {
         "↑↓ PgUp PgDn" => return "j k ↑↓  ctrl-d u".into(),
         "Home End" => return "gg G  Home End".into(),
         "shift-↑↓" => return "J K  shift-↑↓".into(),
-        "shift-1…9" => return "1…9  shift-1…9".into(),
+        // the digit goes there, Shift+digit sends there
+        "shift-1…9" => return "1…9".into(),
+        "ctrl/alt-shift-1…9" => return "shift-1…9".into(),
+        "^⇧1-9" => return "⇧1-9".into(),
         "alt-← →" => return "H L  alt-h l".into(),
         "alt-↓" => return "alt-j  alt-↓".into(),
         _ => {}
