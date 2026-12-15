@@ -7,6 +7,8 @@ First version.
 - Compare view: a line changed on both sides shows its changed words marked, both
   versions starting at the first change when it's past the edge; `w` wraps long lines.
   A braille line shows where in a file the changes are.
+  The differences of the next pairs are worked out ahead, so moving on doesn't flicker;
+  what `f` lists is kept between runs.
   The mouse wheel moves through the pairs (or scrolls the differences); a click focuses one.
 - `:`: `↓` on an empty line chooses from the list (`:` `↓` `Enter` runs the last command
   again); a click on a listed command runs it; `↑` goes back through the lines run, also

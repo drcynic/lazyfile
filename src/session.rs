@@ -26,6 +26,8 @@ pub struct Session {
     pub commands: Vec<String>,
     /// The lines run from `:` (named and `!` shell commands), the last one last: `↑`.
     pub command_history: Vec<String>,
+    /// What the compare view lists: "changed", "changed_new", "all".
+    pub compare_show: Option<String>,
 }
 
 /// The other list of two panels.

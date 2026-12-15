@@ -541,7 +541,7 @@ fn spots_lines(spots: &[bool], width: usize) -> [Line<'static>; 2] {
             if bits == 0 { ' ' } else { char::from_u32(0x2800 + bits).unwrap_or(' ') }
         })
         .collect();
-    [Line::styled(marks.trim_end().to_string(), fg(PEACH)), Line::styled("⠉".repeat(width), fg(OVERLAY0))]
+    [Line::styled(marks.trim_end().to_string(), fg(PEACH)), Line::styled("⠉".repeat(width), fg(SURFACE1))]
 }
 
 /// The color of a compare state.
@@ -836,8 +836,8 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             let width = facts_w.saturating_sub(3) as usize;
             let both_files = r.left.as_ref().is_some_and(|m| !m.is_dir) && r.right.as_ref().is_some_and(|m| !m.is_dir);
             if both_files && r.state != State::Same {
-                let body = match &c.diff {
-                    Some((rel, d)) if *rel == r.rel => diff_lines(d, width, wrap),
+                let body = match c.diffs.get(&r.rel) {
+                    Some(d) => diff_lines(d, width, wrap),
                     _ => vec![Line::styled("reading both…", dim)],
                 };
                 if c.reading {

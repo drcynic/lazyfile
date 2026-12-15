@@ -32,8 +32,8 @@ pub enum Msg {
     Drives(Vec<crate::drives::Drive>),
     /// A comparison finished (its run).
     Compared(u64, crate::compare::Outcome),
-    /// The differences inside a pair of files (its relative path).
-    Diffed(String, crate::compare::Diff),
+    /// The differences inside a pair of files (for which sides, its relative path).
+    Diffed(u64, String, crate::compare::Diff),
     /// Something to tell from a worker (e.g. a phone that couldn't be mounted).
     Note(String),
     /// A drive was ejected (its name; powered off too) or couldn't be.
@@ -137,9 +137,14 @@ pub struct CompareView {
     pub seen: Arc<std::sync::atomic::AtomicU64>,
     pub stop: Arc<std::sync::atomic::AtomicBool>,
     pub started: Instant,
-    /// The focused pair's differences: for which path (relative), once worked out.
-    pub diff: Option<(String, crate::compare::Diff)>,
-    diff_asked: Option<String>,
+    /// The differences of pairs worked out (by relative path): the focused one and its
+    /// neighbours, asked ahead so moving on finds them ready.
+    pub diffs: HashMap<String, crate::compare::Diff>,
+    diffs_asked: std::collections::HashSet<String>,
+    /// Bumped when the sides or the run change: answers for an older one are dropped.
+    diff_gen: u64,
+    /// The pair the differences were last shown for (a new one scrolls to the top).
+    diff_for: Option<String>,
     /// `→`: the differences wide, scrolled this far.
     pub reading: bool,
     pub diff_scroll: usize,
@@ -174,9 +179,16 @@ impl CompareView {
                 s => s,
             };
         }
-        self.diff = None;
-        self.diff_asked = None;
+        self.forget_diffs();
         self.diff_scroll = 0;
+    }
+
+    /// The differences worked out so far no longer hold (sides swapped, compared again).
+    pub fn forget_diffs(&mut self) {
+        self.diffs.clear();
+        self.diffs_asked.clear();
+        self.diff_gen += 1;
+        self.diff_for = None;
     }
 
     /// The counts as the top line shows them: only left, only right, on both sides but
@@ -220,6 +232,19 @@ impl Show {
             Show::All => Show::Changed,
             Show::Changed => Show::ChangedNew,
         }
+    }
+
+    /// As kept in the session.
+    pub fn key(self) -> &'static str {
+        match self {
+            Show::Changed => "changed",
+            Show::ChangedNew => "changed_new",
+            Show::All => "all",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Show> {
+        [Show::Changed, Show::ChangedNew, Show::All].into_iter().find(|s| s.key() == k)
     }
 
     pub fn label(self) -> &'static str {
@@ -624,6 +649,8 @@ pub struct App {
     pub slide: Option<(Instant, Slide)>,
     /// The other list's folder when two panels were closed (they open there again).
     last_panel: Option<PathBuf>,
+    /// What the compare view lists (`f`), as last chosen.
+    compare_show: Show,
     /// A search set aside while renaming one of its hits (it comes back after).
     pub parked_search: Option<Box<crate::search::Search>>,
     /// Asked for a preview that hasn't come yet.
@@ -682,6 +709,7 @@ impl App {
             active_left: true,
             slide: None,
             last_panel: None,
+            compare_show: Show::default(),
             back: Vec::new(),
             forward: Vec::new(),
             stepping: false,
@@ -794,6 +822,9 @@ impl App {
         }
         self.search_hidden_open = s.search_hidden_open;
         self.last_panel = s.last_panel;
+        if let Some(v) = s.compare_show.as_deref().and_then(Show::from_key) {
+            self.compare_show = v;
+        }
         self.cmd.used = s.commands;
         self.cmd.history = s.command_history;
         let mut history = s.history;
@@ -820,6 +851,7 @@ impl App {
             search_hidden_open: self.search_hidden_open,
             panel: self.panel.as_ref().map(|p| crate::session::PanelState { dir: p.dir.clone(), filter: p.filter.clone(), back: p.back.clone(), forward: p.forward.clone(), active_left: self.active_left }),
             last_panel: self.panel.as_ref().map(|p| p.dir.clone()).or_else(|| self.last_panel.clone()),
+            compare_show: Some(self.compare_show.key().to_string()),
             commands: self.cmd.used.clone(),
             command_history: self.cmd.history.iter().skip(self.cmd.history.len().saturating_sub(crate::command::HISTORY_KEPT)).cloned().collect(),
         };
@@ -1802,11 +1834,11 @@ impl App {
                 }
                 self.ask_diff();
             }
-            Msg::Diffed(rel, d) => {
+            Msg::Diffed(generation, rel, d) => {
                 if let Mode::Compare(c) = &mut self.mode
-                    && c.diff_asked.as_deref() == Some(rel.as_str())
+                    && c.diff_gen == generation
                 {
-                    c.diff = Some((rel, d));
+                    c.diffs.insert(rel, d);
                 }
             }
             Msg::Ejected(label, root, res) => match res {
@@ -3580,7 +3612,7 @@ impl App {
             right,
             opts: crate::compare::Options::default(),
             outcome: None,
-            show: Show::default(),
+            show: self.compare_show,
             view: Vec::new(),
             cursor: 0,
             offset: 0,
@@ -3588,8 +3620,10 @@ impl App {
             seen: Arc::default(),
             stop: Arc::default(),
             started: Instant::now(),
-            diff: None,
-            diff_asked: None,
+            diffs: HashMap::new(),
+            diffs_asked: Default::default(),
+            diff_gen: 0,
+            diff_for: None,
             reading: false,
             diff_scroll: 0,
         }));
@@ -3608,6 +3642,7 @@ impl App {
         c.seen = Arc::default();
         c.stop = Arc::default();
         c.started = Instant::now();
+        c.forget_diffs();
         let (l, r, opts, g, seen, stop) = (c.left.clone(), c.right.clone(), c.opts, c.generation, c.seen.clone(), c.stop.clone());
         std::thread::spawn(move || {
             if let Some(o) = crate::compare::compare(&l, &r, opts, &skip, &seen, &|| stop.load(std::sync::atomic::Ordering::Relaxed)) {
@@ -3616,28 +3651,39 @@ impl App {
         });
     }
 
-    /// Work out the focused pair's differences (two files that aren't the same), in a
-    /// worker; they arrive as [`Msg::Diffed`].
+    /// Work out the differences of the focused pair (two files that aren't the same) and
+    /// of its neighbours, in workers; they arrive as [`Msg::Diffed`] and are kept.
     fn ask_diff(&mut self) {
         let tx = self.tx.clone();
         let Mode::Compare(c) = &mut self.mode else { return };
-        let Some(r) = c.focused() else { return };
-        if c.diff_asked.as_deref() == Some(r.rel.as_str()) {
-            return;
+        let Some(o) = &c.outcome else { return };
+        if let Some(r) = c.focused()
+            && c.diff_for.as_deref() != Some(r.rel.as_str())
+        {
+            c.diff_for = Some(r.rel.clone());
+            c.diff_scroll = 0;
         }
-        let rel = r.rel.clone();
-        let files = r.left.as_ref().is_some_and(|m| !m.is_dir) && r.right.as_ref().is_some_and(|m| !m.is_dir);
-        let same = r.state == crate::compare::State::Same;
-        c.diff_asked = Some(rel.clone());
-        c.diff = None;
-        c.diff_scroll = 0;
-        if !files || same {
-            return;
+        // kept within bounds: past it, forgotten (and asked again as needed)
+        if c.diffs_asked.len() > 200 {
+            c.diffs.clear();
+            c.diffs_asked.clear();
+            c.diff_gen += 1;
         }
-        let (l, rp) = (crate::compare::path_of(&c.left, &rel), crate::compare::path_of(&c.right, &rel));
-        std::thread::spawn(move || {
-            let _ = tx.send(Msg::Diffed(rel, crate::compare::diff(&l, &rp)));
-        });
+        let near = [0isize, 1, -1, 2, 3];
+        for d in near {
+            let Some(&i) = usize::try_from(c.cursor as isize + d).ok().and_then(|k| c.view.get(k)) else { continue };
+            let r = &o.rows[i];
+            let files = r.left.as_ref().is_some_and(|m| !m.is_dir) && r.right.as_ref().is_some_and(|m| !m.is_dir);
+            if !files || r.state == crate::compare::State::Same || c.diffs_asked.contains(&r.rel) {
+                continue;
+            }
+            let rel = r.rel.clone();
+            c.diffs_asked.insert(rel.clone());
+            let (l, rp, g, tx) = (crate::compare::path_of(&c.left, &rel), crate::compare::path_of(&c.right, &rel), c.diff_gen, tx.clone());
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::Diffed(g, rel, crate::compare::diff(&l, &rp)));
+            });
+        }
     }
 
     fn on_compare_key(&mut self, k: KeyEvent) {
@@ -3699,6 +3745,7 @@ impl App {
             // which rows: changed, changed + new, all
             KeyCode::Char('f') => {
                 c.show = c.show.next();
+                self.compare_show = c.show;
                 c.refilter();
                 self.light(Lit::CompareShown);
             }
@@ -4590,6 +4637,9 @@ pub mod tests {
         // a click focuses that row
         app.on_mouse(wheel(MouseEventKind::Down(MouseButton::Left)));
         assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 2));
+        // f: remembered for the next compare
+        app.on_key(ch('f'));
+        assert_eq!(app.compare_show, Show::All);
     }
 
     #[test]
@@ -4609,6 +4659,32 @@ pub mod tests {
         app.on_key(key(KeyCode::Down));
         app.on_key(key(KeyCode::Up));
         assert!(!app.cmd.listing);
+    }
+
+    #[test]
+    fn the_next_pairs_differences_are_asked_ahead() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let (a, b) = (r.join("a"), r.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        for i in 0..6 {
+            std::fs::write(a.join(format!("f{i}.txt")), format!("left {i}\n")).unwrap();
+            std::fs::write(b.join(format!("f{i}.txt")), format!("right {i}\n")).unwrap();
+        }
+        app.go_to(&a);
+        app.open_panel(&b);
+        app.slide = None;
+        app.start_compare();
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(5) && !matches!(&app.mode, Mode::Compare(c) if c.diffs.len() >= 4) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        // the focused one and the next ones, before moving there
+        let Mode::Compare(c) = &app.mode else { panic!() };
+        assert!(["f0.txt", "f1.txt", "f2.txt", "f3.txt"].iter().all(|n| c.diffs.contains_key(*n)), "{:?}", c.diffs.keys());
     }
 
     #[test]
@@ -4707,7 +4783,7 @@ pub mod tests {
                 if let Some(i) = c.view.iter().position(|&i| c.outcome.as_ref().unwrap().rows[i].rel == "notes.txt") {
                     c.cursor = i;
                 }
-                if c.focused().is_some_and(|r| r.rel == "notes.txt") && c.diff.is_some() {
+                if c.focused().is_some_and(|r| r.rel == "notes.txt") && c.diffs.contains_key("notes.txt") {
                     break;
                 }
             }
@@ -5364,6 +5440,7 @@ pub mod tests {
         app.open_panel(&out);
         app.panel.as_mut().unwrap().filter = "x".into();
         app.active_left = false;
+        app.compare_show = Show::All;
         app.save_session();
         // a new start, in another folder
         let cfg = Config { show_hidden: false, keys: "commander".into(), ..Config::default() };
@@ -5375,6 +5452,7 @@ pub mod tests {
         let p = again.panel.as_ref().expect("two panels again");
         assert_eq!((p.dir.clone(), p.filter.as_str()), (out.clone(), "x"));
         assert!(!again.active_left, "on the side they were");
+        assert_eq!(again.compare_show, Show::All, "the compare view lists as it did");
         assert!(p.entries.is_empty() || p.entries.iter().all(|e| e.path.starts_with(&out)), "listed");
         // the other list's folder gone: one panel
         std::fs::remove_dir(&out).unwrap();

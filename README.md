@@ -386,7 +386,8 @@ for slow drives, phones and network folders.
 - The mouse: the wheel moves through the pairs, or over the differences scrolls them; a
   click focuses a pair.
 - `f` (filter) cycles what's listed: changed and new (files on one side only; the start),
-  all (the same files too), changed (only files on both sides that differ). Folders come
+  all (the same files too), changed (only files on both sides that differ); kept
+  between runs. Folders come
   first, as in the list.
 - `b`: by content or by size and date (not `d`, which trashes in the list), `F5`
   compare again (not `r`, which renames), `Ctrl+X` swaps the sides (the two panels too), `Esc` back to the two panels.
@@ -910,7 +911,7 @@ contents are kept for a month in lazyfile's state folder (`saved/`).
 | `~/.local/state/lazyfile/undo.json` | The undo stack |
 | `~/.local/state/lazyfile/journal.jsonl` | Every file operation, written before it runs |
 | `~/.local/state/lazyfile/spaces.json` | The spaces |
-| `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders, the commands run last and the command line's history, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
+| `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders, the commands run last and the command line's history, what the compare view lists, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
 | `~/.cache/lazyfile/sizes.json` | Folder sizes |
 
 (On macOS and Windows these live in the platform's usual folders.)
