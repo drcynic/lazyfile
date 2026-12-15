@@ -61,6 +61,9 @@ pub fn fold_path(path: &str, max: usize) -> Vec<Option<usize>> {
     while start > 0 && w(&chars[start - 1..]) <= tail_room {
         start -= 1;
     }
+    // the whole name always, with the `/` before it (a long name takes from the start's
+    // share; the check above leaves the start a few columns)
+    start = start.min(name_start.saturating_sub(1));
     if let Some(slash) = chars[start..name_start].iter().position(|&c| c == '/') {
         start += slash; // "…/licenses/file.pdf"
     }
@@ -2865,6 +2868,29 @@ mod tests {
     fn folders_wrap_after_a_slash() {
         assert_eq!(super::wrap_path("~/project/build/output/", 12), ["~/project/", "build/", "output/"]);
         assert_eq!(super::wrap_path("a/averyveryverylongname/", 8), ["a/", "averyver", "yverylon", "gname/"]);
+    }
+
+    #[test]
+    fn folding_never_fails_whatever_the_width() {
+        // a long name that doesn't fill the row: it took the start's share and panicked
+        let name = "MS-Evaluation_Software_Development_Kit_Licence_Terms_Final.pdf";
+        let paths = [
+            format!(".local/share/some-package/pkg/usr/share/doc/licenses/{name}"),
+            format!("a/{name}"),
+            name.to_string(),
+            "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z/x.txt".to_string(),
+            "pics/👉👉👉👉👉👉/photo-👉👉👉-001.jpg".to_string(),
+        ];
+        for p in &paths {
+            let full: Vec<char> = p.chars().collect();
+            for max in 1..140 {
+                let shown = super::fold_path(p, max);
+                let width: usize = shown.iter().map(|a| a.map_or(1, |i| full[i].width().unwrap_or(0))).sum();
+                assert!(width <= max.max(2), "{p} at {max}: {width} wide");
+                let idx: Vec<usize> = shown.iter().flatten().copied().collect();
+                assert!(idx.windows(2).all(|w| w[0] < w[1]), "{p} at {max}");
+            }
+        }
     }
 
     #[test]

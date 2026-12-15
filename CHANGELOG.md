@@ -4,6 +4,7 @@
 
 First version.
 
+- Fixed: the search crashed on a long file name in a deep folder (folding the path).
 - Search: long paths fold in the middle (start, `…`, end with the name) instead of
   losing their start; the preview shows the focused hit's whole folder.
 - Search: `search_hide` in the config hides folders in every search (`obj/`
