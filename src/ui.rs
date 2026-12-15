@@ -472,13 +472,36 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let list_area = Rect { width: area.width - facts_w, ..area };
     let facts_area = Rect { x: area.x + list_area.width, width: facts_w, ..area };
     let border = LAVENDER;
-    // the title centered, each folder at its end of the top rule: one parent (dim) and the
-    // part that tells the two apart (bright)
-    let title = Line::from(vec![Span::styled(" Compare ", fg(PEACH).bold())]).centered();
+    // the top rule: ⇄ in the middle, each folder against it (the left one ending there,
+    // the right one starting there): one parent (dim) and the part that tells the two
+    // apart (bright)
     let (lname, rname) = telling_apart(&c.left, &c.right);
-    let named = |(parent, own): (String, String), col: Color| vec![Span::styled(" ", fg(col)), Span::styled(parent, fg(blend(col, BASE, 0.55))), Span::styled(own, fg(col).bold()), Span::raw(" ")];
-    let left_title = Line::from(named(lname, GREEN)).left_aligned();
-    let right_title = Line::from(named(rname, BLUE)).right_aligned();
+    let named = |(parent, own): (String, String), col: Color| vec![Span::styled(parent, fg(blend(col, BASE, 0.55))), Span::styled(own, fg(col).bold())];
+    let top_rule = {
+        let w = list_area.width.saturating_sub(2) as usize;
+        let mid = " ⇄ ";
+        let room = w.saturating_sub(mid.width() + 2) / 2;
+        let fit = |(parent, own): (String, String)| -> (String, String) {
+            if parent.width() + own.width() <= room {
+                (parent, own)
+            } else {
+                (String::new(), trunc_middle(&own, room))
+            }
+        };
+        let (l, r) = (fit(lname), fit(rname));
+        let lw = l.0.width() + l.1.width();
+        let rw = r.0.width() + r.1.width();
+        let line_c = fg(border);
+        let left_fill = (w.saturating_sub(mid.width()) / 2).saturating_sub(lw + 1);
+        let mut v = vec![Span::styled("─".repeat(left_fill), line_c), Span::raw(" ")];
+        v.extend(named(l, GREEN));
+        v.push(Span::styled(mid, fg(PEACH).bold()));
+        v.extend(named(r, BLUE));
+        v.push(Span::raw(" "));
+        let used = left_fill + 1 + lw + mid.width() + rw + 1;
+        v.push(Span::styled("─".repeat(w.saturating_sub(used)), line_c));
+        Line::from(v)
+    };
     let mut bottom: Vec<(String, Color)> = Vec::new();
     if let Some(o) = &c.outcome {
         if !o.skipped.is_empty() {
@@ -509,7 +532,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         Span::styled(c.show.label(), shown_c),
         Span::styled(" (f) ", fg(OVERLAY0)),
     ]);
-    let block = panel_block(border).title(left_title).title(title).title(right_title).title_bottom(options).title_bottom(segs(&bottom, border));
+    let block = panel_block(border).title(top_rule).title_bottom(options).title_bottom(segs(&bottom, border));
     let inner = block.inner(list_area);
     f.render_widget(block, list_area);
     if inner.height < 2 {

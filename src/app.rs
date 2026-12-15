@@ -4527,7 +4527,7 @@ pub mod tests {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 20)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
-        assert!(screen.contains("Compare") && screen.contains("only-left.txt") && screen.contains("▶") && screen.contains("only on"), "{screen}");
+        assert!(screen.contains("…/root/a ⇄ …/root/b") && screen.contains("only-left.txt") && screen.contains("▶") && screen.contains("only on"), "{screen}");
         // a text file on both sides, different: → shows its lines by side
         std::fs::write(a.join("notes.txt"), "same line\nleft words\n").unwrap();
         std::fs::write(b.join("notes.txt"), "same line\nright words\n").unwrap();

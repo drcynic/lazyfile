@@ -366,8 +366,9 @@ the date differs").
   stacked (the address once, the left bytes and their text, the right ones under them),
   the differing bytes bright. `→` (`Enter`) widens it to read: `↑↓` `PgUp` `PgDn` scroll, `Shift+↑↓` the
   next pair, `←` `Esc` back.
-- The two folders sit at the ends of the top rule, short: the part that tells them apart
-  bright, one parent before it dim (`…/Debug/net10.0-keep`). Under each, its side's
+- The two folders meet in the middle of the top rule, at `⇄`, short: the part that
+  tells them apart bright, one parent before it dim (`…/Debug/net10.0 ⇄
+  …/Debug/net10.0-keep`). Under each, its side's
   counts: `▶ 55 only` (only on the left), `≠▶ 3 newer`
   (on both, different, newer here); the right one with `◀` and `◀≠`. The bottom rule
   has the options (`b`, `f`) on the left and the same files counted on the right
