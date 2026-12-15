@@ -171,12 +171,12 @@ pub fn index(archive: &Path) -> Result<Arc<Listing>, String> {
     Ok(l)
 }
 
-/// The items of the folder `inner` inside a listing: (name, is folder, bytes, newest
-/// date). Folders that exist only as part of a path count too; a folder's bytes are
-/// everything below it. None when there's no such folder.
 /// An item of a folder inside an archive: (name, is folder, bytes, newest date).
 pub type Child = (String, bool, u64, Option<SystemTime>);
 
+/// The items of the folder `inner` inside a listing. Folders that exist only as part
+/// of a path count too; a folder's bytes are everything below it. None when there's no
+/// such folder.
 pub fn children(l: &Listing, inner: &str) -> Option<Vec<Child>> {
     let prefix = if inner.is_empty() { String::new() } else { format!("{inner}/") };
     let mut map: HashMap<String, (bool, u64, Option<SystemTime>)> = HashMap::new();
