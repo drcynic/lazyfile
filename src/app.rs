@@ -3239,6 +3239,8 @@ impl App {
             KeyCode::Char('c') if ctrl => {
                 if self.cmd.running() {
                     self.cmd.stop();
+                } else if self.cmd.listing {
+                    self.cmd.listing = false;
                 } else if !self.cmd.input.chars.is_empty() {
                     self.cmd.input.set("");
                     self.cmd.back = None;
@@ -3249,7 +3251,18 @@ impl App {
             KeyCode::Enter => {
                 let text = self.cmd.input.text();
                 let command = match crate::command::parse(&text) {
-                    crate::command::Parsed::Empty => return,
+                    // choosing from the list (↓ on an empty line): that one
+                    crate::command::Parsed::Empty => {
+                        let Some(a) = self.cmd.listing.then(|| self.cmd_list().get(self.cmd.pick).copied()).flatten() else { return };
+                        self.cmd.listing = false;
+                        self.cmd.pick = 0;
+                        if crate::command::usage(a.name).is_some() {
+                            self.cmd.input.set(&format!("{} ", a.name));
+                            return;
+                        }
+                        self.cmd.input.set(a.name);
+                        return self.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                    }
                     crate::command::Parsed::Named(name, args) => {
                         // the name typed, else the chosen match (while still typing the name)
                         let action = match crate::command::find(&name) {
@@ -3307,6 +3320,23 @@ impl App {
             // the list of matching commands, while typing a name; else the history
             // going through the history: on through it (what's recalled may match commands)
             KeyCode::Up | KeyCode::Down if self.cmd.back.is_some() => self.cmd.browse(k.code == KeyCode::Up),
+            // an empty line: ↓ goes into the list of commands (the last used first), ↑
+            // back out of it at the top, else into the history
+            KeyCode::Down if self.cmd.input.chars.is_empty() && self.cmd.back.is_none() => {
+                if self.cmd.listing {
+                    self.cmd.pick = (self.cmd.pick + 1).min(self.cmd_list().len().saturating_sub(1));
+                } else {
+                    self.cmd.listing = true;
+                    self.cmd.pick = 0;
+                }
+            }
+            KeyCode::Up if self.cmd.listing => {
+                if self.cmd.pick == 0 {
+                    self.cmd.listing = false;
+                } else {
+                    self.cmd.pick -= 1;
+                }
+            }
             KeyCode::Up | KeyCode::Down | KeyCode::BackTab if !self.cmd_matches().is_empty() => {
                 let n = self.cmd_matches().len();
                 self.cmd.pick = if k.code == KeyCode::Down { (self.cmd.pick + 1) % n } else { (self.cmd.pick + n - 1) % n };
@@ -3329,8 +3359,9 @@ impl App {
             _ => {
                 self.cmd.input.on_key(k);
                 self.cmd.pick = 0;
-                // edited: no longer going through the history
+                // edited: no longer going through the history or the list
                 self.cmd.back = None;
+                self.cmd.listing = false;
             }
         }
     }
@@ -4559,6 +4590,25 @@ pub mod tests {
         // a click focuses that row
         app.on_mouse(wheel(MouseEventKind::Down(MouseButton::Left)));
         assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 2));
+    }
+
+    #[test]
+    fn down_chooses_from_the_command_list() {
+        let (_d, mut app) = fixture();
+        app.cmd.used("compare");
+        app.on_key(ch(':'));
+        // ↓: the first of the list, the last used; Enter runs it
+        app.on_key(key(KeyCode::Down));
+        assert!(app.cmd.listing && app.cmd.pick == 0);
+        app.on_key(key(KeyCode::Down));
+        app.on_key(key(KeyCode::Up));
+        app.on_key(key(KeyCode::Enter));
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("two-panel")), "{:?}", app.message);
+        // ↑ at the top leaves the list
+        app.on_key(ch(':'));
+        app.on_key(key(KeyCode::Down));
+        app.on_key(key(KeyCode::Up));
+        assert!(!app.cmd.listing);
     }
 
     #[test]

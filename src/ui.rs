@@ -934,7 +934,7 @@ fn draw_command_list(f: &mut Frame, area: Rect, app: &mut App) {
     let name_w = list.iter().map(|a| a.name.len()).max().unwrap_or(0) + 2;
     let key_w = list.iter().map(|a| keys_of(a).width()).max().unwrap_or(0).min(14) + 2;
     let h = body.height as usize;
-    let pick = if naming { Some(app.cmd.pick.min(list.len() - 1)) } else { None };
+    let pick = if naming || app.cmd.listing { Some(app.cmd.pick.min(list.len() - 1)) } else { None };
     let start = pick.map_or(0, |p| (p + 1).saturating_sub(h));
     let mut lines: Vec<Line> = Vec::new();
     app.hits.commands.clear();

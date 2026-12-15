@@ -370,11 +370,11 @@ for slow drives, phones and network folders.
   on both sides shows the left version over the right one with the changed words
   marked; when they lie past the edge, both start shortly before them (`…`). `w` (or
   `Alt+Z`) wraps long lines. Other files byte
-  by byte: how many bytes differ, and the rows that do. Under the count, one line shows
-  where in the file the changes are: dots along the bottom for its length, a peach
-  column wherever something changed (also for text, by line) as a hex dump with the two sides
+  by byte: how many bytes differ, and the rows that do as a hex dump with the two sides
   stacked (the address once, the left bytes and their text, the right ones under them),
-  the differing bytes bright. `→` (`Enter`) widens it to read: `↑↓` `PgUp` `PgDn` scroll, `Shift+↑↓` the
+  the differing bytes bright. Under the count, one line shows where in the file the
+  changes are: dots along the bottom for its length, a peach column wherever something
+  changed (for text too, by line). `→` (`Enter`) widens it to read: `↑↓` `PgUp` `PgDn` scroll, `Shift+↑↓` the
   next pair, `←` `Esc` back.
 - The two folders meet in the middle of the top rule, at `⇄`, short: the part that
   tells them apart bright, one parent before it dim (`…/Debug/net10.0 ⇄
@@ -774,8 +774,9 @@ lists the matching commands with their keys and what they do (`nf` finds `new_fo
 `↑↓` choose, `Tab` completes, `Enter` runs the chosen one. So the list is also a way to
 find a key you forgot. Before you type, it lists the commands you ran last first (kept
 between runs), then those without a key (the command line is their way in), then the
-rest. A click on a command runs it (one taking arguments is typed, to add them). `↑`
-`↓` on an empty line go back through the lines you ran (kept between runs). Some
+rest. A click on a command runs it (one taking arguments is typed, to add them). On an
+empty line, `↓` chooses from that list (the last used is first: `:` `↓` `Enter` runs it
+again) and `↑` goes back through the lines you ran (kept between runs). Some
 commands take arguments:
 
 | Command | Does |

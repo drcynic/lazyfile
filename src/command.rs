@@ -30,6 +30,9 @@ pub struct CmdLine {
     pub wrap: bool,
     /// The chosen row in the list of matching commands.
     pub pick: usize,
+    /// `↓` on an empty line: choosing from the list of all commands (the last used
+    /// first) with [`Self::pick`].
+    pub listing: bool,
     /// The named commands run, the last one last (no repeats).
     pub used: Vec<String>,
     next_id: u64,
