@@ -39,7 +39,8 @@ replaces the target panel.
       from nothing. Leaving stays instant (after closing there's nothing left to draw;
       it would need the panel kept for the slide).
 - [ ] 3. Details: spaces per list, the mouse (a click on the narrow list makes it
-      active, dragging a file across moves it), remembering the layout across restarts.
+      active, dragging a file across moves it). Remembering the layout across restarts:
+      done (2026-12-15) with the session (`session.json`).
 
 ## Open questions
 

@@ -88,7 +88,7 @@ impl SortKey {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Sort {
     pub key: SortKey,
     pub reverse: bool,

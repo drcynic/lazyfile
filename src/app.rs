@@ -64,11 +64,13 @@ pub struct Env {
     pub watch: bool,
     /// The config file ("don't ask again" writes to it).
     pub config: Option<PathBuf>,
+    /// The session (toggles, history, two panels) between runs.
+    pub session: Option<PathBuf>,
 }
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), spaces: Spaces::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()) }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), spaces: Spaces::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path() }
     }
 }
 
@@ -371,6 +373,8 @@ pub struct App {
     watch: bool,
     /// The config file ("don't ask again" writes to it).
     config_path: Option<PathBuf>,
+    /// Where the session is kept.
+    session_path: Option<PathBuf>,
     /// The search's list of what's hidden was opened (stays so for the next searches).
     search_hidden_open: bool,
     reload_due: Option<Instant>,
@@ -496,6 +500,7 @@ impl App {
             watcher: None,
             watch: env.watch,
             config_path: env.config.clone(),
+            session_path: env.session.clone(),
             search_hidden_open: false,
             reload_due: None,
             loading: None,
@@ -571,8 +576,56 @@ impl App {
             rx,
             last_click: None,
         };
+        app.restore_session();
+        // started where it was left: that isn't a step back
+        app.back.retain(|p| *p != start);
         app.load_dir(&start, None);
+        if app.panel.is_some() {
+            app.refresh_panel();
+        }
         app
+    }
+
+    /// The session as left last time (before the first listing).
+    fn restore_session(&mut self) {
+        let s = crate::session::Session::load(self.session_path.as_deref());
+        if let Some(v) = s.show_hidden {
+            self.show_hidden = v;
+        }
+        if let Some(v) = s.sort {
+            self.sort = v;
+        }
+        if let Some(v) = s.wrap {
+            self.wrap = v;
+        }
+        self.search_hidden_open = s.search_hidden_open;
+        self.last_panel = s.last_panel;
+        let mut history = s.history;
+        history.truncate(HISTORY);
+        self.back = history;
+        if let Some(p) = s.panel.filter(|p| p.dir.is_dir()) {
+            self.active_left = p.active_left;
+            self.panel = Some(Panel { filter: p.filter, back: p.back, forward: p.forward, ..Panel::at(&p.dir) });
+        }
+    }
+
+    /// Keep the session for next time (on quit).
+    pub fn save_session(&self) {
+        let Some(f) = &self.session_path else { return };
+        // the history ends where lazyfile was left
+        let mut history: Vec<PathBuf> = self.back.iter().filter(|p| **p != self.cwd).cloned().collect();
+        history.push(self.cwd.clone());
+        let skip = history.len().saturating_sub(HISTORY);
+        let s = crate::session::Session {
+            show_hidden: Some(self.show_hidden),
+            sort: Some(self.sort),
+            wrap: Some(self.wrap),
+            history: history.split_off(skip),
+            search_hidden_open: self.search_hidden_open,
+            panel: self.panel.as_ref().map(|p| crate::session::PanelState { dir: p.dir.clone(), filter: p.filter.clone(), back: p.back.clone(), forward: p.forward.clone(), active_left: self.active_left }),
+            last_panel: self.panel.as_ref().map(|p| p.dir.clone()).or_else(|| self.last_panel.clone()),
+        };
+        let _ = s.save(f);
     }
 
     // ----- folder contents -----
@@ -3807,6 +3860,7 @@ pub mod tests {
             index_dir: Some(side.join("index")),
             watch: false,
             config: Some(side.join("config.toml")),
+            session: Some(side.join("session.json")),
         }
     }
 
@@ -4471,6 +4525,41 @@ pub mod tests {
         app.on_key(ch('U'));
         settle(&mut app);
         assert!(!r.join("alpha-draft.txt").exists() && r.join("alpha.txt").is_file());
+    }
+
+    #[test]
+    fn toggles_history_and_two_panels_survive_a_restart() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        assert!(!app.show_hidden);
+        app.on_key(ch('H'));
+        app.on_key(ch('S'));
+        let sort = app.sort;
+        // visit src, come back; two panels, the other list on out with a filter
+        app.go_to(&r.join("src"));
+        app.arrived = Instant::now() - Duration::from_secs(5);
+        app.go_to(&r);
+        app.open_panel(&out);
+        app.panel.as_mut().unwrap().filter = "x".into();
+        app.active_left = false;
+        app.save_session();
+        // a new start, in another folder
+        let cfg = Config { show_hidden: false, keys: "commander".into(), ..Config::default() };
+        let again = App::new(cfg, r.join("src"), test_env(d.path()));
+        assert!(again.show_hidden, "the toggle as left wins over the config");
+        assert_eq!(again.sort, sort);
+        assert!(again.back.contains(&r), "where it was left is a step back");
+        assert!(!again.back.contains(&r.join("src")), "not the folder it starts in");
+        let p = again.panel.as_ref().expect("two panels again");
+        assert_eq!((p.dir.clone(), p.filter.as_str()), (out.clone(), "x"));
+        assert!(!again.active_left, "on the side they were");
+        assert!(p.entries.is_empty() || p.entries.iter().all(|e| e.path.starts_with(&out)), "listed");
+        // the other list's folder gone: one panel
+        std::fs::remove_dir(&out).unwrap();
+        let cfg = Config { show_hidden: false, keys: "commander".into(), ..Config::default() };
+        assert!(App::new(cfg, r.clone(), test_env(d.path())).panel.is_none());
     }
 
     #[test]
@@ -5705,6 +5794,8 @@ pub mod tests {
         app.on_key(ch('W'));
         app.go_to(&r);
         let joined = |app: &mut App| {
+            // the layout in place (a slide's timing depends on the machine's load)
+            app.slide = None;
             let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
             term.draw(|f| crate::ui::draw(f, app)).unwrap();
             let b = term.backend().buffer().clone();

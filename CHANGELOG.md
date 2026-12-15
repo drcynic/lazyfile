@@ -4,6 +4,8 @@
 
 First version.
 
+- The session is kept between runs (`session.json`, written on quit): hidden files
+  shown, the sort, line wrap, the history of visited folders and the two panels.
 - Two panels replace the target panel (#21): two real lists side by side, the active
   one wide. `Tab` switches (each list keeps its own folder, cursor, filter and
   history), `M`/`C` go to the other list, `Shift+Tab` opens the spaces picker, `Esc`

@@ -19,6 +19,7 @@ mod preview;
 mod rename;
 mod search;
 mod sizes;
+mod session;
 mod taken;
 mod spaces;
 mod theme;
@@ -129,6 +130,7 @@ fn main() -> Result<()> {
     let res = run(&mut terminal, &mut app);
     restore_terminal();
     app.sizes.save();
+    app.save_session();
     if let Some(f) = &cli.cwd_file {
         write_cwd(f, &app.cwd);
     }
