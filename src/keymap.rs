@@ -59,6 +59,8 @@ pub const ACTIONS: &[Action] = &[
     a("rename", "R", "r", "Rename"),
     a("duplicate", "", "", "A copy beside it, under a name you give"),
     a("compare", "", "", "Compare the two panels' folders"),
+    a("config", "", "", "Open the config file in quick edit (made with every default, commented, if there's none)"),
+    a("config_reset", "", "", "The config file back to the defaults (the old one is kept for undo)"),
     a("snapshot", "", "", "A snapshot of the focused folder (names, sizes, dates, checksums), written beside it"),
     a("new_folder", "N", "n", "New folder"),
     a("new_file", "T", "t", "New file"),

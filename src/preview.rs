@@ -164,6 +164,13 @@ fn make(req: &Request) -> Preview {
         && !req.path.exists()
         && let Some((archive, inner)) = crate::archive::split(&req.path)
     {
+        // a file in a snapshot: its checksum is all there is of it
+        if crate::archive::detect(&archive) == Some(crate::archive::Format::Snapshot) {
+            let hash = crate::archive::index(&archive).ok().and_then(|l| l.hash(&inner));
+            p.facts.push(("Checksum".into(), hash.map_or_else(|| "none (it couldn't be read)".into(), |h| format!("{h:016x} (xxh3)"))));
+            p.facts.push(("Snapshot".into(), "names, sizes, dates and checksums, not the files".into()));
+            return p;
+        }
         return match crate::archive::extract_temp(&archive, &inner, ARCHIVE_PEEK_MAX) {
             Ok(tmp) => {
                 let mut q = make(&Request { path: tmp, ..req.clone() });
@@ -745,6 +752,19 @@ mod tests {
     fn req(path: &Path, is_dir: bool) -> Request {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), png: true, page: 0 }
+    }
+
+    #[test]
+    fn a_file_in_a_snapshot_shows_its_checksum() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("project");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("notes.txt"), "hello").unwrap();
+        let snap = d.path().join("project.ncdu.json");
+        crate::snapshot::write(&folder, &snap, &mut |_| {}).unwrap();
+        let p = make(&req(&snap.join("notes.txt"), false));
+        let want = format!("{:016x} (xxh3)", crate::snapshot::checksum(&folder.join("notes.txt")).unwrap());
+        assert!(p.facts.contains(&("Checksum".into(), want)), "{:?}", p.facts);
     }
 
     #[test]

@@ -98,7 +98,7 @@ impl Default for Config {
             keyboard_guard_ms: if cfg!(test) { 0 } else { 500 },
             // the tests draw right after a change of folder: off there (on where tested)
             transitions: !cfg!(test),
-            transition_ms: 150,
+            transition_ms: 100,
             size_format: "magnitude".into(),
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),
@@ -181,6 +181,10 @@ pub fn set_line(p: &std::path::Path, key: &str, value: &str) -> std::io::Result<
     std::fs::rename(&tmp, p)
 }
 
+/// The config with every setting at its default, commented: what `:config` starts
+/// from and `:config_reset` writes (the README shows it, a test keeps them alike).
+pub const DEFAULT: &str = include_str!("default_config.toml");
+
 pub fn load() -> (Config, Option<String>) {
     let p = path();
     match std::fs::read_to_string(&p) {
@@ -211,6 +215,16 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_file_holds_the_defaults_and_the_readme_shows_it() {
+        let read: Config = toml::from_str(DEFAULT).expect("reads");
+        // (off in the tests only)
+        let want = Config { keyboard_guard_ms: 500, transitions: true, ..Config::default() };
+        assert_eq!(format!("{read:?}"), format!("{want:?}"));
+        let readme = include_str!("../README.md");
+        assert!(readme.contains(&format!("```toml\n{DEFAULT}```")), "the README's config example is src/default_config.toml");
+    }
 
     #[test]
     fn one_line_is_set_and_nothing_else_changes() {

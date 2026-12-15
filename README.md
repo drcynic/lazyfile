@@ -445,8 +445,9 @@ different, also files changed in place with the same size and date.
   It prints the file it wrote. Links are listed, never followed; files that can't be
   read are listed without a checksum. An existing file is never replaced.
 - **Opening one:** `→` (`l`) on a snapshot goes into it as into an archive, whatever
-  its name: a read-only folder with the sizes and dates as they were. Previews and file
-  operations have nothing to work on there.
+  its name: a read-only folder with the sizes and dates as they were. A file's preview
+  shows its checksum; there's no content to show, and file operations have nothing to
+  work on there.
 - **Comparing:** with two panels, one in a live folder and one in a snapshot (or two
   snapshots), `:compare` compares them like two folders. By content (the default), a
   file of the same size is checked by checksum: the snapshot's against one worked out
@@ -842,6 +843,8 @@ a file (not in the dialogs, the search or quick edit).
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](#folder-sizes)) |
 | `duplicate` | | | A copy of the focused item beside it, under a name you type |
 | `compare` | | | Two panels: compare their folders ([Comparing folders](#comparing-folders)) |
+| `config` | | | Open the config file in quick edit; made with every default, commented, when there's none |
+| `config_reset` | | | The config file back to the defaults (`u` brings the old one back) |
 | `snapshot` | | | A snapshot of the focused folder, written beside it ([Snapshots](#snapshots)) |
 | `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
 
@@ -1003,13 +1006,19 @@ contents are kept for a month in lazyfile's state folder (`saved/`).
 
 (On macOS and Windows these live in the platform's usual folders.)
 
+`:config` opens the config file in quick edit; when there's none yet it's made first,
+with every setting at its default and a comment each (the example below).
+`:config_reset` writes that default over it, saved like a quick edit: `u` brings the
+old file back. Settings apply at the next start.
+
 lazyfile starts in the folder you start it in (or the one given), not where it was
 left; that folder is the first step back (`Alt+←`). Toggles you change win over the
 config from then on: `show_hidden` in the config is where a fresh session starts.
 Delete `session.json` to start fresh.
 
 ```toml
-# ~/.config/lazyfile/config.toml — every setting is optional
+# ~/.config/lazyfile/config.toml — every setting is optional; these are the defaults
+# (:config opens this file, :config_reset writes it again)
 icons = "nerd"            # "nerd", "emoji" or "ascii"
 show_hidden = true
 keyboard_layout = "us"    # what Shift+1…9 types: "us", "uk", "de", "fr", or nine characters
@@ -1039,7 +1048,7 @@ size_bars = true          # a bar beside each size, against the folder's biggest
 git = true                # in a git repository: change marks, ignored dimmed, the branch
 keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
 transitions = true        # into and out of folders: the new list slides in, the old one fades
-transition_ms = 150       # how long that takes
+transition_ms = 100       # how long that takes
 
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
 ```

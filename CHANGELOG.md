@@ -4,6 +4,9 @@
 
 First version.
 
+- `:config` opens the config file (made with every default, commented, when there's
+  none); `:config_reset` writes the defaults over it (undoable).
+- Snapshots: a file's preview shows its checksum.
 - Into and out of folders: the new list slides in, the old one fades out
   (`transitions = false` turns it off).
 - Snapshots: `:snapshot` (or `lazyfile snapshot FOLDER [-o FILE]` without the screen)

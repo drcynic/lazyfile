@@ -1,0 +1,34 @@
+# ~/.config/lazyfile/config.toml — every setting is optional; these are the defaults
+# (:config opens this file, :config_reset writes it again)
+icons = "nerd"            # "nerd", "emoji" or "ascii"
+show_hidden = true
+keyboard_layout = "us"    # what Shift+1…9 types: "us", "uk", "de", "fr", or nine characters
+folder_sizes = true
+scan_network = false      # also count folders on network and FUSE mounts
+spaces_recent = 6         # unpinned spaces kept
+preview_max_bytes = 262144
+image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
+size_format = "magnitude" # or "bytes"
+search_max_entries = 2000000   # paths the search lists at most
+drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /media, /mnt
+mount_phones = true       # mount iPhones/iPads plugged in (needs ifuse) and list them as drives
+start_in = "last"          # started without a folder: "last" (where you left it) or "here" (the shell's folder)
+drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
+index = []                # drives that get an index (names or mount points, * for anything)
+search_hide = []          # hidden in every search, counted: "obj/" (everywhere), "~/.claude/" (that place)
+search_skip = [".git", "node_modules"]  # folder names the search never reads (no counts)
+confirm_trash = "folders" # the trash asks first for: "folders" (and several items), "multiple", "always"
+edit_max_bytes = 1048576  # quick edit opens text files up to this size
+wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
+keys = "vim"              # or "commander": typing filters, commands on Shift
+editor = "quick"          # → on a file being read: "quick" edit, or "external" (below)
+editor_command = ""       # the editor for E (and editor = "external"); empty: $VISUAL, $EDITOR, vi
+unbind = []               # built-in keys taken away, e.g. ["d"]
+size_underline = true     # bytes: underline the first digit of each group of three
+size_bars = true          # a bar beside each size, against the folder's biggest item
+git = true                # in a git repository: change marks, ignored dimmed, the branch
+keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
+transitions = true        # into and out of folders: the new list slides in, the old one fades
+transition_ms = 100       # how long that takes
+
+[bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)

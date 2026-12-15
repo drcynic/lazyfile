@@ -675,6 +675,8 @@ pub struct App {
     watch: bool,
     /// The config file ("don't ask again" writes to it).
     config_path: Option<PathBuf>,
+    /// A file to open in quick edit once its folder is listed (`:config`).
+    edit_when_listed: Option<PathBuf>,
     /// Where the session is kept.
     session_path: Option<PathBuf>,
     /// The search's list of what's hidden was opened (stays so for the next searches).
@@ -825,6 +827,7 @@ impl App {
             watcher: None,
             watch: env.watch,
             config_path: env.config.clone(),
+            edit_when_listed: None,
             session_path: env.session.clone(),
             search_hidden_open: false,
             reload_due: None,
@@ -1123,6 +1126,11 @@ impl App {
         }
         self.rebuild(focus);
         self.ask_git();
+        if let Some(p) = self.edit_when_listed.take()
+            && self.focused().is_some_and(|e| e.path == p)
+        {
+            self.start_edit();
+        }
         if let Some((deeper, old)) = self.turn_from.take() {
             self.turn = Some(Turn { start: Instant::now(), deeper, old });
         }
@@ -2813,6 +2821,8 @@ impl App {
             crate::keymap::Target::Named("duplicate") => self.start_input(InputKind::Duplicate),
             crate::keymap::Target::Named("compare") => self.start_compare(),
             crate::keymap::Target::Named("snapshot") => self.write_snapshot(),
+            crate::keymap::Target::Named("config") => self.open_config(),
+            crate::keymap::Target::Named("config_reset") => self.reset_config(),
             crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
         }
     }
@@ -2844,6 +2854,36 @@ impl App {
         self.quip += 1;
         self.fail(format!("{quip} Skipped the {what}, too fast after the {prev} (keyboard_guard_ms)"));
         true
+    }
+
+    /// `:config`: to the config file, in quick edit. With none yet, it's made first, every
+    /// setting at its default and commented.
+    fn open_config(&mut self) {
+        let Some(p) = self.config_path.clone() else { return self.fail("No config file here") };
+        if !p.exists() {
+            let made = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| {
+                use std::io::Write;
+                std::fs::OpenOptions::new().write(true).create_new(true).open(&p)?.write_all(crate::config::DEFAULT.as_bytes())
+            });
+            if let Err(e) = made {
+                return self.fail(format!("Can't make {}: {e}", p.display()));
+            }
+            self.info("Made the config file, every setting at its default");
+        }
+        self.edit_when_listed = Some(p.clone());
+        self.go_to_item(&p);
+    }
+
+    /// `:config_reset`: the config file back to the defaults, saved like a quick edit (the
+    /// old one kept: `u` brings it back). Settings apply at the next start.
+    fn reset_config(&mut self) {
+        let Some(p) = self.config_path.clone() else { return self.fail("No config file here") };
+        let Some(expect) = ops::Stamp::of(&p) else { return self.open_config() };
+        if std::fs::read_to_string(&p).is_ok_and(|t| t == crate::config::DEFAULT) {
+            return self.info("The config file is the default already");
+        }
+        self.send(Request::Write { path: p, content: crate::config::DEFAULT.as_bytes().to_vec(), expect });
+        self.info("Config file reset to the defaults (u undoes); they apply at the next start");
     }
 
     /// `:snapshot`: a snapshot of the focused folder (or, on a file, of the shown one),
@@ -5552,6 +5592,35 @@ pub mod tests {
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         assert_eq!(col(&term, "main.rs"), Some(resting), "then where it belongs");
         assert!(app.turn.is_none());
+    }
+
+    #[test]
+    fn config_opens_made_with_the_defaults_and_resets_with_undo() {
+        let (d, mut app) = fixture();
+        let p = d.path().join("side/config.toml");
+        assert!(!p.exists());
+        // :config: made, every default in it, and open in quick edit there
+        app.open_config();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), crate::config::DEFAULT);
+        let t = Instant::now();
+        while !matches!(app.mode, Mode::Edit(_)) && t.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        assert!(matches!(&app.mode, Mode::Edit(ed) if ed.path == p), "editing the config");
+        assert_eq!(app.cwd, d.path().join("side"));
+        app.mode = Mode::Normal;
+        // :config_reset: what was changed goes, the defaults come back; u undoes that
+        std::fs::write(&p, "wrap = false\n").unwrap();
+        app.reset_config();
+        settle(&mut app);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), crate::config::DEFAULT);
+        app.reset_config();
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("default already")));
+        app.undo_last();
+        settle(&mut app);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "wrap = false\n");
     }
 
     #[test]
