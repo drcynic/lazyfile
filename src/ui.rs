@@ -35,10 +35,67 @@ pub fn trunc(s: &str, max: usize) -> String {
     out
 }
 
-/// Where the characters of `shown` (a path cut at the start by `trunc_start`) begin in
-/// the full path, and whether it starts with "…" (which stands for the cut part).
-fn shown_offset(path: &str, shown: &str) -> (usize, bool) {
-    (path.chars().count() - shown.chars().count(), shown != path)
+
+/// A path too long for `max` columns, folded in the middle: about a third for where it
+/// starts, the rest for where it ends (the name always), cut at `/` where that loses
+/// little. The characters to show by index into `path`; None is the "…".
+pub fn fold_path(path: &str, max: usize) -> Vec<Option<usize>> {
+    let chars: Vec<char> = path.chars().collect();
+    let w = |r: &[char]| r.iter().map(|c| c.width().unwrap_or(0)).sum::<usize>();
+    if w(&chars) <= max {
+        return (0..chars.len()).map(Some).collect();
+    }
+    let name_start = chars.iter().rposition(|&c| c == '/').map_or(0, |i| i + 1);
+    // the name alone fills it: its end, as before ("…name")
+    let head_room = max / 3;
+    if max < 12 || w(&chars[name_start..]) + 1 >= max - head_room.min(8) {
+        let mut start = chars.len();
+        while start > 0 && w(&chars[start - 1..]) < max {
+            start -= 1;
+        }
+        return std::iter::once(None).chain((start..chars.len()).map(Some)).collect();
+    }
+    // the end: as much as two thirds hold, from a `/` if one is near
+    let tail_room = max - 1 - head_room;
+    let mut start = chars.len();
+    while start > 0 && w(&chars[start - 1..]) <= tail_room {
+        start -= 1;
+    }
+    if let Some(slash) = chars[start..name_start].iter().position(|&c| c == '/') {
+        start += slash; // "…/licenses/file.pdf"
+    }
+    // the start: the rest of the room, ending after a `/` if that keeps most of it
+    let room = max - 1 - w(&chars[start..]);
+    let mut end = 0;
+    while end < start && w(&chars[..end + 1]) <= room {
+        end += 1;
+    }
+    if let Some(slash) = chars[..end].iter().rposition(|&c| c == '/')
+        && slash + 1 >= end / 2
+    {
+        end = slash + 1;
+    }
+    (0..end).map(Some).chain(std::iter::once(None)).chain((start..chars.len()).map(Some)).collect()
+}
+
+/// A path in lines of at most `room` characters, broken after a `/` where it can be (a
+/// longer name is broken where it must).
+pub fn wrap_path(path: &str, room: usize) -> Vec<String> {
+    let mut lines: Vec<String> = vec![String::new()];
+    for part in path.split_inclusive('/') {
+        let n = part.chars().count();
+        let cur = lines.last().map_or(0, |l| l.chars().count());
+        if cur > 0 && cur + n > room {
+            lines.push(String::new());
+        }
+        for c in part.chars() {
+            if lines.last().is_some_and(|l| l.chars().count() >= room) {
+                lines.push(String::new());
+            }
+            lines.last_mut().expect("one at least").push(c);
+        }
+    }
+    lines
 }
 
 /// Cut `s` to `max` columns in the middle ("long…name.txt"), keeping the extension visible.
@@ -1754,15 +1811,17 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         }
         // folders end in "/" like in the list
         let room = room.saturating_sub(usize::from(*is_dir));
-        let shown = trunc_start(path, room);
-        let (cut, dots) = shown_offset(path, &shown);
-        for (ci, c) in shown.chars().enumerate() {
-            let orig = (ci + cut) as u32;
-            let in_name = (ci + cut) >= path[..name_start].chars().count();
-            if dots && ci == 0 {
+        // long paths fold in the middle: where they start, …, where they end
+        let chars: Vec<char> = path.chars().collect();
+        let name_at = path[..name_start].chars().count();
+        for at in fold_path(path, room) {
+            let Some(at) = at else {
                 spans.push(Span::styled("…", fg(blend(OVERLAY0, bg, 0.6))));
                 continue;
-            }
+            };
+            let c = chars[at];
+            let orig = at as u32;
+            let in_name = at >= name_at;
             let color = if selected {
                 YELLOW
             } else if in_name {
@@ -1843,6 +1902,17 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         Line::from(vec![Span::styled(format!("{k:<10}"), fg(OVERLAY0)), Span::styled(trunc(&v, width.saturating_sub(10)), fg(SUBTEXT))])
     };
     lines.push(Line::raw(""));
+    // a search hit: its whole folder, wrapped (the list folds long paths in the middle)
+    if matches!(app.mode, Mode::Search(_))
+        && let Some(dir) = e.path.parent()
+    {
+        let text = format!("{}/", tilde(dir).trim_end_matches('/'));
+        let room = width.saturating_sub(10).max(10);
+        for (n, part) in wrap_path(&text, room).into_iter().enumerate() {
+            let label = if n == 0 { "Folder" } else { "" };
+            lines.push(Line::from(vec![Span::styled(format!("{label:<10}"), fg(OVERLAY0)), Span::styled(part, fg(SUBTEXT))]));
+        }
+    }
     if !e.is_dir {
         // small files: just the bytes ("102 bytes", not "102 (102 bytes)")
         let short = human_size(e.size);
@@ -2786,6 +2856,33 @@ fn draw_help(f: &mut Frame, area: Rect, vim: bool, bound: &[(String, &'static st
 mod tests {
     use super::*;
 
+    fn folded(path: &str, max: usize) -> String {
+        let chars: Vec<char> = path.chars().collect();
+        super::fold_path(path, max).into_iter().map(|a| a.map_or('…', |i| chars[i])).collect()
+    }
+
+    #[test]
+    fn folders_wrap_after_a_slash() {
+        assert_eq!(super::wrap_path("~/project/build/output/", 12), ["~/project/", "build/", "output/"]);
+        assert_eq!(super::wrap_path("a/averyveryverylongname/", 8), ["a/", "averyver", "yverylon", "gname/"]);
+    }
+
+    #[test]
+    fn long_paths_fold_in_the_middle() {
+        let p = ".local/share/app/pkg/app-sdk/usr/share/doc/app-sdk/Getting_Started.pdf";
+        // fits: as it is
+        assert_eq!(folded(p, 200), p);
+        let f = folded(p, 50);
+        assert!(f.chars().count() <= 50, "{f}");
+        // the start, cut after a folder; the end from a folder on, with the name
+        assert!(f.starts_with(".local/share/") && f.contains("…/") && f.ends_with("/doc/app-sdk/Getting_Started.pdf"), "{f}");
+        assert_eq!(f.matches('…').count(), 1);
+        // a name that fills the room alone: its end, as before
+        let long = "a/b/an-extremely-long-file-name-that-fills-everything.pdf";
+        let f = folded(long, 30);
+        assert!(f.starts_with('…') && f.ends_with("everything.pdf") && f.chars().count() <= 30, "{f}");
+    }
+
     #[test]
     fn one_decimal() {
         assert_eq!(magnitude(0), ("0".into(), 0));
@@ -2832,19 +2929,17 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_path_keeps_its_match_positions() {
+    fn a_folded_path_keeps_its_match_positions_and_width() {
         let path = "photos/2024/trip/photo-001.jpg";
-        for (max, p) in [(15, path), (40, path), (20, "pics/👉photo-001.jpg"), (10, "pics/👉photo-001.jpg")] {
-            let shown = trunc_start(p, max);
-            let (cut, dots) = shown_offset(p, &shown);
+        for (max, p) in [(15, path), (40, path), (20, "pics/👉photo-001.jpg"), (10, "pics/👉photo-001.jpg"), (14, "a/b/c/d/e/f/g/h/i/x.txt")] {
+            let shown = fold_path(p, max);
             let full: Vec<char> = p.chars().collect();
-            for (ci, c) in shown.chars().enumerate() {
-                if dots && ci == 0 {
-                    assert_eq!(c, '…');
-                    continue;
-                }
-                assert_eq!(full[ci + cut], c, "{p} cut to {max}: column {ci}");
-            }
+            let width: usize = shown.iter().map(|a| a.map_or(1, |i| full[i].width().unwrap_or(0))).sum();
+            assert!(width <= max, "{p} folded to {max}: {width} wide");
+            // indices only go forward: each shown character is where it was
+            let idx: Vec<usize> = shown.iter().flatten().copied().collect();
+            assert!(idx.windows(2).all(|w| w[0] < w[1]), "{p}: {idx:?}");
+            assert_eq!(idx.last(), Some(&(full.len() - 1)), "the name's end is always shown");
         }
     }
 

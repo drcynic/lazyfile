@@ -5173,6 +5173,23 @@ pub mod tests {
     }
 
     #[test]
+    fn deep_hits_fold_in_the_middle_and_the_preview_names_the_folder() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let deep = "project/build/output/linux-x64/release/package/share/doc/licenses";
+        std::fs::create_dir_all(r.join(deep)).unwrap();
+        std::fs::write(r.join(deep).join("EULA.pdf"), "").unwrap();
+        app.on_key(ch('/'));
+        type_text(&mut app, "*.pdf");
+        wait_search(&mut app);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("project/build/") && screen.contains("…/") && screen.contains("licenses/EULA.pdf"), "start, …, end");
+        assert!(screen.contains("Folder"), "the whole folder in the preview");
+    }
+
+    #[test]
     fn target_panel_takes_moves_and_swaps() {
         let (d, mut app) = fixture();
         let r = root(&d);

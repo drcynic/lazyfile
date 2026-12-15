@@ -538,6 +538,10 @@ the background on all cores; each hit shows its first matching line, and the pre
 starts at that line with it marked, the searched text underlined in peach. `Tab` goes back to the name query, as does
 `Backspace` in the empty field.
 
+Long paths fold in the middle: where they start, `…`, and where they end with the name
+(`project/build/…/doc/licenses/EULA.pdf`), cut after a `/` where possible. The preview
+of the focused hit shows its whole folder.
+
 `Enter` opens a file with its app (the search stays open) or enters a folder; `Esc`
 closes the search at the hit's folder, with the hit focused. Since the search ignores
 case, capitals stay commands: `Q` quits; `A` selects every hit (again: none), staying in the

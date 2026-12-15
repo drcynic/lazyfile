@@ -4,6 +4,8 @@
 
 First version.
 
+- Search: long paths fold in the middle (start, `…`, end with the name) instead of
+  losing their start; the preview shows the focused hit's whole folder.
 - Search: `search_hide` in the config hides folders in every search (`obj/`
   everywhere, `~/.claude/` there), shown in the hidden row with counts and as a total
   in the bottom border; a click shows them for that search.
