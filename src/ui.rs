@@ -524,8 +524,9 @@ fn changed_pair(label: &str, l: &str, r: &str) -> Vec<Line<'static>> {
     vec![line(label, &lc), line(&" ".repeat(label.chars().count()), &rc)]
 }
 
-/// Where in a file the changes are, as two lines of braille: a dot (peach) above each
-/// spot that changed, over the file's length as dots (dim); two columns a character.
+/// Where in a file the changes are, as two lines of braille: a dot (peach, the upper
+/// line's bottom row) over each spot that changed, right on the file's length as dots
+/// (dim, the lower line's top row); two columns a character.
 fn spots_lines(spots: &[bool], width: usize) -> [Line<'static>; 2] {
     let cols = width.max(1) * 2;
     let n = spots.len().max(1);
@@ -540,7 +541,7 @@ fn spots_lines(spots: &[bool], width: usize) -> [Line<'static>; 2] {
             if bits == 0 { ' ' } else { char::from_u32(0x2800 + bits).unwrap_or(' ') }
         })
         .collect();
-    [Line::styled(marks.trim_end().to_string(), fg(PEACH)), Line::styled("⣀".repeat(width), fg(OVERLAY0))]
+    [Line::styled(marks.trim_end().to_string(), fg(PEACH)), Line::styled("⠉".repeat(width), fg(OVERLAY0))]
 }
 
 /// The color of a compare state.
