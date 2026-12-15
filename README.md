@@ -1079,7 +1079,12 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | `src/app/panels.rs` | Two panels |
 | `src/app/mouse.rs` | Clicks, the wheel, drags |
 | `src/app/tests.rs` | The app's tests |
-| `src/ui.rs` | Rendering: panels, list, preview, dialogs, help |
+| `src/ui/mod.rs` | Rendering: the layout, the frame, shared helpers |
+| `src/ui/list.rs` | The list: rows, names, sizes, size bars, the folder transition |
+| `src/ui/preview_view.rs`, `stats.rs` | The preview; extension and size charts |
+| `src/ui/sidebar.rs`, `panels.rs` | Spaces and drives; the other list, the history list |
+| `src/ui/compare_view.rs`, `search_view.rs`, `editor_view.rs` | Compare, search, quick edit |
+| `src/ui/footer.rs`, `command_line.rs`, `dialogs.rs` | The footer and inputs; the command line; dialogs, toasts, help |
 | `src/ops.rs` | File operations, journal, undo (the trash behind a trait) |
 | `src/listing.rs` | Reading and sorting a folder |
 | `src/filter.rs` | The quick filter |

@@ -1,0 +1,306 @@
+//! The footer (the keys), input lines.
+use super::*;
+
+pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
+    f.render_widget(Block::default().style(Style::default().bg(MANTLE)), area);
+    // the compare view asking about a sync
+    if let Mode::Compare(c) = &app.mode
+        && let Some(q) = &c.asking
+    {
+        let line = Line::from(vec![
+            Span::styled(format!(" {} {q} ", icons().warn), fg(BASE).bg(PEACH).bold()),
+            Span::styled("  y/enter", fg(LAVENDER).bold()),
+            Span::styled(" yes   ", fg(OVERLAY0)),
+            Span::styled("any other key", fg(LAVENDER).bold()),
+            Span::styled(" cancel", fg(OVERLAY0)),
+        ]);
+        f.render_widget(Paragraph::new(line), area);
+        return;
+    }
+    if let Mode::Confirm { question, request, dont_ask } = &app.mode {
+        let color = if matches!(request, crate::ops::Request::Delete { .. }) { RED } else { PEACH };
+        let mut spans = vec![Span::styled(format!(" {} {question} ", icons().warn), fg(BASE).bg(color).bold()), Span::styled("  y/enter", fg(LAVENDER).bold()), Span::styled(" yes   ", fg(OVERLAY0))];
+        if *dont_ask {
+            spans.push(Span::styled("a", fg(LAVENDER).bold()));
+            spans.push(Span::styled(" yes, don't ask again for folders   ", fg(OVERLAY0)));
+        }
+        spans.push(Span::styled("any other key", fg(LAVENDER).bold()));
+        spans.push(Span::styled(" cancel", fg(OVERLAY0)));
+        let line = Line::from(spans);
+        f.render_widget(Paragraph::new(line), area);
+        return;
+    }
+    let mut stop_at: Option<u16> = None;
+    let right: Line = if let Some(p) = &app.progress {
+        // label, a bar of braille dots, percent, the item now; how to stop it
+        let mut spans = vec![Span::styled(format!("⟳ {} ", p.label), fg(YELLOW))];
+        if p.total > 0 {
+            spans.push(Span::styled(braille_bar(p.done as f64 / p.total as f64, 10), fg(YELLOW)));
+            spans.push(Span::styled(format!(" {}%", (p.done * 100 / p.total).min(100)), fg(YELLOW)));
+        }
+        if !p.current.is_empty() {
+            spans.push(Span::styled(format!(" · {}", trunc(&p.current, 24)), fg(OVERLAY0)));
+        }
+        stop_at = Some(spans.iter().map(|s| s.width() as u16).sum::<u16>() + 2);
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled("ctrl-c", fg(LAVENDER).bold()));
+        spans.push(Span::styled(" stop ", fg(OVERLAY0)));
+        Line::from(spans)
+    } else if !app.undo.is_empty() {
+        // how many steps back there are; just after an operation it lights up, fading
+        let key = if app.cfg.vim_keys() { "u" } else { "U" };
+        let n = app.undo.len();
+        let count = if n > 1 { format!(" ({n})") } else { String::new() };
+        let text = format!(" {key} undo{count}: {} ", trunc(&app.undo.last().map(|b| b.label.clone()).unwrap_or_default(), 30));
+        Line::from(Span::styled(text, lit_style(app, Lit::Undo, OVERLAY0)))
+    } else {
+        Line::raw("")
+    };
+    let sending = if let Mode::History(h) = &app.mode { Some(h.send) } else { None };
+    let hints: &[(&str, &str)] = if sending == Some(Some(true)) {
+        &[("type", "filter"), (".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "move there, come back"), ("esc", "cancel")]
+    } else if sending == Some(Some(false)) {
+        &[("type", "filter"), (".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "copy there, come back"), ("esc", "cancel")]
+    } else if sending.is_some() {
+        &[("type", "filter"), ("↑↓", "look"), ("enter", "stay"), ("esc", "back")]
+    } else if let Mode::Spaces { .. } = app.mode {
+        &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("→", "other panel"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
+    } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
+        // what ↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
+        match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
+            Some(crate::theme::Kind::Video) => &[("↑↓ pgup pgdn", "seek"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
+            Some(_) => &[("↑↓ pgup pgdn", "turn pages"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
+            None if app.cfg.external_editor() => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→ E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
+            None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
+        }
+    } else if let Mode::Compare(_) = app.mode {
+        match &app.mode {
+            Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("w", "wrap"), ("← esc", "back to the list")],
+            _ => &[("↑↓", "move"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("b", "content / quick"), ("F5", "again"), ("w", "wrap"), ("ctrl-x", "swap"), ("esc", "back")],
+        }
+    } else if let Mode::Edit(_) = app.mode {
+        &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
+    } else if let Mode::Search(_) = app.mode {
+        &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
+    } else if let Mode::MultiRename(_) = app.mode {
+        &[("enter", "rename"), ("tab", "field"), ("pgup pgdn", "scroll"), ("alt-e", "extension"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
+    } else if let Mode::Command = app.mode {
+        if app.cmd.running() {
+            &[("ctrl-c", "stop"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("alt-enter", "in the terminal"), ("esc", "back to the list")]
+        } else if app.cmd_list_shown() && !app.cmd_matches().is_empty() {
+            &[("enter", "run"), ("tab", "complete"), ("↑↓", "choose"), ("!", "shell command"), ("esc", "back to the list")]
+        } else if app.cmd_list_shown() {
+            &[("enter", "run"), ("↑↓", "history"), ("!", "shell command"), ("esc", "back to the list")]
+        } else {
+            &[("enter", "run here"), ("alt-enter", "in the terminal"), ("↑↓", "history"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("esc", "back to the list")]
+        }
+    } else if let Mode::Input { .. } = app.mode {
+        &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
+    } else if let Mode::Conflict { .. } = app.mode {
+        &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
+    } else if app.filtering {
+        &[("type", "filter"), ("↑↓", "matches"), ("enter →", "open"), ("esc", "clear"), ("bksp", "delete")]
+    } else if !app.filter.is_empty() {
+        &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
+    } else if !app.selection.is_empty() && app.selection_dirs().iter().all(|d| *d == app.cwd) {
+        // everything selected is here: M and C ask where to
+        &[("M", "move to…"), ("C", "copy to…"), ("P", "copy paths"), ("^⇧1-9", "move to space"), ("R", "rename"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
+    } else if !app.selection.is_empty() {
+        &[("M", "move here"), ("C", "copy here"), ("P", "copy paths"), ("^⇧1-9", "move to space"), ("D", "trash"), ("esc", "clear selection"), ("?", "help")]
+    } else {
+        &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
+    };
+    let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
+    // keys = "vim": / filters, h and l move, commands without Shift
+    if app.cfg.vim_keys() && matches!(app.mode, Mode::Normal) && !app.filtering {
+        for (k, _) in hints.iter_mut() {
+            *k = match k.as_str() {
+                "←" => "h ←".into(),
+                "→" => "l →".into(),
+                "↑↓" => "jk".into(),
+                _ => vim_label(k),
+            };
+        }
+    }
+    // two panels: M and C go to the other list, Tab switches, Shift+Tab the spaces
+    if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
+        let to = app.panel_name();
+        hints.retain(|(k, _)| k != "M" && k != "C" && k != "tab");
+        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("tab".into(), "switch".into()), ("^x".into(), "swap sides".into()), ("⇧tab".into(), "spaces".into()), ("esc".into(), "one panel".into())]);
+        if !app.selection.is_empty() {
+            // Esc clears the selection first
+            hints.retain(|(k, d)| !(k == "esc" && d == "one panel"));
+        }
+    }
+    let room = (area.width as usize).saturating_sub(right.width() + 1);
+    let mut spans = vec![Span::raw(" ")];
+    let mut used = 1;
+    for (k, d) in &hints {
+        let (key, desc) = (Span::styled(k.clone(), fg(LAVENDER).bold()), Span::styled(format!(" {d}  "), fg(OVERLAY0)));
+        let wid = key.width() + desc.width();
+        if used + wid > room {
+            break;
+        }
+        used += wid;
+        spans.push(key);
+        spans.push(desc);
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+    let w = right.width() as u16;
+    app.hits.stop = Rect::default();
+    if w > 0 && w < area.width {
+        let r = Rect { x: area.x + area.width - w, width: w, ..area };
+        if let Some(at) = stop_at {
+            // "ctrl-c stop" is clickable
+            app.hits.stop = Rect { x: r.x + at, width: w.saturating_sub(at), ..r };
+        }
+        f.render_widget(Paragraph::new(right).style(Style::default().bg(MANTLE)), r);
+    }
+}
+
+/// A progress bar of braille dots: two steps per cell, the rest as a faint track.
+pub fn braille_bar(share: f64, cells: usize) -> String {
+    let steps = (share.clamp(0.0, 1.0) * (cells * 2) as f64).round() as usize;
+    (0..cells)
+        .map(|i| match steps.saturating_sub(i * 2) {
+            0 => '⣀',
+            1 => '⡇',
+            _ => '⣿',
+        })
+        .collect()
+}
+
+/// A key as the help and the footer show it with keys = "vim": the Shift commands
+/// without Shift (`.` for hidden files, `G` is the last row there), / filters.
+pub fn vim_label(k: &str) -> String {
+    match k {
+        "type" => return "/".into(),
+        "/  ctrl-f" => return "ctrl-f".into(),
+        "← →" => return "h l  ← →".into(),
+        "↑↓ PgUp PgDn" => return "j k  ↑↓ PgUp PgDn".into(),
+        "Home End" => return "gg G  Home End".into(),
+        "shift-↑↓" => return "J K  shift-↑↓".into(),
+        "shift-1…9" => return "1…9  shift-1…9".into(),
+        "alt-← →" => return "H L  alt-h l".into(),
+        "alt-↓" => return "alt-j  alt-↓".into(),
+        _ => {}
+    }
+    let parts: Vec<String> = k
+        .split("  ")
+        .map(|part| {
+            part.split(' ')
+                .filter_map(|t| match t {
+                    "G" => None,
+                    "H" => Some(".".to_string()),
+                    "J" | "K" => Some(t.to_string()),
+                    t if t.len() == 1 && t.as_bytes()[0].is_ascii_uppercase() => Some(t.to_ascii_lowercase()),
+                    t => Some(t.to_string()),
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|p| !p.is_empty())
+        .collect();
+    parts.join("  ")
+}
+
+/// Text with a block cursor.
+pub(super) fn input_line(inp: &crate::input::TextInput, width: usize) -> Line<'static> {
+    let text: Vec<char> = inp.chars.clone();
+    // scroll so the cursor stays visible
+    let start = inp.cursor.saturating_sub(width.saturating_sub(2));
+    let mut spans = Vec::new();
+    let before: String = text[start..inp.cursor].iter().collect();
+    spans.push(Span::styled(before, fg(TEXT)));
+    let at = text.get(inp.cursor).map(|c| c.to_string()).unwrap_or_else(|| " ".into());
+    spans.push(Span::styled(at, Style::default().fg(BASE).bg(LAVENDER)));
+    let after: String = text.get(inp.cursor + 1..).map(|r| r.iter().collect()).unwrap_or_default();
+    spans.push(Span::styled(after, fg(TEXT)));
+    Line::from(spans)
+}
+
+pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
+    let Mode::Input { kind, input, target } = &app.mode else { return };
+    let title = match kind {
+        InputKind::NewFolder => "New folder (a/b makes nested folders)".to_string(),
+        InputKind::NewFile => "New file".to_string(),
+        InputKind::Rename => format!("Rename {}", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+        InputKind::GoTo => "Go to (tab completes)".to_string(),
+        InputKind::Duplicate => format!("Duplicate {} as", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+    };
+    let w = area.width.saturating_sub(4).min(80);
+    // rename: over the focused row; others: near the top of the list
+    let row_y = if *kind == InputKind::Rename && app.parked_search.is_none() && app.cursor >= app.hits.list_offset {
+        app.hits.list.y + (app.cursor - app.hits.list_offset) as u16
+    } else {
+        area.y + 2
+    };
+    let y = row_y.saturating_sub(1).max(area.y).min(area.y + area.height.saturating_sub(3));
+    let r = Rect { x: area.x + (area.width - w) / 2, y, width: w, height: 3 };
+    f.render_widget(Clear, r);
+    let block = panel_block(LAVENDER).style(Style::default().bg(MANTLE)).title(Span::styled(format!(" {title} "), fg(BLUE).bold()));
+    let inner = block.inner(r);
+    f.render_widget(block, r);
+    f.render_widget(Paragraph::new(input_line(input, inner.width as usize)), Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner });
+}
+
+/// The colors of the rename dialog: the same in the inputs, the legend and the preview.
+pub(super) fn seg_color(seg: crate::rename::Seg) -> Color {
+    use crate::rename::Seg;
+    match seg {
+        Seg::Kept => TEXT,
+        Seg::Name => GREEN,
+        Seg::Number => SAPPHIRE,
+        Seg::Literal => YELLOW,
+        Seg::Group => MAUVE,
+        Seg::Ext => blend(TEXT, BASE, 0.8),
+        Seg::Time => PEACH,
+        Seg::Place => TEAL,
+    }
+}
+
+/// Matched text in the old names (and the Match input).
+pub(super) const MATCH_COLOR: Color = PEACH;
+
+/// An input with a color per character, the cursor shown when `cursor` is set.
+pub(super) fn colored_input(chars: &[char], styles: &[Style], cursor: Option<usize>, width: usize) -> Line<'static> {
+    let at = cursor.unwrap_or(0);
+    let start = at.saturating_sub(width.saturating_sub(2));
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    for (i, c) in chars.iter().enumerate().skip(start) {
+        let style = if Some(i) == cursor { Style::default().fg(BASE).bg(LAVENDER) } else { styles.get(i).copied().unwrap_or(fg(TEXT)) };
+        spans.push(Span::styled(c.to_string(), style));
+    }
+    if cursor.is_some_and(|c| c >= chars.len()) {
+        spans.push(Span::styled(" ", Style::default().fg(BASE).bg(LAVENDER)));
+    }
+    Line::from(spans)
+}
+
+/// Pieces of text in `width` columns, cut with "…".
+pub(super) fn fit_parts(parts: Vec<(String, Style)>, width: usize) -> Vec<Span<'static>> {
+    let total: usize = parts.iter().map(|p| p.0.width()).sum();
+    let mut out = Vec::new();
+    if total <= width {
+        return parts.into_iter().map(|(t, st)| Span::styled(t, st)).collect();
+    }
+    let mut room = width.saturating_sub(1);
+    for (t, st) in parts {
+        if room == 0 {
+            break;
+        }
+        let mut piece = String::new();
+        for c in t.chars() {
+            let w = c.to_string().width();
+            if w > room {
+                room = 0;
+                break;
+            }
+            room -= w;
+            piece.push(c);
+        }
+        out.push(Span::styled(piece, st));
+    }
+    out.push(Span::styled("…", fg(OVERLAY0)));
+    out
+}

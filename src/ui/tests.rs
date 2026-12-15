@@ -1,0 +1,266 @@
+//! The ui's tests.
+use super::*;
+
+#[test]
+fn two_folders_told_apart() {
+    let t = |a: &str, b: &str| telling_apart(Path::new(a), Path::new(b));
+    assert_eq!(t("/x/bin/Debug/net10.0", "/x/bin/Debug/net10.0-keep"), (("…/Debug/".into(), "net10.0".into()), ("…/Debug/".into(), "net10.0-keep".into())));
+    // the same name: back until they differ
+    assert_eq!(t("/a/photos", "/b/photos"), (("/".into(), "a/photos".into()), ("/".into(), "b/photos".into())));
+    assert_eq!(t("/m/one/pics/2024", "/m/two/pics/2024"), (("/m/".into(), "one/pics/2024".into()), ("/m/".into(), "two/pics/2024".into())));
+}
+
+
+#[test]
+fn extensions_shaded_also_in_cut_names() {
+    assert_eq!(ext_in("photo-001.jpg", "photo-001.jpg"), Some(9));
+    assert_eq!(ext_in("photo-001.jpg", "ph…01.jpg"), Some(5));
+    assert_eq!(ext_in("Makefile", "Makefile"), None);
+    let spans = name_spans("a-rather-long-name.txt", false, 12, fg(SUBTEXT), BASE);
+    let last = spans.last().unwrap();
+    assert_eq!(last.content, ".txt");
+    assert_eq!(last.style.fg, Some(blend(SUBTEXT, BASE, 0.8)));
+    assert_eq!(spans.iter().map(|s| s.content.as_ref()).collect::<String>().chars().count(), 12);
+    // folders: no extension
+    assert_eq!(name_spans("v1.2/", true, 20, fg(SUBTEXT), BASE).len(), 1);
+}
+
+#[test]
+fn the_cut_fades_in() {
+    let out = shade_cut(vec![Span::styled("photo-0…01.jpg", fg(TEXT))], BASE);
+    let col = |i: usize| out.iter().flat_map(|s| s.content.chars().map(move |_| s.style.fg)).nth(i).flatten();
+    assert_eq!(out.iter().map(|s| s.content.as_ref()).collect::<String>(), "photo-0…01.jpg", "the text unchanged");
+    assert_eq!(col(3), Some(TEXT), "four before: as it was");
+    assert_eq!(col(4), Some(blend(TEXT, BASE, 0.8)));
+    assert_eq!(col(5), Some(blend(TEXT, BASE, 0.55)));
+    assert_eq!(col(6), Some(blend(TEXT, BASE, 0.3)), "nearest the cut: faintest");
+    assert_eq!(col(7), Some(TEXT), "the … itself as it was");
+    let plain = vec![Span::raw("no cut")];
+    assert_eq!(shade_cut(plain.clone(), BASE), plain);
+}
+
+#[test]
+fn size_bars_in_eighths() {
+    assert_eq!(size_bar(100, 100, 8), "████████");
+    assert_eq!(size_bar(50, 100, 8), "████    ");
+    assert_eq!(size_bar(1, 64, 8), "▏       ", "an eighth of a column");
+    assert_eq!(size_bar(50, 100, 5), "██▌  ");
+    assert_eq!(size_bar(0, 100, 8), "        ");
+    assert_eq!(size_bar(5, 0, 8), "        ");
+}
+
+fn folded(path: &str, max: usize) -> String {
+    let chars: Vec<char> = path.chars().collect();
+    fold_path(path, max).into_iter().map(|a| a.map_or('…', |i| chars[i])).collect()
+}
+
+#[test]
+fn four_size_steps_share_a_row_of_braille() {
+    // all four full: every dot of every column
+    assert_eq!(fine_bar(&[4, 4, 4, 4], 4, 2), "⣿⣿");
+    // only the second step, half as many: one column, its second dot row
+    assert_eq!(fine_bar(&[0, 2, 0, 0], 4, 2), "⠒");
+    // the bottom row: the dots 7 and 8
+    assert_eq!(fine_bar(&[0, 0, 0, 2], 4, 2), "⣀");
+    // a step of three halves: a full column and a left half
+    assert_eq!(fine_bar(&[3, 0, 0, 0], 4, 2), "⠉⠁");
+    assert_eq!(fine_bar(&[0, 0, 0, 0], 4, 2), "");
+}
+
+#[test]
+fn every_key_shows_in_the_help_whatever_the_height() {
+    for (w, h) in [(220u16, 30u16), (150, 45), (100, 90)] {
+        for vim in [false, true] {
+            let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+            t.draw(|f| draw_help(f, f.area(), vim, &[])).unwrap();
+            let buf = t.backend().buffer();
+            let text: String = (0..h).map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n").collect();
+            for (k, d) in HELP {
+                assert!(text.contains(d), "{w}x{h} vim {vim}: {k} {d} missing\n{text}");
+            }
+            assert!(text.contains("ctrl-x") && text.contains("Swap sides"));
+            // the vim keys without Shift, every row
+            assert_eq!(text.contains("m  F6"), vim, "{text}");
+            assert_eq!(text.contains("M  F6"), !vim, "{text}");
+        }
+    }
+}
+
+#[test]
+fn folders_wrap_after_a_slash() {
+    assert_eq!(wrap_path("~/project/build/output/", 12), ["~/project/", "build/", "output/"]);
+    assert_eq!(wrap_path("a/averyveryverylongname/", 8), ["a/", "averyver", "yverylon", "gname/"]);
+}
+
+#[test]
+fn folding_never_fails_whatever_the_width() {
+    // a long name that doesn't fill the row: it took the start's share and panicked
+    let name = "MS-Evaluation_Software_Development_Kit_Licence_Terms_Final.pdf";
+    let paths = [
+        format!(".local/share/some-package/pkg/usr/share/doc/licenses/{name}"),
+        format!("a/{name}"),
+        name.to_string(),
+        "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z/x.txt".to_string(),
+        "pics/👉👉👉👉👉👉/photo-👉👉👉-001.jpg".to_string(),
+    ];
+    for p in &paths {
+        let full: Vec<char> = p.chars().collect();
+        for max in 1..140 {
+            let shown = fold_path(p, max);
+            let width: usize = shown.iter().map(|a| a.map_or(1, |i| full[i].width().unwrap_or(0))).sum();
+            assert!(width <= max.max(2), "{p} at {max}: {width} wide");
+            let idx: Vec<usize> = shown.iter().flatten().copied().collect();
+            assert!(idx.windows(2).all(|w| w[0] < w[1]), "{p} at {max}");
+        }
+    }
+}
+
+#[test]
+fn long_paths_fold_in_the_middle() {
+    let p = ".local/share/app/pkg/app-sdk/usr/share/doc/app-sdk/Getting_Started.pdf";
+    // fits: as it is
+    assert_eq!(folded(p, 200), p);
+    let f = folded(p, 50);
+    assert_eq!(f.chars().count(), 50, "fills the row: {f}");
+    // the start; the end from a folder on, with the name
+    assert!(f.starts_with(".local/share/") && f.contains("…/") && f.ends_with("/doc/app-sdk/Getting_Started.pdf"), "{f}");
+    assert_eq!(f.matches('…').count(), 1);
+    // a name that fills the room alone: its end, as before
+    let long = "a/b/an-extremely-long-file-name-that-fills-everything.pdf";
+    let f = folded(long, 30);
+    assert!(f.starts_with('…') && f.ends_with("everything.pdf") && f.chars().count() <= 30, "{f}");
+}
+
+#[test]
+fn one_decimal() {
+    assert_eq!(magnitude(0), ("0".into(), 0));
+    assert_eq!(magnitude(942), ("942".into(), 0));
+    assert_eq!(magnitude(1234), ("1.2".into(), 1));
+    assert_eq!(magnitude(12_345), ("12.3".into(), 1));
+    assert_eq!(magnitude(123_456), ("123.5".into(), 1));
+    assert_eq!(magnitude(999_970), ("1.0".into(), 2));
+    assert_eq!(magnitude(4_383_060_993), ("4.4".into(), 3));
+    let t = |sp: Vec<Span>| sp.iter().map(|s| s.content.to_string()).collect::<String>();
+    // the numbers end in the same column, brackets or not
+    assert_eq!(t(size_magnitude(12_345, false, false, 9, 1.0, |c| c)), "   12.3k ");
+    assert_eq!(t(size_magnitude(12_345, false, true, 9, 1.0, |c| c)), "  (12.3k)");
+    assert_eq!(t(size_magnitude(942, false, false, 9, 1.0, |c| c)), "    942  ");
+    assert_eq!(t(size_magnitude(942, true, true, 9, 1.0, |c| c)), "  (~942) ");
+}
+
+#[test]
+fn size_digits_by_place_and_group() {
+    // 12 345 678: 3 and 6 are hundreds, 1 4 7 tens, 2 5 8 ones
+    let spans = size_spans(12345678, false, 10, 1.0, false, |c| c);
+    assert_eq!(spans[0].content, "  ");
+    let a = |s: &Span| s.style.fg;
+    assert_eq!(a(&spans[8]), Some(blend(TEXT, BASE, 0.7 * 0.8)), "8: ones, last group");
+    assert_eq!(a(&spans[7]), Some(blend(TEXT, BASE, 0.8 * 0.8)), "7: tens");
+    assert_eq!(a(&spans[6]), Some(blend(TEXT, BASE, 0.8)), "6: hundreds");
+    assert_eq!(a(&spans[5]), Some(blend(TEXT, BASE, 0.7 * 0.85)), "5: ones, second group");
+    assert!(spans.iter().all(|s| !s.style.add_modifier.contains(Modifier::UNDERLINED)));
+    let ul = size_spans(12345678, false, 10, 1.0, true, |c| c);
+    let underlined: String = ul.iter().filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED)).map(|s| s.content.to_string()).collect();
+    assert_eq!(underlined, "36");
+}
+
+#[test]
+fn searched_text_is_marked_in_the_preview() {
+    let re = regex::RegexBuilder::new("garden").case_insensitive(true).build().unwrap();
+    let line = Line::from(vec![Span::raw("My Gar"), Span::styled("den and ", Style::default().bold()), Span::raw("garden")]);
+    let out = mark_matches(line, &re);
+    let text: String = out.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(text, "My Garden and garden", "nothing lost or doubled");
+    let marked: String = out.spans.iter().filter(|s| s.style.fg == Some(PEACH)).map(|s| s.content.as_ref()).collect();
+    assert_eq!(marked, "Gardengarden", "both, the first across two spans");
+    assert!(out.spans.iter().any(|s| s.content == "den" && s.style.add_modifier.contains(Modifier::BOLD)), "the span's own style stays");
+}
+
+#[test]
+fn a_folded_path_keeps_its_match_positions_and_width() {
+    let path = "photos/2024/trip/photo-001.jpg";
+    for (max, p) in [(15, path), (40, path), (20, "pics/👉photo-001.jpg"), (10, "pics/👉photo-001.jpg"), (14, "a/b/c/d/e/f/g/h/i/x.txt")] {
+        let shown = fold_path(p, max);
+        let full: Vec<char> = p.chars().collect();
+        let width: usize = shown.iter().map(|a| a.map_or(1, |i| full[i].width().unwrap_or(0))).sum();
+        assert!(width <= max, "{p} folded to {max}: {width} wide");
+        // indices only go forward: each shown character is where it was
+        let idx: Vec<usize> = shown.iter().flatten().copied().collect();
+        assert!(idx.windows(2).all(|w| w[0] < w[1]), "{p}: {idx:?}");
+        assert_eq!(idx.last(), Some(&(full.len() - 1)), "the name's end is always shown");
+    }
+}
+
+#[test]
+fn path_title_parts() {
+    let text = |sp: Vec<Span>| sp.iter().map(|s| s.content.to_string()).collect::<String>();
+    let (d, mut app) = crate::app::tests::fixture();
+    let r = crate::app::tests::root(&d);
+    std::fs::create_dir_all(r.join("src/deep")).unwrap();
+    app.go_to(&r.join("src/deep"));
+    let t = text(path_title(&app, 500));
+    assert!(t.ends_with("/root/src/deep/") && t.starts_with('/'), "{t}");
+    assert_eq!(text(path_title(&app, 13)), "…/src/deep/");
+    app.spaces.touch(&r.join("src"));
+    // a space: its name as a tab (dark on its color, a pointed end), no number
+    let pt = icons().point;
+    let sp = path_title(&app, 100);
+    assert_eq!(text(sp.clone()), format!(" src {pt} deep/"));
+    assert_eq!(sp[0].style.bg, Some(blend(LAVENDER, BASE, 0.75)));
+    assert!(sp[sp.len() - 2].style.add_modifier.contains(Modifier::BOLD));
+    app.go_to(&r.join("src"));
+    assert_eq!(text(path_title(&app, 100)), format!(" src {pt}"));
+}
+
+#[test]
+fn flight_is_drawn_between_row_and_space() {
+    let (d, mut app) = crate::app::tests::fixture();
+    app.spaces.touch(&crate::app::tests::root(&d).join("src"));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+    term.draw(|f| draw(f, &mut app)).unwrap();
+    let start = std::time::Instant::now() - FLIGHT / 2;
+    app.flights.push(Flight { label: "flying.txt".into(), copy: false, from: (60, 20), slot: 0, start });
+    term.draw(|f| draw(f, &mut app)).unwrap();
+    let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(text.contains("flying.txt"), "the label is on screen mid-flight");
+}
+
+#[test]
+fn extensions() {
+    assert_eq!(ext_start("photo.jpg"), Some(5));
+    assert_eq!(ext_start("archive.tar.gz"), Some(11));
+    assert_eq!(ext_start(".bashrc"), None);
+    assert_eq!(ext_start("Makefile"), None);
+    assert_eq!(ext_start("odd."), None);
+}
+
+#[test]
+fn truncation() {
+    assert_eq!(trunc("hello", 10), "hello");
+    assert_eq!(trunc("hello world", 6), "hello…");
+    let m = trunc_middle("a-very-long-file-name.jpeg", 16);
+    assert!(m.ends_with(".jpeg"), "{m}");
+    assert!(m.width() <= 16);
+}
+
+#[test]
+fn long_messages_wrap() {
+    assert_eq!(wrap_words("one two three", 7), vec!["one two", "three"]);
+    assert_eq!(wrap_words("/a/very/long/path", 6), vec!["/a/ver", "y/long", "/path"]);
+    assert_eq!(wrap_words("", 5), vec![""]);
+}
+
+#[test]
+fn renders_without_panic() {
+    let (_d, mut app) = crate::app::tests::fixture();
+    let backend = ratatui::backend::TestBackend::new(120, 30);
+    let mut t = ratatui::Terminal::new(backend).unwrap();
+    t.draw(|f| draw(f, &mut app)).unwrap();
+    let buf = t.backend().buffer().clone();
+    let text: String = buf.content().iter().map(|c| c.symbol()).collect();
+    assert!(text.contains("Cargo.toml"));
+    assert!(text.contains("lazyfile"));
+    // tiny terminal
+    let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 5)).unwrap();
+    t.draw(|f| draw(f, &mut app)).unwrap();
+}

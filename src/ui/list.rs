@@ -1,0 +1,770 @@
+//! The list: its rows, names, sizes, size bars, the transition into folders.
+use super::*;
+
+/// Cut from the start: "…/dev/project".
+pub fn trunc_start(s: &str, max: usize) -> String {
+    if s.width() <= max {
+        return s.to_string();
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let mut out: Vec<char> = Vec::new();
+    let mut w = 1;
+    for &c in chars.iter().rev() {
+        let cw = c.width().unwrap_or(0);
+        if w + cw > max {
+            break;
+        }
+        out.push(c);
+        w += cw;
+    }
+    out.reverse();
+    format!("…{}", out.into_iter().collect::<String>())
+}
+
+pub(super) fn section_title(name: &str, width: u16, count: Option<usize>) -> Line<'static> {
+    let right = count.map(|c| format!(" {c}")).unwrap_or_default();
+    let rule = (width as usize).saturating_sub(name.width() + right.width() + 1);
+    Line::from(vec![
+        Span::styled(name.to_string(), fg(BLUE)),
+        Span::styled(format!(" {}", "─".repeat(rule)), fg(SURFACE1)),
+        Span::styled(right, fg(OVERLAY0)),
+    ])
+}
+
+// ----- center: list -----
+
+pub(super) const SELECT_TINT: f32 = 0.16;
+/// The cursor row: a clear lavender tint and a bar on the left.
+pub(super) const CURSOR_TINT: f32 = 0.24;
+
+pub(super) fn cursor_bg() -> Color {
+    blend(LAVENDER, BASE, CURSOR_TINT)
+}
+
+/// The mark at the start of a row: yellow when selected, lavender for the cursor.
+pub(super) fn row_mark(selected: bool, cursor: bool) -> Span<'static> {
+    match (selected, cursor) {
+        (true, _) => Span::styled("▌", fg(YELLOW)),
+        (false, true) => Span::styled("▌", fg(LAVENDER)),
+        _ => Span::raw(" "),
+    }
+}
+
+pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
+    let selecting = !app.selection.is_empty();
+    // reading a file: the focus is in the preview
+    // muted while the focus is elsewhere: reading a file, picking a space, in the history
+    let muted = app.reading || matches!(app.mode, Mode::Spaces { .. } | Mode::History(_));
+    // inside an archive: its own color (it isn't a real folder)
+    let base = if app.archive.is_some() { PEACH } else { LAVENDER };
+    let border = if selecting { YELLOW } else if muted { SURFACE1 } else { base };
+    let ic = icons();
+    let mut title = vec![Span::styled(" ", fg(border))];
+    if app.archive.is_some() {
+        title.push(Span::styled(format!("{} ", file_icon("a.zip", crate::theme::Kind::Archive)), fg(PEACH)));
+    }
+    title.extend(path_title(app, area.width as usize * 3 / 4));
+    title.push(Span::raw(" "));
+    // in a git repository: its branch, ahead / behind its upstream
+    if let Some(g) = app.git.as_deref()
+        && let Some(b) = &g.branch
+    {
+        let mut s = format!("⎇ {b}");
+        if g.ahead > 0 {
+            s.push_str(&format!(" ↑{}", g.ahead));
+        }
+        if g.behind > 0 {
+            s.push_str(&format!(" ↓{}", g.behind));
+        }
+        title.push(Span::styled(s, fg(blend(MAUVE, BASE, 0.8))));
+        if g.changed() > 0 {
+            title.push(Span::styled(format!(" · {} changed", g.changed()), fg(blend(PEACH, BASE, 0.7))));
+        }
+        if g.ignored(&app.cwd) {
+            title.push(Span::styled(" · ignored", fg(blend(TEXT, BASE, 0.45)).italic()));
+        }
+        title.push(Span::raw(" "));
+    }
+    if !app.filter.is_empty() || app.filtering {
+        let none = !app.filter.is_empty() && app.match_count() == 0;
+        title.push(Span::styled(format!("{} ", ic.filter), fg(if none { RED } else { PEACH })));
+        title.push(Span::styled(app.filter.clone(), fg(if none { RED } else { PEACH }).bold()));
+        // keys = "vim": typing into it after /
+        if app.filtering {
+            title.push(Span::styled(" ", Style::default().bg(PEACH)));
+        }
+        title.push(Span::raw(" "));
+    }
+    let mut bottom: Vec<(String, Color)> = Vec::new();
+    if selecting {
+        let dirs = app.selection_dirs().len();
+        let s = if dirs > 1 { format!("{} selected in {dirs} folders", app.selection.len()) } else { format!("{} selected", app.selection.len()) };
+        bottom.push((s, YELLOW));
+    }
+    let mut sort = format!("by {}", app.sort.key.label());
+    if app.sort.reverse {
+        sort.push_str(" ↑");
+    }
+    bottom.push((sort, lit_color(app, Lit::Sort, OVERLAY0)));
+    if app.show_hidden {
+        bottom.push(("hidden shown".into(), lit_color(app, Lit::Hidden, OVERLAY0)));
+    }
+    if app.sizes.busy() {
+        bottom.push(("⟳ sizes".into(), OVERLAY0));
+    }
+    let count = if app.filter.is_empty() { format!("{}/{}", app.cursor + 1, app.view.len()) } else { format!("{} match", app.match_count()) };
+    // the count changes with hidden files: lit with them
+    bottom.push((if app.view.is_empty() { "empty".into() } else { count }, lit_color(app, Lit::Hidden, OVERLAY0)));
+    let mut block = panel_block(border).title(Line::from(title)).title_bottom(segs(&bottom, border));
+    // bottom left: the free space of the drive this folder is on (colored as it runs low,
+    // like the drives in the sidebar); left out when the frame is too narrow for both
+    if let Some((free, total)) = app.free_space() {
+        let text = format!("{} free", crate::listing::rough_size(free));
+        let used: usize = bottom.iter().map(|(t, _)| t.width() + 3).sum::<usize>() + 3;
+        if (area.width as usize) > used + text.width() + 6 {
+            let share = if total == 0 { 1.0 } else { free as f64 / total as f64 };
+            let low = app.cfg.drive_low_free;
+            let c = if share < low / 3.0 {
+                RED
+            } else if share < low {
+                PEACH
+            } else {
+                OVERLAY0
+            };
+            block = block.title_bottom(Line::from(vec![Span::styled("─ ", fg(border)), Span::styled(text, fg(c)), Span::raw(" ")]).left_aligned());
+        }
+    }
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let list = Rect { x: inner.x, width: inner.width, ..inner };
+    app.hits.list = list;
+
+    if let Some(e) = &app.error {
+        f.render_widget(Paragraph::new(Line::styled(format!("  {} {e}", ic.warn), fg(RED))), list);
+        return;
+    }
+    if app.view.is_empty() && app.loading.is_some() {
+        f.render_widget(Paragraph::new(Line::styled("  reading…", fg(OVERLAY0).italic())), list);
+        return;
+    }
+    if app.view.is_empty() {
+        f.render_widget(Paragraph::new(Line::styled("  (empty folder)", fg(OVERLAY0).italic())), list);
+        return;
+    }
+
+    let h = list.height as usize;
+    // keep the cursor in view with a margin of 2 rows (unless the wheel scrolled away)
+    let margin = 2.min(h / 4);
+    if app.follow {
+        if app.cursor < app.offset + margin {
+            app.offset = app.cursor.saturating_sub(margin);
+        } else if app.cursor + margin >= app.offset + h {
+            app.offset = (app.cursor + margin + 1).saturating_sub(h);
+        }
+    }
+    app.offset = app.offset.min(app.view.len().saturating_sub(h));
+    app.hits.list_offset = app.offset;
+    scrollbar(f, Rect { y: list.y, height: list.height, ..area }, app.view.len(), h, app.offset, border);
+
+    // sizes in bytes, shaded by size relative to the biggest item in this folder
+    let size_of = |e: &crate::listing::Entry| -> Option<u64> {
+        if !e.is_dir || app.archive.is_some() {
+            return Some(e.size);
+        }
+        match app.sizes.get(&e.path) {
+            crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => Some(b),
+            _ => None,
+        }
+    };
+    let max_size = app.view.iter().filter_map(|&i| size_of(&app.entries[i])).max().unwrap_or(0);
+    let size_w = if app.cfg.magnitude_sizes() { 9 } else { max_size.to_string().len().max(4) + 1 };
+    let now = SystemTime::now();
+    // dates are shaded by age relative to this folder: its newest item brightest
+    let ages = app.view.iter().filter_map(|&i| app.entries[i].modified).map(|t| dates::log_age(t, now));
+    let ages = ages.fold(None, |acc: Option<(f64, f64)>, a| Some(acc.map_or((a, a), |(lo, hi)| (lo.min(a), hi.max(a)))));
+    // two panels switching: the size and date fade in as this list widens
+    let fade = if app.panel_shown() { across(app).unwrap_or(1.0) } else { 1.0 };
+    let ctx = RowCtx { now, size_w, ages, fade, max_size: app.cfg.size_bars.then_some(max_size).filter(|&m| m > 0) };
+    let w = list.width as usize;
+    let mut lines = Vec::with_capacity(h);
+    // each row's columns at the right (size, bar, date): they stay put in a transition
+    let mut fixed_w = Vec::with_capacity(h);
+    for r in app.offset..(app.offset + h).min(app.view.len()) {
+        let (line, fixed) = list_row(app, r, w, &ctx);
+        lines.push(line);
+        fixed_w.push(fixed);
+    }
+    app.list_shot = lines.clone();
+    let turn = app.turn.as_ref().map(|t| (t.start.elapsed().as_secs_f32() / app.turn_len().as_secs_f32(), t.deeper));
+    match turn {
+        Some((t, deeper)) if t < 1.0 => draw_turn(f, list, app, lines, &fixed_w, t, deeper),
+        _ => {
+            app.turn = None;
+            f.render_widget(Paragraph::new(lines), list);
+        }
+    }
+}
+
+/// Into or out of a folder, `t` of the way (0…1): the old rows fade out where they
+/// were; the new names slide in from the right (deeper) or the left and fade in. The
+/// columns at the right (`fixed_w` per row: size, bar, date) stay put: a character
+/// that differs from the old one there fades in (or the old one out), the rest just
+/// is.
+pub(super) fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, fixed_w: &[usize], t: f32, deeper: bool) {
+    const COLS: f32 = 8.0;
+    let k = 1.0 - (1.0 - t).powi(3); // where they are: ease out
+    // how visible: evenly over the whole time going in; going up, the folder you come
+    // back to is there at once (only the one you leave fades)
+    let a = t;
+    let shown = if deeper { a } else { 1.0 };
+    let old: Vec<Line<'static>> = app
+        .turn
+        .as_ref()
+        .map(|turn| {
+            turn.old
+                .iter()
+                .cloned()
+                .map(|mut l| {
+                    fade_spans(&mut l.spans, BASE, 1.0 - a);
+                    if let Some(bg) = l.style.bg {
+                        l.style = l.style.bg(blend(bg, BASE, 1.0 - a));
+                    }
+                    l
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.render_widget(Paragraph::new(old), list);
+    // the new rows, drawn aside, then laid over the old ones where they show anything
+    let mut buf = ratatui::buffer::Buffer::empty(list);
+    ratatui::widgets::Widget::render(Paragraph::new(lines), list, &mut buf);
+    let shift = ((1.0 - k) * COLS).round() as i32 * if deeper { 1 } else { -1 };
+    let fade_in = |c: &mut ratatui::buffer::Cell, by: f32| {
+        if let Color::Rgb(..) = c.fg {
+            c.fg = blend(c.fg, BASE, by);
+        }
+        if let Color::Rgb(..) = c.bg {
+            c.bg = blend(c.bg, BASE, by);
+        }
+    };
+    // (a cell with a ground of its own, the cursor's, counts: its ground fades in too)
+    let blank = |c: &ratatui::buffer::Cell| c.symbol() == " " && matches!(c.bg, Color::Reset | BASE);
+    let out = f.buffer_mut();
+    let right = list.x + list.width;
+    for (i, y) in (list.y..list.y + list.height).enumerate() {
+        let fixed = right - (fixed_w.get(i).copied().unwrap_or(0) as u16).min(list.width);
+        // the names: sliding, up to where the fixed columns start
+        for x in list.x..fixed {
+            let mut c = buf[(x, y)].clone();
+            let tx = x as i32 + shift;
+            if tx < list.x as i32 || tx >= fixed as i32 || blank(&c) {
+                continue;
+            }
+            fade_in(&mut c, shown);
+            out[(tx as u16, y)] = c;
+        }
+        // the fixed columns: the same character stays, another one fades in
+        for x in fixed..right {
+            let mut c = buf[(x, y)].clone();
+            let same = out[(x, y)].symbol() == c.symbol();
+            if blank(&c) && !same {
+                continue; // the old one fading out shows
+            }
+            if !same {
+                fade_in(&mut c, shown);
+            }
+            out[(x, y)] = c;
+        }
+    }
+}
+
+/// A scrollbar on the right border of `area`, only when `total` rows overflow `view`.
+pub(super) fn scrollbar(f: &mut Frame, area: Rect, total: usize, view: usize, offset: usize, border: Color) {
+    if total <= view {
+        return;
+    }
+    let mut sb = ScrollbarState::new(total.saturating_sub(view)).position(offset).viewport_content_length(view);
+    f.render_stateful_widget(
+        Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .begin_symbol(None)
+            .end_symbol(None)
+            .track_symbol(Some("│"))
+            .thumb_symbol("┃")
+            .track_style(fg(border))
+            .thumb_style(fg(border).bold()),
+        area,
+        &mut sb,
+    );
+}
+
+pub(super) struct RowCtx {
+    pub(super) now: SystemTime,
+    /// How much of the size and date shows (1: all; less while two panels switch and
+    /// this list became the wide one).
+    pub(super) fade: f32,
+    /// Width of the size column.
+    pub(super) size_w: usize,
+    /// The newest and oldest item of the folder, as [`dates::log_age`].
+    pub(super) ages: Option<(f64, f64)>,
+    /// The biggest item's size: the size bars are drawn against it (None: no bars).
+    pub(super) max_size: Option<u64>,
+}
+
+/// Where a shortened name was cut (`…`), made easy to spot: the three characters
+/// before it fade towards it, like text running under an edge.
+pub(super) fn shade_cut(spans: Vec<Span<'static>>, bg: Color) -> Vec<Span<'static>> {
+    let mut chars: Vec<(char, Style)> = spans.iter().flat_map(|s| s.content.chars().map(move |c| (c, s.style))).collect();
+    let Some(at) = chars.iter().position(|&(c, _)| c == '…') else { return spans };
+    for (k, keep) in [(1, 0.3), (2, 0.55), (3, 0.8)] {
+        if let Some((c, st)) = at.checked_sub(k).and_then(|i| chars.get_mut(i))
+            && !c.is_whitespace()
+            && let Some(Color::Rgb(..)) = st.fg
+        {
+            st.fg = st.fg.map(|f| blend(f, bg, keep));
+        }
+    }
+    // back into runs of one style
+    let mut out: Vec<Span<'static>> = Vec::new();
+    for (c, st) in chars {
+        match out.last_mut() {
+            Some(s) if s.style == st => s.content.to_mut().push(c),
+            _ => out.push(Span::styled(c.to_string(), st)),
+        }
+    }
+    out
+}
+
+/// Columns of the size bar.
+pub(super) const BAR_W: usize = 5;
+
+/// `part` of `whole` as a bar of `width` columns, in eighths (▏ … █); empty where none.
+pub(super) fn size_bar(part: u64, whole: u64, width: usize) -> String {
+    let eighths = if whole == 0 { 0 } else { ((part as f64 / whole as f64) * (width * 8) as f64).round() as usize };
+    let mut s = "█".repeat(eighths / 8);
+    if eighths % 8 > 0 {
+        s.push([' ', '▏', '▎', '▍', '▌', '▋', '▊', '▉'][eighths % 8]);
+    }
+    format!("{s:<width$}")
+}
+
+/// The list's title: where you are. In a space: its keycap and name, then the folders
+/// inside it (`3 photos ▸ 2024/raw`); elsewhere the path from `~` or `/`. Folders at
+/// 80 %, separators at 50 %, the shown folder bold.
+pub(super) fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
+    let muted = app.reading || matches!(app.mode, Mode::Spaces { .. });
+    path_title_of(app, &app.cwd, max, muted)
+}
+
+/// The title for a list of `dir`: its space (or drive) as a tab, then the path in it;
+/// `muted`: in quiet colors (the other of two panels, or while reading).
+pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: bool) -> Vec<Span<'static>> {
+    let dim = |a: f32| blend(TEXT, BASE, a);
+    let mut head: Vec<Span<'static>> = Vec::new();
+    // the space or drive the folder is in (the deeper one, when a space is on a drive)
+    let space = app.spaces.containing(dir).and_then(|i| app.spaces.get(i)).map(|s| (s.root.clone(), s.name()));
+    let drive = app.drives.iter().filter(|d| dir.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len()).map(|d| (d.root.clone(), d.label.clone()));
+    let place = match (space, drive) {
+        (Some(s), Some(d)) => Some(if d.0.as_os_str().len() > s.0.as_os_str().len() { d } else { s }),
+        (s, d) => s.or(d),
+    };
+    let (parts, last_is_head): (Vec<String>, bool) = match place {
+        Some((root, name)) => {
+            let rel: Vec<String> = dir.strip_prefix(&root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
+            // the space's name as a tab: dark on its color, with a pointed end (its
+            // number is in the sidebar, joined to this panel by a line)
+            let tab = if muted { SURFACE1 } else { blend(LAVENDER, BASE, 0.75) };
+            head.push(Span::styled(format!(" {name} "), Style::default().fg(BASE).bg(tab).bold()));
+            head.push(Span::styled(icons().point, fg(tab)));
+            if !rel.is_empty() {
+                head.push(Span::raw(" "));
+            }
+            let empty = rel.is_empty();
+            (rel, empty)
+        }
+        None => {
+            let t = tilde(dir);
+            let mut parts: Vec<String> = t.split('/').map(|p| p.to_string()).collect();
+            if t.starts_with('/') {
+                // "/" itself, or the root before the first folder
+                parts[0] = String::new();
+            }
+            (parts, false)
+        }
+    };
+    let head_w: usize = head.iter().map(|s| s.width()).sum();
+    let sep = || Span::styled("/", fg(dim(0.5)));
+    if last_is_head {
+        return head;
+    }
+    // an absolute path starts with "" for the root
+    let absolute = parts.first().is_some_and(|p| p.is_empty());
+    let parts: Vec<String> = if absolute { parts.into_iter().skip(1).filter(|p| !p.is_empty()).collect() } else { parts };
+    // drop leading folders until it fits: "…/raw"
+    let room = max.saturating_sub(head_w + 1);
+    let width = |ps: &[String]| ps.iter().map(|p| p.width()).sum::<usize>() + ps.len().saturating_sub(1);
+    let mut from = 0;
+    while from + 1 < parts.len() && width(&parts[from..]) + usize::from(absolute || from > 0) + if from > 0 { 1 } else { 0 } > room {
+        from += 1;
+    }
+    let mut spans = head;
+    if from > 0 {
+        spans.push(Span::styled("…", fg(dim(0.5))));
+        spans.push(sep());
+    } else if absolute {
+        spans.push(if parts.is_empty() { Span::styled("/", fg(TEXT).bold()) } else { sep() });
+    }
+    let n = parts.len();
+    for (k, p) in parts[from..].iter().enumerate() {
+        if k > 0 {
+            spans.push(sep());
+        }
+        if from + k + 1 == n {
+            spans.push(Span::styled(trunc(p, room), fg(TEXT).bold()));
+            // a trailing slash: it's a folder
+            spans.push(sep());
+        } else {
+            spans.push(Span::styled(p.clone(), fg(dim(0.8))));
+        }
+    }
+    spans
+}
+
+/// A size cell in the configured format.
+pub(super) fn size_cell(cfg: &crate::config::Config, bytes: u64, estimate: bool, folder: bool, width: usize, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
+    // folders: in parentheses, (12.3G); exact bytes have none, so they're dimmed instead
+    if cfg.magnitude_sizes() {
+        size_magnitude(bytes, estimate, folder, width, 1.0, shade)
+    } else {
+        size_spans(bytes, estimate, width, if folder { 0.5 } else { 1.0 }, cfg.size_underline, shade)
+    }
+}
+
+/// A size with one decimal and a unit (`942`, `12.3k`, `1.2M`, `456.0G`): the decimal
+/// points line up, which scans better than significant digits.
+/// Returns the number and the unit index (0 bytes, 1 k, 2 M, 3 G, 4 T, 5 P).
+pub fn magnitude(bytes: u64) -> (String, usize) {
+    if bytes < 1000 {
+        return (bytes.to_string(), 0);
+    }
+    let mut unit = 0;
+    let mut v = bytes as f64;
+    while v >= 1000.0 && unit < 5 {
+        v /= 1000.0;
+        unit += 1;
+    }
+    let fmt = |v: f64| format!("{v:.1}");
+    let mut s = fmt(v);
+    // 999.97k rounds to "1000.0": that is 1.0M
+    if s.parse::<f64>().is_ok_and(|x| x >= 1000.0) && unit < 5 {
+        unit += 1;
+        s = fmt(v / 1000.0);
+    }
+    (s, unit)
+}
+
+/// The color of a size's magnitude, as in eza: the bigger the unit, the stronger.
+pub(super) fn magnitude_color(unit: usize) -> Color {
+    match unit {
+        0 => blend(TEXT, BASE, 0.45),
+        1 => blend(TEXT, BASE, 0.7),
+        2 => TEXT,
+        3 => blend(PEACH, TEXT, 0.65),
+        _ => blend(RED, TEXT, 0.7),
+    }
+}
+
+/// A size with one decimal, right aligned in `width`, colored by magnitude;
+/// the unit letter dimmer. `k` scales the brightness (folders: 0.5). With `bracket` the
+/// size is put in parentheses, `(12.3G)`, which don't move the number: the last column
+/// is kept for the closing one, and bytes put it where the unit goes.
+pub(super) fn size_magnitude(bytes: u64, estimate: bool, bracket: bool, width: usize, k: f32, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
+    let (num, unit) = magnitude(bytes);
+    let letter = ["", "k", "M", "G", "T", "P"][unit];
+    let color = blend(magnitude_color(unit), BASE, k);
+    let faint = fg(shade(blend(color, BASE, 0.6)));
+    // number, unit column, bracket column
+    let text_w = usize::from(estimate) + num.len() + 2;
+    let mut spans = vec![Span::raw(" ".repeat(width.saturating_sub(text_w + usize::from(bracket))))];
+    if bracket {
+        spans.push(Span::styled("(", faint));
+    }
+    if estimate {
+        spans.push(Span::styled("~", faint));
+    }
+    spans.push(Span::styled(num, fg(shade(color))));
+    let tail = match (letter.is_empty(), bracket) {
+        (true, true) => ") ".to_string(),
+        (true, false) => "  ".to_string(),
+        (false, true) => format!("{letter})"),
+        (false, false) => format!("{letter} "),
+    };
+    spans.push(Span::styled(tail, faint));
+    spans
+}
+
+/// A size in bytes, right aligned in `width`, without separators. Each digit's brightness
+/// is its place in its group of three (hundreds 100 %, tens 80 %, ones 70 %), times the
+/// group's (80 % for the last group, 5 % more per group towards the front), times `k`
+/// (folders: 0.5). With `underline`, the hundreds digit of each group is underlined.
+pub(super) fn size_spans(bytes: u64, estimate: bool, width: usize, k: f32, underline: bool, shade: impl Fn(Color) -> Color) -> Vec<Span<'static>> {
+    let digits = bytes.to_string();
+    let n = digits.len();
+    let mut spans = Vec::new();
+    spans.push(Span::raw(" ".repeat(width.saturating_sub(n + usize::from(estimate)))));
+    if estimate {
+        spans.push(Span::styled("~", fg(shade(blend(TEXT, BASE, 0.6 * k)))));
+    }
+    for (i, c) in digits.chars().enumerate() {
+        let pos = n - 1 - i; // 0 for the ones
+        let place = [0.7, 0.8, 1.0][pos % 3];
+        let group = (0.8 + 0.05 * (pos / 3) as f32).min(1.0);
+        let mut st = fg(shade(blend(TEXT, BASE, place * group * k)));
+        if underline && pos % 3 == 2 {
+            st = st.underlined();
+        }
+        spans.push(Span::styled(c.to_string(), st));
+    }
+    spans
+}
+
+/// The color of a file name: gray, with a hint of the kind's color.
+pub fn name_tint(kind: crate::theme::Kind) -> Color {
+    use crate::theme::Kind;
+    match kind {
+        Kind::Dir | Kind::Text | Kind::Other => TEXT,
+        k => blend(kind_color(k), TEXT, 0.35),
+    }
+}
+
+/// Where the extension starts in a file name ("photo.jpg" → 5); None for ".bashrc" or "Makefile".
+pub(super) fn ext_start(name: &str) -> Option<usize> {
+    name.rfind('.').filter(|&i| i > 0 && i + 1 < name.len())
+}
+
+/// Where `name`'s extension starts in `shown` (the name, maybe cut in the middle), in
+/// characters: None when there's none or the cut took it.
+pub(super) fn ext_in(name: &str, shown: &str) -> Option<usize> {
+    let ext = &name[ext_start(name)?..];
+    shown.ends_with(ext).then(|| shown.chars().count() - ext.chars().count()).filter(|&i| i > 0)
+}
+
+/// A name in `style`, its extension (with the dot) at 80 % toward `bg`; cut in the
+/// middle to `room` columns, the cut shaded.
+pub(super) fn name_spans(name: &str, is_dir: bool, room: usize, style: Style, bg: Color) -> Vec<Span<'static>> {
+    let shown = trunc_middle(name, room);
+    let mut spans = match (!is_dir).then(|| ext_in(name, &shown)).flatten() {
+        Some(at) => {
+            let cut = shown.char_indices().nth(at).map_or(shown.len(), |(b, _)| b);
+            let ext_fg = style.fg.map_or(SUBTEXT, |c| blend(c, BASE, 0.8));
+            vec![Span::styled(shown[..cut].to_string(), style), Span::styled(shown[cut..].to_string(), style.fg(ext_fg))]
+        }
+        None => vec![Span::styled(shown.clone(), style)],
+    };
+    if shown != name {
+        spans = shade_cut(spans, bg);
+    }
+    spans
+}
+
+/// A row of the list, and how wide its columns at the right are (size, bar, date).
+pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usize) {
+    let now = ctx.now;
+    let e = app.row(r).expect("row in view");
+    let matched = app.is_match(r);
+    let dim = !app.filter.is_empty() && !matched;
+    let selected = app.selection.contains(&e.path);
+    let cursor = r == app.cursor;
+    let mut bg = match (selected, cursor) {
+        (true, true) => blend(YELLOW, BASE, 0.30),
+        (true, false) => blend(YELLOW, BASE, SELECT_TINT),
+        (false, true) => cursor_bg(),
+        (false, false) => BASE,
+    };
+    // new or changed files flash green and fade out
+    if let Some(t) = app.flash.get(&e.path) {
+        let k = 1.0 - t.elapsed().as_secs_f32() / FLASH.as_secs_f32();
+        bg = blend(GREEN, bg, 0.45 * k.max(0.0));
+    }
+    // the filter shades non-matching rows to about 20 %
+    let shade = |c: Color| if dim { blend(c, BASE, 0.22) } else { c };
+    // names gray with a hint of the kind's color (folders bold and plain gray)
+    let icon_color = if e.broken { RED } else { kind_color(e.kind) };
+    let name_base = if e.broken {
+        RED
+    } else if selected {
+        YELLOW
+    } else {
+        name_tint(e.kind)
+    };
+    // git: ignored items dimmed like hidden ones; changes marked beside the size
+    let git = app.git.as_deref();
+    let ignored = git.is_some_and(|g| g.ignored(&e.path));
+    // hidden at 55 %; ignored by git: labeled, and at 75 % (icon too) where the ignoring
+    // starts (inside an ignored folder every row is: dimming them all says nothing)
+    let ignored_here = ignored && !git.is_some_and(|g| g.ignored(&app.cwd));
+    let name_color = shade(if e.hidden && !selected {
+        blend(name_base, BASE, 0.55)
+    } else if ignored_here && !selected {
+        blend(name_base, BASE, 0.75)
+    } else {
+        name_base
+    });
+
+    let size_w = ctx.size_w;
+    // inside an archive a folder's size comes from its index
+    let known = if e.is_dir && app.archive.is_none() { app.sizes.get(&e.path) } else { crate::sizes::Size::Exact(e.size) };
+    let bytes = match known {
+        crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => Some(b),
+        _ => None,
+    };
+    let size = match known {
+        crate::sizes::Size::Exact(b) => size_cell(&app.cfg, b, false, e.is_dir, size_w, shade),
+        crate::sizes::Size::Estimate(b) => size_cell(&app.cfg, b, true, true, size_w, shade),
+        crate::sizes::Size::Scanning => vec![Span::styled(format!("{:>size_w$}", "…"), fg(shade(blend(TEXT, BASE, 0.3))))],
+        crate::sizes::Size::Unknown => vec![Span::raw(" ".repeat(size_w))],
+    };
+    let date = e.modified.map(|t| dates::list(t, now)).unwrap_or_default();
+    // dates at 60 %, fading with age down to 30 %
+    // newest in the folder 60 %, oldest 30 %
+    let fresh = match (e.modified, ctx.ages) {
+        (Some(t), Some((lo, hi))) if hi > lo => 0.6 - 0.3 * ((dates::log_age(t, now) - lo) / (hi - lo)) as f32,
+        (Some(_), _) => 0.6,
+        _ => 0.3,
+    };
+    // reading a file (or too narrow for the columns, beside command output): names only
+    let right_w = if app.reading || w < size_w + 2 + 16 + 1 + 24 { 0 } else { size_w + 2 + 16 + 1 };
+    // the size bar, when there's room for it too
+    let bar_w = match ctx.max_size {
+        Some(_) if right_w > 0 && w >= right_w + BAR_W + 1 + 32 => BAR_W + 1,
+        _ => 0,
+    };
+    // the git mark: two columns, in a repository
+    let git_w = if right_w > 0 && git.is_some() { 2 } else { 0 };
+    let right_w = right_w + bar_w + git_w;
+
+    let icon = file_icon(&e.name, e.kind);
+    let mut spans = vec![
+        row_mark(selected, cursor),
+        Span::styled(format!("{icon} "), fg(shade(if ignored_here { blend(icon_color, BASE, 0.75) } else { icon_color }))),
+    ];
+    let mut name = e.name.clone();
+    if e.is_dir {
+        name.push('/');
+    }
+    // an empty folder says so; one with only (empty) folders below, once counted, too
+    let hint = if e.empty {
+        Some("  (empty)")
+    } else if e.is_dir && matches!(app.sizes.get(&e.path), crate::sizes::Size::Exact(_)) && app.sizes.files(&e.path) == Some(0) {
+        Some("  (no files)")
+    } else if let Some(Some(what)) = app.enterable.get(&e.path) {
+        Some(match *what {
+            "snapshot" => "  (snapshot)",
+            _ => "  (zip)",
+        })
+    } else if ignored_here || (ignored && e.is_dir) {
+        // (files inside an ignored folder: the title says it, not every row)
+        Some("  (ignored)")
+    } else {
+        None
+    };
+    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint.map_or(0, |h| h.width()) + usize::from(app.enterable.contains_key(&e.path)));
+    let shown = trunc_middle(&name, name_room);
+    let mut style = fg(name_color);
+    if e.is_dir {
+        style = style.add_modifier(Modifier::BOLD);
+    }
+    // the extension (with its dot) at 80 %; the filter's matched characters underlined
+    // (only when the name wasn't cut)
+    let ext_style = style.fg(blend(name_color, BASE, 0.8));
+    let ext_at = if e.is_dir { None } else { ext_in(&name, &shown) };
+    let ranges: &[(usize, usize)] = match app.matches.get(r).and_then(|m| m.as_ref()) {
+        Some(rg) if shown == name => rg,
+        _ => &[],
+    };
+    let mut run = String::new();
+    let mut run_style = style;
+    for (i, c) in shown.chars().enumerate() {
+        let base = if ext_at.is_some_and(|x| i >= x) { ext_style } else { style };
+        let st = if ranges.iter().any(|&(a, b)| i >= a && i < b) { base.fg(PEACH).underlined() } else { base };
+        if st != run_style && !run.is_empty() {
+            spans.push(Span::styled(std::mem::take(&mut run), run_style));
+        }
+        run_style = st;
+        run.push(c);
+    }
+    if !run.is_empty() {
+        spans.push(Span::styled(run, run_style));
+    }
+    if shown != name {
+        spans = shade_cut(spans, bg);
+    }
+    // an archive or snapshot: it opens as a folder
+    if app.enterable.contains_key(&e.path) {
+        spans.push(Span::styled("/", fg(shade(blend(MAUVE, bg, 0.7)))));
+    }
+    if e.is_symlink {
+        spans.push(Span::styled(format!(" {}", icons().link), fg(shade(OVERLAY0))));
+    }
+    if let Some(h) = hint {
+        // over the row's own background (the cursor's, a selection's), so it reads on any
+        spans.push(Span::styled(h, fg(shade(blend(TEXT, bg, 0.4))).italic()));
+    }
+    if e.is_dir && app.has_selection_below(&e.path) {
+        spans.push(Span::styled(" ●", fg(YELLOW)));
+    }
+    let used: usize = spans.iter().map(|s| s.width()).sum();
+    let pad = w.saturating_sub(used + right_w);
+    spans.push(Span::raw(" ".repeat(pad)));
+    if app.reading {
+        return (Line::from(spans).style(Style::default().bg(bg)), 0);
+    }
+    let mut right = Vec::new();
+    if git_w > 0 {
+        use crate::git::Level;
+        right.push(match git.and_then(|g| g.mark(&e.path, e.is_dir)) {
+            Some(m) => {
+                let c = match m.level {
+                    Level::Conflict => RED,
+                    Level::Changed => PEACH,
+                    Level::Untracked => TEAL,
+                    Level::Staged => GREEN,
+                };
+                Span::styled(format!("{} ", m.ch), fg(shade(c)).bold())
+            }
+            None => Span::raw("  "),
+        });
+    }
+    right.extend(size);
+    // the size bar, right of the size
+    if bar_w > 0 {
+        let bar = bytes.zip(ctx.max_size).map_or_else(|| " ".repeat(BAR_W), |(b, m)| size_bar(b, m, BAR_W));
+        right.push(Span::raw(" "));
+        // over the row's own ground (the cursor's, a selection's): lighter than it, always
+        right.push(Span::styled(bar, fg(shade(blend(if e.is_dir { BLUE } else { SUBTEXT }, bg, 0.18)))));
+    }
+    right.push(Span::raw("  "));
+    right.push(Span::styled(format!("{date:>16} "), fg(shade(blend(TEXT, BASE, fresh)))));
+    fade_spans(&mut right, bg, ctx.fade);
+    let fixed: usize = right.iter().map(|s| s.content.width()).sum();
+    spans.extend(right);
+    (Line::from(spans).style(Style::default().bg(bg)), fixed)
+}
+
+/// How far two panels are in switching sides (eased, 0 to 1); None when they aren't.
+pub(super) fn across(app: &App) -> Option<f32> {
+    let (t, kind) = app.slide?;
+    let x = t.elapsed().as_secs_f32() / crate::app::SLIDE.as_secs_f32();
+    (kind == crate::app::Slide::Across && x < 1.0).then(|| 1.0 - (1.0 - x).powi(3))
+}
+
+/// Fade spans toward the background `bg`: `k` 1 as they are, 0 gone.
+pub(super) fn fade_spans(spans: &mut [Span<'static>], bg: Color, k: f32) {
+    if k >= 1.0 {
+        return;
+    }
+    for s in spans {
+        if let Some(c) = s.style.fg {
+            s.style = s.style.fg(blend(c, bg, k));
+        }
+    }
+}

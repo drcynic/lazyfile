@@ -1,0 +1,268 @@
+//! The preview.
+use super::*;
+
+pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
+    app.hits.preview = Rect::default();
+    app.hits.preview_facets.clear();
+    let panel = area;
+    // no frame: the room goes to the content; rows line up with the list's
+    let inner = Rect { x: area.x + 2, y: area.y + 1, width: area.width.saturating_sub(4), height: area.height.saturating_sub(2) };
+    if let Some(p) = &app.picker {
+        let fs = p.font_size();
+        app.preview_px = (inner.width as u32 * fs.width as u32, inner.height as u32 * fs.height as u32);
+    }
+    let area = inner;
+    if app.cmd_list_shown() {
+        return draw_command_list(f, area, app);
+    }
+    if app.cmd_output_shown() {
+        return draw_command_output(f, area, app);
+    }
+    if matches!(app.mode, Mode::Edit(_)) {
+        // editing: the panel gets the focus outline (the list's is dimmed while reading)
+        f.render_widget(panel_block(LAVENDER), panel);
+        draw_editor(f, area, app);
+        return;
+    }
+    let Some(e) = app.preview_entry() else { return };
+    let width = area.width as usize;
+    let mut lines = vec![Line::from(vec![
+        Span::styled(format!("{} ", file_icon(&e.name, e.kind)), fg(kind_color(e.kind))),
+        Span::styled(trunc(&e.name, width.saturating_sub(3)), fg(if app.reading { LAVENDER } else { TEXT }).bold()),
+    ])];
+    let kv = |k: &str, v: String| {
+        Line::from(vec![Span::styled(format!("{k:<10}"), fg(OVERLAY0)), Span::styled(trunc(&v, width.saturating_sub(10)), fg(SUBTEXT))])
+    };
+    lines.push(Line::raw(""));
+    // a search hit: its whole folder, wrapped (the list folds long paths in the middle)
+    if matches!(app.mode, Mode::Search(_))
+        && let Some(dir) = e.path.parent()
+    {
+        let text = format!("{}/", tilde(dir).trim_end_matches('/'));
+        let room = width.saturating_sub(10).max(10);
+        for (n, part) in wrap_path(&text, room).into_iter().enumerate() {
+            let label = if n == 0 { "Folder" } else { "" };
+            // the separators shaded, as in the list
+            let mut spans = vec![Span::styled(format!("{label:<10}"), fg(OVERLAY0))];
+            for piece in part.split_inclusive('/') {
+                let (name, slash) = piece.strip_suffix('/').map_or((piece, ""), |n| (n, "/"));
+                spans.push(Span::styled(name.to_string(), fg(SUBTEXT)));
+                if !slash.is_empty() {
+                    spans.push(Span::styled("/", fg(blend(SUBTEXT, BASE, 0.5))));
+                }
+            }
+            lines.push(Line::from(spans));
+        }
+    }
+    if !e.is_dir {
+        // small files: just the bytes ("102 bytes", not "102 (102 bytes)")
+        let short = human_size(e.size);
+        if short == e.size.to_string() {
+            lines.push(kv("Size", format!("{} {}", e.size, if e.size == 1 { "byte" } else { "bytes" })));
+        } else {
+            // the exact count shaded, like the age after the date
+            let mut l = kv("Size", short);
+            l.spans.push(Span::styled(format!(" ({} bytes)", group_digits(e.size)), fg(OVERLAY0)));
+            lines.push(l);
+        }
+    } else {
+        match app.sizes.get(&e.path) {
+            crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => {
+                match app.sizes.files(&e.path) {
+                    // nothing below: no "0 in 0 files"
+                    Some(0) => lines.push(kv("Total", "no files below".into())),
+                    files => {
+                        // "7.0G in 10561 files", the little words shaded
+                        let mut spans = vec![Span::styled(format!("{:<10}", "Total"), fg(OVERLAY0)), Span::styled(crate::sizes::label(app.sizes.get(&e.path)), fg(SUBTEXT))];
+                        if let Some(n) = files {
+                            spans.push(Span::styled(" in ", fg(OVERLAY0)));
+                            spans.push(Span::styled(n.to_string(), fg(SUBTEXT)));
+                            spans.push(Span::styled(if n == 1 { " file" } else { " files" }, fg(OVERLAY0)));
+                        } else {
+                            // the part counted so far
+                            spans.push(Span::styled(" so far, counting…", fg(OVERLAY0)));
+                        }
+                        // from the drive's index, not counted yet: how old that is
+                        if let Some(t) = app.sizes.index_age(&e.path) {
+                            spans.push(Span::styled(format!(" · index {}", dates::ago(t, std::time::SystemTime::now())), fg(OVERLAY0)));
+                        }
+                        lines.push(Line::from(spans));
+                    }
+                }
+                let _ = b;
+            }
+            crate::sizes::Size::Scanning => lines.push(kv("Total", "counting…".into())),
+            crate::sizes::Size::Unknown => {}
+        }
+        // on a drive with an index: how far it is
+        if let Some((state, saved)) = app.sizes.index_state(&e.path) {
+            use crate::sizes::IndexState;
+            let ago = saved.map(|t| format!(" · saved {}", dates::ago(t, std::time::SystemTime::now()))).unwrap_or_default();
+            lines.push(kv(
+                "Index",
+                match state {
+                    IndexState::Complete => format!("complete{ago}"),
+                    IndexState::Filling => "unfinished, filling in the gaps…".into(),
+                    IndexState::Unfinished => "unfinished · :index_drive counts it".into(),
+                },
+            ));
+        }
+    }
+    if let Some(t) = e.modified {
+        let ago = dates::ago(t, std::time::SystemTime::now());
+        let mut l = kv("Modified", dates::long(t));
+        if width > 10 + 19 + ago.width() + 3 {
+            l.spans.push(Span::styled(format!(" ({ago})"), fg(OVERLAY0)));
+        }
+        lines.push(l);
+    }
+    if e.is_symlink {
+        let target = std::fs::read_link(&e.path).map(|t| t.display().to_string()).unwrap_or_default();
+        lines.push(kv(if e.broken { "Broken" } else { "Link to" }, target));
+    }
+    let preview = app.preview.clone().filter(|p| p.path == e.path);
+    if let Some(p) = &preview {
+        for (k, v) in &p.facts {
+            lines.push(kv(k, v.clone()));
+        }
+    }
+    // a folder: what everything below it is made of (collected by the size scanner)
+    if e.is_dir
+        && let Some(st) = app.sizes.stats(&e.path)
+        && st.sizes.iter().any(|&n| n > 0)
+    {
+        let exts = st.sorted_exts();
+        let mut sizes = [0usize; crate::search::SIZE_BUCKETS];
+        for (a, b) in sizes.iter_mut().zip(st.sizes) {
+            *a = b as usize;
+        }
+        let fine: Vec<usize> = st.fine.iter().map(|&b| b as usize).collect();
+        let view = StatsView { exts: &exts, sizes, fine: Some(&fine), ext_active: None, size_active: None, all_exts: false, more: false, ext_offset: 0 };
+        // the room it needs, leaving a few rows for the folder's contents
+        let room = (area.height as usize).saturating_sub(lines.len() + 6);
+        let (more, clicks) = stats_lines(&view, width, room);
+        // a click on an extension or size searches this folder for those files
+        let top = lines.len() as u16;
+        for (row, span, facet) in clicks {
+            let (x, w) = span.map(|(x, w)| (area.x + x, w)).unwrap_or((area.x, area.width));
+            app.hits.preview_facets.push((Rect { x, y: area.y + top + row, width: w, height: 1 }, facet));
+        }
+        lines.extend(more);
+    }
+    // an archive: what's inside, drawn like a folder's stats
+    if let Some(p) = &preview
+        && let Some((exts, sizes)) = &p.stats
+    {
+        let view = StatsView { exts, sizes: *sizes, fine: None, ext_active: None, size_active: None, all_exts: false, more: false, ext_offset: 0 };
+        let room = (area.height as usize).saturating_sub(lines.len() + 6);
+        lines.extend(stats_lines(&view, width, room).0);
+    }
+    // a thin rule between the facts and the content
+    lines.push(Line::styled("─".repeat(width), fg(SURFACE1)));
+    let head = lines.len() as u16;
+    f.render_widget(Paragraph::new(lines), area);
+    let body = Rect { y: area.y + head, height: area.height.saturating_sub(head), ..area };
+    if body.height == 0 {
+        return;
+    }
+    let Some(p) = preview else {
+        f.render_widget(Paragraph::new(Line::styled("…", fg(OVERLAY0))), body);
+        return;
+    };
+    match &p.body {
+        crate::preview::Body::Text(t) => {
+            // the wheel over it scrolls
+            let h = body.height as usize;
+            let at = app.preview_offset(&e.path).min(t.len().saturating_sub(h));
+            app.hits.preview = body;
+            app.hits.preview_lines = t.len();
+            // a content search hit: its line marked
+            let mark = app.grep_line(&e.path).map(|l| p.shown_line(l.saturating_sub(1) as usize));
+            let mut shown: Vec<Line> = t.iter().enumerate().skip(at).take(h).map(|(n, l)| if Some(n) == mark { l.clone().style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { l.clone() }).collect();
+            // ... and the searched text, wherever it shows, as in the paths
+            let grep = app.search().filter(|_| mark.is_some()).map(|s| s.grep.text().to_string()).filter(|g| !g.is_empty());
+            if let Some(re) = grep.and_then(|g| regex::RegexBuilder::new(&regex::escape(&g)).case_insensitive(true).build().ok()) {
+                shown = shown.into_iter().map(|l| mark_matches(l, &re)).collect();
+            }
+            // Markdown: list items and quotes wrap under their text, rules span the width
+            if p.line_map.is_some() && app.wrap {
+                shown = crate::markdown::hang_wrap(shown, body.width as usize);
+            }
+            // long lines wrap, like in quick edit (Alt+Z switches both)
+            let widths: Vec<usize> = shown.iter().map(|l| l.width()).collect();
+            let para = Paragraph::new(shown);
+            let para = if app.wrap { para.wrap(ratatui::widgets::Wrap { trim: false }) } else { para };
+            f.render_widget(para, body);
+            // not wrapping: a faint › where a line goes on past the edge
+            if !app.wrap && body.width > 0 {
+                for (i, _) in widths.iter().enumerate().filter(|(i, w)| **w > body.width as usize && (*i as u16) < body.height) {
+                    if let Some(c) = f.buffer_mut().cell_mut((body.x + body.width - 1, body.y + i as u16)) {
+                        c.set_symbol("›").set_fg(OVERLAY0);
+                    }
+                }
+            }
+            scrollbar(f, Rect { y: body.y, height: body.height, ..panel }, t.len(), h, at, SURFACE1);
+        }
+        crate::preview::Body::Image(img) => match app.image_mode {
+            // a PDF: the wheel over it turns pages
+            _ if p.pages.is_some_and(|n| n > 1) && {
+                app.hits.preview = body;
+                false
+            } => {}
+            ImageMode::Direct if p.png.is_some() => app.image_slot = Some((e.path.clone(), body)),
+            ImageMode::Protocol if app.images.iter().any(|(q, _)| *q == e.path) => {
+                if let Some(proto) = app.image_for(&e.path) {
+                    f.render_stateful_widget(ratatui_image::StatefulImage::default(), body, proto);
+                }
+            }
+            _ => {
+                f.render_widget(Paragraph::new(Line::styled(format!("[image {}×{}]", img.width(), img.height()), fg(OVERLAY0))), body);
+            }
+        },
+        crate::preview::Body::None => {}
+    }
+}
+
+/// The parts of `line` that `re` matches in peach, underlined (across span borders).
+pub(super) fn mark_matches(line: Line<'static>, re: &regex::Regex) -> Line<'static> {
+    let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+    let found: Vec<(usize, usize)> = re.find_iter(&text).map(|m| (m.start(), m.end())).filter(|(a, b)| a < b).collect();
+    if found.is_empty() {
+        return line;
+    }
+    let mut spans = Vec::new();
+    let mut at = 0;
+    for span in line.spans {
+        let end = at + span.content.len();
+        // cut the span where matches start and end
+        let mut cuts = vec![at, end];
+        for &(a, b) in &found {
+            cuts.extend([a, b].into_iter().filter(|&c| c > at && c < end));
+        }
+        cuts.sort_unstable();
+        cuts.dedup();
+        for w in cuts.windows(2) {
+            let piece = &span.content[w[0] - at..w[1] - at];
+            let hit = found.iter().any(|&(a, b)| w[0] >= a && w[1] <= b);
+            let style = if hit { span.style.fg(PEACH).underlined() } else { span.style };
+            spans.push(Span::styled(piece.to_string(), style));
+        }
+        at = end;
+    }
+    Line { spans, ..line }
+}
+
+/// 1234567 → "1 234 567".
+pub fn group_digits(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+// ----- footer, toast, help -----
