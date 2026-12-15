@@ -1142,39 +1142,48 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         .skip(offset)
         .take(h)
         .map(|(i, e)| {
-            // one column in from the frame
+            // one column in from the frame; as in the list: the icon, names gray with a
+            // hint of their kind, folders bold, the extension shaded, hidden ones dimmed
             let w = w.saturating_sub(1);
-            let name = trunc(&if e.is_dir { format!("{}/", e.name) } else { e.name.clone() }, w);
-            let color = if e.is_dir { SUBTEXT } else { name_tint(e.kind) };
-            let color = if e.hidden { blend(color, BASE, 0.55) } else { color };
-            let mut style = fg(color);
+            let label = if e.is_dir { format!("{}/", e.name) } else { e.name.clone() };
+            let icon = file_icon(&e.name, e.kind);
+            let icon_w = icon.width() + 1;
+            let dim = |c: Color| if e.hidden { blend(c, BASE, 0.55) } else { c };
+            let mut style = fg(dim(name_tint(e.kind)));
             if e.is_dir {
                 style = style.bold();
             }
             // where its cursor is: a quiet bar (it isn't the active list)
+            let mut bg = BASE;
             if Some(i) == focus_at {
-                style = style.bg(blend(SURFACE1, BASE, 0.6));
+                bg = blend(SURFACE1, BASE, 0.6);
             }
             // arrivals glow, as in the list
             if let Some(t) = app.flash.get(&e.path) {
                 let k = 1.0 - t.elapsed().as_secs_f32() / FLASH.as_secs_f32();
-                style = style.bg(blend(GREEN, BASE, 0.45 * k.max(0.0)));
+                bg = blend(GREEN, BASE, 0.45 * k.max(0.0));
             }
-            let mut row = shade_cut(vec![Span::raw(" "), Span::styled(format!("{name:<w$}"), style)], style.bg.unwrap_or(BASE));
+            let lead = |room: usize| {
+                let mut v = vec![Span::raw(" "), Span::styled(format!("{icon} "), fg(dim(kind_color(e.kind))))];
+                let names = name_spans(&label, e.is_dir, room, style, bg);
+                let used: usize = names.iter().map(|s| s.width()).sum();
+                v.extend(names);
+                v.push(Span::raw(" ".repeat(room.saturating_sub(used))));
+                v
+            };
+            let mut row = lead(w.saturating_sub(icon_w));
             // two panels switching: this list was the wide one; its size and date fade
             // out while there's room for them
-            if let Some(k) = fade_out.filter(|_| w >= 9 + 2 + 16 + 12) {
-                let name = trunc(&if e.is_dir { format!("{}/", e.name) } else { e.name.clone() }, w - 9 - 2 - 16 - 1);
+            if let Some(k) = fade_out.filter(|_| w >= icon_w + 9 + 2 + 16 + 12) {
                 let b = if e.is_dir { match app.sizes.get(&e.path) { crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => Some(b), _ => None } } else { Some(e.size) };
                 let mut right = b.map_or_else(|| vec![Span::raw(" ".repeat(9))], |b| size_cell(&app.cfg, b, false, e.is_dir, 9, |c| c));
                 right.push(Span::raw("  "));
                 right.push(Span::styled(format!("{:>16}", e.modified.map(|t| dates::list(t, now)).unwrap_or_default()), fg(blend(TEXT, BASE, 0.5))));
                 fade_spans(&mut right, BASE, 1.0 - k);
-                let room = w - 9 - 2 - 16;
-                row = vec![Span::raw(" "), Span::styled(format!("{name:<room$}"), style)];
+                row = lead(w - icon_w - 9 - 2 - 16);
                 row.extend(right);
             }
-            Line::from(row)
+            Line::from(row).style(Style::default().bg(bg))
         })
         .collect();
     f.render_widget(Paragraph::new(lines), rows);
@@ -2467,6 +2476,31 @@ fn ext_start(name: &str) -> Option<usize> {
     name.rfind('.').filter(|&i| i > 0 && i + 1 < name.len())
 }
 
+/// Where `name`'s extension starts in `shown` (the name, maybe cut in the middle), in
+/// characters: None when there's none or the cut took it.
+fn ext_in(name: &str, shown: &str) -> Option<usize> {
+    let ext = &name[ext_start(name)?..];
+    shown.ends_with(ext).then(|| shown.chars().count() - ext.chars().count()).filter(|&i| i > 0)
+}
+
+/// A name in `style`, its extension (with the dot) at 80 % toward `bg`; cut in the
+/// middle to `room` columns, the cut shaded.
+fn name_spans(name: &str, is_dir: bool, room: usize, style: Style, bg: Color) -> Vec<Span<'static>> {
+    let shown = trunc_middle(name, room);
+    let mut spans = match (!is_dir).then(|| ext_in(name, &shown)).flatten() {
+        Some(at) => {
+            let cut = shown.char_indices().nth(at).map_or(shown.len(), |(b, _)| b);
+            let ext_fg = style.fg.map_or(SUBTEXT, |c| blend(c, BASE, 0.8));
+            vec![Span::styled(shown[..cut].to_string(), style), Span::styled(shown[cut..].to_string(), style.fg(ext_fg))]
+        }
+        None => vec![Span::styled(shown.clone(), style)],
+    };
+    if shown != name {
+        spans = shade_cut(spans, bg);
+    }
+    spans
+}
+
 /// A row of the list, and how wide its columns at the right are (size, bar, date).
 fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usize) {
     let now = ctx.now;
@@ -2571,7 +2605,7 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usiz
     // the extension (with its dot) at 80 %; the filter's matched characters underlined
     // (only when the name wasn't cut)
     let ext_style = style.fg(blend(name_color, BASE, 0.8));
-    let ext_at = if e.is_dir || shown != name { None } else { ext_start(&shown).map(|i| shown[..i].chars().count()) };
+    let ext_at = if e.is_dir { None } else { ext_in(&name, &shown) };
     let ranges: &[(usize, usize)] = match app.matches.get(r).and_then(|m| m.as_ref()) {
         Some(rg) if shown == name => rg,
         _ => &[],
@@ -3960,6 +3994,20 @@ mod telling_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extensions_shaded_also_in_cut_names() {
+        assert_eq!(ext_in("photo-001.jpg", "photo-001.jpg"), Some(9));
+        assert_eq!(ext_in("photo-001.jpg", "ph…01.jpg"), Some(5));
+        assert_eq!(ext_in("Makefile", "Makefile"), None);
+        let spans = name_spans("a-rather-long-name.txt", false, 12, fg(SUBTEXT), BASE);
+        let last = spans.last().unwrap();
+        assert_eq!(last.content, ".txt");
+        assert_eq!(last.style.fg, Some(blend(SUBTEXT, BASE, 0.8)));
+        assert_eq!(spans.iter().map(|s| s.content.as_ref()).collect::<String>().chars().count(), 12);
+        // folders: no extension
+        assert_eq!(name_spans("v1.2/", true, 20, fg(SUBTEXT), BASE).len(), 1);
+    }
 
     #[test]
     fn the_cut_fades_in() {
