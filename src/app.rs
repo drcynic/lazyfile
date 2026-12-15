@@ -292,6 +292,12 @@ fn is_archive(e: &Entry) -> bool {
 const DWELL: Duration = Duration::from_millis(700);
 /// How long a new space's row pulses.
 pub const BORN: Duration = Duration::from_millis(1800);
+/// The last free-space reading: the folder, and its drive's (free, total) bytes.
+type FreeHere = Arc<std::sync::Mutex<Option<(PathBuf, Option<(u64, u64)>)>>>;
+
+/// How often the free space of the shown folder's drive is read again.
+const FREE_EVERY: Duration = Duration::from_secs(5);
+
 /// How long a label that just changed stays lit (see [`Lit`]).
 pub const LIT_FOR: Duration = Duration::from_millis(2500);
 
@@ -426,6 +432,10 @@ pub struct App {
     pub keymap: crate::keymap::Keymap,
     /// Labels that just changed, and when (see [`Lit`]).
     pub lit: Vec<(Lit, Instant)>,
+    /// Free and total bytes of the drive holding the shown folder: for which folder, when
+    /// asked, the answer (read in a thread: a hung network mount doesn't stop the UI).
+    free_here: FreeHere,
+    free_asked: Option<(PathBuf, Instant)>,
     /// keys = "vim": typing into the quick filter after `/` (Enter keeps it, Esc clears).
     pub filtering: bool,
     /// keys = "vim": the first `g` of `gg`.
@@ -545,6 +555,8 @@ impl App {
             edit: None,
             rename_in_editor: None,
             lit: Vec::new(),
+            free_here: Default::default(),
+            free_asked: None,
             keymap: crate::keymap::Keymap::new(&cfg.bindings, &cfg.unbind, cfg.vim_keys()),
             filtering: false,
             g_pending: false,
@@ -3294,6 +3306,30 @@ impl App {
 
     /// Tab with two panels: the other list becomes the active one, with its folder,
     /// cursor, filter and history; this one becomes the target. The selection stays.
+    /// Free and total bytes on the drive of the shown folder (inside an archive: of the
+    /// archive's folder), as last read; read again every few seconds, in a thread.
+    pub fn free_space(&mut self) -> Option<(u64, u64)> {
+        let dir = match &self.archive {
+            Some(a) => a.parent().map(Path::to_path_buf).unwrap_or_else(|| self.cwd.clone()),
+            None => self.cwd.clone(),
+        };
+        let due = self.free_asked.as_ref().is_none_or(|(p, t)| *p != dir || t.elapsed() > FREE_EVERY);
+        if due {
+            self.free_asked = Some((dir.clone(), Instant::now()));
+            let slot = self.free_here.clone();
+            let d = dir.clone();
+            std::thread::spawn(move || {
+                let space = crate::drives::space(&d);
+                if let Ok(mut s) = slot.lock() {
+                    *s = Some((d, space));
+                }
+            });
+        }
+        // the last answer, while it's for this folder's drive (a folder beside it shows
+        // the same until the new answer comes)
+        self.free_here.lock().ok().and_then(|s| s.as_ref().and_then(|(p, sp)| (*p == dir || crate::drives::same_fs(p, &dir)).then_some(*sp)).flatten())
+    }
+
     /// A label's state just changed: it lights up (see [`Lit`]).
     pub fn light(&mut self, l: Lit) {
         self.lit.retain(|(x, _)| *x != l);
@@ -4013,6 +4049,25 @@ pub mod tests {
         assert!(matches!(app.mode, Mode::Normal) && app.cmd_shown);
         app.on_key(key(KeyCode::Esc));
         assert!(!app.cmd_shown);
+    }
+
+    #[test]
+    fn the_free_space_of_this_drive_shows_bottom_left() {
+        let (_d, mut app) = fixture();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
+        // read in a thread: the first frames may come before the answer
+        let mut screen = Vec::new();
+        for _ in 0..100 {
+            term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            screen = term.backend().buffer().content.chunks(140).map(|r| r.iter().map(|c| c.symbol()).collect::<String>()).collect();
+            if screen.iter().any(|l| l.contains(" free ")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let row = screen.iter().find(|l| l.contains(" free ")).unwrap_or_else(|| panic!("{}", screen.join("\n")));
+        // on the list's bottom rule, left of the order
+        assert!(row.contains("─ ") && row.find(" free ") < row.find("by name"), "{row}");
     }
 
     #[test]

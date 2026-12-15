@@ -4,6 +4,8 @@
 
 First version.
 
+- The list's bottom left shows the free space of the drive the folder is on, also the
+  system drive, colored as it runs low.
 - Rename by date and place: `code` in the Place format is the country's ISO code
   (`city, code`: "Potsdam, DE").
 - Stepping through pictures no longer flickers in terminals with directly placed kitty

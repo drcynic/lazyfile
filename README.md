@@ -144,7 +144,9 @@ end
   selection: each folder holding selected items with their count, and the total size
   (click a folder to go there).
 - **Center:** the folder: folders first, then files, with icon, size and date.
-  The frame turns yellow while anything is selected.
+  The frame turns yellow while anything is selected. Bottom left: the free space of
+  the drive the folder is on (also the system drive), orange and then red when it runs
+  low (`drive_low_free`); bottom right: the order, hidden files, the count.
 - **Right:** the [preview](#preview) of the focused item.
 - **Footer:** the keys that matter right now, and the last undoable action or the
   progress of a running copy: a bar, the item being copied, and `ctrl-c stop` (press it
