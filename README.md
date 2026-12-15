@@ -750,93 +750,12 @@ Numbers follow the list order. The whole rename is one undo step.
 
 ### Search
 
-`/` lists everything below the shown folder (breadth first, without the folders in
-`search_skip`, `.git` and `node_modules` by default, up to `search_max_entries`, 2 million by default) and matches what you type against the paths (with file sizes): as plain text by default
-(every word must appear; hits in the file name first), fuzzy after `Ctrl+F`, a regular
-expression after `Ctrl+R` (`project.*\.cs$`; any case; the title says when it doesn't
-compile).
+`Ctrl+F` (commander: `/`) finds files and folders anywhere below the shown folder, as
+you type: plain text, fuzzy or regex, with `.gitignore`-style patterns (`*.jpg`,
+`build/`). Words after `|` hide what they match, `Tab` searches inside files, and the
+sidebar filters the hits by extension or size.
 
-Words with wildcards are patterns, written as in `.gitignore` (and meaning what they do
-in Total Commander):
-
-| Pattern | Finds |
-|---|---|
-| `*.obj` | names ending in `.obj`, at any depth (`*` stays within one name, `?` is one character) |
-| `project*.cs` | names starting with `project`, ending in `.cs` |
-| `assets*/*.obj` | `.obj` files directly in a folder starting with `assets`, at any depth |
-| `assets/**/*.obj` | `.obj` files anywhere below an `assets` folder (`**`: any number of folders) |
-| `/*.obj` | only right in the searched folder (a leading `/` anchors there) |
-| `build/` | folders only (a trailing `/`) |
-
-Unlike `.gitignore`, a `/` inside a pattern doesn't tie it to the top: a search looks
-anywhere below. Plain words beside a pattern still match anywhere (`*.obj tree`).
-
-**Hiding clutter.** Words after a `|` hide what they match, as Total Commander does:
-`*.obj | build/ bin/` lists `.obj` files, but none in `build` or `bin` folders. They are
-patterns as above, and a plain word there is a name too (`| bin` hides anything named
-`bin`, and all inside it). The bottom border says how many hits are hidden in all (`· 1234 hidden ▴`); click it
-for a list under the hits, one row per word with how many it hides, and click a row to
-show those again. Once opened, the list stays open for the next searches. In regex mode `|` means "or",
-so nothing is hidden there.
-
-Folders that are always noise go into the config:
-
-```toml
-search_hide = ["~/.claude/", "obj/", "bin/"]
-```
-
-Names (`obj/`) are hidden everywhere; a place on disk (`~/…` or `/…`) only there, and
-not when you search inside it (that's on purpose). They're never hidden in silence: they
-count in the bottom border's total, and lead the list of what's hidden in their own
-color (mauve; what you typed is orange). Click one there to show those for this search;
-the config stays.
-
-Hiding still reads those folders: that's what gives the counts and shows them again at
-once. Folders too big to be worth reading go into `search_skip` instead (by name; the
-default is `[".git", "node_modules"]`, and a list of your own replaces it):
-
-```toml
-search_skip = [".git", "node_modules", "target/", ".venv/"]
-```
-
-They are never read, so nothing is known of them: the list of what's hidden
-only says `skipped node_modules (not read)` when the search came across one (with
-nothing hidden, the bottom border says `skipped ▴`). The drive index
-always leaves out `.git` and `node_modules`, whatever this says. The frame counts `12345 files` listed, or `123/12345 files` once you type or filter. `Space` adds hits
-to the selection, so you can gather files from many folders and move them at once;
-While searching, the sidebar sums up the matches (everything listed, before you type):
-number of files and folders, total size, a bar of the file extensions (like GitHub's
-language bar) with the most common ones ("show N more" lists all; the wheel scrolls them), and a histogram of
-file sizes, one row per factor of ten. **Click an extension or a size row to filter the
-list** to it; click again, or `Backspace` with nothing typed, to drop the filter. `Backspace` with
-nothing typed and no filter leaves the search, staying where you started. The two
-combine; each part keeps counting as if its own filter weren't set (the sizes of the
-`.png` files, the extensions between 10k and 100k).
-
-`Tab` switches to the field on the right of the query, **containing** (spaces are text
-there): text to look for inside the files the
-name query matches (any case; binary files and files over 32 MB are skipped). It runs in
-the background on all cores; each hit shows its first matching line, and the preview
-starts at that line with it marked, the searched text underlined in peach. `Tab` goes back to the name query, as does
-`Backspace` in the empty field.
-
-Long paths fold in the middle: where they start, `…`, and where they end with the name
-(`project/build/…/doc/licenses/EULA.pdf`). A folded path fills its row, so its name
-ends at the right edge: that's how you see it was cut. The preview of the focused hit
-shows its whole folder.
-
-`Enter` opens a file with its app (the search stays open) or enters a folder; `Esc`
-closes the search at the hit's folder, with the hit focused. Since the search ignores
-case, capitals stay commands: `Q` quits; `A` selects every hit (again: none), staying in the
-search; `S` orders the hits (best match, name, date, size, extension; shown in the
-bottom border), staying in the search; `H` shows or hides hidden files and lists again,
-staying in the search; `R` renames the hit (or the selection) and comes
-back to the search, showing the new name; `D`, `E`, `O`, … go to the hit first and act
-on it.
-
-On a drive with an [index](#folder-sizes) the search's list is there at once, from the
-index (the frame says "from the index, checking…"); the listing runs as usual, adds
-what's new and, when done, removes what's gone.
+All keys, patterns and settings: **[docs/search.md](docs/search.md)**.
 
 ### Key bindings
 
