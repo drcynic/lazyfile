@@ -459,11 +459,17 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     top.push(Span::styled(" (=)", fg(OVERLAY0)));
     if c.outcome.is_some() {
         top.push(Span::styled("    ", fg(OVERLAY0)));
-        // how many of each, with what they mean ("newer" includes only on that side)
-        for (s, mark, what) in [(State::Left, "▶", "newer left"), (State::Right, "◀", "newer right"), (State::Differs, "≠", "differ"), (State::Same, "=", "same")] {
-            top.push(Span::styled(format!("{mark} {} ", c.count(s)), fg(state_color(s))));
+        // how many of each: different first, which way only for those
+        let t = c.tally();
+        let mut part = |mark: &str, n: usize, what: &str, col: Color| {
+            top.push(Span::styled(format!("{mark} {n} "), fg(col)));
             top.push(Span::styled(format!("{what}   "), fg(OVERLAY0)));
-        }
+        };
+        part("▶", t.only_left, "only left", state_color(State::Left));
+        part("◀", t.only_right, "only right", state_color(State::Right));
+        let how = if t.differ > 0 { format!("differ ({} newer left, {} newer right)", t.newer_left, t.newer_right) } else { "differ".into() };
+        part("≠", t.differ, &how, state_color(State::Differs));
+        part("=", t.same, "same", state_color(State::Same));
     }
     f.render_widget(Paragraph::new(Line::from(top)), Rect { height: 1, ..inner });
     // the two folders over their halves

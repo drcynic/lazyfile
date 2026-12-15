@@ -162,10 +162,37 @@ impl CompareView {
         self.view.get(self.cursor).map(|&i| &o.rows[i])
     }
 
-    /// How many rows are in each state (all, shown or not).
-    pub fn count(&self, s: crate::compare::State) -> usize {
-        self.outcome.as_ref().map_or(0, |o| o.rows.iter().filter(|r| r.state == s).count())
+    /// The counts as the top line shows them: only left, only right, on both sides but
+    /// different (and of those: newer left, newer right), the same. Being different comes
+    /// first; the date only says which way a different file would go.
+    pub fn tally(&self) -> Tally {
+        use crate::compare::State;
+        let mut t = Tally::default();
+        for r in self.outcome.iter().flat_map(|o| &o.rows) {
+            match (r.left.is_some(), r.right.is_some(), r.state) {
+                (_, _, State::Same) => t.same += 1,
+                (true, false, _) => t.only_left += 1,
+                (false, true, _) => t.only_right += 1,
+                (_, _, s) => {
+                    t.differ += 1;
+                    t.newer_left += usize::from(s == State::Left);
+                    t.newer_right += usize::from(s == State::Right);
+                }
+            }
+        }
+        t
     }
+}
+
+/// The compare view's counts (see [`CompareView::tally`]).
+#[derive(Default, Debug, PartialEq)]
+pub struct Tally {
+    pub only_left: usize,
+    pub only_right: usize,
+    pub differ: usize,
+    pub newer_left: usize,
+    pub newer_right: usize,
+    pub same: usize,
 }
 
 /// The history list (Alt+↓), also picking a target for M/C.
@@ -4379,6 +4406,9 @@ pub mod tests {
         };
         use crate::compare::State;
         assert_eq!(rows(&app), vec![("only-left.txt".into(), State::Left), ("only-right.txt".into(), State::Right)], "the same file hidden");
+        // counted: on one side only, and the same; nothing on both sides differs
+        let Mode::Compare(c) = &app.mode else { panic!() };
+        assert_eq!(c.tally(), Tally { only_left: 1, only_right: 1, same: 1, ..Default::default() });
         // = lists the same files too
         app.on_key(ch('='));
         assert!(rows(&app).contains(&("same.txt".into(), State::Same)));

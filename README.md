@@ -360,6 +360,11 @@ the date differs").
   by byte: how many bytes differ, and the rows that do in hex, the differing bytes
   bright. `→` (`Enter`) widens it to read: `↑↓` `PgUp` `PgDn` scroll, `Shift+↑↓` the
   next pair, `←` `Esc` back.
+- The top line counts: only left, only right, different (and of those, which side is
+  newer), the same. Whether two files differ comes first: the same size and date count
+  as the same without reading them, another size as different, the same size with other
+  dates is decided by reading both. The date only says which way a different file
+  would go.
 - `d`: compare by size only (dates ignored), `=`: list the same files too, `r` compare
   again, `Esc` back to the two panels.
 - `search_skip` (`.git`, `node_modules`) is left out on both sides and counted in the
