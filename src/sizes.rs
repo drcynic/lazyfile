@@ -405,7 +405,6 @@ impl Sizes {
 }
 
 fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan_network: bool, done: impl Fn()) {
-    let mounts = Mounts::read();
     loop {
         let (root, my_gen) = {
             let (m, cv) = &*state;
@@ -418,7 +417,9 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
             st.scanning = Some(root.clone());
             (root, generation.load(Ordering::Relaxed))
         };
-        if !scan_network && mounts.is_remote(&root) {
+        // read again for every folder: drives and phones come and go while lazyfile runs
+        // (read once, a share mounted later passed for local, a phone for remote)
+        if !scan_network && Mounts::read().is_remote(&root) {
             continue;
         }
         let Ok(meta) = std::fs::symlink_metadata(&root) else { continue };
