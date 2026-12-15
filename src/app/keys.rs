@@ -121,6 +121,11 @@ impl App {
         let recursive = args.iter().any(|a| a == "-R" || a == "-r");
         let spec: String = args.iter().filter(|a| !matches!(a.as_str(), "-R" | "-r")).cloned().collect::<Vec<_>>().join("");
         let parsed = crate::modes::parse(&spec)?;
+        // Windows knows no execute, set-uid or sticky bits: say so instead of doing nothing
+        let touches_write = parsed.apply(0o666, false) & 0o200 == 0 || parsed.apply(0o444, false) & 0o200 != 0;
+        if cfg!(windows) && !touches_write {
+            return Err("Windows only knows read-only: -w sets it, +w clears it (or 444, 644)".into());
+        }
         let paths = self.targets();
         if paths.is_empty() {
             return Err("Nothing to change".into());

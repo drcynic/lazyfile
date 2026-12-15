@@ -3505,7 +3505,8 @@ fn the_list_says_what_is_unusual_about_permissions() {
     assert!(!s.contains("alpha.txt  ("), "a normal file: nothing");
     // after "empty" or "no files", whichever was found first (not as root)
     let root_user = unsafe { libc::geteuid() } == 0;
-    assert!(s.contains("empty, read-only)") || s.contains("no files, read-only)") || root_user, "{s}");
+    let row: String = s.split("empty/").nth(1).unwrap_or("").chars().take(30).collect();
+    assert!(row.contains("read-only)") || root_user, "{s}");
     // permission_marks = false: none
     app.cfg.permission_marks = false;
     let s = screen(&mut app);

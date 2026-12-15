@@ -110,9 +110,11 @@ impl Perm {
         Perm(f)
     }
 
+    /// Windows: the read-only attribute, on files only (on a folder Explorer uses it to
+    /// mark a customized one, Documents or Pictures; writing into it works).
     #[cfg(not(unix))]
     pub fn of(meta: &std::fs::Metadata, _modes: bool) -> Perm {
-        Perm(if meta.permissions().readonly() { Self::READ_ONLY } else { 0 })
+        Perm(if !meta.is_dir() && meta.permissions().readonly() { Self::READ_ONLY } else { 0 })
     }
 }
 

@@ -770,12 +770,16 @@ fn chmod_tree(path: &Path, spec: &crate::modes::Spec, recursive: bool, batch: &m
         return Ok(());
     }
     let from = crate::modes::of(&m);
-    let to = spec.apply(from, m.is_dir());
-    let change = |batch: &mut Batch, ctx: &mut Ctx| if to != from { do_step(Planned::Chmod { path: path.to_path_buf(), from, to }, batch, ctx) } else { Ok(()) };
+    // (Windows: only read-only, only files)
+    let to = crate::modes::effective(from, spec.apply(from, m.is_dir()), m.is_dir());
+    let change = |batch: &mut Batch, ctx: &mut Ctx| match to {
+        Some(to) => do_step(Planned::Chmod { path: path.to_path_buf(), from, to }, batch, ctx),
+        None => Ok(()),
+    };
     if !(recursive && m.is_dir()) {
         return change(batch, ctx);
     }
-    let enterable = cfg!(not(unix)) || to & 0o500 == 0o500;
+    let enterable = cfg!(not(unix)) || to.unwrap_or(from) & 0o500 == 0o500;
     if enterable {
         change(batch, ctx)?;
     }

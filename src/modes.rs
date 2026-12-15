@@ -140,6 +140,19 @@ pub fn set(path: &std::path::Path, mode: u32) -> std::io::Result<()> {
     std::fs::set_permissions(path, p)
 }
 
+/// The bits a change can really give an item here: all of them on Unix; on Windows only
+/// read-only or not, for files (folders have no such thing): None when nothing changes.
+#[cfg(unix)]
+pub fn effective(from: u32, to: u32, _is_dir: bool) -> Option<u32> {
+    (to != from).then_some(to)
+}
+
+#[cfg(not(unix))]
+pub fn effective(from: u32, to: u32, is_dir: bool) -> Option<u32> {
+    let to = if to & 0o200 == 0 { 0o444 } else { 0o666 };
+    (!is_dir && to != from).then_some(to)
+}
+
 /// An item's permission bits as [`set`] understands them (Windows: 0o444 read-only, else
 /// 0o666).
 #[cfg(unix)]
@@ -184,6 +197,20 @@ mod tests {
         let m = umask();
         assert_eq!(ap("+w", 0o444, false), 0o444 | (0o222 & !m));
         assert_eq!(ap("+x", 0o644, false), 0o644 | (0o111 & !m));
+    }
+
+    #[test]
+    fn windows_keeps_only_read_only_on_files() {
+        // (on Unix everything that changes is kept)
+        if cfg!(windows) {
+            assert_eq!(effective(0o666, 0o777, false), None, "+x: nothing to do there");
+            assert_eq!(effective(0o666, 0o444, false), Some(0o444));
+            assert_eq!(effective(0o444, 0o644, false), Some(0o666));
+            assert_eq!(effective(0o666, 0o444, true), None, "folders: no read-only");
+        } else {
+            assert_eq!(effective(0o644, 0o755, false), Some(0o755));
+            assert_eq!(effective(0o644, 0o644, true), None);
+        }
     }
 
     #[test]

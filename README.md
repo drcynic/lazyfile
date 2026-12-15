@@ -620,7 +620,9 @@ already, so `:chmod -R a+rX` is safe on a mixed tree.
 - Links are left alone (a link's permissions are its target's).
 - It asks first with `-R`, and before it takes your own access away (your read
   permission, or entering a folder).
-- On Windows only the read-only flag: `-w` sets it, `+w` clears it.
+- On Windows only the read-only flag of files: `-w` (or `444`) sets it, `+w` clears it;
+  `+x` and the like say Windows has no such thing. Folders show no `(read-only)` there
+  (Explorer uses that flag for customized folders like Documents).
 
 It has no key; bind one in `[bindings]` (`chmod = "ctrl-p"`), and the key opens the
 command line with `chmod ` typed.
