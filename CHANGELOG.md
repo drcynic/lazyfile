@@ -4,6 +4,9 @@
 
 First version.
 
+- Stepping through pictures no longer flickers in terminals with directly placed kitty
+  graphics (Konsole): the next picture is placed before the old one is removed, and the
+  old one stays while the next preview is on its way.
 - The size histogram (folder preview, search) has three times the resolution: each row
   (a factor of ten) holds three thin braille bars, for ×1, ×2 and ×5 of its size.
 - A label whose state just changed lights up, the same way everywhere (orange, fading

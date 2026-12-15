@@ -237,7 +237,11 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
                 },
                 _ => None,
             };
-            direct.sync(&mut std::io::stdout(), want, font)?;
+            // the next preview still on its way: the picture shown stays until it's there
+            // (taking it away first would leave the panel empty for a moment)
+            if want.is_some() || !app.preview_waiting {
+                direct.sync(&mut std::io::stdout(), want, font)?;
+            }
         }
         let frame = if app.animating() { 16 } else { 100 };
         if event::poll(Duration::from_millis(frame))? {
