@@ -326,6 +326,64 @@ fn apart(d: std::time::Duration) -> String {
     }
 }
 
+/// The differences inside a pair of files, `width` columns wide: text lines with a bar
+/// in their side's color (left green, right blue), binary rows in hex with the bytes that
+/// differ bright.
+fn diff_lines(d: &crate::compare::Diff, width: usize) -> Vec<Line<'static>> {
+    use crate::compare::{DLine, Diff};
+    let dim = fg(OVERLAY0);
+    let cut = |t: &str, w: usize| -> String { trunc(&t.replace('\t', "    "), w) };
+    match d {
+        Diff::None(why) => vec![Line::styled(why.clone(), dim)],
+        Diff::Text { lines, left_only, right_only } => {
+            let mut out = vec![Line::from(vec![
+                Span::styled(format!("{left_only} line{}", if *left_only == 1 { "" } else { "s" }), fg(GREEN)),
+                Span::styled(" only left · ", dim),
+                Span::styled(format!("{right_only} line{}", if *right_only == 1 { "" } else { "s" }), fg(BLUE)),
+                Span::styled(" only right", dim),
+            ])];
+            for l in lines {
+                out.push(match l {
+                    DLine::Same(t) => Line::from(vec![Span::styled("  ", dim), Span::styled(cut(t, width.saturating_sub(2)), fg(SUBTEXT))]),
+                    DLine::Left(t) => Line::from(vec![Span::styled("▌ ", fg(GREEN)), Span::styled(cut(t, width.saturating_sub(2)), fg(TEXT))]).style(Style::default().bg(blend(GREEN, BASE, 0.12))),
+                    DLine::Right(t) => Line::from(vec![Span::styled("▌ ", fg(BLUE)), Span::styled(cut(t, width.saturating_sub(2)), fg(TEXT))]).style(Style::default().bg(blend(BLUE, BASE, 0.12))),
+                    DLine::Skipped(n) => Line::styled(format!("  ⋯ {n} same lines"), dim.italic()),
+                });
+            }
+            out
+        }
+        Diff::Binary { rows, differing, compared, left_len, right_len } => {
+            let mut out = vec![Line::from(vec![
+                Span::styled(format!("{differing} bytes"), fg(PEACH)),
+                Span::styled(format!(" differ in {}", human_size(*compared)), dim),
+            ])];
+            if left_len != right_len {
+                out.push(Line::styled(format!("sizes {} / {}", human_size(*left_len), human_size(*right_len)), dim));
+            }
+            // bytes per row as fit: offset, then both sides' hex
+            let k = (width.saturating_sub(11) / 6).clamp(4, 16);
+            let k = [16, 8, 4].into_iter().find(|&n| n <= k).unwrap_or(4);
+            for row in rows {
+                for (part, (a, b)) in row.left.chunks(k).zip(row.right.chunks(k)).enumerate() {
+                    if a == b {
+                        continue;
+                    }
+                    let mut spans = vec![Span::styled(format!("{:08x} ", row.offset + (part * k) as u64), dim)];
+                    for (side, other, c) in [(a, b, GREEN), (b, a, BLUE)] {
+                        for (i, x) in side.iter().enumerate() {
+                            let differs = other.get(i) != Some(x);
+                            spans.push(Span::styled(format!("{x:02x} "), if differs { fg(c).bold() } else { fg(OVERLAY0) }));
+                        }
+                        spans.push(Span::raw(" "));
+                    }
+                    out.push(Line::from(spans));
+                }
+            }
+            out
+        }
+    }
+}
+
 /// The color of a compare state.
 fn state_color(s: crate::compare::State) -> Color {
     match s {
@@ -343,7 +401,8 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let dates_c = lit_style(app, Lit::CompareDates, SUBTEXT);
     let shown_c = lit_style(app, Lit::CompareShown, SUBTEXT);
     let Mode::Compare(c) = &mut app.mode else { return };
-    let facts_w = if area.width >= 110 { (area.width as u32 * 30 / 100 * 7 / 10 + 6) as u16 } else { 0 };
+    // the focused pair on the right: narrow, or (→, reading its differences) wide
+    let facts_w = if c.reading { area.width * 60 / 100 } else if area.width >= 110 { (area.width as u32 * 30 / 100 * 7 / 10 + 6) as u16 } else { 0 };
     let list_area = Rect { width: area.width - facts_w, ..area };
     let facts_area = Rect { x: area.x + list_area.width, width: facts_w, ..area };
     let border = LAVENDER;
@@ -505,6 +564,26 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                 _ => "they differ, neither is newer".into(),
             };
             fl.push(Line::styled(verdict, fg(state_color(r.state)).bold()));
+            // the differences inside: below the facts; reading, in place of them
+            let width = facts_w.saturating_sub(3) as usize;
+            let both_files = r.left.as_ref().is_some_and(|m| !m.is_dir) && r.right.as_ref().is_some_and(|m| !m.is_dir);
+            if both_files && r.state != State::Same {
+                let body = match &c.diff {
+                    Some((rel, d)) if *rel == r.rel => diff_lines(d, width),
+                    _ => vec![Line::styled("reading both…", dim)],
+                };
+                if c.reading {
+                    let head = fl[0].clone();
+                    let verdict_line = fl[fl.len() - 1].clone();
+                    let room = (facts_area.height as usize).saturating_sub(4);
+                    c.diff_scroll = c.diff_scroll.min(body.len().saturating_sub(room));
+                    fl = vec![head, verdict_line, Line::raw("")];
+                    fl.extend(body.into_iter().skip(c.diff_scroll));
+                } else {
+                    fl.push(Line::raw(""));
+                    fl.extend(body);
+                }
+            }
         }
         f.render_widget(Paragraph::new(fl), Rect { x: facts_area.x + 2, width: facts_area.width.saturating_sub(3), y: facts_area.y + 1, height: facts_area.height.saturating_sub(1) });
     }
@@ -2600,7 +2679,10 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
             None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
         }
     } else if let Mode::Compare(_) = app.mode {
-        &[("↑↓", "move"), ("=", "same files"), ("d", "dates"), ("r", "compare again"), ("esc", "back")]
+        match &app.mode {
+            Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("← esc", "back to the list")],
+            _ => &[("↑↓", "move"), ("→", "differences"), ("=", "same files"), ("d", "dates"), ("r", "compare again"), ("esc", "back")],
+        }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
     } else if let Mode::Search(_) = app.mode {

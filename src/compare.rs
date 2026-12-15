@@ -282,3 +282,192 @@ mod tests {
         assert!(!same_date(Some(t), Some(t + s(30 * 3600)), true), "more than a day");
     }
 }
+
+// ----- the differences inside a pair of files -----
+
+/// One line of a text diff.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DLine {
+    /// The same on both sides.
+    Same(String),
+    /// Only on the left side.
+    Left(String),
+    /// Only on the right side.
+    Right(String),
+    /// A run of same lines left out.
+    Skipped(usize),
+}
+
+/// A row of a binary comparison: its offset and up to 16 bytes from each side.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HexRow {
+    pub offset: u64,
+    pub left: Vec<u8>,
+    pub right: Vec<u8>,
+}
+
+/// What differs inside two files.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Diff {
+    /// Line by line, with a few same lines around each change.
+    Text { lines: Vec<DLine>, left_only: usize, right_only: usize },
+    /// Byte by byte: the first rows that differ, and how many bytes differ in all (in the
+    /// part both have).
+    Binary { rows: Vec<HexRow>, differing: u64, compared: u64, left_len: u64, right_len: u64 },
+    /// Can't be shown (too big, unreadable): why.
+    None(String),
+}
+
+/// Text files up to this size are diffed line by line.
+const TEXT_MAX: u64 = 2 * 1024 * 1024;
+/// Binary files are compared up to this many bytes.
+const BINARY_MAX: u64 = 512 * 1024 * 1024;
+/// Rows of a binary comparison kept.
+const HEX_ROWS: usize = 200;
+/// Same lines kept around a change.
+const CONTEXT: usize = 3;
+/// Above this many cells (lines × lines), the middle part is shown as replaced whole.
+const LCS_MAX: usize = 4_000_000;
+
+/// The differences between two files.
+pub fn diff(left: &Path, right: &Path) -> Diff {
+    let (Ok(lm), Ok(rm)) = (std::fs::metadata(left), std::fs::metadata(right)) else { return Diff::None("can't read both files".into()) };
+    if lm.len() <= TEXT_MAX && rm.len() <= TEXT_MAX {
+        let (Ok(a), Ok(b)) = (std::fs::read(left), std::fs::read(right)) else { return Diff::None("can't read both files".into()) };
+        if !a.contains(&0)
+            && !b.contains(&0)
+            && let (Ok(a), Ok(b)) = (std::str::from_utf8(&a), std::str::from_utf8(&b))
+        {
+            return text_diff(a, b);
+        }
+    }
+    binary_diff(left, right, lm.len(), rm.len())
+}
+
+/// Lines of two texts compared: the common start and end trimmed, the rest by longest
+/// common subsequence (or replaced whole, when that would be too big).
+pub fn text_diff(a: &str, b: &str) -> Diff {
+    let a: Vec<&str> = a.lines().collect();
+    let b: Vec<&str> = b.lines().collect();
+    let pre = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let suf = a[pre..].iter().rev().zip(b[pre..].iter().rev()).take_while(|(x, y)| x == y).count();
+    let (am, bm) = (&a[pre..a.len() - suf], &b[pre..b.len() - suf]);
+    let mut all: Vec<DLine> = a[..pre].iter().map(|l| DLine::Same(l.to_string())).collect();
+    if am.len().saturating_mul(bm.len()) <= LCS_MAX {
+        // lengths of common subsequences from (i, j) on
+        let (n, m) = (am.len(), bm.len());
+        let mut t = vec![0u32; (n + 1) * (m + 1)];
+        for i in (0..n).rev() {
+            for j in (0..m).rev() {
+                t[i * (m + 1) + j] = if am[i] == bm[j] { t[(i + 1) * (m + 1) + j + 1] + 1 } else { t[(i + 1) * (m + 1) + j].max(t[i * (m + 1) + j + 1]) };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < n || j < m {
+            if i < n && j < m && am[i] == bm[j] {
+                all.push(DLine::Same(am[i].to_string()));
+                i += 1;
+                j += 1;
+            } else if j < m && (i == n || t[i * (m + 1) + j + 1] >= t[(i + 1) * (m + 1) + j]) {
+                all.push(DLine::Right(bm[j].to_string()));
+                j += 1;
+            } else {
+                all.push(DLine::Left(am[i].to_string()));
+                i += 1;
+            }
+        }
+    } else {
+        all.extend(am.iter().map(|l| DLine::Left(l.to_string())));
+        all.extend(bm.iter().map(|l| DLine::Right(l.to_string())));
+    }
+    all.extend(a[a.len() - suf..].iter().map(|l| DLine::Same(l.to_string())));
+    let left_only = all.iter().filter(|l| matches!(l, DLine::Left(_))).count();
+    let right_only = all.iter().filter(|l| matches!(l, DLine::Right(_))).count();
+    // same lines far from any change are left out
+    let changed: Vec<bool> = all.iter().map(|l| !matches!(l, DLine::Same(_))).collect();
+    let last = all.len().saturating_sub(1);
+    let near = |i: usize| (i.saturating_sub(CONTEXT)..=(i + CONTEXT).min(last)).any(|k| changed[k]);
+    let mut lines = Vec::new();
+    let mut skipped = 0;
+    for (i, l) in all.into_iter().enumerate() {
+        if matches!(l, DLine::Same(_)) && !near(i) {
+            skipped += 1;
+            continue;
+        }
+        if skipped > 0 {
+            lines.push(DLine::Skipped(skipped));
+            skipped = 0;
+        }
+        lines.push(l);
+    }
+    if skipped > 0 {
+        lines.push(DLine::Skipped(skipped));
+    }
+    Diff::Text { lines, left_only, right_only }
+}
+
+fn binary_diff(left: &Path, right: &Path, left_len: u64, right_len: u64) -> Diff {
+    use std::io::Read;
+    let (Ok(mut a), Ok(mut b)) = (std::fs::File::open(left), std::fs::File::open(right)) else { return Diff::None("can't read both files".into()) };
+    let both = left_len.min(right_len).min(BINARY_MAX);
+    let (mut ba, mut bb) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
+    let (mut rows, mut differing, mut at) = (Vec::new(), 0u64, 0u64);
+    while at < both {
+        let want = ((both - at) as usize).min(ba.len());
+        if a.read_exact(&mut ba[..want]).is_err() || b.read_exact(&mut bb[..want]).is_err() {
+            return Diff::None("can't read both files".into());
+        }
+        if ba[..want] != bb[..want] {
+            for (k, (ca, cb)) in ba[..want].chunks(16).zip(bb[..want].chunks(16)).enumerate() {
+                let d = ca.iter().zip(cb).filter(|(x, y)| x != y).count() as u64;
+                if d > 0 {
+                    differing += d;
+                    if rows.len() < HEX_ROWS {
+                        rows.push(HexRow { offset: at + k as u64 * 16, left: ca.to_vec(), right: cb.to_vec() });
+                    }
+                }
+            }
+        }
+        at += want as u64;
+    }
+    Diff::Binary { rows, differing, compared: both, left_len, right_len }
+}
+
+#[cfg(test)]
+mod diff_tests {
+    use super::*;
+
+    #[test]
+    fn text_lines_by_side() {
+        let a = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n";
+        let b = "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\nnine\nten\neleven\n";
+        let Diff::Text { lines, left_only, right_only } = text_diff(a, b) else { panic!() };
+        assert_eq!((left_only, right_only), (1, 2));
+        assert!(lines.contains(&DLine::Left("seven".into())) && lines.contains(&DLine::Right("SEVEN".into())) && lines.contains(&DLine::Right("eleven".into())));
+        // far from the changes: left out, counted
+        assert_eq!(lines[0], DLine::Skipped(3));
+        assert!(lines.contains(&DLine::Same("four".into())), "context around the change");
+    }
+
+    #[test]
+    fn binary_bytes_by_row() {
+        let d = tempfile::tempdir().unwrap();
+        let (l, r) = (d.path().join("a.bin"), d.path().join("b.bin"));
+        let mut a = vec![0u8; 100];
+        a[0] = 0xff;
+        let mut b = a.clone();
+        b[40] = 1;
+        b[41] = 2;
+        a.push(9);
+        std::fs::write(&l, &a).unwrap();
+        std::fs::write(&r, &b).unwrap();
+        let Diff::Binary { rows, differing, compared, left_len, right_len } = diff(&l, &r) else { panic!() };
+        assert_eq!((differing, compared, left_len, right_len), (2, 100, 101, 100));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].offset, 32);
+        // text with a NUL byte counts as binary; plain text is diffed by lines
+        std::fs::write(&l, "a\nb\n").unwrap();
+        std::fs::write(&r, "a\nc\n").unwrap();
+        assert!(matches!(diff(&l, &r), Diff::Text { .. }));
+    }
+}

@@ -39,7 +39,11 @@ existed; snapshots as a side stay there and come in a later stage here.
       the re-check after.
 - [ ] 3. Content comparison (bytes, for pairs equal by size), case-insensitive names,
       the pair preview with both sides' facts.
-- [ ] 4. A text diff in the preview for a differing pair.
+- [x] 4. A text diff in the preview for a differing pair. Built early (2026-12-15, the
+      user's feedback on stage 1), with a hex comparison for other files: own small diff
+      (common start/end trimmed, LCS for the middle up to 4M cells, else replaced whole),
+      in a worker; `→` widens it. Same feedback: equal halves with names on both sides,
+      faint names where copies would go, `≠▶`/`◀≠` marks, same rows faded, scrollbar.
 - [ ] 5. Snapshots as a side (snapshots.md), "moved?" guesses, the mirror preset.
 
 ## Open questions

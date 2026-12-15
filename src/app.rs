@@ -32,6 +32,8 @@ pub enum Msg {
     Drives(Vec<crate::drives::Drive>),
     /// A comparison finished (its run).
     Compared(u64, crate::compare::Outcome),
+    /// The differences inside a pair of files (its relative path).
+    Diffed(String, crate::compare::Diff),
     /// Something to tell from a worker (e.g. a phone that couldn't be mounted).
     Note(String),
     /// A drive was ejected (its name; powered off too) or couldn't be.
@@ -135,6 +137,12 @@ pub struct CompareView {
     pub seen: Arc<std::sync::atomic::AtomicU64>,
     pub stop: Arc<std::sync::atomic::AtomicBool>,
     pub started: Instant,
+    /// The focused pair's differences: for which path (relative), once worked out.
+    pub diff: Option<(String, crate::compare::Diff)>,
+    diff_asked: Option<String>,
+    /// `→`: the differences wide, scrolled this far.
+    pub reading: bool,
+    pub diff_scroll: usize,
 }
 
 impl CompareView {
@@ -1702,6 +1710,14 @@ impl App {
                 {
                     c.outcome = Some(outcome);
                     c.refilter();
+                }
+                self.ask_diff();
+            }
+            Msg::Diffed(rel, d) => {
+                if let Mode::Compare(c) = &mut self.mode
+                    && c.diff_asked.as_deref() == Some(rel.as_str())
+                {
+                    c.diff = Some((rel, d));
                 }
             }
             Msg::Ejected(label, root, res) => match res {
@@ -3433,6 +3449,10 @@ impl App {
             seen: Arc::default(),
             stop: Arc::default(),
             started: Instant::now(),
+            diff: None,
+            diff_asked: None,
+            reading: false,
+            diff_scroll: 0,
         }));
         self.run_compare();
     }
@@ -3457,7 +3477,36 @@ impl App {
         });
     }
 
+    /// Work out the focused pair's differences (two files that aren't the same), in a
+    /// worker; they arrive as [`Msg::Diffed`].
+    fn ask_diff(&mut self) {
+        let tx = self.tx.clone();
+        let Mode::Compare(c) = &mut self.mode else { return };
+        let Some(r) = c.focused() else { return };
+        if c.diff_asked.as_deref() == Some(r.rel.as_str()) {
+            return;
+        }
+        let rel = r.rel.clone();
+        let files = r.left.as_ref().is_some_and(|m| !m.is_dir) && r.right.as_ref().is_some_and(|m| !m.is_dir);
+        let same = r.state == crate::compare::State::Same;
+        c.diff_asked = Some(rel.clone());
+        c.diff = None;
+        c.diff_scroll = 0;
+        if !files || same {
+            return;
+        }
+        let (l, rp) = (crate::compare::path_of(&c.left, &rel), crate::compare::path_of(&c.right, &rel));
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Diffed(rel, crate::compare::diff(&l, &rp)));
+        });
+    }
+
     fn on_compare_key(&mut self, k: KeyEvent) {
+        self.compare_key(k);
+        self.ask_diff();
+    }
+
+    fn compare_key(&mut self, k: KeyEvent) {
         let page = (self.hits.list.height as isize - 1).max(1);
         let Mode::Compare(c) = &mut self.mode else { return };
         let n = c.view.len();
@@ -3466,7 +3515,24 @@ impl App {
                 c.cursor = (c.cursor as isize + d).clamp(0, n as isize - 1) as usize;
             }
         };
+        // reading the differences: the arrows scroll them, ⇧↑↓ goes to the next pair
+        if c.reading {
+            let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+            match k.code {
+                KeyCode::Up if shift => step(c, -1),
+                KeyCode::Down if shift => step(c, 1),
+                KeyCode::Up | KeyCode::Char('k') => c.diff_scroll = c.diff_scroll.saturating_sub(1),
+                KeyCode::Down | KeyCode::Char('j') => c.diff_scroll += 1,
+                KeyCode::PageUp => c.diff_scroll = c.diff_scroll.saturating_sub(page as usize),
+                KeyCode::PageDown => c.diff_scroll += page as usize,
+                KeyCode::Home => c.diff_scroll = 0,
+                KeyCode::Left | KeyCode::Esc | KeyCode::Char('h') => c.reading = false,
+                _ => {}
+            }
+            return;
+        }
         match k.code {
+            KeyCode::Right | KeyCode::Enter | KeyCode::Char('l') => c.reading = true,
             KeyCode::Esc | KeyCode::Char('q') => {
                 c.stop.store(true, std::sync::atomic::Ordering::Relaxed);
                 self.mode = Mode::Normal;
@@ -4314,6 +4380,34 @@ pub mod tests {
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
         assert!(screen.contains("Compare") && screen.contains("only-left.txt") && screen.contains("▶") && screen.contains("only on"), "{screen}");
+        // a text file on both sides, different: → shows its lines by side
+        std::fs::write(a.join("notes.txt"), "same line\nleft words\n").unwrap();
+        std::fs::write(b.join("notes.txt"), "same line\nright words\n").unwrap();
+        app.on_key(ch('r'));
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+            if let Mode::Compare(c) = &mut app.mode
+                && c.outcome.is_some()
+            {
+                if let Some(i) = c.view.iter().position(|&i| c.outcome.as_ref().unwrap().rows[i].rel == "notes.txt") {
+                    c.cursor = i;
+                }
+                if c.focused().is_some_and(|r| r.rel == "notes.txt") && c.diff.is_some() {
+                    break;
+                }
+            }
+            app.ask_diff();
+        }
+        app.on_key(key(KeyCode::Right));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("left words") && screen.contains("right words") && screen.contains("1 line only left"), "{screen}");
+        app.on_key(key(KeyCode::Left));
+        assert!(matches!(&app.mode, Mode::Compare(c) if !c.reading));
         // Esc: back to the two panels
         app.on_key(key(KeyCode::Esc));
         assert!(matches!(app.mode, Mode::Normal) && app.panel.is_some());

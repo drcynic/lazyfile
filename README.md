@@ -351,6 +351,12 @@ sizes and dates, and which is newer by how much.
 
 - Dates within 2 s count as the same (FAT keeps 2 s steps), and so do dates apart by
   whole hours when the size is the same (time zones on FAT/exFAT drives).
+- Below the facts: what differs inside the two files. Text files (up to 2 MB) line by
+  line: lines only on the left with a green bar, only on the right with a blue one, a
+  few same lines around each change (`⋯ 120 same lines` for the rest). Other files byte
+  by byte: how many bytes differ, and the rows that do in hex, the differing bytes
+  bright. `→` (`Enter`) widens it to read: `↑↓` `PgUp` `PgDn` scroll, `Shift+↑↓` the
+  next pair, `←` `Esc` back.
 - `d`: compare by size only (dates ignored), `=`: list the same files too, `r` compare
   again, `Esc` back to the two panels.
 - `search_skip` (`.git`, `node_modules`) is left out on both sides and counted in the
