@@ -370,12 +370,12 @@ the date differs").
   bright, one parent before it dim (`…/Debug/net10.0-keep`). Under each, its side's
   counts: `▶ 55 only` (only on the left), `≠▶ 3 newer`
   (on both, different, newer here); the right one with `◀` and `◀≠`. The bottom rule
-  has the options (`d`, `s`) on the left and the same files counted on the right
+  has the options (`d`, `f`) on the left and the same files counted on the right
   (and those that differ with neither newer, if any). Whether two files differ comes first: the same size and date count
   as the same without reading them, another size as different, the same size with other
   dates is decided by reading both. The date only says which way a different file
   would go.
-- `s` cycles what's listed: changed and new (files on one side only; the start),
+- `f` (filter) cycles what's listed: changed and new (files on one side only; the start),
   all (the same files too), changed (only files on both sides that differ). Folders come
   first, as in the list.
 - `d`: compare by size only (dates ignored), `r` compare

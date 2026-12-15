@@ -507,7 +507,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         Span::styled(" · ", rule),
         Span::styled("showing ", fg(OVERLAY0)),
         Span::styled(c.show.label(), shown_c),
-        Span::styled(" (s) ", fg(OVERLAY0)),
+        Span::styled(" (f) ", fg(OVERLAY0)),
     ]);
     let block = panel_block(border).title(left_title).title(title).title(right_title).title_bottom(options).title_bottom(segs(&bottom, border));
     let inner = block.inner(list_area);
@@ -2812,7 +2812,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
             Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("← esc", "back to the list")],
-            _ => &[("↑↓", "move"), ("→", "differences"), ("s", "show"), ("d", "dates"), ("r", "compare again"), ("ctrl-x", "swap sides"), ("esc", "back"), ("Q", "quit")],
+            _ => &[("↑↓", "move"), ("→", "differences"), ("f", "filter"), ("d", "dates"), ("r", "compare again"), ("ctrl-x", "swap sides"), ("esc", "back"), ("Q", "quit")],
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
@@ -3416,7 +3416,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("ctrl-c", "… while copying: cancel"),
     (":duplicate", "A copy beside it, under a new name"),
     (":zip", "Each folder into a zip beside it (checked)"),
-    (":compare", "Two panels: compare their folders (s, d, esc)"),
+    (":compare", "Two panels: compare their folders (f, d, esc)"),
     ("", "Two panels"),
     ("ctrl-← →", "On a folder: the other list, on that side"),
     ("ctrl-← →", "On a file: send it to the list on that side"),

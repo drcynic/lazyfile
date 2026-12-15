@@ -3651,7 +3651,7 @@ impl App {
             KeyCode::Home => c.cursor = 0,
             KeyCode::End => c.cursor = n.saturating_sub(1),
             // which rows: changed, changed + new, all
-            KeyCode::Char('s') => {
+            KeyCode::Char('f') => {
                 c.show = c.show.next();
                 c.refilter();
                 self.light(Lit::CompareShown);
@@ -4507,12 +4507,12 @@ pub mod tests {
         let Mode::Compare(c) = &app.mode else { panic!() };
         assert_eq!(c.tally(), Tally { only_left: 1, only_right: 1, same: 1, ..Default::default() });
         // s: all, the same files too; then only what changed (nothing here); then back
-        app.on_key(ch('s'));
+        app.on_key(ch('f'));
         assert!(rows(&app).contains(&("same.txt".into(), State::Same)));
-        app.on_key(ch('s'));
+        app.on_key(ch('f'));
         assert!(rows(&app).is_empty(), "nothing on both sides differs");
-        app.on_key(ch('s'));
-        app.on_key(ch('s'));
+        app.on_key(ch('f'));
+        app.on_key(ch('f'));
         assert!(app.lit(Lit::CompareShown).is_some());
         // drawn: the title and the states
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 20)).unwrap();
