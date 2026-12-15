@@ -12,6 +12,8 @@ use crate::input::TextInput;
 
 /// Lines of output kept (the oldest go).
 const KEEP: usize = 20_000;
+/// Named commands remembered as used.
+const USED: usize = 50;
 
 /// The row: what's typed, the commands run before (newest last), the last run.
 #[derive(Default)]
@@ -26,6 +28,8 @@ pub struct CmdLine {
     pub wrap: bool,
     /// The chosen row in the list of matching commands.
     pub pick: usize,
+    /// The named commands run, the last one last (no repeats).
+    pub used: Vec<String>,
     next_id: u64,
 }
 
@@ -181,6 +185,14 @@ pub fn shell() -> (String, &'static str) {
 impl CmdLine {
     pub fn running(&self) -> bool {
         self.run.as_ref().is_some_and(|r| r.status == Status::Running)
+    }
+
+    /// A named command ran: it moves to the end of [`Self::used`].
+    pub fn used(&mut self, name: &str) {
+        self.used.retain(|n| n != name);
+        self.used.push(name.to_string());
+        let extra = self.used.len().saturating_sub(USED);
+        self.used.drain(..extra);
     }
 
     /// Remember `command` (no repeats in a row) and leave the history.

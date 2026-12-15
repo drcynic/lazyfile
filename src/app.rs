@@ -792,6 +792,7 @@ impl App {
         }
         self.search_hidden_open = s.search_hidden_open;
         self.last_panel = s.last_panel;
+        self.cmd.used = s.commands;
         let mut history = s.history;
         history.truncate(HISTORY);
         self.back = history;
@@ -816,6 +817,7 @@ impl App {
             search_hidden_open: self.search_hidden_open,
             panel: self.panel.as_ref().map(|p| crate::session::PanelState { dir: p.dir.clone(), filter: p.filter.clone(), back: p.back.clone(), forward: p.forward.clone(), active_left: self.active_left }),
             last_panel: self.panel.as_ref().map(|p| p.dir.clone()).or_else(|| self.last_panel.clone()),
+            commands: self.cmd.used.clone(),
         };
         let _ = s.save(f);
     }
@@ -2695,7 +2697,7 @@ impl App {
     pub fn cmd_list(&self) -> Vec<&'static crate::keymap::Action> {
         let text = self.cmd.input.text();
         if text.trim().is_empty() {
-            return crate::keymap::ACTIONS.iter().collect();
+            return self.commands_in_order();
         }
         if crate::command::naming(&text).is_some() {
             return self.cmd_matches();
@@ -2704,6 +2706,19 @@ impl App {
             crate::command::Parsed::Named(n, _) => crate::command::find(&n).into_iter().collect(),
             _ => vec![],
         }
+    }
+
+    /// All commands, for an empty command line: the ones used last first, then those
+    /// without a key (the command line is their way in), then the ones with keys.
+    pub fn commands_in_order(&self) -> Vec<&'static crate::keymap::Action> {
+        let vim = self.cfg.vim_keys();
+        let keyed = |a: &crate::keymap::Action| !a.shown_key(vim).is_empty() || self.keymap.shown.iter().any(|(_, n)| *n == a.name);
+        let mut out: Vec<&'static crate::keymap::Action> = self.cmd.used.iter().rev().filter_map(|n| crate::keymap::ACTIONS.iter().find(|a| a.name == n)).collect();
+        let rest = crate::keymap::ACTIONS.iter().filter(|a| !out.iter().any(|o| o.name == a.name));
+        let (bare, keys): (Vec<_>, Vec<_>) = rest.partition(|a| !keyed(a));
+        out.extend(bare);
+        out.extend(keys);
+        out
     }
 
     /// The commands matching the name being typed in the command line.
@@ -3243,6 +3258,7 @@ impl App {
                         self.mode = Mode::Normal;
                         match self.run_named(action, &args) {
                             Ok(()) => {
+                                self.cmd.used(action.name);
                                 self.cmd.remember(text.trim());
                                 self.cmd.input.set("");
                                 self.cmd.pick = 0;
@@ -4426,6 +4442,26 @@ pub mod tests {
     fn c_sides(app: &App) -> (PathBuf, PathBuf) {
         let Mode::Compare(c) = &app.mode else { panic!() };
         (c.left.clone(), c.right.clone())
+    }
+
+    #[test]
+    fn the_command_list_starts_with_the_last_used() {
+        let (_d, mut app) = fixture();
+        let all = app.commands_in_order();
+        assert_eq!(all.len(), crate::keymap::ACTIONS.len(), "each once");
+        // without keys before those with keys
+        let vim = app.cfg.vim_keys();
+        let keyed = |a: &crate::keymap::Action| !a.shown_key(vim).is_empty() || app.keymap.shown.iter().any(|(_, n)| *n == a.name);
+        let first_keyed = all.iter().position(|a| keyed(a)).unwrap();
+        assert!(all[first_keyed..].iter().all(|a| keyed(a)));
+        // run from the line: first
+        app.cmd.used("compare");
+        app.cmd.used("swap_sides");
+        let names: Vec<&str> = app.commands_in_order().iter().take(2).map(|a| a.name).collect();
+        assert_eq!(names, ["swap_sides", "compare"]);
+        app.cmd.used("compare");
+        assert_eq!(app.commands_in_order()[0].name, "compare");
+        assert_eq!(app.commands_in_order().len(), crate::keymap::ACTIONS.len());
     }
 
     #[test]

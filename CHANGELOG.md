@@ -4,6 +4,8 @@
 
 First version.
 
+- `:` lists the commands run last first (kept between runs), then those without a key,
+  then the rest.
 - Started without a folder, lazyfile opens where it was left last time. `start_in =
   "here"` in the config opens the shell's current folder instead.
 - `:compare` (two panels): the two folders compared, all the way down, in a view of its
