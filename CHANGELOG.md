@@ -4,6 +4,9 @@
 
 First version.
 
+- Security: files unpacked from an archive for a look go into a private folder (not
+  a shared /tmp another user could put files into first); entry names with `\` or `:`
+  are refused (they'd leave the folder on Windows).
 - Security: in a repository from elsewhere, the git status no longer runs programs its
   config names (`core.fsmonitor`, clean and process filters); submodules aren't entered.
 - The history list (`Alt+↓`) open: the list's frame is muted, as while picking a space.
