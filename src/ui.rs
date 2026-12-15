@@ -2533,7 +2533,8 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     if bar_w > 0 {
         let bar = bytes.zip(ctx.max_size).map_or_else(|| " ".repeat(BAR_W), |(b, m)| size_bar(b, m, BAR_W));
         right.push(Span::raw(" "));
-        right.push(Span::styled(bar, fg(shade(blend(if e.is_dir { BLUE } else { SUBTEXT }, BASE, 0.18)))));
+        // over the row's own ground (the cursor's, a selection's): lighter than it, always
+        right.push(Span::styled(bar, fg(shade(blend(if e.is_dir { BLUE } else { SUBTEXT }, bg, 0.18)))));
     }
     right.push(Span::raw("  "));
     right.push(Span::styled(format!("{date:>16} "), fg(shade(blend(TEXT, BASE, fresh)))));
