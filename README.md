@@ -608,6 +608,23 @@ On FAT, exFAT and NTFS drives, where every file looks executable, only read-only
 access are said. The preview shows the whole mode (`Mode  rwxr-xr-x (755)`, with the
 owner when it isn't you). `permission_marks = false` turns the words off.
 
+### Permissions
+
+`:chmod` changes the permissions of the selection (or the focused item), written as
+`chmod` takes them: `:chmod 644`, `:chmod +x`, `:chmod g-w,o-r`. `-R` changes everything
+inside folders too; with `X`, execute goes only to folders and to files someone can run
+already, so `:chmod -R a+rX` is safe on a mixed tree.
+
+- Undoable, like everything: `u` puts each item's old permissions back, and leaves any
+  that changed since alone.
+- Links are left alone (a link's permissions are its target's).
+- It asks first with `-R`, and before it takes your own access away (your read
+  permission, or entering a folder).
+- On Windows only the read-only flag: `-w` sets it, `+w` clears it.
+
+It has no key; bind one in `[bindings]` (`chmod = "ctrl-p"`), and the key opens the
+command line with `chmod ` typed.
+
 A faint **bar** right of each size shows it against the biggest item in the folder (five
 columns, in eighths of a column; folders blue), so where the space goes shows at a glance; folders
 get theirs once counted. It needs room: a narrow list leaves it out. `size_bars = false`
@@ -843,6 +860,7 @@ a file (not in the dialogs, the search or quick edit).
 | `config_reset` | | | The config file back to the defaults (`u` brings the old one back) |
 | `snapshot` | | | A snapshot of the focused folder, written beside it ([Snapshots](#snapshots)) |
 | `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
+| `chmod` | | | Change permissions of the selection: `644`, `+x`, `g-w`, `a+rX`; `-R` everything inside ([Permissions](#permissions)) |
 
 ### Command line
 

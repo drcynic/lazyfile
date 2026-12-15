@@ -8,6 +8,7 @@ mod docs;
 mod drives;
 mod editor;
 mod markdown;
+mod modes;
 mod filter;
 mod git;
 mod index;

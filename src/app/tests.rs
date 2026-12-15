@@ -3512,3 +3512,52 @@ fn the_list_says_what_is_unusual_about_permissions() {
     assert!(!s.contains("(executable)") && !s.contains("read-only"));
     std::fs::set_permissions(r.join("empty"), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn chmod_from_the_command_line_asks_when_it_should_and_undoes() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &std::path::Path| std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o777;
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let run = |app: &mut App, line: &str| {
+        app.on_key(ch(':'));
+        app.cmd.input.set(line);
+        app.on_key(key(KeyCode::Enter));
+    };
+    std::fs::set_permissions(r.join("alpha.txt"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::fs::set_permissions(r.join("beta.rs"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    // the selection, at once (nothing to ask)
+    app.selection.insert(r.join("alpha.txt"));
+    app.selection.insert(r.join("beta.rs"));
+    run(&mut app, "chmod u+x");
+    settle(&mut app);
+    assert_eq!((mode(&r.join("alpha.txt")), mode(&r.join("beta.rs"))), (0o744, 0o744));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("U to undo")), "{:?}", app.message);
+    app.undo_last();
+    settle(&mut app);
+    assert_eq!(mode(&r.join("alpha.txt")), 0o644);
+    // a mistake stays on the line to fix
+    run(&mut app, "chmod u+q");
+    assert!(matches!(app.mode, Mode::Command));
+    app.on_key(key(KeyCode::Esc));
+    // -R asks first; n: nothing
+    app.selection.clear();
+    app.go_to_item(&r.join("src"));
+    run(&mut app, "chmod -R go-r");
+    assert!(matches!(&app.mode, Mode::Confirm { question, .. } if question.contains("everything inside")), "asks");
+    app.on_key(ch('n'));
+    settle(&mut app);
+    assert_eq!(mode(&r.join("src")) & 0o044, 0o044, "unchanged");
+    // taking your own read permission: asks, says why
+    app.go_to_item(&r.join("alpha.txt"));
+    run(&mut app, "chmod u-r");
+    assert!(matches!(&app.mode, Mode::Confirm { question, .. } if question.contains("your own access")));
+    app.on_key(ch('y'));
+    settle(&mut app);
+    assert_eq!(mode(&r.join("alpha.txt")), 0o244);
+    std::fs::set_permissions(r.join("alpha.txt"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    // from a key: the command line, waiting for the mode
+    app.do_target(crate::keymap::Target::Named("chmod"));
+    assert!(matches!(app.mode, Mode::Command) && app.cmd.input.text() == "chmod ");
+}

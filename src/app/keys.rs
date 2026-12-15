@@ -52,6 +52,11 @@ impl App {
             crate::keymap::Target::Space(n) => self.activate_space(n),
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
             crate::keymap::Target::Named("zip") => self.zip_targets(),
+            // (from a key: the command line, waiting for the mode)
+            crate::keymap::Target::Named("chmod") => {
+                self.open_command();
+                self.cmd.input.set("chmod ");
+            }
             crate::keymap::Target::Named("half_page_up") => self.half_page(false),
             crate::keymap::Target::Named("half_page_down") => self.half_page(true),
             crate::keymap::Target::Named("duplicate") => self.start_input(InputKind::Duplicate),
@@ -108,6 +113,49 @@ impl App {
         }
         self.edit_when_listed = Some(p.clone());
         self.go_to_item(&p);
+    }
+
+    /// `:chmod MODE [-R]` on the selection (or the focused item). Asks first with `-R`,
+    /// and when it would take your own way back in away.
+    fn chmod(&mut self, args: &[String]) -> Result<(), String> {
+        let recursive = args.iter().any(|a| a == "-R" || a == "-r");
+        let spec: String = args.iter().filter(|a| !matches!(a.as_str(), "-R" | "-r")).cloned().collect::<Vec<_>>().join("");
+        let parsed = crate::modes::parse(&spec)?;
+        let paths = self.targets();
+        if paths.is_empty() {
+            return Err("Nothing to change".into());
+        }
+        let name = |p: &PathBuf| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let what = if paths.len() == 1 { name(&paths[0]) } else { format!("{} items", paths.len()) };
+        // your own read (or a folder's enter) permission going: you'd be locked out
+        let lockout = paths.iter().find(|p| {
+            std::fs::symlink_metadata(p).is_ok_and(|m| {
+                let (from, dir) = (crate::modes::of(&m), m.is_dir());
+                let to = parsed.apply(from, dir);
+                cfg!(unix) && from & 0o400 != 0 && (to & 0o400 == 0 || (dir && from & 0o100 != 0 && to & 0o100 == 0))
+            })
+        });
+        let request = Request::Chmod { paths: paths.clone(), spec: spec.clone(), recursive };
+        let mut question = Vec::new();
+        if let Some(p) = lockout {
+            question.push(format!("This takes your own access to {} away (u can bring it back).", name(p)));
+        }
+        let folders: Vec<&PathBuf> = paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())).collect();
+        if recursive && !folders.is_empty() {
+            // counted already? then say how many (the UI doesn't count now)
+            let files: Option<u64> = folders.iter().map(|f| self.sizes.files(f)).sum();
+            let inside = files.map(|n| format!(" ({} files)", crate::ui::grouped(n))).unwrap_or_default();
+            question.push(format!("chmod {spec} on {what} and everything inside{inside}?"));
+        } else if !question.is_empty() {
+            question.push(format!("chmod {spec} on {what}?"));
+        }
+        if question.is_empty() {
+            self.focus_after = self.focused().map(|e| e.path.clone());
+            self.send(request);
+        } else {
+            self.mode = Mode::Confirm { question: question.join(" "), request, dont_ask: false };
+        }
+        Ok(())
     }
 
     /// `:config_reset`: the config file back to the defaults, saved like a quick edit (the
@@ -220,6 +268,7 @@ impl App {
                 self.go_to(&p);
             }
             ("filter", false) => self.set_filter(arg),
+            ("chmod", false) => self.chmod(args)?,
             (name, false) => return Err(format!("{name} takes no arguments")),
         }
         Ok(())

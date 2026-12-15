@@ -59,6 +59,8 @@ pub enum Step {
     /// A folder packed into a zip (written, read back and checked); `stamp` is the zip
     /// right after. The folder goes to the trash in the next step.
     Packed { from: PathBuf, to: PathBuf, stamp: Stamp },
+    /// Permissions changed (`chmod`): the bits before and after.
+    Chmoded { path: PathBuf, from: u32, to: u32 },
 }
 
 impl Step {
@@ -66,7 +68,7 @@ impl Step {
     pub fn result(&self) -> Option<&Path> {
         match self {
             Step::Moved { to, .. } | Step::Copied { to, .. } | Step::Packed { to, .. } => Some(to),
-            Step::Restored { path } | Step::Created { path, .. } | Step::Rewrote { path, .. } => Some(path),
+            Step::Restored { path } | Step::Created { path, .. } | Step::Rewrote { path, .. } | Step::Chmoded { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -131,6 +133,9 @@ pub enum Request {
     /// Two folders synchronized: each item copied to its place on the other side, what's
     /// there first to the trash. Each as compared: anything changed since, and it stops.
     Sync { copies: Vec<SyncCopy> },
+    /// Permissions changed as `chmod` takes them (`644`, `+x`, `g-w`), on each item, and
+    /// with `recursive` on everything inside folders. Links are left alone.
+    Chmod { paths: Vec<PathBuf>, spec: String, recursive: bool },
     Undo(Batch),
     Redo(Batch),
 }
@@ -147,7 +152,7 @@ impl Request {
         };
         Some(match self {
             Request::Copy { sources, dest, .. } | Request::Move { sources, dest, .. } => into(sources, dest),
-            Request::Trash { paths } | Request::Delete { paths } => paths.clone(),
+            Request::Trash { paths } | Request::Delete { paths } | Request::Chmod { paths, .. } => paths.clone(),
             Request::Rename { pairs } => pairs.iter().flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path.clone()],
             Request::Duplicate { source, target } => vec![source.clone(), target.clone()],
@@ -162,6 +167,7 @@ impl Request {
     pub fn quick(&self) -> bool {
         match self {
             Request::Create { .. } | Request::Rename { .. } => true,
+            Request::Chmod { recursive, .. } => !recursive,
             Request::Move { sources, dest, .. } => sources.iter().all(|s| same_device(s, dest)),
             _ => false,
         }
@@ -183,6 +189,7 @@ impl Request {
             Request::Zip { folders } if folders.len() == 1 => format!("Zip {}", folders[0].file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders } => format!("Zip {}", n(folders.len())),
             Request::Sync { copies } => format!("Sync {}", n(copies.len())),
+            Request::Chmod { paths, spec, recursive } => format!("chmod {}{spec}: {}", if *recursive { "-R " } else { "" }, n(paths.len())),
             Request::Undo(b) => format!("Undo: {}", b.label),
             Request::Redo(b) => format!("Redo: {}", b.label),
         }
@@ -353,6 +360,10 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
         }
         Request::Zip { folders } => zip_all(&folders, &mut batch, ctx),
         Request::Sync { copies } => sync_all(&copies, &mut batch, ctx),
+        Request::Chmod { paths, spec, recursive } => match crate::modes::parse(&spec) {
+            Ok(spec) => paths.iter().try_for_each(|p| chmod_tree(p, &spec, recursive, &mut batch, ctx)),
+            Err(e) => Err(anyhow!(e)),
+        },
         Request::Undo(b) | Request::Redo(b) => {
             batch.label = b.label.clone();
             invert(&b, &mut batch, ctx)
@@ -378,6 +389,8 @@ enum Planned {
     Rewrite { path: PathBuf, source: PathBuf, expect: Stamp },
     /// Pack a folder into a zip.
     Pack(PathBuf, PathBuf),
+    /// Permissions `from` → `to`; the item must still have `from`.
+    Chmod { path: PathBuf, from: u32, to: u32 },
 }
 
 fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
@@ -463,6 +476,17 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
         Planned::Remove(path, dir) => {
             if dir { std::fs::remove_dir(&path)? } else { std::fs::remove_file(&path)? }
             Step::Removed { path, dir }
+        }
+        Planned::Chmod { path, from, to } => {
+            let m = std::fs::symlink_metadata(&path).with_context(|| path.display().to_string())?;
+            if m.file_type().is_symlink() {
+                bail!("{} is a link: its permissions are its target's", path.display());
+            }
+            if crate::modes::of(&m) != from {
+                bail!("{}: permissions changed meanwhile ({:o}, not {from:o}): not changing them", path.display(), crate::modes::of(&m));
+            }
+            crate::modes::set(&path, to).with_context(|| path.display().to_string())?;
+            Step::Chmoded { path, from, to }
         }
     };
     ctx.journal.write("ok", &batch.label, &serde_json::to_value(&step).unwrap_or_default());
@@ -722,6 +746,8 @@ fn invert(b: &Batch, out: &mut Batch, ctx: &mut Ctx) -> Result<()> {
                 Planned::Trash(to.clone())
             }
             Step::Deleted { path } => bail!("{} was deleted for good", path.display()),
+            // back to the old bits, if nobody changed them since
+            Step::Chmoded { path, from, to } => Planned::Chmod { path: path.clone(), from: *to, to: *from },
             // back to the old content, if nobody changed the file since
             Step::Rewrote { path, backup, stamp } => {
                 if Stamp::of(path) != Some(*stamp) {
@@ -731,6 +757,35 @@ fn invert(b: &Batch, out: &mut Batch, ctx: &mut Ctx) -> Result<()> {
             }
         };
         do_step(planned, out, ctx)?;
+    }
+    Ok(())
+}
+
+/// `chmod` one item, and with `recursive` everything inside a folder (links are left
+/// alone, never followed). A folder you'd still enter afterwards changes first (so its
+/// contents can be reached), one you wouldn't after its contents.
+fn chmod_tree(path: &Path, spec: &crate::modes::Spec, recursive: bool, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    let m = std::fs::symlink_metadata(path).with_context(|| path.display().to_string())?;
+    if m.file_type().is_symlink() {
+        return Ok(());
+    }
+    let from = crate::modes::of(&m);
+    let to = spec.apply(from, m.is_dir());
+    let change = |batch: &mut Batch, ctx: &mut Ctx| if to != from { do_step(Planned::Chmod { path: path.to_path_buf(), from, to }, batch, ctx) } else { Ok(()) };
+    if !(recursive && m.is_dir()) {
+        return change(batch, ctx);
+    }
+    let enterable = cfg!(not(unix)) || to & 0o500 == 0o500;
+    if enterable {
+        change(batch, ctx)?;
+    }
+    let mut children: Vec<PathBuf> = std::fs::read_dir(path).with_context(|| path.display().to_string())?.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    children.sort();
+    for c in &children {
+        chmod_tree(c, spec, true, batch, ctx)?;
+    }
+    if !enterable {
+        change(batch, ctx)?;
     }
     Ok(())
 }
@@ -1278,6 +1333,64 @@ mod tests {
         let b = t.ok(Request::Delete { paths: vec![t.p("f.txt")] });
         assert!(!b.undoable());
         assert!(!t.p("f.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn chmod_undo_redo_and_never_through_links() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = setup();
+        let mode = |rel: &str| fs::symlink_metadata(t.p(rel)).unwrap().permissions().mode() & 0o7777;
+        let set = |rel: &str, m: u32| fs::set_permissions(t.p(rel), fs::Permissions::from_mode(m)).unwrap();
+        t.write("run.sh", "#!/bin/sh");
+        t.write("notes.txt", "n");
+        set("run.sh", 0o644);
+        set("notes.txt", 0o644);
+        std::os::unix::fs::symlink(t.p("notes.txt"), t.p("link")).unwrap();
+        let req = |paths: &[&str], spec: &str, recursive| Request::Chmod { paths: paths.iter().map(|p| t.p(p)).collect(), spec: spec.into(), recursive };
+        let b = t.ok(req(&["run.sh", "link"], "u+x", false));
+        assert_eq!(mode("run.sh"), 0o744);
+        assert_eq!(mode("notes.txt"), 0o644, "a link is left alone, its target too");
+        assert!(matches!(&b.steps[..], [Step::Chmoded { from: 0o644, to: 0o744, .. }]));
+        let u = t.ok(Request::Undo(b.clone()));
+        assert_eq!(mode("run.sh"), 0o644);
+        t.ok(Request::Redo(u));
+        assert_eq!(mode("run.sh"), 0o744);
+        // changed by someone else since: undo refuses
+        set("run.sh", 0o700);
+        let (_, e) = t.run(Request::Undo(b));
+        assert!(e.unwrap().contains("changed meanwhile"));
+        assert_eq!(mode("run.sh"), 0o700);
+        // nothing to change: no step
+        assert!(t.ok(req(&["notes.txt"], "644", false)).steps.is_empty());
+        // a mistake: nothing happens
+        assert!(t.run(req(&["notes.txt"], "u+q", false)).1.is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn chmod_r_with_x_and_a_folder_closed_last() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = setup();
+        let mode = |rel: &str| fs::symlink_metadata(t.p(rel)).unwrap().permissions().mode() & 0o7777;
+        t.write("tree/a.txt", "a");
+        t.write("tree/sub/b.sh", "b");
+        fs::set_permissions(t.p("tree/a.txt"), fs::Permissions::from_mode(0o600)).unwrap();
+        fs::set_permissions(t.p("tree/sub/b.sh"), fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(t.p("tree/sub"), fs::Permissions::from_mode(0o700)).unwrap();
+        let b = t.ok(Request::Chmod { paths: vec![t.p("tree")], spec: "go+rX".into(), recursive: true });
+        assert_eq!(mode("tree/a.txt") & 0o077, 0o044, "a file nobody runs: readable, not executable");
+        assert_eq!(mode("tree/sub/b.sh") & 0o077, 0o055, "a script: runnable by all");
+        assert_eq!(mode("tree/sub") & 0o077, 0o055, "folders: enterable");
+        t.ok(Request::Undo(b));
+        assert_eq!(mode("tree/sub"), 0o700);
+        assert_eq!(mode("tree/a.txt"), 0o600);
+        // taking your own way in away: the contents first, then the folder
+        let b = t.ok(Request::Chmod { paths: vec![t.p("tree/sub")], spec: "u-x".into(), recursive: true });
+        assert!(matches!(b.steps.last(), Some(Step::Chmoded { path, .. }) if path.ends_with("sub")), "the folder last");
+        t.ok(Request::Undo(b));
+        assert_eq!(mode("tree/sub"), 0o700);
+        assert_eq!(mode("tree/sub/b.sh"), 0o700);
     }
 
     #[test]

@@ -339,3 +339,4 @@ use footer::*;
 use dialogs::*;
 pub use footer::{braille_bar, vim_label};
 pub use dialogs::lit_color;
+pub use compare_view::grouped;

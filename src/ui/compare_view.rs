@@ -186,7 +186,7 @@ pub(super) fn telling_apart(a: &Path, b: &Path) -> ((String, String), (String, S
 }
 
 /// Bytes with a space between thousands: `1 834 567`.
-pub(super) fn grouped(n: u64) -> String {
+pub fn grouped(n: u64) -> String {
     let d = n.to_string();
     let mut out = String::new();
     for (i, c) in d.chars().enumerate() {

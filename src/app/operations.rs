@@ -45,7 +45,7 @@ impl App {
         let paths: Vec<&Path> = match req {
             Request::Copy { dest, .. } => vec![dest],
             Request::Move { sources, dest, .. } => sources.iter().map(PathBuf::as_path).chain([dest.as_path()]).collect(),
-            Request::Trash { paths } | Request::Delete { paths } => paths.iter().map(PathBuf::as_path).collect(),
+            Request::Trash { paths } | Request::Delete { paths } | Request::Chmod { paths, .. } => paths.iter().map(PathBuf::as_path).collect(),
             Request::Rename { pairs } => pairs.iter().map(|(a, _)| a.as_path()).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
             Request::Duplicate { target, .. } => vec![target],
@@ -388,6 +388,8 @@ impl App {
                 ops::Step::Trashed { path } | ops::Step::Restored { path } | ops::Step::Created { path, .. } | ops::Step::Removed { path, .. } | ops::Step::Deleted { path } | ops::Step::Rewrote { path, .. } => {
                     self.sizes.invalidate(path)
                 }
+                // (sizes stay; a folder you can't enter any more counts again)
+                ops::Step::Chmoded { path, .. } => self.sizes.invalidate(path),
             }
         }
         let now = Instant::now();

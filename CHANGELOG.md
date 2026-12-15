@@ -6,6 +6,8 @@
   `(executable)`, and in peach `(set-uid)`, `(set-gid)`, `(writable by all)`. The
   preview shows the whole mode and the owner when it isn't you. `permission_marks =
   false` turns the words off.
+- `:chmod` changes permissions of the selection (`644`, `+x`, `g-w`, `-R a+rX`),
+  undoably; it asks first with `-R` and before taking your own access away.
 
 ## [0.1.0] - 2026-12-15
 

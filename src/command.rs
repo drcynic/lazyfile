@@ -112,6 +112,7 @@ pub fn usage(name: &str) -> Option<&'static str> {
         "sort" => "name | date | size | type (none: the next)",
         "goto" => "<folder or file> (relative, ~; none: asks)",
         "filter" => "<text> (none: start typing)",
+        "chmod" => "644 | 600 | +x | -x | g-w | a+rX (-R: everything inside)",
         _ => return None,
     })
 }

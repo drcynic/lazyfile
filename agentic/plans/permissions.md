@@ -37,8 +37,8 @@ passwd-helper    (set-uid)
 - **The preview** shows the whole mode: `Mode  rwxr-xr-x (755)`, with the owner when it
   isn't you (`· root`).
 - **`permission_marks = false`** in the config turns the annotations off (on by default).
-- **`:chmod`, not a dialog:** `644`, `+x`, `g-w,o-r`, `a+rX`, with completion of the
-  common ones. No default key; `[bindings]` can give it one.
+- **`:chmod`, not a dialog:** `644`, `+x`, `g-w,o-r`, `a+rX`; the command list shows the
+  common ones (no completion of modes). No default key; `[bindings]` can give it one.
 - **Undo:** every item's old mode is journaled first; undo restores it, and refuses an
   item whose mode changed since.
 - **Never through links:** `chmod` on a link changes its target, so links are skipped.
@@ -48,9 +48,11 @@ passwd-helper    (set-uid)
 ## Stages
 
 - [x] 1. Annotations in the list, the mode row in the preview, `permission_marks`.
-- [ ] 2. `:chmod` (octal and symbolic) on the selection, journaled, undoable.
-- [ ] 3. `-R` with `X`, a count before it runs; a warning before you lock yourself out
+- [x] 2. `:chmod` (octal and symbolic) on the selection, journaled, undoable.
+- [x] 3. `-R` with `X`, a count before it runs; a warning before you lock yourself out
       (your own `x` off a folder, your own `r` off anything); Windows read-only.
+      The count comes from the size scanner when it has counted (the UI doesn't walk the
+      tree to ask).
 - [ ] 4. Docs: a short page, README summary, changelog.
 
 ## Open questions
