@@ -151,9 +151,6 @@ pub struct Search {
     pub hidden: Vec<(String, usize, bool)>,
     /// The config's `search_hide` for this search: (as written, as a pattern here).
     pub standing: Vec<(String, String)>,
-    /// The last `X`: the hit (path), how many folders up, and the word it added; `X`
-    /// again right after widens it.
-    pub pick: Option<(String, usize, String)>,
     matched_query: Option<(String, usize, bool, bool)>,
     matched_at: Instant,
     /// Text to look for inside the files (Tab switches to it).
@@ -223,7 +220,6 @@ impl Search {
             bad_regex: false,
             hidden: Vec::new(),
             standing: Vec::new(),
-            pick: None,
             matched_query: None,
             matched_at: Instant::now(),
             grep: Default::default(),
@@ -508,48 +504,6 @@ impl Search {
     /// How many hits are hidden in all.
     pub fn hidden_total(&self) -> usize {
         self.hidden.iter().map(|h| h.1).sum()
-    }
-
-    /// `X`: hide the focused hit's folder by name (everywhere), or, right after an `X`,
-    /// widen that to the folder above. Some((word, hits it hides, the word `X` again
-    /// would give)); None: nothing to hide or widen.
-    pub fn hide_pick(&mut self) -> Option<(String, usize, Option<String>)> {
-        let text = self.input.text();
-        let (inc, mut hide) = split_query(&text);
-        let again = self.pick.as_ref().filter(|p| hide.last() == Some(&p.2.as_str())).cloned();
-        let (hit, level) = match &again {
-            Some((hit, level, _)) => (hit.clone(), level + 1),
-            None => {
-                let i = *self.hits.get(self.cursor)?;
-                (self.paths[i].0.clone(), 1)
-            }
-        };
-        let is_dir = self.paths.iter().find(|p| p.0 == hit).is_some_and(|p| p.1);
-        let segs: Vec<&str> = hit.split('/').collect();
-        // a name as a word: spaces can't be in one, `?` stands for them
-        let word_of = |name: &str, dir: bool| format!("{}{}", name.replace(' ', "?"), if dir { "/" } else { "" });
-        let word = if segs.len() > level {
-            word_of(segs[segs.len() - 1 - level], true)
-        } else if level == 1 {
-            // right in the searched folder: the hit itself
-            word_of(&hit, is_dir)
-        } else {
-            return None; // at the top already
-        };
-        let next = (segs.len() > level + 1).then(|| word_of(segs[segs.len() - 2 - level], true));
-        if again.is_some() {
-            hide.pop();
-        }
-        let mut words: Vec<String> = hide.iter().map(|w| w.to_string()).collect();
-        if !words.contains(&word) {
-            words.push(word.clone());
-        }
-        let q = format!("{} | {}", inc.trim_end(), words.join(" "));
-        self.input.set(q.trim_start());
-        self.refresh();
-        let n = self.hidden.iter().find(|(w, _, standing)| *w == word && !standing).map_or(0, |h| h.1);
-        self.pick = Some((hit, level, word.clone()));
-        Some((word, n, next))
     }
 
     /// Shows again what the `k`-th word after `|` hid: the word leaves the query (and

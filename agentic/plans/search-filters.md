@@ -34,7 +34,11 @@ results cluttered with build output, wanting a quick way to cut whole folders ou
       highlighting follow; README and tests.
 - [x] 2. Exclusions after ` | ` (names and `folder/`), the hidden row with counts and
       chips to bring a folder back.
-- [x] 3. `X` picks a hit's folder to hide (by name), `X` again widens by one level.
+- [ ] 3. ~~`X` picks a hit's folder to hide, `X` again widens by one level.~~ Built, then
+      taken out (2026-12-15): too confusing. The hit vanishes at once, so the next `X`
+      widens a folder of a path you no longer see. If it comes back: a picker line
+      showing the whole path with the part to hide marked, ←→ to move it, a live count,
+      Enter to hide (see git history for the first version).
 - [x] 4a. `search_hide` in the config: names everywhere, places (`~/…`, `/…`) there and
       not when searching inside them; mauve chips first in the hidden row, the total in
       the bottom border; a click shows them for this search.

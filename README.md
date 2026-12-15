@@ -503,12 +503,6 @@ patterns as above, and a plain word there is a name too (`| bin` hides anything 
 (`hidden  build/ 1234 ×`); click one to show those again. In regex mode `|` means "or",
 so nothing is hidden there.
 
-`X` on a hit hides its folder, by name and everywhere: on `proj1/obj/Release/a.obj` it
-adds `Release/` after the `|` (and says how many hits went). `X` again right away
-widens it to the folder above (`obj/`), and so on up the path, like uBlock Origin's
-element picker. A hit right in the searched folder hides itself. Spaces in a name
-become `?` (a word can't hold a space).
-
 Folders that are always noise go into the config:
 
 ```toml
@@ -539,8 +533,9 @@ starts at that line with it marked, the searched text underlined in peach. `Tab`
 `Backspace` in the empty field.
 
 Long paths fold in the middle: where they start, `…`, and where they end with the name
-(`project/build/…/doc/licenses/EULA.pdf`), cut after a `/` where possible. The preview
-of the focused hit shows its whole folder.
+(`project/build/…/doc/licenses/EULA.pdf`). A folded path fills its row, so its name
+ends at the right edge: that's how you see it was cut. The preview of the focused hit
+shows its whole folder.
 
 `Enter` opens a file with its app (the search stays open) or enters a folder; `Esc`
 closes the search at the hit's folder, with the hit focused. Since the search ignores

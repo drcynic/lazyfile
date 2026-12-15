@@ -37,8 +37,8 @@ pub fn trunc(s: &str, max: usize) -> String {
 
 
 /// A path too long for `max` columns, folded in the middle: about a quarter for where it
-/// starts, the rest for where it ends (the name always), cut at `/` where that loses
-/// little. The characters to show by index into `path`; None is the "…".
+/// starts, the rest for where it ends (the name always, from a `/`). It fills `max`
+/// exactly. The characters to show by index into `path`; None is the "…".
 pub fn fold_path(path: &str, max: usize) -> Vec<Option<usize>> {
     let chars: Vec<char> = path.chars().collect();
     let w = |r: &[char]| r.iter().map(|c| c.width().unwrap_or(0)).sum::<usize>();
@@ -67,16 +67,12 @@ pub fn fold_path(path: &str, max: usize) -> Vec<Option<usize>> {
     if let Some(slash) = chars[start..name_start].iter().position(|&c| c == '/') {
         start += slash; // "…/licenses/file.pdf"
     }
-    // the start: the rest of the room, ending after a `/` if that keeps most of it
+    // the start: all the rest of the room, so a folded path fills its row (names end
+    // flush right, which says at a glance that it was cut)
     let room = max - 1 - w(&chars[start..]);
     let mut end = 0;
     while end < start && w(&chars[..end + 1]) <= room {
         end += 1;
-    }
-    if let Some(slash) = chars[..end].iter().rposition(|&c| c == '/')
-        && slash + 1 >= end / 2
-    {
-        end = slash + 1;
     }
     (0..end).map(Some).chain(std::iter::once(None)).chain((start..chars.len()).map(Some)).collect()
 }
@@ -2194,7 +2190,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
     } else if let Mode::Search(_) = app.mode {
-        &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("X", "hide folder"), ("esc", "go there"), ("bksp", "back")]
+        &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {
         &[("enter", "rename"), ("tab", "field"), ("pgup pgdn", "scroll"), ("alt-e", "extension"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
     } else if let Mode::Command = app.mode {
@@ -2899,8 +2895,8 @@ mod tests {
         // fits: as it is
         assert_eq!(folded(p, 200), p);
         let f = folded(p, 50);
-        assert!(f.chars().count() <= 50, "{f}");
-        // the start, cut after a folder; the end from a folder on, with the name
+        assert_eq!(f.chars().count(), 50, "fills the row: {f}");
+        // the start; the end from a folder on, with the name
         assert!(f.starts_with(".local/share/") && f.contains("…/") && f.ends_with("/doc/app-sdk/Getting_Started.pdf"), "{f}");
         assert_eq!(f.matches('…').count(), 1);
         // a name that fills the room alone: its end, as before
