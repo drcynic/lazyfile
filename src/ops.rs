@@ -752,7 +752,6 @@ fn replace_content(path: &Path, source: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Every item below `p` (and `p`): name, size, is folder; symlinks not followed.
 /// Two items hold the same: the same names and sizes all the way down (a copy checked
 /// against its original).
 fn same_tree(a: &Path, b: &Path) -> bool {
@@ -770,6 +769,7 @@ fn same_tree(a: &Path, b: &Path) -> bool {
     x == y
 }
 
+/// Every item below `p` (and `p`): name, size, is folder; symlinks not followed.
 fn walk_items(p: &Path, out: &mut Vec<(String, u64, bool)>) {
     let Ok(m) = std::fs::symlink_metadata(p) else { return };
     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

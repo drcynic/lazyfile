@@ -4,6 +4,8 @@
 
 First version.
 
+- Quick edit through a symlink edits the file it leads to: changes made to it
+  elsewhere are noticed before saving, and the link stays a link.
 - Memory: at most four archive listings are kept (each can hold millions of
   entries); before, every archive browsed stayed in memory until quitting.
 - Previews: an outside tool (ffmpeg, pdftoppm, …) that takes longer than 10 s is

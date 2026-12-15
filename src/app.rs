@@ -6970,6 +6970,38 @@ pub mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn quick_edit_through_a_link_edits_the_file() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::write(r.join("real.txt"), "one\n").unwrap();
+        std::os::unix::fs::symlink(r.join("real.txt"), r.join("zlink.txt")).unwrap();
+        app.reload();
+        type_text(&mut app, "zlink");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Right));
+        app.on_key(key(KeyCode::Right));
+        assert!(matches!(app.mode, Mode::Edit(_)));
+        // the file changes on disk meanwhile: saving refuses
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(r.join("real.txt"), "changed elsewhere\n").unwrap();
+        type_text(&mut app, "x");
+        app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+        settle(&mut app);
+        assert_eq!(std::fs::read_to_string(r.join("real.txt")).unwrap(), "changed elsewhere\n", "not saved over");
+        // opened again and saved: the file has it, the link is still a link
+        app.mode = Mode::Normal;
+        app.reading = false;
+        app.on_key(key(KeyCode::Right));
+        app.on_key(key(KeyCode::Right));
+        type_text(&mut app, "y");
+        app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+        settle(&mut app);
+        assert_eq!(std::fs::read_to_string(r.join("real.txt")).unwrap(), "ychanged elsewhere\n");
+        assert!(std::fs::symlink_metadata(r.join("zlink.txt")).unwrap().file_type().is_symlink());
+    }
+
+    #[test]
     fn history_back_forward_and_list() {
         let (d, mut app) = fixture();
         let r = root(&d);
