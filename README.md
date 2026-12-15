@@ -353,9 +353,14 @@ neither is newer, `=` the same (faded). A folder that is only on one side is one
 with its files counted. Sizes look as in the list; dates are shaded by age as in the
 list, over both sides together (the newest brightest). On the right: the focused pair's
 size and date (once when the same; else left over right, the characters that change
-bright; the exact bytes in brackets), and which is newer by how much. Two files of the
-same size whose dates differ are read: the same bytes count as the same (`=`, "only
-the date differs").
+bright; the exact bytes in brackets), and which is newer by how much.
+
+**By content** (the start): whether two files differ is decided by what's in them.
+Another size: different. The same size: both are read, and the bytes decide; the same
+bytes are the same file whatever the dates say (`=`, "only the date differs"). The date
+only tells which way a different file would go (the newer one wins). `b` switches to
+**by size and date** (quick: nothing is read; the same size and date count as the same),
+for slow drives, phones and network folders.
 
 - Dates within 2 s count as the same (FAT keeps 2 s steps), and so do dates apart by
   whole hours when the size is the same (time zones on FAT/exFAT drives).
@@ -372,14 +377,11 @@ the date differs").
   counts: `▶ 55 only` (only on the left), `≠▶ 3 newer`
   (on both, different, newer here); the right one with `◀` and `◀≠`. The bottom rule
   has the options (`b`, `f`) on the left and the same files counted on the right
-  (and those that differ with neither newer, if any). Whether two files differ comes first: the same size and date count
-  as the same without reading them, another size as different, the same size with other
-  dates is decided by reading both. The date only says which way a different file
-  would go.
+  (and those that differ with neither newer, if any).
 - `f` (filter) cycles what's listed: changed and new (files on one side only; the start),
   all (the same files too), changed (only files on both sides that differ). Folders come
   first, as in the list.
-- `b`: compare by size only (dates ignored; not `d`, which trashes in the list), `F5`
+- `b`: by content or by size and date (not `d`, which trashes in the list), `F5`
   compare again (not `r`, which renames), `Ctrl+X` swaps the sides (the two panels too), `Esc` back to the two panels.
 - `search_skip` (`.git`, `node_modules`) is left out on both sides and counted in the
   bottom border.

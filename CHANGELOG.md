@@ -13,10 +13,11 @@ First version.
   tolerant of FAT's 2 s steps and time-zone hours. Two equal halves with the names on
   both sides (faintly where a copy would go), state and direction in one mark (`≠▶`).
   What differs inside two files: text line by line, other files byte by byte in hex.
-  Files of the same size whose dates differ are read: the same bytes count as the same.
+  By content (the start): files of the same size are read and the bytes decide; the
+  dates only tell which way. `b` switches to quick (by size and date, nothing read).
   `Shift+Q` quits from it, as from the list; `Ctrl+X` swaps the sides;
   `f` cycles what's listed (changed + new, all, changed); folders first.
-  `b` compares by size only, `F5` compares again (the list's `d` and `r` mean nothing here). Read-only for now.
+  `F5` compares again (the list's `d` and `r` mean nothing here). Read-only for now.
 - After trashing or moving away the focused item, the focus goes on in the direction
   you were browsing: the item above after moving up, below after moving down.
 - The list's bottom left shows the free space of the drive the folder is on, also the

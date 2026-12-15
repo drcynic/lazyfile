@@ -3657,10 +3657,10 @@ impl App {
                 c.refilter();
                 self.light(Lit::CompareShown);
             }
-            // dates count or not: compared again
-            // b: by size only (or size and date); not d, which is trash in the list
+            // b: by content (the start) or quick, by size and date; compared again
+            // (not d, which is trash in the list)
             KeyCode::Char('b') => {
-                c.opts.ignore_dates = !c.opts.ignore_dates;
+                c.opts.quick = !c.opts.quick;
                 self.light(Lit::CompareDates);
                 self.run_compare();
             }

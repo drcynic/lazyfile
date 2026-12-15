@@ -49,8 +49,9 @@ impl Row {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Options {
-    /// Compare by size only.
-    pub ignore_dates: bool,
+    /// Quick: by size and date, nothing read (for slow drives). Else (the default) by
+    /// content: two files of the same size are read, and the bytes decide.
+    pub quick: bool,
 }
 
 /// What a comparison found.
@@ -80,14 +81,12 @@ pub fn same_date(a: Option<SystemTime>, b: Option<SystemTime>, same_size: bool) 
 }
 
 /// The state of a pair of files (or a file and a folder of the same name: Differs).
-pub fn state_of(l: &Meta, r: &Meta, opts: Options) -> State {
+pub fn state_of(l: &Meta, r: &Meta) -> State {
     if l.is_dir != r.is_dir {
         return State::Differs;
     }
     let same_size = l.size == r.size;
-    if opts.ignore_dates {
-        return if same_size { State::Same } else { State::Differs };
-    }
+    // (by content, the same size is settled afterwards by reading both: see `compare`)
     if same_date(l.modified, r.modified, same_size) {
         return if same_size { State::Same } else { State::Differs };
     }
@@ -141,18 +140,26 @@ fn total(dir: &Path, skip: &[String], seen: &AtomicU64) -> (u64, u64) {
 /// progress line); `stop` set ends it early (None then).
 pub fn compare(left: &Path, right: &Path, opts: Options, skip: &[String], seen: &AtomicU64, stop: &dyn Fn() -> bool) -> Option<Outcome> {
     let mut out = Outcome::default();
-    walk(left, right, "", opts, skip, seen, stop, &mut out)?;
-    // only the dates differ (same size): the contents decide; the same bytes are the
-    // same file (a copy made later, a rebuild that wrote the same)
-    if !opts.ignore_dates {
+    walk(left, right, "", skip, seen, stop, &mut out)?;
+    // by content: every pair of the same size is read. The same bytes are the same file
+    // whatever the dates say (a copy made later, a rebuild that wrote the same); other
+    // bytes differ, and the dates only tell which way
+    if !opts.quick {
         for r in &mut out.rows {
             if stop() {
                 return None;
             }
             let (Some(l), Some(rt)) = (&r.left, &r.right) else { continue };
-            if !l.is_dir && !rt.is_dir && l.size == rt.size && matches!(r.state, State::Left | State::Right) && same_bytes(&path_of(left, &r.rel), &path_of(right, &r.rel), stop) == Some(true) {
-                r.state = State::Same;
-                r.same_content = true;
+            if l.is_dir || rt.is_dir || l.size != rt.size {
+                continue;
+            }
+            match same_bytes(&path_of(left, &r.rel), &path_of(right, &r.rel), stop) {
+                Some(true) => {
+                    r.same_content = r.state != State::Same;
+                    r.state = State::Same;
+                }
+                Some(false) if r.state == State::Same => r.state = State::Differs,
+                _ => {}
             }
             seen.fetch_add(1, Ordering::Relaxed);
         }
@@ -182,7 +189,7 @@ pub fn same_bytes(a: &Path, b: &Path, stop: &dyn Fn() -> bool) -> Option<bool> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn walk(left: &Path, right: &Path, rel: &str, opts: Options, skip: &[String], seen: &AtomicU64, stop: &dyn Fn() -> bool, out: &mut Outcome) -> Option<()> {
+fn walk(left: &Path, right: &Path, rel: &str, skip: &[String], seen: &AtomicU64, stop: &dyn Fn() -> bool, out: &mut Outcome) -> Option<()> {
     if stop() {
         return None;
     }
@@ -206,8 +213,8 @@ fn walk(left: &Path, right: &Path, rel: &str, opts: Options, skip: &[String], se
         }
         seen.fetch_add(1, Ordering::Relaxed);
         match (lm, rm) {
-            (Some(a), Some(b)) if a.is_dir && b.is_dir => walk(&left.join(n), &right.join(n), &join(n), opts, skip, seen, stop, out)?,
-            (Some(a), Some(b)) => files.push(Row { rel: join(n), left: Some(a.clone()), right: Some(b.clone()), state: state_of(a, b, opts), same_content: false }),
+            (Some(a), Some(b)) if a.is_dir && b.is_dir => walk(&left.join(n), &right.join(n), &join(n), skip, seen, stop, out)?,
+            (Some(a), Some(b)) => files.push(Row { rel: join(n), left: Some(a.clone()), right: Some(b.clone()), state: state_of(a, b), same_content: false }),
             (Some(a), None) => {
                 let mut a = a.clone();
                 if a.is_dir {
@@ -284,6 +291,11 @@ mod tests {
         std::fs::write(r.join("rebuilt.dll"), "bytes").unwrap();
         set_time(&l.join("rebuilt.dll"), base);
         set_time(&r.join("rebuilt.dll"), base + 400_000);
+        // same size and date, other bytes: only reading tells
+        std::fs::write(l.join("patched.bin"), "abc").unwrap();
+        std::fs::write(r.join("patched.bin"), "abd").unwrap();
+        set_time(&l.join("patched.bin"), base);
+        set_time(&r.join("patched.bin"), base);
         // only on the right; a folder only on the left, counted as one row
         std::fs::write(r.join("extra.txt"), "x").unwrap();
         std::fs::create_dir_all(l.join("photos/2026")).unwrap();
@@ -308,11 +320,14 @@ mod tests {
         assert!(o.rows.iter().all(|x| !x.rel.starts_with("photos/")), "one row for the folder");
         assert_eq!(o.skipped, vec![".git".to_string()]);
         assert!(seen.load(Ordering::Relaxed) > 0);
-        // dates ignored: the newer file differs by size, the odd one too
-        let o = compare(&l, &r, Options { ignore_dates: true }, &skip, &seen, &|| false).unwrap();
+        assert_eq!(st("patched.bin"), Some(State::Differs), "read: other bytes");
+        // quick: nothing read; size and date decide
+        let o = compare(&l, &r, Options { quick: true }, &skip, &seen, &|| false).unwrap();
         let st = |rel: &str| o.rows.iter().find(|x| x.rel == rel).map(|x| x.state);
-        assert_eq!(st("docs/notes.txt"), Some(State::Differs));
+        assert_eq!(st("docs/notes.txt"), Some(State::Left), "other size: still which way");
         assert_eq!(st("same.txt"), Some(State::Same));
+        assert_eq!(st("patched.bin"), Some(State::Same), "not read");
+        assert_eq!(st("rebuilt.dll"), Some(State::Right), "not read: the date says"); 
         // stopped: nothing
         assert!(compare(&l, &r, Options::default(), &skip, &seen, &|| true).is_none());
     }

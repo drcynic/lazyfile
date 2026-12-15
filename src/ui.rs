@@ -525,7 +525,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let options = Line::from(vec![
         Span::styled("─ ", fg(border)),
         Span::styled("by ", fg(OVERLAY0)),
-        Span::styled(if c.opts.ignore_dates { "size only" } else { "size and date" }, dates_c),
+        Span::styled(if c.opts.quick { "size and date" } else { "content" }, dates_c),
         Span::styled(" (b)", fg(OVERLAY0)),
         Span::styled(" · ", rule),
         Span::styled("showing ", fg(OVERLAY0)),
@@ -2837,7 +2837,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
             Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("← esc", "back to the list")],
-            _ => &[("↑↓", "move"), ("→", "differences"), ("f", "filter"), ("b", "by size only"), ("F5", "compare again"), ("ctrl-x", "swap sides"), ("esc", "back"), ("Q", "quit")],
+            _ => &[("↑↓", "move"), ("→", "differences"), ("f", "filter"), ("b", "content / quick"), ("F5", "compare again"), ("ctrl-x", "swap sides"), ("esc", "back"), ("Q", "quit")],
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]

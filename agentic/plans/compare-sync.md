@@ -30,7 +30,7 @@ existed; snapshots as a side stay there and come in a later stage here.
 
 - [x] 1. The view, read-only: `:compare` with two panels; walk both sides in a
       worker; rows with states; folders only on one side as one row; size + date with
-      tolerance; by size only (`b`; `d` trashes in the list), again with `F5` (`r` renames); what is listed (`f`, not `s`, which sorts elsewhere: changed + new, all, changed; was `=`); `Esc` back.
+      tolerance; by content or quick by size and date (`b`; `d` trashes in the list), again with `F5` (`r` renames); what is listed (`f`, not `s`, which sorts elsewhere: changed + new, all, changed; was `=`); `Esc` back.
       Tests with two temp trees. Built (`src/compare.rs`, `Mode::Compare`): the outcome
       arrives whole, with a count of items looked at meanwhile (not row by row yet);
       rows show the folder part of the path dimmed instead of folder headings.
@@ -41,8 +41,10 @@ existed; snapshots as a side stay there and come in a later stage here.
       the pair preview with both sides' facts. Partly built (2026-12-15): same size,
       other dates → the contents are read, the same bytes count as the same (the user:
       "if only the date changes, we treat it as equal"); the facts show size and date
-      once, or left over right with the changed characters bright. Still open: a full
-      content comparison of pairs whose dates are the same, case-insensitive names.
+      once, or left over right with the changed characters bright. Then (the user:
+      "with a fast SSD the only reasonable default") by content by default: every
+      same-size pair is read; quick (size and date) behind `b`. Still open:
+      case-insensitive names.
 - [x] 4. A text diff in the preview for a differing pair. Built early (2026-12-15, the
       user's feedback on stage 1), with a hex comparison for other files: own small diff
       (common start/end trimmed, LCS for the middle up to 4M cells, else replaced whole),
