@@ -4909,7 +4909,21 @@ pub mod tests {
         let Mode::Compare(c) = &app.mode else { panic!() };
         let left: Vec<(String, State)> = c.view.iter().map(|&i| &c.outcome.as_ref().unwrap().rows[i]).map(|r| (r.rel.clone(), r.state)).collect();
         assert_eq!(left, vec![("keep-mine.txt".to_string(), State::Right)]);
-        // one undo takes the whole sync back
+        // chosen to go over a file on the other side: that one crossed out
+        std::fs::write(b.join("keep-mine.txt"), "mine, edited").unwrap();
+        std::fs::write(a.join("keep-mine.txt"), "older").unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(86_400);
+        std::fs::File::options().write(true).open(a.join("keep-mine.txt")).unwrap().set_modified(old).unwrap();
+        app.on_key(key(KeyCode::F(5)));
+        pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()));
+        app.on_key(ch('a'));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 12)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let buf = term.backend().buffer();
+        let crossed: String = buf.content.iter().filter(|c| c.modifier.contains(ratatui::style::Modifier::CROSSED_OUT)).map(|c| c.symbol()).collect();
+        assert!(crossed.contains("keep-mine.txt"), "the left one, replaced by the newer right one: {crossed:?}");
+        app.on_key(ch('a'));
+        // one undo takes the whole sync back (the last sync, before this)
         assert_eq!(app.undo.last().map(|b| b.label.as_str()), Some("Sync 3 items"));
         app.on_key(ch('u'));
         pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if !c.syncing && c.outcome.is_some()) && app.pending == 0);

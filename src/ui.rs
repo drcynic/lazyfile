@@ -729,8 +729,8 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let name_w = half.saturating_sub(cols_w + 1);
     // one half: the name (folder part dimmed), size, date. `ghost`: not there, but would
     // be copied there: the name very faint. `tone`: how strong (faded when the same).
-    // `role`: 1 copied from here (chosen: selection yellow), 2 replaced by the copy (the
-    // sync armed: crossed out), 0 neither
+    // `role`: 1 copied from here (chosen: selection yellow), 2 replaced by the copy
+    // (crossed out), 0 neither
     let side = |rel: &str, dir: bool, m: Option<&crate::compare::Meta>, ghost: bool, tone: f32, accent: Color, role: u8| -> Vec<Span<'static>> {
         let name = if dir { format!("{rel}/") } else { rel.to_string() };
         let shown = trunc_middle(&name, name_w);
@@ -808,10 +808,10 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             _ => state_color(State::Left),
         };
         let arrow_k = if chosen { tone } else { 0.45 };
-        // chosen: the source in selection yellow; armed: what it replaces crossed out
+        // chosen: the source in selection yellow, what it would replace crossed out
         let (lrole, rrole) = match go {
-            Dir::ToRight if chosen => (1, if armed { 2 } else { 0 }),
-            Dir::ToLeft if chosen => (if armed { 2 } else { 0 }, 1),
+            Dir::ToRight if chosen => (1, 2),
+            Dir::ToLeft if chosen => (2, 1),
             _ => (0, 0),
         };
         let mut spans = vec![Span::styled(if cursor { "▌" } else { " " }, fg(LAVENDER))];

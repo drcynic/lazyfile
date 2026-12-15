@@ -28,8 +28,8 @@ First version.
   `f` cycles what's listed (changed + new, all, changed); folders first.
   `F5` compares again (the list's `d` and `r` mean nothing here).
   Syncing, like a selection: each row has a direction (the newer one, or the one only
-  there, goes across); `Space` and `a` choose rows, `>` `<` set a direction; `c` arms
-  it (nothing chosen: all), shows what's replaced crossed out and asks once; then the
+  there, goes across); `Space` and `a` choose rows, `>` `<` set a direction; what a chosen row would replace is crossed out; `c` arms
+  it (nothing chosen: all) and asks once; then the
   chosen rows are copied their way as one undoable batch (replaced files to the trash,
   nothing changed since the comparison overwritten) and compared again; `u` undoes it.
 - After trashing or moving away the focused item, the focus goes on in the direction

@@ -388,11 +388,12 @@ for slow drives, phones and network folders.
   that differ with neither newer have none (`≠`, or `·` on one side only). `Space`
   chooses the focused row (or not) and moves on, `a` chooses every listed row that can
   go (again: none), `>` `<` set the direction (and choose it). A chosen row has a full
-  arrow `▶` `◀` and its source in the selection yellow; one not chosen a small dim `▸`
+  arrow `▶` `◀`, its source in the selection yellow and what it would replace crossed
+  out; one not chosen a small dim `▸`
   `◂`; a direction set by hand is mauve. The bottom rule sums up what's chosen (or, with
   nothing chosen, what could go). `c` arms the sync (with nothing chosen, everything
-  that could go; cancelling chooses nothing again): the arrows turn orange, what would
-  be replaced is crossed out, and the footer asks once with the totals. `y` copies every
+  that could go; cancelling chooses nothing again): the arrows turn orange and the
+  footer asks once with the totals. `y` copies every
   chosen row its way as one batch: what's replaced goes to the trash first, dates are
   kept, and a file changed since the comparison stops it before anything is
   overwritten (compare again with `F5`). It must fit on each side first. Afterwards the
