@@ -1,5 +1,6 @@
 mod app;
 mod command;
+mod compare;
 mod archive;
 mod config;
 mod dates;

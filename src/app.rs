@@ -30,6 +30,8 @@ pub enum Msg {
     Grep(u64, Vec<crate::search::GrepHit>, bool),
     /// The mounted drives changed.
     Drives(Vec<crate::drives::Drive>),
+    /// A comparison finished (its run).
+    Compared(u64, crate::compare::Outcome),
     /// Something to tell from a worker (e.g. a phone that couldn't be mounted).
     Note(String),
     /// A drive was ejected (its name; powered off too) or couldn't be.
@@ -110,6 +112,52 @@ pub enum Mode {
     History(Box<History>),
     /// `:`: typing in the command line (its output in the preview area).
     Command,
+    /// `:compare`: the two panels' folders compared, in a view of their own.
+    Compare(Box<CompareView>),
+}
+
+/// The compare view (`:compare`): two folders, their differences as one list.
+pub struct CompareView {
+    pub left: PathBuf,
+    pub right: PathBuf,
+    pub opts: crate::compare::Options,
+    /// None while comparing.
+    pub outcome: Option<crate::compare::Outcome>,
+    /// Which states are listed (the same ones are not, at first).
+    pub show: Vec<crate::compare::State>,
+    /// The rows listed: indices into the outcome's rows.
+    pub view: Vec<usize>,
+    pub cursor: usize,
+    pub offset: usize,
+    /// Which run the arriving outcome belongs to.
+    pub generation: u64,
+    /// Items looked at so far (progress), and a way to stop the run.
+    pub seen: Arc<std::sync::atomic::AtomicU64>,
+    pub stop: Arc<std::sync::atomic::AtomicBool>,
+    pub started: Instant,
+}
+
+impl CompareView {
+    /// List the rows whose state is shown; keep the cursor on its row if it still is.
+    pub fn refilter(&mut self) {
+        let at = self.focused().map(|r| r.rel.clone());
+        self.view = match &self.outcome {
+            Some(o) => (0..o.rows.len()).filter(|&i| self.show.contains(&o.rows[i].state)).collect(),
+            None => Vec::new(),
+        };
+        let rows = self.outcome.as_ref().map(|o| &o.rows);
+        self.cursor = at.and_then(|a| self.view.iter().position(|&i| rows.is_some_and(|r| r[i].rel == a))).unwrap_or(0).min(self.view.len().saturating_sub(1));
+    }
+
+    pub fn focused(&self) -> Option<&crate::compare::Row> {
+        let o = self.outcome.as_ref()?;
+        self.view.get(self.cursor).map(|&i| &o.rows[i])
+    }
+
+    /// How many rows are in each state (all, shown or not).
+    pub fn count(&self, s: crate::compare::State) -> usize {
+        self.outcome.as_ref().map_or(0, |o| o.rows.iter().filter(|r| r.state == s).count())
+    }
 }
 
 /// The history list (Alt+↓), also picking a target for M/C.
@@ -315,6 +363,10 @@ pub enum Lit {
     Matching,
     /// Wrapping long lines (quick edit's "wrap").
     Wrap,
+    /// The compare view's "dates" option.
+    CompareDates,
+    /// Which states the compare view lists.
+    CompareShown,
 }
 /// How long the two panels' divider slides.
 pub const SLIDE: Duration = Duration::from_millis(150);
@@ -1602,7 +1654,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
+        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
     }
 
     pub fn on_msg(&mut self, m: Msg) {
@@ -1644,6 +1696,14 @@ impl App {
                 }
             }
             Msg::Note(n) => self.info(n),
+            Msg::Compared(g, outcome) => {
+                if let Mode::Compare(c) = &mut self.mode
+                    && c.generation == g
+                {
+                    c.outcome = Some(outcome);
+                    c.refilter();
+                }
+            }
             Msg::Ejected(label, root, res) => match res {
                 Ok(off) => {
                     self.drives.retain(|d| d.root != root);
@@ -2335,6 +2395,7 @@ impl App {
             Mode::Edit(_) => self.on_edit_key(k),
             Mode::History(_) => self.on_history_key(k),
             Mode::Command => self.on_command_key(k),
+            Mode::Compare(_) => self.on_compare_key(k),
             Mode::Input { input, .. } => match k.code {
                 KeyCode::Esc => self.mode = Mode::Normal,
                 KeyCode::Enter => self.finish_input(),
@@ -2437,6 +2498,7 @@ impl App {
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
             crate::keymap::Target::Named("zip") => self.zip_targets(),
             crate::keymap::Target::Named("duplicate") => self.start_input(InputKind::Duplicate),
+            crate::keymap::Target::Named("compare") => self.start_compare(),
             crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
         }
     }
@@ -3343,6 +3405,101 @@ impl App {
         self.free_here.lock().ok().and_then(|s| s.as_ref().and_then(|(p, sp)| (*p == dir || crate::drives::same_fs(p, &dir)).then_some(*sp)).flatten())
     }
 
+    /// `:compare`: the two panels' folders, the active list's on the left (with the right
+    /// one active, the left becomes active first).
+    pub fn start_compare(&mut self) {
+        if self.panel.is_none() {
+            return self.info("Compare only works in the two-panel layout");
+        }
+        if !self.active_left {
+            self.swap_panel();
+            self.slide = None;
+        }
+        let Some(right) = self.panel.as_ref().map(|p| p.dir.clone()) else { return };
+        let left = self.cwd.clone();
+        if left == right {
+            return self.info("Both panels show the same folder");
+        }
+        self.mode = Mode::Compare(Box::new(CompareView {
+            left,
+            right,
+            opts: crate::compare::Options::default(),
+            outcome: None,
+            show: vec![crate::compare::State::Left, crate::compare::State::Right, crate::compare::State::Differs],
+            view: Vec::new(),
+            cursor: 0,
+            offset: 0,
+            generation: 0,
+            seen: Arc::default(),
+            stop: Arc::default(),
+            started: Instant::now(),
+        }));
+        self.run_compare();
+    }
+
+    /// (Re)compare in a worker; the outcome arrives as [`Msg::Compared`].
+    fn run_compare(&mut self) {
+        let skip = self.cfg.search_skip.clone();
+        let tx = self.tx.clone();
+        let Mode::Compare(c) = &mut self.mode else { return };
+        c.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        c.generation += 1;
+        c.outcome = None;
+        c.view.clear();
+        c.seen = Arc::default();
+        c.stop = Arc::default();
+        c.started = Instant::now();
+        let (l, r, opts, g, seen, stop) = (c.left.clone(), c.right.clone(), c.opts, c.generation, c.seen.clone(), c.stop.clone());
+        std::thread::spawn(move || {
+            if let Some(o) = crate::compare::compare(&l, &r, opts, &skip, &seen, &|| stop.load(std::sync::atomic::Ordering::Relaxed)) {
+                let _ = tx.send(Msg::Compared(g, o));
+            }
+        });
+    }
+
+    fn on_compare_key(&mut self, k: KeyEvent) {
+        let page = (self.hits.list.height as isize - 1).max(1);
+        let Mode::Compare(c) = &mut self.mode else { return };
+        let n = c.view.len();
+        let step = |c: &mut CompareView, d: isize| {
+            if n > 0 {
+                c.cursor = (c.cursor as isize + d).clamp(0, n as isize - 1) as usize;
+            }
+        };
+        match k.code {
+            KeyCode::Esc | KeyCode::Char('q') => {
+                c.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.mode = Mode::Normal;
+            }
+            KeyCode::Up | KeyCode::Char('k') => step(c, -1),
+            KeyCode::Down | KeyCode::Char('j') => step(c, 1),
+            KeyCode::PageUp => step(c, -page),
+            KeyCode::PageDown => step(c, page),
+            KeyCode::Home => c.cursor = 0,
+            KeyCode::End => c.cursor = n.saturating_sub(1),
+            // the same files listed or not
+            KeyCode::Char('=') => {
+                let same = crate::compare::State::Same;
+                if c.show.contains(&same) {
+                    c.show.retain(|s| *s != same);
+                } else {
+                    c.show.push(same);
+                }
+                c.refilter();
+                self.light(Lit::CompareShown);
+            }
+            // dates count or not: compared again
+            KeyCode::Char('d') => {
+                c.opts.ignore_dates = !c.opts.ignore_dates;
+                self.light(Lit::CompareDates);
+                self.run_compare();
+            }
+            KeyCode::Char('r') | KeyCode::F(5) => self.run_compare(),
+            KeyCode::Char('?') => self.help = true,
+            _ => {}
+        }
+    }
+
     /// A label's state just changed: it lights up (see [`Lit`]).
     pub fn light(&mut self, l: Lit) {
         self.lit.retain(|(x, _)| *x != l);
@@ -4107,6 +4264,59 @@ pub mod tests {
         app.on_key(key(KeyCode::Delete));
         settle(&mut app);
         assert_eq!(at(&app), "photo-005.jpg", "browsing down: the one below");
+    }
+
+    #[test]
+    fn compare_shows_how_the_two_panels_differ() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        // only with two panels
+        app.start_compare();
+        assert!(matches!(app.mode, Mode::Normal) && app.message.as_ref().is_some_and(|m| m.0.contains("two-panel")));
+        let (a, b) = (r.join("a"), r.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("same.txt"), "x").unwrap();
+        std::fs::copy(a.join("same.txt"), b.join("same.txt")).unwrap();
+        let t = std::fs::metadata(a.join("same.txt")).unwrap().modified().unwrap();
+        std::fs::File::options().write(true).open(b.join("same.txt")).unwrap().set_modified(t).unwrap();
+        std::fs::write(a.join("only-left.txt"), "x").unwrap();
+        std::fs::write(b.join("only-right.txt"), "x").unwrap();
+        // the right list active: the left one becomes active, and is the left side
+        app.go_to(&b);
+        app.open_panel(&a);
+        app.slide = None;
+        app.active_left = false;
+        app.on_msg(Msg::Note(String::new()));
+        app.start_compare();
+        assert!(app.active_left);
+        let Mode::Compare(c) = &app.mode else { panic!("{:?}", app.message) };
+        assert_eq!((c.left.clone(), c.right.clone()), (a.clone(), b.clone()), "the active (left) list is the left side");
+        // the outcome arrives from a worker
+        let t0 = Instant::now();
+        while matches!(&app.mode, Mode::Compare(c) if c.outcome.is_none()) && t0.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        let rows = |app: &App| -> Vec<(String, crate::compare::State)> {
+            let Mode::Compare(c) = &app.mode else { panic!() };
+            c.view.iter().map(|&i| c.outcome.as_ref().unwrap().rows[i].clone()).map(|r| (r.rel, r.state)).collect()
+        };
+        use crate::compare::State;
+        assert_eq!(rows(&app), vec![("only-left.txt".into(), State::Left), ("only-right.txt".into(), State::Right)], "the same file hidden");
+        // = lists the same files too
+        app.on_key(ch('='));
+        assert!(rows(&app).contains(&("same.txt".into(), State::Same)));
+        assert!(app.lit(Lit::CompareShown).is_some());
+        // drawn: the title and the states
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("Compare") && screen.contains("only-left.txt") && screen.contains("→") && screen.contains("only on"), "{screen}");
+        // Esc: back to the two panels
+        app.on_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Normal) && app.panel.is_some());
     }
 
     #[test]

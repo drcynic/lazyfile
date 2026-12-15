@@ -227,6 +227,20 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         let p = usize::from(panel);
         (list_at, other_at, preview_at) = (1 + p, 1, 2 + p);
     }
+    // the compare view takes everything but the footer (and the command line)
+    if matches!(app.mode, Mode::Compare(_)) {
+        draw_compare(f, main, app);
+        if app.cmd_shown {
+            draw_command_row(f, cmd_row, app);
+        }
+        draw_footer(f, footer, app);
+        draw_toast(f, main, app);
+        if app.help {
+            draw_help(f, area, app.cfg.vim_keys(), &app.keymap.shown);
+        }
+        app.image_slot = None;
+        return;
+    }
     let split = Layout::horizontal(cons).split(main);
     let cols = [split[0], split[list_at], split.get(preview_at).copied().unwrap_or_default()];
     app.hits.folders.clear();
@@ -294,6 +308,177 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // a directly placed image would cover popups
     if app.help || !matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         app.image_slot = None;
+    }
+}
+
+/// A time apart, roughly: `40s`, `5m`, `3h`, `2d`, `3w`, `4mo`, `2y`.
+fn apart(d: std::time::Duration) -> String {
+    let s = d.as_secs();
+    let (m, h, day) = (60, 3600, 86400);
+    match s {
+        _ if s < m => format!("{s}s"),
+        _ if s < h => format!("{}m", s / m),
+        _ if s < day => format!("{}h", s / h),
+        _ if s < 14 * day => format!("{}d", s / day),
+        _ if s < 60 * day => format!("{}w", s / (7 * day)),
+        _ if s < 365 * day => format!("{}mo", s / (30 * day)),
+        _ => format!("{}y", s / (365 * day)),
+    }
+}
+
+/// The color of a compare state.
+fn state_color(s: crate::compare::State) -> Color {
+    match s {
+        crate::compare::State::Same => OVERLAY0,
+        crate::compare::State::Left => GREEN,
+        crate::compare::State::Right => BLUE,
+        crate::compare::State::Differs => PEACH,
+    }
+}
+
+/// `:compare`: the list of pairs, the options and counts on top, the focused pair's
+/// facts on the right (at the width of the two panels' preview; hidden when narrow).
+fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
+    use crate::compare::State;
+    let dates_c = lit_style(app, Lit::CompareDates, SUBTEXT);
+    let shown_c = lit_style(app, Lit::CompareShown, SUBTEXT);
+    let Mode::Compare(c) = &mut app.mode else { return };
+    let facts_w = if area.width >= 110 { (area.width as u32 * 30 / 100 * 7 / 10 + 6) as u16 } else { 0 };
+    let list_area = Rect { width: area.width - facts_w, ..area };
+    let facts_area = Rect { x: area.x + list_area.width, width: facts_w, ..area };
+    let border = LAVENDER;
+    let title = Line::from(vec![
+        Span::styled(" ⇄ Compare ", fg(PEACH).bold()),
+        Span::styled(trunc(&tilde(&c.left), 40), fg(GREEN)),
+        Span::styled("  →←  ", fg(OVERLAY0)),
+        Span::styled(trunc(&tilde(&c.right), 40), fg(BLUE)),
+        Span::raw(" "),
+    ]);
+    let mut bottom: Vec<(String, Color)> = Vec::new();
+    if let Some(o) = &c.outcome {
+        if !o.skipped.is_empty() {
+            bottom.push((format!("skipped {}", o.skipped.len()), MAUVE));
+        }
+        if !o.unreadable.is_empty() {
+            bottom.push((format!("{} unreadable", o.unreadable.len()), RED));
+        }
+        bottom.push((if c.view.is_empty() { "no differences".into() } else { format!("{}/{}", c.cursor + 1, c.view.len()) }, OVERLAY0));
+    }
+    let block = panel_block(border).title(title).title_bottom(segs(&bottom, border));
+    let inner = block.inner(list_area);
+    f.render_widget(block, list_area);
+    if inner.height < 3 {
+        return;
+    }
+    // top line: the options and how many of each
+    let mut top = vec![Span::styled(" dates ", fg(OVERLAY0)), Span::styled(if c.opts.ignore_dates { "ignored" } else { "compared" }, dates_c), Span::styled(" (d)", fg(OVERLAY0))];
+    top.push(Span::styled("  ·  same files ", fg(OVERLAY0)));
+    top.push(Span::styled(if c.show.contains(&State::Same) { "shown" } else { "hidden" }, shown_c));
+    top.push(Span::styled(" (=)", fg(OVERLAY0)));
+    if c.outcome.is_some() {
+        top.push(Span::styled("    ", fg(OVERLAY0)));
+        for s in [State::Left, State::Right, State::Differs, State::Same] {
+            top.push(Span::styled(format!("{} {}  ", s.symbol(), c.count(s)), fg(state_color(s))));
+        }
+    }
+    f.render_widget(Paragraph::new(Line::from(top)), Rect { height: 1, ..inner });
+    let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
+    app.hits.list = list;
+    let Some(o) = &c.outcome else {
+        let n = c.seen.load(std::sync::atomic::Ordering::Relaxed);
+        f.render_widget(Paragraph::new(Line::styled(format!(" comparing… {n} items"), fg(OVERLAY0))), list);
+        return;
+    };
+    // scrolled so the cursor shows
+    let h = list.height as usize;
+    if c.cursor < c.offset {
+        c.offset = c.cursor;
+    } else if c.cursor >= c.offset + h {
+        c.offset = c.cursor + 1 - h;
+    }
+    let w = list.width as usize;
+    // columns: name | size date | state | size date (dates left out when narrow)
+    let dated = w >= 100;
+    let side_w = if dated { 8 + 17 } else { 8 };
+    let name_w = w.saturating_sub(2 * side_w + 5);
+    let now = SystemTime::now();
+    let side = |m: Option<&crate::compare::Meta>, newer: bool| -> Vec<Span<'static>> {
+        let Some(m) = m else { return vec![Span::raw(" ".repeat(side_w))] };
+        let size = format!("{:>7} ", human_size(m.size));
+        let date = if m.is_dir && m.files > 0 {
+            format!("{} files", m.files)
+        } else {
+            m.modified.map(|t| crate::dates::list(t, now)).unwrap_or_default()
+        };
+        let mut v = vec![Span::styled(size, fg(SUBTEXT))];
+        if dated {
+            v.push(Span::styled(format!("{date:<16} "), if newer { fg(TEXT).bold() } else { fg(OVERLAY0) }));
+        }
+        v
+    };
+    let mut lines = Vec::new();
+    for (row, &i) in c.view.iter().enumerate().skip(c.offset).take(h) {
+        let r = &o.rows[i];
+        let cursor = row == c.cursor;
+        let dir = r.is_dir();
+        let name = if dir { format!("{}/", r.rel) } else { r.rel.clone() };
+        let shown = trunc_middle(&name, name_w);
+        let cut = crate::compare::folder_of(&r.rel).len();
+        let (head, tail) = if shown == name && cut > 0 { shown.split_at(cut + 1) } else { ("", shown.as_str()) };
+        let mut spans = vec![
+            Span::styled(if cursor { "▌" } else { " " }, fg(LAVENDER)),
+            Span::styled(head.to_string(), fg(OVERLAY0)),
+            Span::styled(tail.to_string(), if dir { fg(BLUE).bold() } else { fg(TEXT) }),
+            Span::raw(" ".repeat(name_w.saturating_sub(shown.width()) + 1)),
+        ];
+        spans.extend(side(r.left.as_ref(), r.state == State::Left && r.right.is_some()));
+        spans.push(Span::styled(format!(" {} ", r.state.symbol()), fg(state_color(r.state)).bold()));
+        spans.extend(side(r.right.as_ref(), r.state == State::Right && r.left.is_some()));
+        let mut line = Line::from(spans);
+        if cursor {
+            line = line.style(Style::default().bg(SURFACE0));
+        }
+        lines.push(line);
+    }
+    f.render_widget(Paragraph::new(lines), list);
+    // the focused pair's facts
+    if facts_area.width > 0 {
+        let mut fl: Vec<Line> = Vec::new();
+        if let Some(r) = c.focused() {
+            let dim = fg(OVERLAY0);
+            fl.push(Line::from(Span::styled(r.rel.rsplit('/').next().unwrap_or(&r.rel).to_string(), fg(LAVENDER).bold())));
+            fl.push(Line::raw(""));
+            for (label, root, m, col) in [("Left", &c.left, &r.left, GREEN), ("Right", &c.right, &r.right, BLUE)] {
+                fl.push(Line::from(Span::styled(label, fg(col).bold())));
+                fl.push(Line::from(Span::styled(trunc_middle(&tilde(&crate::compare::path_of(root, &r.rel)), facts_w as usize - 3), dim)));
+                match m {
+                    Some(m) => {
+                        let what = if m.is_dir && m.files > 0 { format!("{} in {} files", human_size(m.size), m.files) } else { human_size(m.size) };
+                        fl.push(Line::from(vec![Span::styled("Size      ", dim), Span::styled(what, fg(TEXT))]));
+                        if let Some(t) = m.modified {
+                            fl.push(Line::from(vec![Span::styled("Modified  ", dim), Span::styled(crate::dates::long(t), fg(TEXT))]));
+                        }
+                    }
+                    None => fl.push(Line::styled("not there", fg(OVERLAY0).italic())),
+                }
+                fl.push(Line::raw(""));
+            }
+            let verdict = match (r.state, &r.left, &r.right) {
+                (State::Same, ..) => "the same".to_string(),
+                (State::Left, Some(_), None) => "only on the left".into(),
+                (State::Right, None, Some(_)) => "only on the right".into(),
+                (s @ (State::Left | State::Right), Some(l), Some(rt)) => {
+                    let gap = match (l.modified, rt.modified) {
+                        (Some(a), Some(b)) => apart(a.duration_since(b).unwrap_or_else(|e| e.duration())),
+                        _ => String::new(),
+                    };
+                    format!("{} is newer by {gap}", if s == State::Left { "left" } else { "right" })
+                }
+                _ => "they differ, neither is newer".into(),
+            };
+            fl.push(Line::styled(verdict, fg(state_color(r.state)).bold()));
+        }
+        f.render_widget(Paragraph::new(fl), Rect { x: facts_area.x + 2, width: facts_area.width.saturating_sub(3), y: facts_area.y + 1, height: facts_area.height.saturating_sub(1) });
     }
 }
 
@@ -2386,6 +2571,8 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
             None if app.cfg.external_editor() => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→ E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
             None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
         }
+    } else if let Mode::Compare(_) = app.mode {
+        &[("↑↓", "move"), ("=", "same files"), ("d", "dates"), ("r", "compare again"), ("esc", "back")]
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
     } else if let Mode::Search(_) = app.mode {
@@ -2988,6 +3175,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("ctrl-c", "… while copying: cancel"),
     (":duplicate", "A copy beside it, under a new name"),
     (":zip", "Each folder into a zip beside it (checked)"),
+    (":compare", "Two panels: compare their folders (=, d, esc)"),
     ("", "Two panels"),
     ("ctrl-← →", "On a folder: the other list, on that side"),
     ("ctrl-← →", "On a file: send it to the list on that side"),

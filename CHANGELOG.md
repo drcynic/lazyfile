@@ -4,6 +4,9 @@
 
 First version.
 
+- `:compare` (two panels): the two folders compared, all the way down, in a view of its
+  own: what's only on one side, newer, different or the same; dates ignored on request;
+  tolerant of FAT's 2 s steps and time-zone hours. Read-only for now.
 - After trashing or moving away the focused item, the focus goes on in the direction
   you were browsing: the item above after moving up, below after moving down.
 - The list's bottom left shows the free space of the drive the folder is on, also the

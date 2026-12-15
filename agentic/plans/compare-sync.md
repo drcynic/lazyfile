@@ -11,7 +11,7 @@ existed; snapshots as a side stay there and come in a later stage here.
 
 | Topic | Decision | Why |
 |---|---|---|
-| Entry | `:compare`: with two panels open, their two folders (the active one is "left", whatever its side); with one, `:compare <path>` (typed path, tab completes, `..` works) against the shown folder. No key by default (bindable as `compare`) | A rare, big action: a command, as the user guessed; two panels already say which two folders |
+| Entry | `:compare` with two panels open: their two folders. With the right list active, the left one becomes active first, so left is left. With one panel: a toast, "Compare only works in the two-panel layout" (decided 2026-12-15). No key by default (bindable as `compare`) | A rare, big action: a command, as the user guessed; two panels already say which two folders |
 | One view, not two | Comparing and synchronizing are one view: it opens as a comparison (nothing happens), and syncing is the last step in it. Comparing two *files* (a diff) is a separate, later thing (the preview of a pair, see below) | TC's split is between files and trees, not between looking and acting; one list to look at and then act on is simpler |
 | Layout | Full view in place of sidebar and list(s): one list of pairs, preview on the right at the reduced width of two panels (hidden when narrow, as there). `Esc` comes back to the two panels as they were | The user's idea; spaces don't help here, the paths do |
 | Rows | One row per relative path: name, left size and date, the state in the middle, right size and date. Folders as headings (folded paths, as in the search); a folder that is only on one side is **one row** (`photos/  412 files 3.1G  →`), not 412 | Readable at a glance; a new folder of thousands of files doesn't flood the list |
@@ -28,9 +28,12 @@ existed; snapshots as a side stay there and come in a later stage here.
 
 ## Stages
 
-- [ ] 1. The view, read-only: `:compare` with two panels or a path; walk both sides in
-      workers; rows with states; folders only on one side as one row; size + date with
-      tolerance; ignore dates; toggles for states; `Esc` back. Tests with two temp trees.
+- [x] 1. The view, read-only: `:compare` with two panels; walk both sides in a
+      worker; rows with states; folders only on one side as one row; size + date with
+      tolerance; ignore dates (`d`); the same files listed or not (`=`); `Esc` back.
+      Tests with two temp trees. Built (`src/compare.rs`, `Mode::Compare`): the outcome
+      arrives whole, with a count of items looked at meanwhile (not row by row yet);
+      rows show the folder part of the path dimmed instead of folder headings.
 - [ ] 2. Directions and syncing: proposed directions, keys to change them (also on the
       selection), totals, the question, the batch through the ops worker, undo as one,
       the re-check after.
@@ -41,8 +44,6 @@ existed; snapshots as a side stay there and come in a later stage here.
 
 ## Open questions
 
-- Should `:compare` without two panels and without a path open the second panel first
-  (to pick the other side there), or ask for a path?
-- Which side is "left": the active list (as proposed), or always the left panel?
-- Should a folder only on one side be openable inside the view (showing its files), or
-  is one row enough?
+- A folder only on one side is one row; opening it to see (and pick among) its files
+  waits for stage 2, where directions make it useful.
+- Rows arriving as they're found (instead of all at the end) for big trees.

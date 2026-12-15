@@ -58,6 +58,7 @@ pub const ACTIONS: &[Action] = &[
     a("copy", "C", "c", "Copy the selection here (or to the other of two panels)"),
     a("rename", "R", "r", "Rename"),
     a("duplicate", "", "", "A copy beside it, under a name you give"),
+    a("compare", "", "", "Compare the two panels' folders"),
     a("new_folder", "N", "n", "New folder"),
     a("new_file", "T", "t", "New file"),
     a("trash", "D", "d", "Move to the trash"),

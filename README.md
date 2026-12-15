@@ -49,6 +49,7 @@ commands, and undo for everything.
   - [Drives](#drives)
   - [Archives](#archives)
   - [Two panels](#two-panels)
+  - [Comparing folders](#comparing-folders)
   - [Zipping folders](#zipping-folders)
   - [Undo](#undo)
   - [Folder sizes](#folder-sizes)
@@ -335,6 +336,26 @@ width; on a narrow screen the preview gives way first, then the sidebar.
   The two panels step aside while reading a file or searching.
 
 See `agentic/plans/two-panels.md`.
+
+### Comparing folders
+
+`:compare` (two panels only) compares the two lists' folders, all the way down: the
+active list is the left side (with the right one active, the left one becomes active
+first). The view takes the screen: one row per file that differs, with its size and
+date on each side and a state between them: `→` only on the left or newer there, `←`
+only on the right or newer there, `≠` they differ but neither is newer, `=` the same. A
+folder that is only on one side is one row, with its files counted. The newer date is
+bright. On the right: the focused pair's sizes and dates, and which is newer by how much.
+
+- Dates within 2 s count as the same (FAT keeps 2 s steps), and so do dates apart by
+  whole hours when the size is the same (time zones on FAT/exFAT drives).
+- `d`: compare by size only (dates ignored), `=`: list the same files too, `r` compare
+  again, `Esc` back to the two panels.
+- `search_skip` (`.git`, `node_modules`) is left out on both sides and counted in the
+  bottom border.
+
+Nothing is changed yet: syncing (directions and copying) comes next, see
+`agentic/plans/compare-sync.md`.
 
 ### Zipping folders
 
@@ -700,6 +721,7 @@ a file (not in the dialogs, the search or quick edit).
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](#folder-sizes)) |
 | `duplicate` | | | A copy of the focused item beside it, under a name you type |
+| `compare` | | | Two panels: compare their folders ([Comparing folders](#comparing-folders)) |
 | `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
 
 ### Command line
