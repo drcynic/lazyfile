@@ -52,6 +52,8 @@ impl App {
             crate::keymap::Target::Space(n) => self.activate_space(n),
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
             crate::keymap::Target::Named("zip") => self.zip_targets(),
+            crate::keymap::Target::Named("half_page_up") => self.half_page(false),
+            crate::keymap::Target::Named("half_page_down") => self.half_page(true),
             crate::keymap::Target::Named("duplicate") => self.start_input(InputKind::Duplicate),
             crate::keymap::Target::Named("compare") => self.start_compare(),
             crate::keymap::Target::Named("snapshot") => self.write_snapshot(),
@@ -351,6 +353,12 @@ impl App {
             };
             return Some(KeyEvent::new(code, KeyModifiers::ALT));
         }
+        // Ctrl+D U: half a page down and up (as in vim; ctrl-u clears the filter while
+        // typing it)
+        if k.modifiers == KeyModifiers::CONTROL && matches!(k.code, KeyCode::Char('d' | 'u')) {
+            self.half_page(k.code == KeyCode::Char('d'));
+            return None;
+        }
         if !plain {
             return Some(k);
         }
@@ -393,6 +401,17 @@ impl App {
             }
             _ => k,
         })
+    }
+
+    /// Half a page down or up: the cursor in the list, the text while reading a file.
+    fn half_page(&mut self, down: bool) {
+        let rows = if self.reading { self.hits.preview.height } else { self.hits.list.height };
+        let d = (rows as isize / 2).max(1) * if down { 1 } else { -1 };
+        if self.reading {
+            self.scroll_preview_by(d);
+        } else {
+            self.move_cursor(d);
+        }
     }
 
     pub(super) fn on_list_key(&mut self, k: KeyEvent) {

@@ -3393,3 +3393,22 @@ fn moving_away_items_above_and_at_the_cursor_lands_on_the_next_one_left() {
     }
     assert_eq!(app.focused().map(|e| e.name.as_str()), Some("f07.txt"), "the next one, not three rows further");
 }
+
+#[test]
+fn vim_keys_half_page() {
+    let (_d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
+    // src/, alpha.txt, beta.rs, Cargo.toml in a list of 4 rows: half a page is 2
+    app.hits.list = Rect::new(0, 0, 40, 4);
+    let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    app.on_key(ctrl('d'));
+    assert_eq!(app.cursor, 2);
+    app.on_key(ctrl('d'));
+    assert_eq!(app.cursor, 3, "stops at the last row");
+    app.on_key(ctrl('u'));
+    assert_eq!(app.cursor, 1);
+    // while typing the filter, ctrl-u clears it
+    app.on_key(ch('/'));
+    app.on_key(ch('b'));
+    app.on_key(ctrl('u'));
+    assert!(app.filter.is_empty());
+}

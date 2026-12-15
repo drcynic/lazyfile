@@ -10,6 +10,8 @@ First version.
 
 - One panel with a sidebar and a preview; two key schemes: `vim` (the default) and
   `commander` (typing filters, commands on Shift, Total Commander's F-keys).
+- Vim keys: `ctrl-d` and `ctrl-u` move half a page down and up in the list, and scroll
+  half a page while reading a file.
 - A calm list: names tinted by kind, extensions and dates shaded (dates by age within
   the folder), sizes coloured by magnitude with a faint bar, `(empty)` and `(no files)`
   folders, new and changed files flash. Hidden files shown by default.

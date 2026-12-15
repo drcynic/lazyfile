@@ -863,6 +863,8 @@ a file (not in the dialogs, the search or quick edit).
 | `bottom` | `end` | `G` | Last row |
 | `page_up` | `pgup` | `pgup` | A page up |
 | `page_down` | `pgdn` | `pgdn` | A page down |
+| `half_page_up` | | `ctrl-u` | Half a page up |
+| `half_page_down` | | `ctrl-d` | Half a page down |
 | `home_folder` | `~` | `~` | Home folder |
 | `back` | `alt-left` | `H` | Back through the folders visited |
 | `forward` | `alt-right` | `L` | Forward through the folders visited |
