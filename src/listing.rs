@@ -123,11 +123,13 @@ pub fn read_dir(dir: &Path) -> std::io::Result<Vec<Entry>> {
 /// The folders among `entries` that are empty (opening them yields nothing; symlinked
 /// folders aren't entered), at most [`EMPTY_CHECKS`] looked at. Slow on some file
 /// systems (exFAT reads a whole big folder for its first entry): run it in a worker.
-pub fn empty_folders(entries: &[Entry]) -> Vec<PathBuf> {
+/// Stops early (with what it found) once `wanted` says no: the list moved on.
+pub fn empty_folders(entries: &[Entry], wanted: impl Fn() -> bool) -> Vec<PathBuf> {
     entries
         .iter()
         .filter(|e| e.is_dir && !e.is_symlink)
         .take(EMPTY_CHECKS)
+        .take_while(|_| wanted())
         .filter(|e| std::fs::read_dir(&e.path).is_ok_and(|mut r| r.next().is_none()))
         .map(|e| e.path.clone())
         .collect()
@@ -277,7 +279,7 @@ mod tests {
         std::fs::create_dir_all(d.path().join("some/inner")).unwrap();
         std::fs::write(d.path().join("file"), "x").unwrap();
         let entries = read_dir(d.path()).unwrap();
-        let found = empty_folders(&entries);
+        let found = empty_folders(&entries, || true);
         let empty = |n: &str| found.contains(&d.path().join(n));
         assert!(empty("none"));
         assert!(!empty("some"));

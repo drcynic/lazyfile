@@ -699,6 +699,8 @@ pub struct App {
     config_path: Option<PathBuf>,
     /// A file to open in quick edit once its folder is listed (`:config`).
     edit_when_listed: Option<PathBuf>,
+    /// Counts listings: background checks of one stop when a newer one is there.
+    listing_gen: Arc<std::sync::atomic::AtomicU64>,
     /// The files in the list that open as folders (archives, snapshots): drawn with a `/`,
     /// and what they open as when the name doesn't say ("snapshot", "zip").
     pub enterable: HashMap<PathBuf, Option<&'static str>>,
@@ -854,6 +856,7 @@ impl App {
             config_path: env.config.clone(),
             edit_when_listed: None,
             enterable: HashMap::new(),
+            listing_gen: Arc::default(),
             session_path: env.session.clone(),
             search_hidden_open: false,
             reload_due: None,
@@ -1138,18 +1141,24 @@ impl App {
                     .filter(|e| self.archive.is_none() && e.is_dir && Some(&e.path) != left.as_ref() && self.sizes.files(&e.path).is_none_or(|n| n == 0))
                     .cloned()
                     .collect();
-                let (tx, folder) = (self.tx.clone(), dir.to_path_buf());
+                // (each listing a number: the checks below stop once the list moved on)
+                let generation = self.listing_gen.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                let current = |g: &Arc<std::sync::atomic::AtomicU64>| {
+                    let g = g.clone();
+                    move || g.load(std::sync::atomic::Ordering::Relaxed) == generation
+                };
+                let (tx, folder, wanted) = (self.tx.clone(), dir.to_path_buf(), current(&self.listing_gen));
                 std::thread::spawn(move || {
-                    let _ = tx.send(Msg::Empty(folder, listing::empty_folders(&check)));
+                    let _ = tx.send(Msg::Empty(folder, listing::empty_folders(&check, wanted)));
                 });
                 // which files open as folders (archives, snapshots): read from their
                 // first bytes, in a worker; drawn with a `/`
                 if self.archive.is_none() {
                     let maybe: Vec<Entry> = entries.iter().filter(|e| !e.is_dir && might_open(e)).cloned().collect();
-                    let (tx, folder) = (self.tx.clone(), dir.to_path_buf());
+                    let (tx, folder, wanted) = (self.tx.clone(), dir.to_path_buf(), current(&self.listing_gen));
                     if !maybe.is_empty() {
                         std::thread::spawn(move || {
-                            let found = maybe.iter().filter(|e| is_archive(e)).map(|e| (e.path.clone(), opens_as(e))).collect();
+                            let found = maybe.iter().take_while(|_| wanted()).filter(|e| is_archive(e)).map(|e| (e.path.clone(), opens_as(e))).collect();
                             let _ = tx.send(Msg::Enterable(folder, found));
                         });
                     }
