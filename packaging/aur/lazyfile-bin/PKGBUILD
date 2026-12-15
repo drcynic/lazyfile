@@ -11,9 +11,13 @@ options=('!debug')
 depends=('gcc-libs' 'glibc')
 optdepends=(
   'ffmpeg: video frames and facts in the preview'
+  'git: change marks and the branch in git repositories'
+  'ifuse: iPhones and iPads as drives'
+  'libimobiledevice: iPhone and iPad names'
   'poppler: PDF pages in the preview'
   'ripdrag: drag and drop into other apps'
   'ttf-nerd-fonts-symbols: file icons'
+  'udisks2: ejecting drives safely'
 )
 provides=("$_pkgname")
 conflicts=("$_pkgname")
