@@ -69,11 +69,27 @@ pub fn ejected(root: &Path) {
     }
 }
 
+/// Our mounts that no longer answer (the phone was unplugged while no lazyfile was
+/// running, or ifuse died): they block mounting the phone again, and show as no drive.
+pub fn stale(mounted: &[PathBuf], base: &Path, answers: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    mounted.iter().filter(|p| p.starts_with(base) && !answers(p)).cloned().collect()
+}
+
 /// One round of the drive watcher: mount phones that came, unmount the folders of
 /// phones that went. `mounted`: the ifuse mounts in the mount table. Returns what to tell
 /// the user (a phone that couldn't be mounted, e.g. not trusted yet).
 pub fn tend(mounted: &[PathBuf], failed: &mut Vec<(String, std::time::Instant)>) -> Option<String> {
     let base = base();
+    // dead mounts of ours first: unmounted, so the phone can be mounted again
+    let dead = stale(mounted, &base, |p| std::fs::read_dir(p).is_ok());
+    for p in &dead {
+        unmount(p);
+        if let Ok(mut m) = MOUNTED.lock() {
+            m.retain(|(_, q)| q != p);
+        }
+    }
+    let mounted: Vec<PathBuf> = mounted.iter().filter(|p| !dead.contains(p)).cloned().collect();
+    let mounted = &mounted[..];
     let now = connected();
     let ids: HashSet<&str> = now.iter().map(|(u, _)| u.as_str()).collect();
     // gone: unplugged phones leave a dead mount behind
@@ -127,8 +143,9 @@ pub fn tend(mounted: &[PathBuf], failed: &mut Vec<(String, std::time::Instant)>)
 
 /// Unmount a phone's folder and take the folder away (only an empty one, ours).
 fn unmount(dir: &Path) {
-    for cmd in ["fusermount3", "fusermount", "umount"] {
-        let args: &[&str] = if cmd == "umount" { &[] } else { &["-u"] };
+    // (lazily as the last try: a dead mount may still count as busy)
+    let tries: [(&str, &[&str]); 5] = [("fusermount3", &["-u"]), ("fusermount", &["-u"]), ("umount", &[]), ("fusermount3", &["-uz"]), ("fusermount", &["-uz"])];
+    for (cmd, args) in tries {
         if Command::new(cmd).args(args).arg(dir).output().is_ok_and(|o| o.status.success()) {
             break;
         }
@@ -152,5 +169,14 @@ mod tests {
         let mounted = vec![base.join("One")];
         let skip: HashSet<String> = ["u3".to_string()].into();
         assert_eq!(to_mount(&connected, &mounted, &skip, &base), vec![("u2".to_string(), base.join("Two"))]);
+    }
+
+    #[test]
+    fn a_dead_mount_of_ours_is_found_others_left_alone() {
+        let base = PathBuf::from("/run/user/1000/lazyfile/phones");
+        let mounted = vec![base.join("One"), base.join("Two"), PathBuf::from("/mnt/iphone")];
+        // Two doesn't answer; /mnt/iphone neither, but it isn't ours
+        let dead = stale(&mounted, &base, |p| p == base.join("One"));
+        assert_eq!(dead, vec![base.join("Two")]);
     }
 }
