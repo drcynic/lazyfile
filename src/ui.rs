@@ -329,10 +329,14 @@ fn apart(d: std::time::Duration) -> String {
 /// The differences inside a pair of files, `width` columns wide: text lines with a bar
 /// in their side's color (left green, right blue), binary rows in hex with the bytes that
 /// differ bright.
-fn diff_lines(d: &crate::compare::Diff, width: usize) -> Vec<Line<'static>> {
+fn diff_lines(d: &crate::compare::Diff, width: usize, wrap: bool) -> Vec<Line<'static>> {
     use crate::compare::{DLine, Diff};
     let dim = fg(OVERLAY0);
-    let cut = |t: &str, w: usize| -> String { trunc(&t.replace('\t', "    "), w) };
+    // wrapping: whole lines (the paragraph wraps them); else cut at the edge
+    let cut = |t: &str, w: usize| -> String {
+        let t = t.replace('\t', "    ");
+        if wrap { t } else { trunc(&t, w) }
+    };
     match d {
         Diff::None(why) => vec![Line::styled(why.clone(), dim)],
         Diff::Text { lines, left_only, right_only } => {
@@ -342,12 +346,80 @@ fn diff_lines(d: &crate::compare::Diff, width: usize) -> Vec<Line<'static>> {
                 Span::styled(format!("{right_only} line{}", if *right_only == 1 { "" } else { "s" }), fg(BLUE)),
                 Span::styled(" only right", dim),
             ])];
-            for l in lines {
-                out.push(match l {
-                    DLine::Same(t) => Line::from(vec![Span::styled("  ", dim), Span::styled(cut(t, width.saturating_sub(2)), fg(SUBTEXT))]),
-                    DLine::Left(t) => Line::from(vec![Span::styled("▌ ", fg(GREEN)), Span::styled(cut(t, width.saturating_sub(2)), fg(TEXT))]).style(Style::default().bg(blend(GREEN, BASE, 0.12))),
-                    DLine::Right(t) => Line::from(vec![Span::styled("▌ ", fg(BLUE)), Span::styled(cut(t, width.saturating_sub(2)), fg(TEXT))]).style(Style::default().bg(blend(BLUE, BASE, 0.12))),
-                    DLine::Skipped(n) => Line::styled(format!("  ⋯ {n} same lines"), dim.italic()),
+            // a run of left lines followed by a run of right ones: the k-th of each are
+            // two versions of a line, compared by words
+            let mut partner: Vec<Option<usize>> = vec![None; lines.len()];
+            let mut i = 0;
+            while i < lines.len() {
+                let l0 = i;
+                while i < lines.len() && matches!(lines[i], DLine::Left(_)) {
+                    i += 1;
+                }
+                let r0 = i;
+                while i < lines.len() && matches!(lines[i], DLine::Right(_)) {
+                    i += 1;
+                }
+                for k in 0..(r0 - l0).min(i - r0) {
+                    partner[l0 + k] = Some(r0 + k);
+                    partner[r0 + k] = Some(l0 + k);
+                }
+                if i == l0 {
+                    i += 1;
+                }
+            }
+            let text_of = |l: &DLine| match l {
+                DLine::Left(t) | DLine::Right(t) | DLine::Same(t) => t.replace('\t', "    "),
+                DLine::Skipped(_) => String::new(),
+            };
+            let room = width.saturating_sub(2);
+            // a changed line: its changed words bright on a stronger ground; starting
+            // shortly before the first change when that would be past the edge
+            // the first change of a pair of lines (both start there, so they line up)
+            let first_change = |p: &crate::compare::Marked| p.iter().take_while(|(_, k)| !k).map(|(p, _)| p.width()).sum::<usize>();
+            let changed_line = |pieces: crate::compare::Marked, first: usize, col: Color| -> Line<'static> {
+                let mut skip = if !wrap && first + 8 > room { first.saturating_sub(room / 3) } else { 0 };
+                let mut spans = vec![Span::styled("▌ ", fg(col))];
+                let mut used = 0;
+                if skip > 0 {
+                    spans.push(Span::styled("…", fg(OVERLAY0)));
+                    used += 1;
+                }
+                for (p, k) in pieces {
+                    let mut p: String = p;
+                    if skip > 0 {
+                        let n = p.chars().count();
+                        let drop = skip.min(n);
+                        p = p.chars().skip(drop).collect();
+                        skip -= drop;
+                        if p.is_empty() {
+                            continue;
+                        }
+                    }
+                    if !wrap && used >= room {
+                        break;
+                    }
+                    let p = if wrap { p } else { trunc(&p, room - used) };
+                    used += p.width();
+                    spans.push(Span::styled(p, if k { fg(TEXT).bold().bg(blend(col, BASE, 0.35)) } else { fg(TEXT) }));
+                }
+                Line::from(spans).style(Style::default().bg(blend(col, BASE, 0.12)))
+            };
+            for (i, l) in lines.iter().enumerate() {
+                out.push(match (l, partner[i]) {
+                    (DLine::Left(_), Some(j)) => {
+                        let (a, b) = crate::compare::word_marks(&text_of(l), &text_of(&lines[j]));
+                        let first = first_change(&a).min(first_change(&b));
+                        changed_line(a, first, GREEN)
+                    }
+                    (DLine::Right(_), Some(j)) => {
+                        let (a, b) = crate::compare::word_marks(&text_of(&lines[j]), &text_of(l));
+                        let first = first_change(&a).min(first_change(&b));
+                        changed_line(b, first, BLUE)
+                    }
+                    (DLine::Same(t), _) => Line::from(vec![Span::styled("  ", dim), Span::styled(cut(t, room), fg(SUBTEXT))]),
+                    (DLine::Left(t), None) => Line::from(vec![Span::styled("▌ ", fg(GREEN)), Span::styled(cut(t, room), fg(TEXT))]).style(Style::default().bg(blend(GREEN, BASE, 0.12))),
+                    (DLine::Right(t), None) => Line::from(vec![Span::styled("▌ ", fg(BLUE)), Span::styled(cut(t, room), fg(TEXT))]).style(Style::default().bg(blend(BLUE, BASE, 0.12))),
+                    (DLine::Skipped(n), _) => Line::styled(format!("  ⋯ {n} same lines"), dim.italic()),
                 });
             }
             out
@@ -465,7 +537,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     use crate::compare::State;
     let dates_c = lit_style(app, Lit::CompareDates, SUBTEXT);
     let shown_c = lit_style(app, Lit::CompareShown, SUBTEXT);
-    let (magnitude_sizes, underline) = (app.cfg.magnitude_sizes(), app.cfg.size_underline);
+    let (magnitude_sizes, underline, wrap) = (app.cfg.magnitude_sizes(), app.cfg.size_underline, app.wrap);
     let Mode::Compare(c) = &mut app.mode else { return };
     // the focused pair on the right: narrow, or (→, reading its differences) wide
     let facts_w = if c.reading { area.width * 60 / 100 } else if area.width >= 110 { (area.width as u32 * 30 / 100 * 7 / 10 + 6) as u16 } else { 0 };
@@ -739,7 +811,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             let both_files = r.left.as_ref().is_some_and(|m| !m.is_dir) && r.right.as_ref().is_some_and(|m| !m.is_dir);
             if both_files && r.state != State::Same {
                 let body = match &c.diff {
-                    Some((rel, d)) if *rel == r.rel => diff_lines(d, width),
+                    Some((rel, d)) if *rel == r.rel => diff_lines(d, width, wrap),
                     _ => vec![Line::styled("reading both…", dim)],
                 };
                 if c.reading {
@@ -755,7 +827,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                 }
             }
         }
-        f.render_widget(Paragraph::new(fl), Rect { x: facts_area.x + 2, width: facts_area.width.saturating_sub(3), y: facts_area.y + 1, height: facts_area.height.saturating_sub(1) });
+        f.render_widget(Paragraph::new(fl).wrap(ratatui::widgets::Wrap { trim: false }), Rect { x: facts_area.x + 2, width: facts_area.width.saturating_sub(3), y: facts_area.y + 1, height: facts_area.height.saturating_sub(1) });
     }
 }
 
@@ -2852,8 +2924,8 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         }
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
-            Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("← esc", "back to the list")],
-            _ => &[("↑↓", "move"), ("→", "differences"), ("f", "filter"), ("b", "content / quick"), ("F5", "compare again"), ("ctrl-x", "swap sides"), ("esc", "back"), ("Q", "quit")],
+            Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("w", "wrap"), ("← esc", "back to the list")],
+            _ => &[("↑↓", "move"), ("→", "differences"), ("f", "filter"), ("b", "content / quick"), ("F5", "compare again"), ("w", "wrap"), ("ctrl-x", "swap sides"), ("esc", "back"), ("Q", "quit")],
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]

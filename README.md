@@ -366,7 +366,10 @@ for slow drives, phones and network folders.
   whole hours when the size is the same (time zones on FAT/exFAT drives).
 - Below the facts: what differs inside the two files. Text files (up to 2 MB) line by
   line: lines only on the left with a green bar, only on the right with a blue one, a
-  few same lines around each change (`⋯ 120 same lines` for the rest). Other files byte
+  few same lines around each change (`⋯ 120 same lines` for the rest). A line changed
+  on both sides shows the left version over the right one with the changed words
+  marked; when they lie past the edge, both start shortly before them (`…`). `w` (or
+  `Alt+Z`) wraps long lines. Other files byte
   by byte: how many bytes differ, and the rows that do as a hex dump with the two sides
   stacked (the address once, the left bytes and their text, the right ones under them),
   the differing bytes bright. `→` (`Enter`) widens it to read: `↑↓` `PgUp` `PgDn` scroll, `Shift+↑↓` the

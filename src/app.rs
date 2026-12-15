@@ -3615,6 +3615,12 @@ impl App {
     }
 
     fn compare_key(&mut self, k: KeyEvent) {
+        // long lines of the differences wrap or not (Alt+Z, as in the preview; w too)
+        if (k.code == KeyCode::Char('z') && k.modifiers.contains(KeyModifiers::ALT)) || (k.code == KeyCode::Char('w') && k.modifiers.is_empty()) {
+            self.wrap = !self.wrap;
+            self.light(Lit::Wrap);
+            return;
+        }
         // quitting works here as in the list (q alone goes back)
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         if matches!(k.code, KeyCode::Char('Q') | KeyCode::F(10)) || (ctrl && matches!(k.code, KeyCode::Char('q'))) {

@@ -429,12 +429,13 @@ pub fn text_diff(a: &str, b: &str) -> Diff {
                 all.push(DLine::Same(am[i].to_string()));
                 i += 1;
                 j += 1;
-            } else if j < m && (i == n || t[i * (m + 1) + j + 1] >= t[(i + 1) * (m + 1) + j]) {
-                all.push(DLine::Right(bm[j].to_string()));
-                j += 1;
-            } else {
+            } else if i < n && (j == m || t[(i + 1) * (m + 1) + j] >= t[i * (m + 1) + j + 1]) {
+                // the left line first, then the right one replacing it
                 all.push(DLine::Left(am[i].to_string()));
                 i += 1;
+            } else {
+                all.push(DLine::Right(bm[j].to_string()));
+                j += 1;
             }
         }
     } else {
@@ -465,6 +466,60 @@ pub fn text_diff(a: &str, b: &str) -> Diff {
         lines.push(DLine::Skipped(skipped));
     }
     Diff::Text { lines, left_only, right_only }
+}
+
+/// A line in pieces, each with whether it changed.
+pub type Marked = Vec<(String, bool)>;
+
+/// Two versions of a line compared by words: each as its pieces (words, runs of spaces,
+/// single other characters) and whether the piece is changed (not in the other one).
+pub fn word_marks(a: &str, b: &str) -> (Marked, Marked) {
+    fn pieces(s: &str) -> Vec<&str> {
+        let mut out = Vec::new();
+        let mut start = 0;
+        let kind = |c: char| if c.is_alphanumeric() || c == '_' { 0 } else if c.is_whitespace() { 1 } else { 2 };
+        let mut prev: Option<u8> = None;
+        for (i, c) in s.char_indices() {
+            let k = kind(c);
+            // words and spaces run on; anything else is a piece of its own
+            if prev.is_some() && (Some(k) != prev || k == 2) {
+                out.push(&s[start..i]);
+                start = i;
+            }
+            prev = Some(k);
+        }
+        if start < s.len() {
+            out.push(&s[start..]);
+        }
+        out
+    }
+    let (pa, pb) = (pieces(a), pieces(b));
+    let (n, m) = (pa.len(), pb.len());
+    // too long to compare: all changed
+    if n.saturating_mul(m) > 250_000 {
+        return (pa.iter().map(|p| (p.to_string(), true)).collect(), pb.iter().map(|p| (p.to_string(), true)).collect());
+    }
+    let mut t = vec![0u32; (n + 1) * (m + 1)];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            t[i * (m + 1) + j] = if pa[i] == pb[j] { t[(i + 1) * (m + 1) + j + 1] + 1 } else { t[(i + 1) * (m + 1) + j].max(t[i * (m + 1) + j + 1]) };
+        }
+    }
+    let (mut ka, mut kb) = (vec![true; n], vec![true; m]);
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if pa[i] == pb[j] {
+            (ka[i], kb[j]) = (false, false);
+            i += 1;
+            j += 1;
+        } else if t[(i + 1) * (m + 1) + j] >= t[i * (m + 1) + j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    let marked = |p: &[&str], k: Vec<bool>| p.iter().zip(k).map(|(p, k)| (p.to_string(), k)).collect();
+    (marked(&pa, ka), marked(&pb, kb))
 }
 
 fn binary_diff(left: &Path, right: &Path, left_len: u64, right_len: u64) -> Diff {
@@ -508,6 +563,19 @@ mod diff_tests {
         // far from the changes: left out, counted
         assert_eq!(lines[0], DLine::Skipped(3));
         assert!(lines.contains(&DLine::Same("four".into())), "context around the change");
+    }
+
+    #[test]
+    fn changed_words_marked() {
+        let (a, b) = word_marks(r#"<List Target="x" Version="10.0">"#, r#"<List Sneeky="Test" Target="x" Version="10.0">"#);
+        let changed = |v: &[(String, bool)]| v.iter().filter(|(_, k)| *k).map(|(p, _)| p.as_str()).collect::<String>();
+        assert_eq!(changed(&a), "");
+        assert_eq!(changed(&b), r#"Sneeky="Test" "#);
+        let (a, b) = word_marks("size = 10", "size = 12");
+        assert_eq!((changed(&a), changed(&b)), ("10".into(), "12".into()));
+        // the left line comes before the right one replacing it
+        let Diff::Text { lines, .. } = text_diff("a\nold\nz\n", "a\nnew\nz\n") else { panic!() };
+        assert_eq!(lines[1..3], [DLine::Left("old".into()), DLine::Right("new".into())]);
     }
 
     #[test]
