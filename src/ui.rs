@@ -401,19 +401,20 @@ fn grouped(n: u64) -> String {
     out
 }
 
-/// A value that differs: the left one (green) over the right one (blue), the characters
-/// that change bright, the rest dim.
+/// A value that differs: the left one over the right one, from the first character that
+/// changes to the end in bold (so the smaller units below the change stand out too).
 fn changed_pair(label: &str, l: &str, r: &str) -> Vec<Line<'static>> {
     let (lc, rc): (Vec<char>, Vec<char>) = (l.chars().collect(), r.chars().collect());
-    let line = |lead: &str, mine: &[char], other: &[char], c: Color| -> Line<'static> {
-        let mut spans = vec![Span::styled(lead.to_string(), fg(OVERLAY0))];
-        for (i, ch) in mine.iter().enumerate() {
-            let differs = other.get(i) != Some(ch);
-            spans.push(Span::styled(ch.to_string(), if differs { fg(c).bold() } else { fg(blend(c, BASE, 0.55)) }));
-        }
-        Line::from(spans)
+    let first = lc.iter().zip(&rc).take_while(|(a, b)| a == b).count();
+    let line = |lead: &str, mine: &[char]| -> Line<'static> {
+        let cut = first.min(mine.len());
+        Line::from(vec![
+            Span::styled(lead.to_string(), fg(OVERLAY0)),
+            Span::styled(mine[..cut].iter().collect::<String>(), fg(TEXT)),
+            Span::styled(mine[cut..].iter().collect::<String>(), fg(TEXT).bold()),
+        ])
     };
-    vec![line(label, &lc, &rc, GREEN), line(&" ".repeat(label.chars().count()), &rc, &lc, BLUE)]
+    vec![line(label, &lc), line(&" ".repeat(label.chars().count()), &rc)]
 }
 
 /// The color of a compare state.
