@@ -5498,7 +5498,7 @@ pub mod tests {
         let src = rows.iter().find(|l| l.contains("src/")).unwrap();
         assert!(src.contains("+ "), "an untracked folder: {src}");
         let beta = rows.iter().find(|l| l.contains("beta.rs")).unwrap();
-        assert!(!beta.contains("+ "), "ignored, not marked: {beta}");
+        assert!(!beta.contains("+ ") && beta.contains("beta.rs  (ignored)"), "ignored, not marked, labeled: {beta}");
         // outside a repository: nothing
         app.cfg.git = false;
         app.reload();
