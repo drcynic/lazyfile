@@ -395,6 +395,31 @@ fn diff_lines(d: &crate::compare::Diff, width: usize) -> Vec<Line<'static>> {
     }
 }
 
+/// Two folders, short: as many last parts as tell them apart, one parent before those
+/// (`…/` when more was cut). Each as (the parent part, the telling part).
+fn telling_apart(a: &Path, b: &Path) -> ((String, String), (String, String)) {
+    let parts = |p: &Path| -> Vec<String> { tilde(p).split('/').filter(|s| !s.is_empty()).map(String::from).collect() };
+    let (pa, pb) = (parts(a), parts(b));
+    let max = pa.len().max(pb.len()).max(1);
+    let k = (1..=max).find(|&k| pa[pa.len().saturating_sub(k)..] != pb[pb.len().saturating_sub(k)..]).unwrap_or(max);
+    let side = |p: &[String]| -> (String, String) {
+        let own_at = p.len().saturating_sub(k);
+        let parent_at = own_at.saturating_sub(1);
+        let mut parent = String::new();
+        if parent_at > 0 {
+            parent.push_str("…/");
+        } else if p.first().is_some_and(|f| f != "~") {
+            parent.push('/');
+        }
+        for x in &p[parent_at..own_at] {
+            parent.push_str(x);
+            parent.push('/');
+        }
+        (parent, p[own_at..].join("/"))
+    };
+    (side(&pa), side(&pb))
+}
+
 /// Bytes with a space between thousands: `1 834 567`.
 fn grouped(n: u64) -> String {
     let d = n.to_string();
@@ -447,7 +472,13 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let list_area = Rect { width: area.width - facts_w, ..area };
     let facts_area = Rect { x: area.x + list_area.width, width: facts_w, ..area };
     let border = LAVENDER;
-    let title = Line::from(vec![Span::styled(" ⇄ Compare ", fg(PEACH).bold())]);
+    // the title centered, each folder at its end of the top rule: one parent (dim) and the
+    // part that tells the two apart (bright)
+    let title = Line::from(vec![Span::styled(" ⇄ Compare ", fg(PEACH).bold())]).centered();
+    let (lname, rname) = telling_apart(&c.left, &c.right);
+    let named = |(parent, own): (String, String), col: Color| vec![Span::styled(" ", fg(col)), Span::styled(parent, fg(blend(col, BASE, 0.55))), Span::styled(own, fg(col).bold()), Span::raw(" ")];
+    let left_title = Line::from(named(lname, GREEN)).left_aligned();
+    let right_title = Line::from(named(rname, BLUE)).right_aligned();
     let mut bottom: Vec<(String, Color)> = Vec::new();
     if let Some(o) = &c.outcome {
         if !o.skipped.is_empty() {
@@ -478,7 +509,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         Span::styled(c.show.label(), shown_c),
         Span::styled(" (s) ", fg(OVERLAY0)),
     ]);
-    let block = panel_block(border).title(title).title_bottom(options).title_bottom(segs(&bottom, border));
+    let block = panel_block(border).title(left_title).title(title).title(right_title).title_bottom(options).title_bottom(segs(&bottom, border));
     let inner = block.inner(list_area);
     f.render_widget(block, list_area);
     if inner.height < 2 {
@@ -502,18 +533,16 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                 Span::styled(" newer ", fg(OVERLAY0)),
             ]
         };
-        let head = |p: &Path, col: Color, tail: Vec<Span<'static>>| -> Vec<Span<'static>> {
+        let head = |tail: Vec<Span<'static>>| -> Vec<Span<'static>> {
             let tw: usize = tail.iter().map(|s| s.content.width()).sum();
-            let room = half.saturating_sub(tw + 1);
-            let path = trunc_middle(&tilde(p), room);
-            let mut v = vec![Span::styled(path.clone(), fg(col).bold()), Span::raw(" ".repeat(half.saturating_sub(path.width() + tw)))];
+            let mut v = vec![Span::raw(" ".repeat(half.saturating_sub(tw)))];
             v.extend(tail);
             v
         };
         let mut line = vec![Span::raw(" ")];
-        line.extend(head(&c.left, GREEN, counts(t.only_left, t.newer_left, true)));
+        line.extend(head(counts(t.only_left, t.newer_left, true)));
         line.push(Span::raw("    "));
-        line.extend(head(&c.right, BLUE, counts(t.only_right, t.newer_right, false)));
+        line.extend(head(counts(t.only_right, t.newer_right, false)));
         f.render_widget(Paragraph::new(Line::from(line)), Rect { height: 1, ..inner });
     }
     let list = Rect { y: inner.y + 1, height: inner.height - 1, ..inner };
@@ -3493,6 +3522,20 @@ fn draw_help(f: &mut Frame, area: Rect, vim: bool, bound: &[(String, &'static st
         let width = (w as u16).min(inner.x + inner.width - x);
         f.render_widget(Paragraph::new(lines), Rect { x, width, ..inner });
         x += w as u16;
+    }
+}
+
+#[cfg(test)]
+mod telling_tests {
+    use super::*;
+
+    #[test]
+    fn two_folders_told_apart() {
+        let t = |a: &str, b: &str| telling_apart(Path::new(a), Path::new(b));
+        assert_eq!(t("/x/bin/Debug/net10.0", "/x/bin/Debug/net10.0-keep"), (("…/Debug/".into(), "net10.0".into()), ("…/Debug/".into(), "net10.0-keep".into())));
+        // the same name: back until they differ
+        assert_eq!(t("/a/photos", "/b/photos"), (("/".into(), "a/photos".into()), ("/".into(), "b/photos".into())));
+        assert_eq!(t("/m/one/pics/2024", "/m/two/pics/2024"), (("/m/".into(), "one/pics/2024".into()), ("/m/".into(), "two/pics/2024".into())));
     }
 }
 
