@@ -300,6 +300,8 @@ impl Panel {
 #[derive(Default)]
 pub struct Hits {
     pub list: Rect,
+    /// The rows of the list of commands (a click runs one).
+    pub commands: Vec<(Rect, &'static str)>,
     /// First visible row of the list.
     pub list_offset: usize,
     /// The target panel's rows (a click swaps, the wheel scrolls it).
@@ -793,6 +795,7 @@ impl App {
         self.search_hidden_open = s.search_hidden_open;
         self.last_panel = s.last_panel;
         self.cmd.used = s.commands;
+        self.cmd.history = s.command_history;
         let mut history = s.history;
         history.truncate(HISTORY);
         self.back = history;
@@ -818,6 +821,7 @@ impl App {
             panel: self.panel.as_ref().map(|p| crate::session::PanelState { dir: p.dir.clone(), filter: p.filter.clone(), back: p.back.clone(), forward: p.forward.clone(), active_left: self.active_left }),
             last_panel: self.panel.as_ref().map(|p| p.dir.clone()).or_else(|| self.last_panel.clone()),
             commands: self.cmd.used.clone(),
+            command_history: self.cmd.history.iter().skip(self.cmd.history.len().saturating_sub(crate::command::HISTORY_KEPT)).cloned().collect(),
         };
         let _ = s.save(f);
     }
@@ -3301,6 +3305,8 @@ impl App {
                 self.info(if self.cmd.wrap { "Output lines wrap" } else { "Output lines run on" });
             }
             // the list of matching commands, while typing a name; else the history
+            // going through the history: on through it (what's recalled may match commands)
+            KeyCode::Up | KeyCode::Down if self.cmd.back.is_some() => self.cmd.browse(k.code == KeyCode::Up),
             KeyCode::Up | KeyCode::Down | KeyCode::BackTab if !self.cmd_matches().is_empty() => {
                 let n = self.cmd_matches().len();
                 self.cmd.pick = if k.code == KeyCode::Down { (self.cmd.pick + 1) % n } else { (self.cmd.pick + n - 1) % n };
@@ -3323,6 +3329,8 @@ impl App {
             _ => {
                 self.cmd.input.on_key(k);
                 self.cmd.pick = 0;
+                // edited: no longer going through the history
+                self.cmd.back = None;
             }
         }
     }
@@ -3976,6 +3984,21 @@ impl App {
 
     pub fn on_mouse(&mut self, m: MouseEvent) {
         let (x, y) = (m.column, m.row);
+        // a command in the list: run it (one taking arguments: typed, to add them)
+        if matches!(self.mode, Mode::Command)
+            && self.cmd_list_shown()
+            && matches!(m.kind, MouseEventKind::Down(MouseButton::Left))
+            && let Some(&(_, name)) = self.hits.commands.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y)
+        {
+            if crate::command::usage(name).is_some() {
+                self.cmd.input.set(&format!("{name} "));
+            } else {
+                self.cmd.input.set(name);
+                self.cmd.pick = 0;
+                self.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            }
+            return;
+        }
         // quick edit: click, drag, double-click, wheel in the text
         if let Mode::Edit(ed) = &mut self.mode {
             let r = self.hits.preview;
@@ -4445,6 +4468,36 @@ pub mod tests {
     fn c_sides(app: &App) -> (PathBuf, PathBuf) {
         let Mode::Compare(c) = &app.mode else { panic!() };
         (c.left.clone(), c.right.clone())
+    }
+
+    #[test]
+    fn up_goes_back_through_the_command_history() {
+        let (_d, mut app) = fixture();
+        app.cmd.history = vec!["!ls".into(), "hidden".into(), "compare".into()];
+        app.on_key(ch(':'));
+        app.on_key(key(KeyCode::Up));
+        assert_eq!(app.cmd.input.text(), "compare");
+        // "compare" names a command, yet ↑ goes on back
+        app.on_key(key(KeyCode::Up));
+        assert_eq!(app.cmd.input.text(), "hidden");
+        app.on_key(key(KeyCode::Up));
+        assert_eq!(app.cmd.input.text(), "!ls");
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.cmd.input.text(), "hidden");
+    }
+
+    #[test]
+    fn a_click_runs_a_command_from_the_list() {
+        let (_d, mut app) = fixture();
+        app.on_key(ch(':'));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 40)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let &(r, _) = app.hits.commands.iter().find(|(_, n)| *n == "compare").expect("listed");
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 2, row: r.y, modifiers: KeyModifiers::NONE });
+        // ran: one list, so it says why not
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("two-panel")), "{:?}", app.message);
+        assert!(!matches!(app.mode, Mode::Command));
+        assert_eq!(app.cmd.used.last().map(String::as_str), Some("compare"));
     }
 
     #[test]

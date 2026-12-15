@@ -12,6 +12,8 @@ use crate::input::TextInput;
 
 /// Lines of output kept (the oldest go).
 const KEEP: usize = 20_000;
+/// Lines of the command history kept between runs.
+pub const HISTORY_KEPT: usize = 200;
 /// Named commands remembered as used.
 const USED: usize = 50;
 

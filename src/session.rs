@@ -24,6 +24,8 @@ pub struct Session {
     pub last_panel: Option<PathBuf>,
     /// The named commands run from `:`, the last one last (the list shows them first).
     pub commands: Vec<String>,
+    /// The lines run from `:` (named and `!` shell commands), the last one last: `↑`.
+    pub command_history: Vec<String>,
 }
 
 /// The other list of two panels.

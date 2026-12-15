@@ -4,6 +4,8 @@
 
 First version.
 
+- `:`: a click on a listed command runs it; `↑` goes back through the lines run, also
+  past ones that name a command, and the history is kept between runs.
 - `:` lists the commands run last first (kept between runs), then those without a key,
   then the rest.
 - Started without a folder, lazyfile opens where it was left last time. `start_in =

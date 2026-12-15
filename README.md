@@ -767,7 +767,9 @@ lists the matching commands with their keys and what they do (`nf` finds `new_fo
 `↑↓` choose, `Tab` completes, `Enter` runs the chosen one. So the list is also a way to
 find a key you forgot. Before you type, it lists the commands you ran last first (kept
 between runs), then those without a key (the command line is their way in), then the
-rest. Some commands take arguments:
+rest. A click on a command runs it (one taking arguments is typed, to add them). `↑`
+`↓` on an empty line go back through the lines you ran (kept between runs). Some
+commands take arguments:
 
 | Command | Does |
 |---------|------|
@@ -900,7 +902,7 @@ contents are kept for a month in lazyfile's state folder (`saved/`).
 | `~/.local/state/lazyfile/undo.json` | The undo stack |
 | `~/.local/state/lazyfile/journal.jsonl` | Every file operation, written before it runs |
 | `~/.local/state/lazyfile/spaces.json` | The spaces |
-| `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders, the commands run last, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
+| `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders, the commands run last and the command line's history, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
 | `~/.cache/lazyfile/sizes.json` | Folder sizes |
 
 (On macOS and Windows these live in the platform's usual folders.)

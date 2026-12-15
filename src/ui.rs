@@ -815,8 +815,10 @@ fn draw_command_list(f: &mut Frame, area: Rect, app: &mut App) {
     let pick = if naming { Some(app.cmd.pick.min(list.len() - 1)) } else { None };
     let start = pick.map_or(0, |p| (p + 1).saturating_sub(h));
     let mut lines: Vec<Line> = Vec::new();
+    app.hits.commands.clear();
     for (i, a) in list.iter().enumerate().skip(start).take(h) {
         let chosen = pick == Some(i);
+        app.hits.commands.push((Rect { y: body.y + lines.len() as u16, height: 1, ..body }, a.name));
         let what_w = (body.width as usize).saturating_sub(name_w + key_w + 2);
         let mut l = Line::from(vec![
             Span::styled(if chosen { "▌" } else { " " }, fg(LAVENDER)),
