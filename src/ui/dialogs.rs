@@ -144,16 +144,17 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
     // right: every item, old name (muted, matches marked) beside the new one; scrolls
     let right = Rect { x: cols[2].x + 1, width: cols[2].width.saturating_sub(2), ..cols[2] };
     let half = (right.width as usize).saturating_sub(3) / 2;
-    let preview = d.preview_parts();
     let rows = (right.height as usize).saturating_sub(1);
-    d.scroll = d.scroll.min(preview.len().saturating_sub(rows));
+    d.scroll = d.scroll.min(d.items.len().saturating_sub(rows));
+    // the rows shown (final once the background pass is done)
+    let (preview, total, _final) = d.preview_rows(d.scroll, rows);
     let reading = d.reading_dates();
     let mut out = vec![Line::from(vec![
         Span::styled(format!("{:<half$}   ", "Old"), fg(OVERLAY0)),
         Span::styled("New", fg(OVERLAY0)),
         Span::styled(if reading { "  reading dates…" } else { "" }, fg(PEACH).italic()),
     ])];
-    for (p, applied, problem) in preview.iter().skip(d.scroll).take(rows) {
+    for (p, applied, problem) in preview.iter() {
         let old = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let new = applied.name();
         let same = problem.is_none() && new == old;
@@ -195,7 +196,7 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
     }
     f.render_widget(Paragraph::new(out), right);
     let body = Rect { y: right.y + 1, height: right.height.saturating_sub(1), ..right };
-    scrollbar(f, Rect { y: body.y, height: body.height, ..r }, preview.len(), rows, d.scroll, LAVENDER);
+    scrollbar(f, Rect { y: body.y, height: body.height, ..r }, total, rows, d.scroll, LAVENDER);
     app.hits.rename_preview = body;
     app.hits.rename_fields = clickable;
 }

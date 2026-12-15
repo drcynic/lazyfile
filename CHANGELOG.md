@@ -4,6 +4,9 @@
 
 First version.
 
+- The rename dialog stays quick with many files: the shown rows are made at once, all
+  names (collisions, numbering) in the background; folders are listed once instead of
+  asking the disk about every new name (slow on a phone).
 - The rename dialog remembers the renames you ran (the last 20, between runs): `↑` in
   "Rename to" brings them back, then a few presets (by date, date and place, numbered,
   spaces to underscores).

@@ -15,7 +15,7 @@
 use crate::input::TextInput;
 use crate::taken::Taken;
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
 /// A whole rename setup: what's remembered of a rename that ran, and what `↑`/`↓` in
@@ -78,7 +78,18 @@ pub struct Dialog {
     /// Where in `recall` (None: what was typed), and what was typed.
     recall_at: Option<usize>,
     typed: Option<Box<Setup>>,
+    /// The new names, for the setup (and dates) they were made for: made once per
+    /// change, not every frame.
+    cached: std::cell::RefCell<Option<(Setup, bool, Previewed)>>,
+    /// The background pass making all the names, for this setup.
+    job: std::cell::RefCell<Option<(Setup, bool, Receiver<Previewed>)>>,
+    /// What's in the items' folders (listed once, in the background): names taken,
+    /// without asking the disk for each (slow over a phone's mount).
+    present: std::sync::Arc<std::sync::OnceLock<HashSet<PathBuf>>>,
 }
+
+/// (old path, new name in pieces, problem) for every item.
+pub type Previewed = Vec<(PathBuf, Applied, Option<String>)>;
 
 impl Dialog {
     pub fn new(items: Vec<PathBuf>) -> Dialog {
@@ -99,6 +110,9 @@ impl Dialog {
             recall: Vec::new(),
             recall_at: None,
             typed: None,
+            cached: Default::default(),
+            job: Default::default(),
+            present: Default::default(),
         }
     }
 
@@ -250,12 +264,103 @@ impl Dialog {
         }
     }
 
+    /// What making the names needs, apart from the dialog (for the background pass).
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            items: self.items.clone(),
+            rule: self.rule(),
+            taken: self.taken.clone(),
+            places: self.places.clone(),
+            date: self.date.text(),
+            place: self.place.text(),
+            uses_time: self.uses_time(),
+            uses_place: self.uses_place(),
+        }
+    }
+
+    /// (old path, new name, problem) for every item.
+    /// Asks the disk about every new name: for the rename itself (what's there now).
+    pub fn preview(&self) -> Vec<(PathBuf, String, Option<String>)> {
+        self.snapshot().compute(&|t: &Path| crate::ops::exists(t)).into_iter().map(|(p, a, pr)| (p, a.name(), pr)).collect()
+    }
+
+    /// All the new names in pieces, made now (tests).
+    #[cfg(test)]
+    pub fn preview_parts(&self) -> Previewed {
+        self.snapshot().compute(&|t: &Path| crate::ops::exists(t))
+    }
+
+    /// For showing: rows `from..from + n` of the new names, how many there are, and
+    /// whether they're final. Typing never waits: the shown rows are made at once
+    /// (without the checks across all names), while all of them are made in the
+    /// background (collisions, ` (2)`, problems; against the folders as listed once),
+    /// which then takes over.
+    pub fn preview_rows(&self, from: usize, n: usize) -> (Previewed, usize, bool) {
+        let key = (self.setup(), self.taken.is_some());
+        let total = self.items.len();
+        let rows = |v: &Previewed| v.iter().skip(from).take(n).map(|(p, a, pr)| (p.clone(), a.clone(), pr.clone())).collect::<Previewed>();
+        if let Some((s, t, v)) = self.cached.borrow().as_ref()
+            && (s, *t) == (&key.0, key.1)
+        {
+            return (rows(v), total, true);
+        }
+        // the background pass for this setup: started, or done
+        let mut job = self.job.borrow_mut();
+        if job.as_ref().is_none_or(|(s, t, _)| (s, *t) != (&key.0, key.1)) {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let snap = self.snapshot();
+            let present = self.present.clone();
+            std::thread::spawn(move || {
+                let present = present.get_or_init(|| {
+                    let dirs: HashSet<&Path> = snap.items.iter().filter_map(|p| p.parent()).collect();
+                    dirs.into_iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|rd| rd.flatten().map(|e| e.path())).collect()
+                });
+                let _ = tx.send(snap.compute(&|t: &Path| present.contains(t)));
+            });
+            *job = Some((key.0.clone(), key.1, rx));
+        }
+        if let Some((_, _, rx)) = job.as_ref()
+            && let Ok(v) = rx.try_recv()
+        {
+            *job = None;
+            let out = rows(&v);
+            *self.cached.borrow_mut() = Some((key.0, key.1, v));
+            return (out, total, true);
+        }
+        // meanwhile: the shown rows alone
+        let snap = self.snapshot();
+        let quick = (from..(from + n).min(total))
+            .map(|i| {
+                let p = &self.items[i];
+                match snap.name_of(i) {
+                    Err(e) => (p.clone(), Applied::default(), Some(e)),
+                    Ok(a) => (p.clone(), a, None),
+                }
+            })
+            .collect();
+        (quick, total, false)
+    }
+}
+
+/// What the names are made from (it goes to the background pass).
+struct Snapshot {
+    items: Vec<PathBuf>,
+    rule: Rule,
+    taken: Option<Vec<Option<Taken>>>,
+    places: Option<Vec<Option<crate::places::Place>>>,
+    date: String,
+    place: String,
+    uses_time: bool,
+    uses_place: bool,
+}
+
+impl Snapshot {
     /// Item `i`'s `$P` text ("" without a position), and whether it has none.
     fn place_of(&self, i: usize) -> (String, bool) {
         match &self.places {
             None => ("…".to_string(), false),
             Some(v) => match v.get(i).cloned().flatten() {
-                Some(p) => (crate::places::format(&p, &self.place.text()), false),
+                Some(p) => (crate::places::format(&p, &self.place), false),
                 None => (String::new(), true),
             },
         }
@@ -266,38 +371,30 @@ impl Dialog {
         match self.taken.as_ref().map(|t| t.get(i).copied().flatten()) {
             None => ("…".to_string(), false),
             Some(None) => (String::new(), true),
-            Some(Some(t)) => (crate::taken::format(&t.time, &self.date.text()), !t.exact),
+            Some(Some(t)) => (crate::taken::format(&t.time, &self.date), !t.exact),
         }
     }
 
-    /// (old path, new name, problem) for every item.
-    pub fn preview(&self) -> Vec<(PathBuf, String, Option<String>)> {
-        self.preview_parts().into_iter().map(|(p, a, pr)| (p, a.name(), pr)).collect()
+    /// Item `i`'s new name, alone (nothing checked against the others).
+    fn name_of(&self, i: usize) -> Result<Applied, String> {
+        let p = &self.items[i];
+        let (uses_time, uses_place) = (self.uses_time, self.uses_place);
+        let (time, file_date) = if uses_time { self.time_of(i) } else { (String::new(), false) };
+        let (place, no_place) = if uses_place { self.place_of(i) } else { (String::new(), false) };
+        self.rule.apply_parts(&p.file_name().unwrap_or_default().to_string_lossy(), i, self.items.len(), &time, &place).map(|mut a| {
+            a.file_date = uses_time && file_date;
+            a.no_place = uses_place && no_place;
+            if a.no_place {
+                a.tidy();
+            }
+            a
+        })
     }
 
-    /// Like [`Dialog::preview`], with the new names in pieces.
-    pub fn preview_parts(&self) -> Vec<(PathBuf, Applied, Option<String>)> {
-        let rule = self.rule();
-        let n = self.items.len();
-        let uses_time = self.uses_time();
-        let uses_place = self.uses_place();
-        let names: Vec<Result<Applied, String>> = self
-            .items
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                let (time, file_date) = if uses_time { self.time_of(i) } else { (String::new(), false) };
-                let (place, no_place) = if uses_place { self.place_of(i) } else { (String::new(), false) };
-                rule.apply_parts(&p.file_name().unwrap_or_default().to_string_lossy(), i, n, &time, &place).map(|mut a| {
-                    a.file_date = uses_time && file_date;
-                    a.no_place = uses_place && no_place;
-                    if a.no_place {
-                        a.tidy();
-                    }
-                    a
-                })
-            })
-            .collect();
+    /// Every item's new name, checked against the others and against what `exists`.
+    fn compute(&self, exists: &dyn Fn(&Path) -> bool) -> Previewed {
+        let (uses_time, uses_place) = (self.uses_time, self.uses_place);
+        let names: Vec<Result<Applied, String>> = (0..self.items.len()).map(|i| self.name_of(i)).collect();
         let mut seen: HashSet<PathBuf> = HashSet::new();
         let sources: HashSet<&PathBuf> = self.items.iter().collect();
         self.items
@@ -306,7 +403,7 @@ impl Dialog {
             .map(|(p, r)| match r {
                 Err(e) => (p.clone(), Applied::default(), Some(e)),
                 Ok(mut applied) => {
-                    let taken = |t: &PathBuf, seen: &HashSet<PathBuf>| seen.contains(t) || (t != p && crate::ops::exists(t) && !sources.contains(t));
+                    let taken = |t: &PathBuf, seen: &HashSet<PathBuf>| seen.contains(t) || (t != p && exists(t) && !sources.contains(t));
                     // dates repeat (burst shots): a number makes the name free
                     if (uses_time || uses_place) && !applied.name().is_empty() {
                         let base = applied.parts.clone();
@@ -325,7 +422,7 @@ impl Dialog {
                         Some("contains /".to_string())
                     } else if !seen.insert(target.clone()) {
                         Some("same name twice".to_string())
-                    } else if target != *p && crate::ops::exists(&target) && !sources.contains(&target) {
+                    } else if target != *p && exists(&target) && !sources.contains(&target) {
                         Some("exists".to_string())
                     } else {
                         None
@@ -372,7 +469,7 @@ type Read = (Vec<Option<Taken>>, Vec<Option<crate::places::Place>>);
 
 /// A rule applied to one name: the matched ranges of the old name (byte ranges) and
 /// the new name in pieces.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Applied {
     pub matched: Vec<std::ops::Range<usize>>,
     pub parts: Vec<(String, Seg)>,
@@ -443,6 +540,21 @@ impl Applied {
     }
 }
 
+/// The pattern compiled, once for all the names (the last one is kept).
+fn compiled(find: &str) -> Result<regex::Regex, String> {
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(String, Result<regex::Regex, String>)>> = const { std::cell::RefCell::new(None) };
+    }
+    LAST.with(|l| {
+        let mut l = l.borrow_mut();
+        if l.as_ref().is_none_or(|(f, _)| f != find) {
+            let re = regex::Regex::new(find).map_err(|e| format!("regex: {}", e.to_string().lines().last().unwrap_or("")));
+            *l = Some((find.to_string(), re));
+        }
+        l.as_ref().map(|(_, r)| r.clone()).expect("just set")
+    })
+}
+
 impl Rule {
     /// The new name of item `index` of `count`.
     #[cfg(test)]
@@ -463,7 +575,7 @@ impl Rule {
         if self.find.is_empty() {
             expand_into(&mut out, &self.to, stem, up, down, &[], time, place);
         } else if self.regex {
-            let re = regex::Regex::new(&self.find).map_err(|e| format!("regex: {}", e.to_string().lines().last().unwrap_or("")))?;
+            let re = compiled(&self.find)?;
             let mut last = 0;
             for caps in re.captures_iter(stem) {
                 let m = caps.get(0).expect("group 0");
