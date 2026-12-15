@@ -29,6 +29,9 @@ pub struct Config {
     pub size_bars: bool,
     /// In a git repository: marks for changed files, ignored ones dimmed, the branch.
     pub git: bool,
+    /// vim keys: two different command letters this close (ms) are typing, not
+    /// commands: they go into the quick filter. 0 turns that off.
+    pub typing_guard_ms: u64,
     /// "magnitude" (12.3k, three significant digits, colored by unit) or "bytes".
     pub size_format: String,
     /// The search (`/`) lists at most this many paths below the folder.
@@ -87,6 +90,8 @@ impl Default for Config {
             size_underline: true,
             size_bars: true,
             git: true,
+            // the tests press keys faster than anyone: off there
+            typing_guard_ms: if cfg!(test) { 0 } else { 250 },
             size_format: "magnitude".into(),
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),

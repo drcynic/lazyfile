@@ -692,6 +692,11 @@ pub struct App {
     pub filtering: bool,
     /// keys = "vim": the first `g` of `gg`.
     g_pending: bool,
+    /// vim keys: the last command letter and when (for the typing guard).
+    last_letter: Option<(char, Instant)>,
+    /// A command that changes things at once (trash, undo, …), waiting out the typing
+    /// guard: the key it runs as, and when it was pressed.
+    held: Option<(KeyEvent, Instant)>,
     /// The command line (`:`): shown from the first `:` until Esc hides it.
     pub cmd: crate::command::CmdLine,
     pub cmd_shown: bool,
@@ -819,6 +824,8 @@ impl App {
             keymap: crate::keymap::Keymap::new(&cfg.bindings, &cfg.unbind, cfg.vim_keys()),
             filtering: false,
             g_pending: false,
+            last_letter: None,
+            held: None,
             cmd: Default::default(),
             cmd_shown: false,
             shell: None,
@@ -1422,6 +1429,13 @@ impl App {
             && t.elapsed() > Duration::from_secs(if *err { 8 } else { 3 })
         {
             self.message = None;
+        }
+        // a command waiting out the typing guard: nothing followed, so it runs
+        if self.held.is_some_and(|(_, t)| t.elapsed() >= Duration::from_millis(self.cfg.typing_guard_ms))
+            && let Some((k, _)) = self.held.take()
+            && matches!(self.mode, Mode::Normal)
+        {
+            self.on_normal_key(k);
         }
         if self.reload_due.is_some_and(|t| t.elapsed() > Duration::from_millis(150)) {
             self.reload_due = None;
@@ -2971,6 +2985,38 @@ impl App {
                 _ => return Some(k),
             };
             return Some(KeyEvent::new(code, KeyModifiers::ALT));
+        }
+        // the typing guard: two different command letters in quick succession are
+        // typing (into a filter, by habit), not commands
+        let guard = Duration::from_millis(self.cfg.typing_guard_ms);
+        let letter = match k.code {
+            KeyCode::Char(c) if plain && !guard.is_zero() && c.is_ascii_lowercase() && !matches!(c, 'h' | 'j' | 'k' | 'l' | 'g') => Some(c),
+            _ => None,
+        };
+        let now = Instant::now();
+        let burst = letter.zip(self.last_letter).is_some_and(|(c, (p, t))| c != p && now.duration_since(t) < guard);
+        if burst {
+            let first = self.last_letter.take().map(|(p, _)| p).unwrap_or(' ');
+            self.held = None;
+            self.reading = false;
+            self.filtering = true;
+            self.set_filter(format!("{first}{}", letter.unwrap_or(' ')));
+            self.info("Typed fast: that's a filter now, not commands (Esc clears it)");
+            return None;
+        }
+        // anything else: a waiting command runs first
+        if let Some((hk, _)) = self.held.take() {
+            self.on_normal_key(hk);
+            if !matches!(self.mode, Mode::Normal) {
+                return Some(k);
+            }
+        }
+        self.last_letter = letter.map(|c| (c, now));
+        // commands that change things at once wait out the guard (a second letter
+        // makes them typing)
+        if let Some(c @ ('d' | 'u' | 'y' | 'm' | 'c' | 'o' | 'e')) = letter {
+            self.held = Some((KeyEvent::new(KeyCode::Char(c.to_ascii_uppercase()), KeyModifiers::SHIFT), now));
+            return None;
         }
         if !plain {
             return Some(k);
@@ -5358,7 +5404,7 @@ pub mod tests {
     }
 
     #[test]
-    fn size_bars_left_of_the_sizes() {
+    fn size_bars_right_of_the_sizes() {
         let (d, mut app) = fixture();
         std::fs::write(root(&d).join("big.bin"), vec![0u8; 4000]).unwrap();
         std::fs::write(root(&d).join("half.bin"), vec![0u8; 2000]).unwrap();
@@ -5369,12 +5415,37 @@ pub mod tests {
         let rows: Vec<String> = buf.content.chunks(160).map(|r| r.iter().map(|c| c.symbol()).collect()).collect();
         let big = rows.iter().find(|r| r.contains("big.bin")).unwrap();
         let half = rows.iter().find(|r| r.contains("half.bin")).unwrap();
-        assert!(big.contains("████████ "), "{big}");
-        assert!(half.contains("████     ") && !half.contains("█████"), "{half}");
+        assert!(big.contains("4.0k  █████  "), "right of the size: {big}");
+        assert!(half.contains("2.0k  ██▌    ") && !half.contains("███"), "{half}");
         // off in the config: none
         app.cfg.size_bars = false;
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         assert!(!term.backend().buffer().content.iter().any(|c| c.symbol() == "█"));
+    }
+
+    #[test]
+    fn typing_fast_filters_instead_of_running_commands() {
+        let (d, mut app) = fixture_with(Config { keys: "vim".into(), typing_guard_ms: 250, ..Config::default() });
+        let sort = app.sort;
+        // d (trash) waits; s right after: typing, so a filter, nothing trashed or sorted
+        app.on_key(ch('d'));
+        app.on_key(ch('s'));
+        assert_eq!(app.filter, "ds");
+        assert!(app.filtering && app.sort == sort && app.pending == 0);
+        assert!(root(&d).join("alpha.txt").exists() && root(&d).join("beta.rs").exists());
+        app.on_key(key(KeyCode::Esc));
+        // a command alone runs once the moment has passed
+        app.message = None;
+        app.on_key(ch('u'));
+        assert!(app.message.is_none(), "waiting");
+        std::thread::sleep(Duration::from_millis(300));
+        app.tick();
+        assert!(app.message.is_some(), "u ran");
+        // the same letter twice is no typing (u u: undo twice), and slow letters are commands
+        app.on_key(ch('i'));
+        std::thread::sleep(Duration::from_millis(300));
+        app.on_key(ch('i'));
+        assert!(app.filter.is_empty() && app.sort == sort, "inverted twice");
     }
 
     #[test]

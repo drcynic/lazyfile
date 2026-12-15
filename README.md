@@ -179,6 +179,13 @@ show the keys of the scheme in use.
 - Commands are single letters: `r` rename, `d` trash, `m` move, `c` copy, `n` new
   folder, `u` undo, … (`Shift` plus the letter works too). `.` shows hidden files; go to a
   path is `Ctrl+L`; `1`…`9` go to a space. In the spaces picker `j` `k` move too.
+- **Typing guard.** Typing a name out of habit would fire one command per letter. Two
+  different command letters within a quarter of a second are taken as typing instead:
+  they go into the quick filter ("Typed fast: …"), and nothing runs. The commands that
+  change things at once (`d` `u` `y` `m` `c` `o` `e`) wait that quarter second before
+  running, so they can still be caught; the rest run at once. Moving (`h` `j` `k` `l`
+  `g`) and the same letter twice (`u` `u`) are never typing. `typing_guard_ms` in the
+  config sets the time (0: off).
 
 **`commander`** (`keys = "commander"`), as in Total Commander: plain keys go into the
 quick filter at once, and **commands are Shift+letter** (the filter ignores case, so
@@ -511,8 +518,8 @@ dim, kilobytes gray, megabytes bright, gigabytes and terabytes warm. Folder size
 in parentheses, `(12.3G)`; the parentheses don't shift the numbers. Empty folders say so: `old/  (empty)`; folders with only
 folders below, no files, too (`shell/  (no files)`, once their size is counted).
 
-A thin **bar** left of each size shows it against the biggest item in the folder (in
-eighths of a column, folders blue), so where the space goes shows at a glance; folders
+A faint **bar** right of each size shows it against the biggest item in the folder (five
+columns, in eighths of a column; folders blue), so where the space goes shows at a glance; folders
 get theirs once counted. It needs room: a narrow list leaves it out. `size_bars = false`
 turns it off.
 
@@ -989,8 +996,9 @@ editor = "quick"          # → on a file being read: "quick" edit, or "external
 editor_command = ""       # the editor for E (and editor = "external"); empty: $VISUAL, $EDITOR, vi
 unbind = []               # built-in keys taken away, e.g. ["d"]
 size_underline = true     # bytes: underline the first digit of each group of three
-size_bars = true          # a bar left of each size, against the folder's biggest item
+size_bars = true          # a bar beside each size, against the folder's biggest item
 git = true                # in a git repository: change marks, ignored dimmed, the branch
+typing_guard_ms = 250     # vim keys: two command letters this fast are typing (a filter); 0: off
 
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
 ```

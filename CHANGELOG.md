@@ -4,10 +4,15 @@
 
 First version.
 
+- vim keys: a typing guard. Two different command letters in quick succession go into
+  the quick filter instead of running; `d` `u` `y` `m` `c` `o` `e` wait a quarter second
+  so they can be caught (`typing_guard_ms`).
+- Shortened names and paths (list, search, compare, the other panel): the characters
+  before the `…` fade towards it, so the cut is easy to spot.
 - Git status in the list: marks for changed, staged, untracked and conflicting files,
   folders marked when something below changed, ignored items dimmed, the branch (and
   ahead / behind) in the title (`git = false` turns it off).
-- A bar left of each size in the list, against the biggest item in the folder
+- A faint bar beside each size in the list, against the biggest item in the folder
   (`size_bars = false` turns it off).
 - Previews of documents, read like Markdown: HTML, Word (`.docx`), OpenDocument
   (`.odt`, `.ods`, `.odp`), PowerPoint (`.pptx`), Excel (`.xlsx`), EPUB and RTF:

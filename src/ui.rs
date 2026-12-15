@@ -2176,7 +2176,7 @@ fn shade_cut(spans: Vec<Span<'static>>, bg: Color) -> Vec<Span<'static>> {
 }
 
 /// Columns of the size bar.
-const BAR_W: usize = 8;
+const BAR_W: usize = 5;
 
 /// `part` of `whole` as a bar of `width` columns, in eighths (▏ … █); empty where none.
 fn size_bar(part: u64, whole: u64, width: usize) -> String {
@@ -2528,12 +2528,13 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
             None => Span::raw("  "),
         });
     }
+    right.extend(size);
+    // the size bar, right of the size
     if bar_w > 0 {
         let bar = bytes.zip(ctx.max_size).map_or_else(|| " ".repeat(BAR_W), |(b, m)| size_bar(b, m, BAR_W));
-        right.push(Span::styled(bar, fg(shade(blend(if e.is_dir { BLUE } else { SUBTEXT }, BASE, 0.35)))));
         right.push(Span::raw(" "));
+        right.push(Span::styled(bar, fg(shade(blend(if e.is_dir { BLUE } else { SUBTEXT }, BASE, 0.18)))));
     }
-    right.extend(size);
     right.push(Span::raw("  "));
     right.push(Span::styled(format!("{date:>16} "), fg(shade(blend(TEXT, BASE, fresh)))));
     fade_spans(&mut right, bg, ctx.fade);
@@ -2735,7 +2736,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         let name_at = path[..name_start].chars().count();
         for at in fold_path(path, room) {
             let Some(at) = at else {
-                spans.push(Span::styled("…", fg(blend(OVERLAY0, bg, 0.6))));
+                spans.push(Span::styled("…", fg(SUBTEXT)));
                 continue;
             };
             let c = chars[at];
@@ -2760,6 +2761,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
             let st = if idx.binary_search(&orig).is_ok() { base.fg(PEACH).underlined() } else { base };
             spans.push(Span::styled(c.to_string(), st));
         }
+        spans = shade_cut(spans, bg);
         if *is_dir {
             spans.push(Span::styled("/", fg(blend(if selected { YELLOW } else { TEXT }, BASE, 0.5))));
         }
@@ -3879,6 +3881,7 @@ mod tests {
         assert_eq!(size_bar(100, 100, 8), "████████");
         assert_eq!(size_bar(50, 100, 8), "████    ");
         assert_eq!(size_bar(1, 64, 8), "▏       ", "an eighth of a column");
+        assert_eq!(size_bar(50, 100, 5), "██▌  ");
         assert_eq!(size_bar(0, 100, 8), "        ");
         assert_eq!(size_bar(5, 0, 8), "        ");
     }
