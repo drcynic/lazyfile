@@ -4,7 +4,8 @@
 
 First version.
 
-- Archives and snapshots that open as folders have a `/` after their name (mauve);
+- Archives and snapshots that open as folders have a `/` after their name (mauve), and
+  say what they are where the name doesn't: `(snapshot)`, `(zip)` for `.nupkg`, `.jar`;
   `Ctrl+←`/`Ctrl+→` on one opens it as the other list.
 - Git-ignored folders say `(ignored)`, also inside ignored folders (files only where
   the ignoring starts); dimmed only there (inside, the title says `· ignored`).

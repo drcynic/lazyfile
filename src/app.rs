@@ -45,7 +45,7 @@ pub enum Msg {
     /// The empty folders of a listed folder (checked in a worker).
     Empty(PathBuf, Vec<PathBuf>),
     /// The files of a folder that open as folders (archives, snapshots).
-    Enterable(PathBuf, HashSet<PathBuf>),
+    Enterable(PathBuf, HashMap<PathBuf, Option<&'static str>>),
     /// The git status of a repository (its root), when there is one.
     Git(PathBuf, Option<crate::git::Status>),
 }
@@ -535,6 +535,17 @@ fn might_open(e: &Entry) -> bool {
     e.kind == crate::theme::Kind::Archive || ZIPS.contains(&ext.as_str()) || ext == "json"
 }
 
+/// What a file that opens as a folder is, when its name doesn't say: a snapshot (named
+/// .json), a zip by another name (.nupkg, .jar, …).
+fn opens_as(e: &Entry) -> Option<&'static str> {
+    let ext = e.name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
+    match crate::archive::detect(&e.path)? {
+        crate::archive::Format::Snapshot => Some("snapshot"),
+        _ if ZIPS.contains(&ext.as_str()) => Some("zip"),
+        _ => None,
+    }
+}
+
 fn is_archive(e: &Entry) -> bool {
     let ext = e.name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
     if e.is_dir {
@@ -688,8 +699,9 @@ pub struct App {
     config_path: Option<PathBuf>,
     /// A file to open in quick edit once its folder is listed (`:config`).
     edit_when_listed: Option<PathBuf>,
-    /// The files in the list that open as folders (archives, snapshots): drawn with a `/`.
-    pub enterable: HashSet<PathBuf>,
+    /// The files in the list that open as folders (archives, snapshots): drawn with a `/`,
+    /// and what they open as when the name doesn't say ("snapshot", "zip").
+    pub enterable: HashMap<PathBuf, Option<&'static str>>,
     /// Where the session is kept.
     session_path: Option<PathBuf>,
     /// The search's list of what's hidden was opened (stays so for the next searches).
@@ -841,7 +853,7 @@ impl App {
             watch: env.watch,
             config_path: env.config.clone(),
             edit_when_listed: None,
-            enterable: HashSet::new(),
+            enterable: HashMap::new(),
             session_path: env.session.clone(),
             search_hidden_open: false,
             reload_due: None,
@@ -1123,7 +1135,7 @@ impl App {
                     let (tx, folder) = (self.tx.clone(), dir.to_path_buf());
                     if !maybe.is_empty() {
                         std::thread::spawn(move || {
-                            let found = maybe.iter().filter(|e| is_archive(e)).map(|e| e.path.clone()).collect();
+                            let found = maybe.iter().filter(|e| is_archive(e)).map(|e| (e.path.clone(), opens_as(e))).collect();
                             let _ = tx.send(Msg::Enterable(folder, found));
                         });
                     }
@@ -5665,17 +5677,17 @@ pub mod tests {
         crate::snapshot::write(&r.join("src"), &r.join("src.ncdu.json"), &mut |_| {}).unwrap();
         app.reload();
         let t = Instant::now();
-        while !app.enterable.contains(&r.join("src.ncdu.json")) && t.elapsed() < Duration::from_secs(5) {
+        while !app.enterable.contains_key(&r.join("src.ncdu.json")) && t.elapsed() < Duration::from_secs(5) {
             if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
                 app.on_msg(m);
             }
         }
-        assert!(app.enterable.contains(&r.join("src.ncdu.json")), "found to open as a folder");
-        assert!(!app.enterable.contains(&r.join("Cargo.toml")));
+        assert!(app.enterable.contains_key(&r.join("src.ncdu.json")), "found to open as a folder");
+        assert!(!app.enterable.contains_key(&r.join("Cargo.toml")));
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 12)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let text: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
-        assert!(text.contains("src.ncdu.json/"), "drawn with a slash");
+        assert!(text.contains("src.ncdu.json/  (snapshot)"), "drawn with a slash, said what it is");
         // Ctrl+→ on it: it's the other list
         type_text(&mut app, "ncdu");
         app.on_key(key(KeyCode::Esc));

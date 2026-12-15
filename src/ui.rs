@@ -2596,13 +2596,18 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usiz
         Some("  (empty)")
     } else if e.is_dir && matches!(app.sizes.get(&e.path), crate::sizes::Size::Exact(_)) && app.sizes.files(&e.path) == Some(0) {
         Some("  (no files)")
+    } else if let Some(Some(what)) = app.enterable.get(&e.path) {
+        Some(match *what {
+            "snapshot" => "  (snapshot)",
+            _ => "  (zip)",
+        })
     } else if ignored_here || (ignored && e.is_dir) {
         // (files inside an ignored folder: the title says it, not every row)
         Some("  (ignored)")
     } else {
         None
     };
-    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint.map_or(0, |h| h.width()) + usize::from(app.enterable.contains(&e.path)));
+    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint.map_or(0, |h| h.width()) + usize::from(app.enterable.contains_key(&e.path)));
     let shown = trunc_middle(&name, name_room);
     let mut style = fg(name_color);
     if e.is_dir {
@@ -2634,7 +2639,7 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usiz
         spans = shade_cut(spans, bg);
     }
     // an archive or snapshot: it opens as a folder
-    if app.enterable.contains(&e.path) {
+    if app.enterable.contains_key(&e.path) {
         spans.push(Span::styled("/", fg(shade(blend(MAUVE, bg, 0.7)))));
     }
     if e.is_symlink {

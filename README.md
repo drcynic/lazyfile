@@ -443,7 +443,8 @@ different, also files changed in place with the same size and date.
   It prints the file it wrote. Links are listed, never followed; files that can't be
   read are listed without a checksum. An existing file is never replaced.
 - **Opening one:** `→` (`l`) on a snapshot goes into it as into an archive, whatever
-  its name (in the list it has a `/` after its name, in mauve, as archives do;
+  its name (in the list it has a `/` after its name, in mauve, as archives do, and
+  says `(snapshot)`; a zip by another name, `.nupkg` or `.jar`, says `(zip)`;
   `Ctrl+→` opens it as the other list): a read-only folder with the sizes and dates as they were. A file's preview
   shows its checksum; there's no content to show, and file operations have nothing to
   work on there.
