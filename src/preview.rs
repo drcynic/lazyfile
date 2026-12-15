@@ -224,6 +224,23 @@ fn make(req: &Request) -> Preview {
 
 // ----- folders -----
 
+/// An item's name in a folder's or archive's list: folders blue with a `/`, files with
+/// their extension dimmer, as in the list.
+fn item_name(n: String, dir: bool) -> Vec<Span<'static>> {
+    if dir {
+        return vec![Span::styled(format!("{n}/"), Style::default().fg(theme::BLUE))];
+    }
+    match n.rfind('.').filter(|&i| i > 0 && i + 1 < n.len()) {
+        Some(i) => {
+            let ext = n[i..].to_string();
+            let mut base = n;
+            base.truncate(i);
+            vec![Span::styled(base, Style::default().fg(theme::SUBTEXT)), Span::styled(ext, Style::default().fg(theme::blend(theme::SUBTEXT, theme::BASE, 0.65)))]
+        }
+        None => vec![Span::styled(n, Style::default().fg(theme::SUBTEXT))],
+    }
+}
+
 fn folder(path: &Path, p: &mut Preview) {
     // (also a folder inside an archive)
     let Ok(entries) = crate::listing::read_dir(path) else {
@@ -237,10 +254,9 @@ fn folder(path: &Path, p: &mut Preview) {
         .take(200)
         .map(|(d, n)| {
             let k = theme::kind_of(&n, d);
-            Line::from(vec![
-                Span::styled(format!("{} ", theme::file_icon(&n, k)), Style::default().fg(theme::kind_color(k))),
-                Span::styled(if d { format!("{n}/") } else { n }, Style::default().fg(if d { theme::BLUE } else { theme::SUBTEXT })),
-            ])
+            let mut v = vec![Span::styled(format!("{} ", theme::file_icon(&n, k)), Style::default().fg(theme::kind_color(k)))];
+            v.extend(item_name(n, d));
+            Line::from(v)
         })
         .collect();
     p.body = Body::Text(lines);
@@ -302,11 +318,10 @@ fn archive(path: &Path, format: crate::archive::Format, p: &mut Preview) {
         .map(|(n, d, count, bytes)| {
             let k = theme::kind_of(&n, d);
             let info = if d { format!("  {count} · {}", human_size(bytes)) } else { format!("  {}", human_size(bytes)) };
-            Line::from(vec![
-                Span::styled(format!("{} ", theme::file_icon(&n, k)), Style::default().fg(theme::kind_color(k))),
-                Span::styled(if d { format!("{n}/") } else { n }, Style::default().fg(if d { theme::BLUE } else { theme::SUBTEXT })),
-                Span::styled(info, Style::default().fg(theme::OVERLAY0)),
-            ])
+            let mut v = vec![Span::styled(format!("{} ", theme::file_icon(&n, k)), Style::default().fg(theme::kind_color(k)))];
+            v.extend(item_name(n, d));
+            v.push(Span::styled(info, Style::default().fg(theme::OVERLAY0)));
+            Line::from(v)
         })
         .collect();
     p.body = Body::Text(lines);
