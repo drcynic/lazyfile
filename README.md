@@ -320,6 +320,13 @@ undoing, lazyfile checks that nothing changed since: a copy that was edited afte
 isn't removed, a file isn't moved back over a new file of the same name. Every step is
 written to a journal before it runs.
 
+Moving a single file in view to the trash asks nothing (undo is one key away). A folder,
+several items, or items in other folders (a selection) ask first. The question for a
+folder offers `a`: yes, and don't ask again for folders. That writes one line,
+`confirm_trash = "multiple"`, at the top of your `config.toml` (nothing else there
+changes); set it back to `"folders"` to be asked again, or to `"always"` to be asked for
+every item.
+
 `Shift+Del` deletes for good, after a question; that can't be undone. Neither can what
 a command from the [command line](#command-line) does.
 
@@ -794,6 +801,7 @@ drive_low_free = 0.15     # free space below this share is drawn peach, below a 
 index = []                # drives that get an index (names or mount points, * for anything)
 search_hide = []          # hidden in every search, counted: "obj/" (everywhere), "~/.claude/" (that place)
 search_skip = [".git", "node_modules"]  # folder names the search never reads (no counts)
+confirm_trash = "folders" # the trash asks first for: "folders" (and several items), "multiple", "always"
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
 wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
 keys = "vim"              # or "commander": typing filters, commands on Shift

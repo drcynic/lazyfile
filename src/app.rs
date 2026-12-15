@@ -62,11 +62,13 @@ pub struct Env {
     pub index_dir: Option<PathBuf>,
     /// Watch the shown folder for changes.
     pub watch: bool,
+    /// The config file ("don't ask again" writes to it).
+    pub config: Option<PathBuf>,
 }
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), spaces: Spaces::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), spaces: Spaces::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()) }
     }
 }
 
@@ -82,7 +84,9 @@ pub enum InputKind {
 pub enum Mode {
     Normal,
     Input { kind: InputKind, input: TextInput, target: Option<PathBuf> },
-    Confirm { question: String, request: Request },
+    /// A question before an operation; `dont_ask`: `a` answers yes and stops asking for
+    /// folders (the trash).
+    Confirm { question: String, request: Request, dont_ask: bool },
     /// Quit asked while operations run: wait for them, stop them, or keep working.
     QuitBusy,
     /// Names exist in the target folder: skip, overwrite or keep both.
@@ -311,6 +315,8 @@ pub struct App {
     listed: Option<PathBuf>,
     watcher: Option<notify::RecommendedWatcher>,
     watch: bool,
+    /// The config file ("don't ask again" writes to it).
+    config_path: Option<PathBuf>,
     reload_due: Option<Instant>,
     /// A folder being read in a worker, slower than `list_wait` (slow drives).
     pub loading: Option<Loading>,
@@ -422,6 +428,7 @@ impl App {
             listed: None,
             watcher: None,
             watch: env.watch,
+            config_path: env.config.clone(),
             reload_due: None,
             loading: None,
             index_dir: env.index_dir.clone(),
@@ -1702,12 +1709,29 @@ impl App {
             format!("{} items", paths.len())
         };
         if permanent {
-            self.mode = Mode::Confirm { question: format!("Delete {what} for good? This can't be undone."), request: Request::Delete { paths } };
-        } else if paths.len() == 1 && elsewhere == 0 {
-            // one item, in view, undoable: no question
+            self.mode = Mode::Confirm { question: format!("Delete {what} for good? This can't be undone."), request: Request::Delete { paths }, dont_ask: false };
+            return;
+        }
+        // a folder (not a link to one) takes all inside it: asks first, unless told not to
+        let folders = paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())).count();
+        if !self.cfg.ask_trash(paths.len(), elsewhere > 0, folders > 0) {
             self.send(Request::Trash { paths });
-        } else {
-            self.mode = Mode::Confirm { question: format!("Move {what} to the trash?"), request: Request::Trash { paths } };
+            return;
+        }
+        let what = if paths.len() == 1 && folders == 1 { format!("the folder {what}") } else { what };
+        // "don't ask again" only where folders are what made it ask
+        let dont_ask = folders > 0 && !self.cfg.ask_trash(paths.len(), elsewhere > 0, false);
+        self.mode = Mode::Confirm { question: format!("Move {what} to the trash?"), request: Request::Trash { paths }, dont_ask };
+    }
+
+    /// "Don't ask again" for folders going to the trash: from now on, and in the config
+    /// (one line, so it can be turned back there).
+    fn dont_ask_for_folders(&mut self) {
+        self.cfg.confirm_trash = "multiple".into();
+        let Some(p) = self.config_path.clone() else { return };
+        match crate::config::set_line(&p, "confirm_trash", "\"multiple\"") {
+            Ok(()) => self.info(format!("Won't ask for folders again (confirm_trash = \"multiple\" in {}; \"folders\" asks again)", crate::ui::tilde(&p))),
+            Err(e) => self.fail(format!("Won't ask again until lazyfile quits: {} can't be written ({e})", crate::ui::tilde(&p))),
         }
     }
 
@@ -2082,6 +2106,13 @@ impl App {
                 }
             },
             Mode::Confirm { .. } => match k.code {
+                KeyCode::Char('a') if matches!(self.mode, Mode::Confirm { dont_ask: true, .. }) => {
+                    if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
+                        self.selection.clear();
+                        self.send(request);
+                    }
+                    self.dont_ask_for_folders();
+                }
                 KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
                     if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
                         if matches!(request, Request::Trash { .. } | Request::Delete { .. } | Request::Zip { .. }) {
@@ -2179,7 +2210,7 @@ impl App {
             self.send(Request::Zip { folders: paths });
         } else {
             let question = format!("Zip {} folders (each into its own zip, then the folders to the trash)?", paths.len());
-            self.mode = Mode::Confirm { question, request: Request::Zip { folders: paths } };
+            self.mode = Mode::Confirm { question, request: Request::Zip { folders: paths }, dont_ask: false };
         }
     }
 
@@ -3542,6 +3573,7 @@ pub mod tests {
             sizes: Some(side.join("sizes.json")),
             index_dir: Some(side.join("index")),
             watch: false,
+            config: Some(side.join("config.toml")),
         }
     }
 
@@ -4087,6 +4119,42 @@ pub mod tests {
         app.on_key(ch('U'));
         settle(&mut app);
         assert!(root(&d).join("alpha.txt").exists());
+    }
+
+    #[test]
+    fn a_folder_goes_to_the_trash_only_after_a_question_unless_told_not_to_ask() {
+        let (d, mut app) = fixture();
+        type_text(&mut app, "src");
+        app.on_key(key(KeyCode::Delete));
+        assert!(matches!(app.mode, Mode::Confirm { dont_ask: true, .. }), "a folder asks");
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("Move the folder src to the trash?") && screen.contains("don't ask again"));
+        // another key: nothing happens
+        app.on_key(ch('n'));
+        assert!(root(&d).join("src").is_dir());
+        // a: yes, and not again (written in the config, nothing else there changes)
+        let config = d.path().join("side/config.toml");
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "# mine\nkeys = \"commander\"\n\n[bindings]\ntrash = \"x\"\n").unwrap();
+        app.on_key(key(KeyCode::Delete));
+        app.on_key(ch('a'));
+        settle(&mut app);
+        assert!(!root(&d).join("src").exists());
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), "confirm_trash = \"multiple\"\n# mine\nkeys = \"commander\"\n\n[bindings]\ntrash = \"x\"\n");
+        std::fs::create_dir(root(&d).join("docs")).unwrap();
+        app.reload();
+        app.on_key(key(KeyCode::Esc));
+        type_text(&mut app, "docs");
+        app.on_key(key(KeyCode::Delete));
+        settle(&mut app);
+        assert!(matches!(app.mode, Mode::Normal) && !root(&d).join("docs").exists(), "no question now");
+        // several still ask, without the offer
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch('A'));
+        app.on_key(ch('D'));
+        assert!(matches!(app.mode, Mode::Confirm { dont_ask: false, .. }));
     }
 
     #[test]

@@ -2135,15 +2135,16 @@ pub fn group_digits(n: u64) -> String {
 
 fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Block::default().style(Style::default().bg(MANTLE)), area);
-    if let Mode::Confirm { question, request } = &app.mode {
+    if let Mode::Confirm { question, request, dont_ask } = &app.mode {
         let color = if matches!(request, crate::ops::Request::Delete { .. }) { RED } else { PEACH };
-        let line = Line::from(vec![
-            Span::styled(format!(" {} {question} ", icons().warn), fg(BASE).bg(color).bold()),
-            Span::styled("  y/enter", fg(LAVENDER).bold()),
-            Span::styled(" yes   ", fg(OVERLAY0)),
-            Span::styled("any other key", fg(LAVENDER).bold()),
-            Span::styled(" cancel", fg(OVERLAY0)),
-        ]);
+        let mut spans = vec![Span::styled(format!(" {} {question} ", icons().warn), fg(BASE).bg(color).bold()), Span::styled("  y/enter", fg(LAVENDER).bold()), Span::styled(" yes   ", fg(OVERLAY0))];
+        if *dont_ask {
+            spans.push(Span::styled("a", fg(LAVENDER).bold()));
+            spans.push(Span::styled(" yes, don't ask again for folders   ", fg(OVERLAY0)));
+        }
+        spans.push(Span::styled("any other key", fg(LAVENDER).bold()));
+        spans.push(Span::styled(" cancel", fg(OVERLAY0)));
+        let line = Line::from(spans);
         f.render_widget(Paragraph::new(line), area);
         return;
     }

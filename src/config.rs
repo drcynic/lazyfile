@@ -43,6 +43,9 @@ pub struct Config {
     pub search_hide: Vec<String>,
     /// Folders the search never reads (by name): fast, but nothing is known of them.
     pub search_skip: Vec<String>,
+    /// When the trash asks first: "folders" (a folder, several items or items not in
+    /// view), "multiple" (several or not in view), "always".
+    pub confirm_trash: String,
     /// Quick edit opens text files up to this size.
     pub edit_max_bytes: u64,
     /// Long lines wrap in the preview and in quick edit (Alt+Z toggles).
@@ -80,6 +83,7 @@ impl Default for Config {
             index: Vec::new(),
             search_hide: Vec::new(),
             search_skip: crate::search::SKIP.iter().map(|s| s.to_string()).collect(),
+            confirm_trash: "folders".into(),
             edit_max_bytes: 1024 * 1024,
             wrap: true,
             keys: "vim".into(),
@@ -101,6 +105,16 @@ impl Config {
         self.size_format != "bytes"
     }
 
+    /// Whether moving `n` items to the trash asks first (`elsewhere`: some not in view;
+    /// `folder`: a folder among them).
+    pub fn ask_trash(&self, n: usize, elsewhere: bool, folder: bool) -> bool {
+        match self.confirm_trash.to_ascii_lowercase().as_str() {
+            "always" => true,
+            "multiple" => n > 1 || elsewhere,
+            _ => n > 1 || elsewhere || folder,
+        }
+    }
+
     /// h j k l move, `/` filters.
     pub fn vim_keys(&self) -> bool {
         self.keys.eq_ignore_ascii_case("vim")
@@ -119,6 +133,27 @@ impl Config {
             .or_else(|| std::env::var("EDITOR").ok().filter(|s| !s.is_empty()))
             .unwrap_or_else(|| if cfg!(windows) { "notepad".into() } else { "vi".into() })
     }
+}
+
+/// Set `key = value` (value as TOML) in the config file at `p`: the line that sets it
+/// before any `[section]` is replaced, else the line goes first. Nothing else changes
+/// (comments and order stay); the file is made if missing.
+pub fn set_line(p: &std::path::Path, key: &str, value: &str) -> std::io::Result<()> {
+    let text = std::fs::read_to_string(p).unwrap_or_default();
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    let top = lines.iter().position(|l| l.trim_start().starts_with('[')).unwrap_or(lines.len());
+    let sets = |l: &str| l.trim_start().strip_prefix(key).is_some_and(|rest| rest.trim_start().starts_with('='));
+    let line = format!("{key} = {value}");
+    match lines[..top].iter().position(|l| sets(l)) {
+        Some(i) => lines[i] = line,
+        None => lines.insert(0, line),
+    }
+    if let Some(dir) = p.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = p.with_extension("toml.tmp");
+    std::fs::write(&tmp, lines.join("\n") + "\n")?;
+    std::fs::rename(&tmp, p)
 }
 
 pub fn load() -> (Config, Option<String>) {
@@ -151,6 +186,23 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_line_is_set_and_nothing_else_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("lazyfile/config.toml");
+        // no file yet: made
+        super::set_line(&p, "confirm_trash", "\"multiple\"").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "confirm_trash = \"multiple\"\n");
+        // there already: replaced in place; the same name in a section is not it
+        std::fs::write(&p, "# top\nconfirm_trash = \"always\"  \nwrap = true\n[bindings]\nconfirm_trash = \"x\"\n").unwrap();
+        super::set_line(&p, "confirm_trash", "\"folders\"").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "# top\nconfirm_trash = \"folders\"\nwrap = true\n[bindings]\nconfirm_trash = \"x\"\n");
+        // a key that only starts the same is another key
+        std::fs::write(&p, "confirm_trash_x = 1\n").unwrap();
+        super::set_line(&p, "confirm_trash", "\"multiple\"").unwrap();
+        assert!(std::fs::read_to_string(&p).unwrap().starts_with("confirm_trash = \"multiple\"\nconfirm_trash_x = 1"));
+    }
 
     #[test]
     fn parses_and_rejects_unknown() {

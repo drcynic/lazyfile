@@ -4,6 +4,9 @@
 
 First version.
 
+- Moving a folder to the trash asks first, even a single one in view. The question
+  offers "don't ask again" (`a`), which sets `confirm_trash = "multiple"` in the config;
+  `"always"` asks for every item.
 - Search: `search_skip` in the config names the folders the search never reads
   (default `.git` and `node_modules`, as before); the hidden row says when it skipped
   one.
