@@ -4,6 +4,8 @@
 
 First version.
 
+- Snapshots are read up to 256 MB (a bigger JSON file isn't read whole into memory
+  just to preview it).
 - File safety: a move to another drive checks the copy (names and sizes) before the
   original goes to the trash; copying a folder into a link that leads inside it is
   refused.

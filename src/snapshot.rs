@@ -155,8 +155,16 @@ pub struct About {
 
 /// A snapshot's entries (paths inside it with `/`, as an archive's), with their
 /// checksums where known, and what it says about itself.
+/// Snapshots read at most this big (a million files make about 150 MB; read whole, a
+/// JSON file takes several times its size in memory).
+pub const READ_MAX: u64 = 256 << 20;
+
 pub fn read(path: &Path) -> Result<(Vec<crate::archive::Entry>, About), String> {
     let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let size = f.metadata().map_err(|e| e.to_string())?.len();
+    if size > READ_MAX {
+        return Err(format!("too big to read as a snapshot ({}, at most {})", crate::listing::human_size(size), crate::listing::human_size(READ_MAX)));
+    }
     let v: serde_json::Value = serde_json::from_reader(std::io::BufReader::new(f)).map_err(|e| format!("not a readable snapshot: {e}"))?;
     let a = v.as_array().ok_or("not a snapshot")?;
     let meta = a.get(2).and_then(|m| m.as_object());
