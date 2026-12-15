@@ -1141,7 +1141,7 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
         _ => None,
     };
     // "free" after the sizes only when every name keeps some room (icon, bar, keycap: 6)
-    let say_free = app.drives.iter().all(|d| width.saturating_sub(6 + crate::listing::human_size(d.free).width() + 6) >= d.label.width().min(8));
+    let say_free = app.drives.iter().all(|d| width.saturating_sub(6 + crate::listing::rough_size(d.free).width() + 6) >= d.label.width().min(8));
     for (i, d) in app.drives.iter().enumerate() {
         let y = area.y + lines.len() as u16;
         if y >= area.y + area.height {
@@ -1163,7 +1163,7 @@ fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
         let free = if d.read_only {
             (if say_free { " read-only" } else { " ro" }).to_string()
         } else {
-            format!(" {}{}", crate::listing::human_size(d.free), if say_free { " free" } else { "" })
+            format!(" {}{}", crate::listing::rough_size(d.free), if say_free { " free" } else { "" })
         };
         let free_color = if d.read_only { OVERLAY0 } else { free_color };
         let room = width.saturating_sub(1 + icon.width() + free.width() + key.width());
@@ -1398,7 +1398,7 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     // bottom left: the free space of the drive this folder is on (colored as it runs low,
     // like the drives in the sidebar); left out when the frame is too narrow for both
     if let Some((free, total)) = app.free_space() {
-        let text = format!("{} free", crate::listing::human_size(free));
+        let text = format!("{} free", crate::listing::rough_size(free));
         let used: usize = bottom.iter().map(|(t, _)| t.width() + 3).sum::<usize>() + 3;
         if (area.width as usize) > used + text.width() + 6 {
             let share = if total == 0 { 1.0 } else { free as f64 / total as f64 };

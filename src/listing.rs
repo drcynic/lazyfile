@@ -216,6 +216,27 @@ pub fn human_size(n: u64) -> String {
     format!("{v:.1}{}", UNITS[u])
 }
 
+/// A size to glance at (free space): whole units from 10 on ("463G"), one decimal below
+/// ("1.4G").
+pub fn rough_size(n: u64) -> String {
+    let s = human_size(n);
+    match s.split_once('.') {
+        Some((whole, rest)) if whole.len() >= 2 => {
+            // round, not cut: 463.6G is 464G
+            let unit: String = rest.chars().filter(|c| !c.is_ascii_digit()).collect();
+            let v: f64 = s.trim_end_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(0.0);
+            let r = v.round() as u64;
+            // 999.6M rounds up to the next unit: 1.0G
+            const UNITS: [&str; 6] = ["", "k", "M", "G", "T", "P"];
+            match UNITS.iter().position(|u| *u == unit) {
+                Some(i) if r >= 1000 && i + 1 < UNITS.len() => format!("1.0{}", UNITS[i + 1]),
+                _ => format!("{r}{unit}"),
+            }
+        }
+        _ => s,
+    }
+}
+
 /// "name (2).ext" style alternatives for a name that is taken.
 pub fn free_name(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
@@ -238,6 +259,16 @@ pub fn free_name(dir: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rough_sizes_for_free_space() {
+        assert_eq!(rough_size(463_200_000_000), "463G");
+        assert_eq!(rough_size(463_600_000_000), "464G");
+        assert_eq!(rough_size(16_100_000_000), "16G");
+        assert_eq!(rough_size(1_400_000_000), "1.4G", "below 10: the decimal tells");
+        assert_eq!(rough_size(999_700_000), "1.0G", "rounds up to the next unit");
+        assert_eq!(rough_size(512), "512");
+    }
 
     #[test]
     fn empty_folders_are_found() {
