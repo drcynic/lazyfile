@@ -443,7 +443,9 @@ fn image_file(path: &Path, p: &mut Preview) {
     let decoded = if ext == "heic" || ext == "heif" { heif(path) } else { decode_upright(path) };
     match decoded {
         Ok(img) => {
-            p.facts.insert(0, ("Size".into(), format!("{} × {} px", img.width(), img.height())));
+            // (a JPEG 2000 may be decoded smaller: its own size from its header)
+            let (w, h) = jpeg2000_size(path).unwrap_or((img.width(), img.height()));
+            p.facts.insert(0, ("Size".into(), format!("{w} × {h} px")));
             p.body = Body::Image(shrink(img));
         }
         Err(e) => p.facts.push(("Image".into(), format!("can't decode: {e}"))),
@@ -454,12 +456,70 @@ fn image_file(path: &Path, p: &mut Preview) {
 /// (phones store photos as the sensor saw them and note the turn).
 pub fn decode_upright(path: &Path) -> Result<DynamicImage, String> {
     use image::ImageDecoder;
+    // JPEG 2000: a decoder of its own (by content, whatever the name)
+    if let Some(dims) = jpeg2000_size(path) {
+        return jpeg2000(path, dims);
+    }
     let r = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?;
     let mut dec = r.into_decoder().map_err(|e| e.to_string())?;
     let orientation = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut img = DynamicImage::from_decoder(dec).map_err(|e| e.to_string())?;
     img.apply_orientation(orientation);
     Ok(img)
+}
+
+/// A JPEG 2000 file's width and height, from its header (a .jp2's `ihdr` box, or a
+/// bare codestream's `SIZ` marker); None when it isn't one.
+pub fn jpeg2000_size(path: &Path) -> Option<(u32, u32)> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    std::fs::File::open(path).ok()?.take(64 * 1024).read_to_end(&mut head).ok()?;
+    jpeg2000_size_in(&head)
+}
+
+fn jpeg2000_size_in(head: &[u8]) -> Option<(u32, u32)> {
+    let be = |b: &[u8]| u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+    const JP2: [u8; 12] = [0, 0, 0, 0x0c, b'j', b'P', b' ', b' ', 0x0d, 0x0a, 0x87, 0x0a];
+    if head.starts_with(&JP2) {
+        // the image header box: height, then width
+        let at = head.windows(4).position(|w| w == b"ihdr")? + 4;
+        let b = head.get(at..at + 8)?;
+        return Some((be(&b[4..8]), be(&b[0..4])));
+    }
+    // a bare codestream: SOC, then SIZ (length, capabilities, then the grid's size and offset)
+    if head.starts_with(&[0xff, 0x4f, 0xff, 0x51]) {
+        let b = head.get(8..24)?;
+        let (w, h, x0, y0) = (be(&b[0..4]), be(&b[4..8]), be(&b[8..12]), be(&b[12..16]));
+        return Some((w.saturating_sub(x0), h.saturating_sub(y0)));
+    }
+    None
+}
+
+/// Previews need no more than this many pixels a side: a bigger JPEG 2000 is decoded at
+/// a reduced resolution (each step halves the sides, and saves most of the work).
+const J2K_SIDE_MAX: u32 = 2048;
+
+fn jpeg2000(path: &Path, (w, h): (u32, u32)) -> Result<DynamicImage, String> {
+    if w == 0 || h == 0 {
+        return Err("no picture in it".into());
+    }
+    let mut reduce = 0;
+    while reduce < 16 && (w.max(h) >> reduce) > J2K_SIDE_MAX {
+        reduce += 1;
+    }
+    // a file with fewer resolution levels can't be reduced that far: less, then, but
+    // never into a picture too big to hold
+    let mut last = String::new();
+    for r in (0..=reduce).rev() {
+        if u64::from(w >> r) * u64::from(h >> r) > 100_000_000 {
+            return Err(format!("too big to show ({w} × {h} px){}", if last.is_empty() { String::new() } else { format!(": {last}") }));
+        }
+        match jpeg2k::Image::from_file_with(path, jpeg2k::DecodeParameters::new().reduce(r)) {
+            Ok(img) => return DynamicImage::try_from(&img).map_err(|e| e.to_string()),
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(last)
 }
 
 /// HEIC/HEIF (iPhone photos): decoded by an outside tool into a temporary JPEG, which
@@ -814,6 +874,27 @@ mod tests {
         assert!(t.elapsed() < TOOL_MAX + std::time::Duration::from_secs(2));
         let o = limited(Command::new("sh").args(["-c", "echo hi"])).unwrap();
         assert_eq!(o.stdout, b"hi\n");
+    }
+
+    #[test]
+    fn jpeg_2000_files_and_codestreams() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata");
+        for name in ["gradient.jp2", "gradient.j2k"] {
+            assert_eq!(jpeg2000_size(&dir.join(name)), Some((64, 48)), "{name}");
+            let img = decode_upright(&dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!((img.width(), img.height()), (64, 48));
+        }
+        // wide: decoded at a reduced resolution, its size told from the header
+        let wide = dir.join("wide.jp2");
+        let img = decode_upright(&wide).unwrap();
+        assert!(img.width() <= J2K_SIDE_MAX && img.width() >= J2K_SIDE_MAX / 2, "{}", img.width());
+        let p = make(&req(&wide, false));
+        assert!(p.facts.contains(&("Size".into(), "5000 × 40 px".into())), "{:?}", p.facts);
+        // found by content, whatever the name; not a JPEG 2000: None
+        let d = tempfile::tempdir().unwrap();
+        std::fs::copy(dir.join("gradient.jp2"), d.path().join("scan.bin")).unwrap();
+        assert_eq!(jpeg2000_size(&d.path().join("scan.bin")), Some((64, 48)));
+        assert_eq!(jpeg2000_size_in(b"\x89PNG\r\n"), None);
     }
 
     #[test]

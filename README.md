@@ -929,7 +929,8 @@ the row.
   exposure, date taken, GPS. `image_protocol` in the config overrides the detection.
   Photos are turned upright as their EXIF says (phones store them as the sensor saw
   them). HEIC/HEIF (iPhone photos) show when `heif-dec` (libheif; `heif-convert` in
-  older versions) or ImageMagick is installed.
+  older versions) or ImageMagick is installed. JPEG 2000 (`.jp2`, `.j2k`, `.jpx`, …)
+  is built in; big ones are decoded at a reduced resolution, enough for the preview.
   The neighbors of the focused file are prepared ahead, so moving through a folder of
   pictures doesn't flash.
 - **PDFs**: a page (needs `pdftoppm`), which one of how many and the title (`pdfinfo`).

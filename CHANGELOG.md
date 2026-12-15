@@ -4,6 +4,8 @@
 
 First version.
 
+- JPEG 2000 images (`.jp2`, `.j2k`, `.jpx`, …) preview like other images; big ones are
+  decoded at a reduced resolution.
 - The symlink icon is a level chain (it leaned, like a faux italic).
 - Quick edit through a symlink edits the file it leads to: changes made to it
   elsewhere are noticed before saving, and the link stays a link.
