@@ -617,9 +617,30 @@ fn exif_facts(path: &Path, p: &mut Preview) {
     if !exposure.is_empty() {
         p.facts.push(("Exposure".into(), exposure));
     }
-    if let (Some(la), Some(lo)) = (get(Tag::GPSLatitude), get(Tag::GPSLongitude)) {
+    if !place_facts(path, p)
+        && let (Some(la), Some(lo)) = (get(Tag::GPSLatitude), get(Tag::GPSLongitude))
+    {
         p.facts.push(("GPS".into(), format!("{la}, {lo}")));
     }
+}
+
+/// Where a photo or video was taken: the place from the built-in list of cities (as
+/// `$P` names it when renaming), and the position in short; false without one.
+fn place_facts(path: &Path, p: &mut Preview) -> bool {
+    let Some((lat, lon)) = crate::taken::read(path).and_then(|t| t.pos) else { return false };
+    if let Some(place) = crate::places::at(lat, lon) {
+        let name = crate::places::format(&place, "city, region, country");
+        if !name.is_empty() {
+            p.facts.push(("Place".into(), name));
+        }
+    }
+    p.facts.push(("GPS".into(), gps_text(lat, lon)));
+    true
+}
+
+/// `52.47828° N, 13.42363° E` (five decimals: about a metre).
+fn gps_text(lat: f64, lon: f64) -> String {
+    format!("{:.5}° {}, {:.5}° {}", lat.abs(), if lat < 0.0 { 'S' } else { 'N' }, lon.abs(), if lon < 0.0 { 'W' } else { 'E' })
 }
 
 // ----- external tools -----
@@ -761,6 +782,7 @@ fn video_time(step: u32, duration: f64) -> f64 {
 
 fn video(path: &Path, step: u32, p: &mut Preview) {
     let duration = media_facts(path, p);
+    place_facts(path, p);
     if !have("ffmpeg") {
         p.facts.push(("Preview".into(), "install ffmpeg for a picture".into()));
         return;
@@ -935,6 +957,14 @@ mod tests {
         std::fs::write(&other, "x").unwrap();
         let r = Request { previewers: std::sync::Arc::new(vec![pv("exit 1")]), ..req(&other, false) };
         assert!(!make(&r).facts.iter().any(|(k, _)| k == "Previewer"));
+    }
+
+    #[test]
+    fn positions_read_short_with_their_place() {
+        assert_eq!(gps_text(52.478283, 13.423633), "52.47828° N, 13.42363° E");
+        assert_eq!(gps_text(-33.8688, -70.5), "33.86880° S, 70.50000° W");
+        let berlin = crate::places::at(52.4783, 13.4236).expect("near Berlin");
+        assert!(crate::places::format(&berlin, "city, region, country").starts_with("Berlin"));
     }
 
     #[test]

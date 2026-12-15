@@ -60,7 +60,7 @@ First version.
 - Text with syntax highlighting (TOML included), Markdown and documents (HTML, Word,
   OpenDocument, PowerPoint, Excel, EPUB, RTF) read like a page.
 - Images in the terminal's own graphics (kitty, sixel, iTerm2; Konsole directly) with
-  EXIF facts, turned upright; HEIC/HEIF and JPEG 2000; PDF pages; video frames with a
+  EXIF facts (and where they were taken, from a built-in list of cities), turned upright; HEIC/HEIF and JPEG 2000; PDF pages; video frames with a
   seek bar; archives and folders with their contents, extensions and a size histogram.
 - Previewers: outside programs named in the config preview what lazyfile doesn't know.
 - Quick edit: `→` on a text file edits it in place, with find, selection, undo and
