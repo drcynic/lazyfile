@@ -201,7 +201,9 @@ There is no second panel. Instead:
 Or, without walking there: `Ctrl+Shift+1…9` sends the selection into a [space](#spaces)
 or [drive](#drives): moved when it's on the same disk, copied to another one (a USB
 stick); `Tab`, `m`/`c`, digit moves or copies it there explicitly. Copying into the folder the files are in makes
-duplicates (`name (2).ext`). When names exist already a dialog asks: keep both,
+duplicates (`name (2).ext`); `:duplicate` makes one under a name you type (it starts
+from the item's own name, as rename does; bind it to a key in `[bindings]` if you use it
+often). When names exist already a dialog asks: keep both,
 overwrite (the old files go to the trash) or skip.
 
 ### Spaces
@@ -656,6 +658,7 @@ a file (not in the dialogs, the search or quick edit).
 | `swap_panel` | `ctrl-right` | `ctrl-right` | Target panel: swap with the list |
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](#folder-sizes)) |
+| `duplicate` | | | A copy of the focused item beside it, under a name you type |
 | `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
 
 ### Command line

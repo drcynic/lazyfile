@@ -4,6 +4,8 @@
 
 First version.
 
+- `:duplicate` copies the focused item beside it under a name you type (undoable;
+  never overwrites).
 - Search: after `S` the order in the bottom border ("by size") lights up and fades.
 - Search: what's hidden no longer takes a row above the hits. The total in the bottom
   border opens a list under the hits (counts per word, a click shows them again).

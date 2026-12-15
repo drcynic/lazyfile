@@ -2379,6 +2379,7 @@ fn draw_input(f: &mut Frame, area: Rect, app: &App) {
         InputKind::NewFile => "New file".to_string(),
         InputKind::Rename => format!("Rename {}", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         InputKind::GoTo => "Go to (tab completes)".to_string(),
+        InputKind::Duplicate => format!("Duplicate {} as", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
     };
     let w = area.width.saturating_sub(4).min(80);
     // rename: over the focused row; others: near the top of the list

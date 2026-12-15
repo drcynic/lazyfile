@@ -78,6 +78,8 @@ pub enum InputKind {
     NewFile,
     Rename,
     GoTo,
+    /// Shift+F5: a copy beside the focused item, under the name typed.
+    Duplicate,
 }
 
 /// What a confirmation does on "yes".
@@ -1577,6 +1579,7 @@ impl App {
             Request::Trash { paths } | Request::Delete { paths } => paths.iter().map(PathBuf::as_path).collect(),
             Request::Rename { pairs } => pairs.iter().map(|(a, _)| a.as_path()).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
+            Request::Duplicate { target, .. } => vec![target],
             Request::Zip { folders } => folders.iter().map(PathBuf::as_path).collect(),
             Request::Undo(_) | Request::Redo(_) => vec![],
         };
@@ -2070,6 +2073,11 @@ impl App {
                 None => return,
             },
             InputKind::GoTo => (TextInput::new(&crate::ui::tilde(&self.cwd)), None),
+            // its own name to change, as in rename (the cursor before the extension)
+            InputKind::Duplicate => match self.focused() {
+                Some(e) if e.name != ".." => (TextInput::for_rename(&e.name), Some(e.path.clone())),
+                _ => return,
+            },
             _ => (TextInput::default(), None),
         };
         self.mode = Mode::Input { kind, input, target };
@@ -2108,6 +2116,19 @@ impl App {
                 }
                 let to = from.with_file_name(text);
                 self.apply_rename(vec![(from, to)]);
+            }
+            InputKind::Duplicate => {
+                let Some(source) = target else { return };
+                if text.contains('/') {
+                    self.fail("A name can't contain /");
+                    return;
+                }
+                let target = source.with_file_name(text);
+                if ops::exists(&target) {
+                    self.fail(format!("{text} exists already"));
+                    return;
+                }
+                self.send(Request::Duplicate { source, target });
             }
             InputKind::GoTo => {
                 let p = expand_tilde(text);
@@ -2231,6 +2252,7 @@ impl App {
             crate::keymap::Target::Space(n) => self.activate_space(n),
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
             crate::keymap::Target::Named("zip") => self.zip_targets(),
+            crate::keymap::Target::Named("duplicate") => self.start_input(InputKind::Duplicate),
             crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
         }
     }
@@ -4355,6 +4377,39 @@ pub mod tests {
         app.on_key(key(KeyCode::Enter));
         assert!(r.join("src").is_dir() && !d.path().join("a").exists());
         assert!(matches!(app.mode, Mode::History(_)), "stays open to fix the path");
+    }
+
+    #[test]
+    fn duplicate_makes_a_copy_under_a_new_name() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch(':'));
+        app.cmd.input.set("duplicate");
+        app.on_key(key(KeyCode::Enter));
+        // starts from its own name, the cursor before the extension
+        assert!(matches!(&app.mode, Mode::Input { kind: InputKind::Duplicate, input, .. } if input.text() == "alpha.txt"));
+        type_text(&mut app, "-draft");
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert_eq!(std::fs::read_to_string(r.join("alpha-draft.txt")).unwrap(), "x");
+        assert!(r.join("alpha.txt").is_file(), "the original stays");
+        // a name that's taken: refused, nothing overwritten
+        app.on_key(ch(':'));
+        app.cmd.input.set("duplicate");
+        app.on_key(key(KeyCode::Enter));
+        if let Mode::Input { input, .. } = &mut app.mode {
+            input.set("beta.rs");
+        }
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert_eq!(std::fs::read_to_string(r.join("beta.rs")).unwrap(), "x");
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("exists")), "{:?}", app.message.as_ref().map(|m| &m.0));
+        // undo takes the copy away again
+        app.on_key(ch('U'));
+        settle(&mut app);
+        assert!(!r.join("alpha-draft.txt").exists() && r.join("alpha.txt").is_file());
     }
 
     #[test]

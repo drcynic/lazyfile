@@ -111,6 +111,8 @@ pub enum Request {
     Delete { paths: Vec<PathBuf> },
     Rename { pairs: Vec<(PathBuf, PathBuf)> },
     Create { path: PathBuf, dir: bool },
+    /// A copy of one item under another name (beside it, or anywhere).
+    Duplicate { source: PathBuf, target: PathBuf },
     /// Replace a file's content (a quick edit saved). `expect`: the file as it was when
     /// loaded; anything else on disk now and nothing is written.
     Write { path: PathBuf, content: Vec<u8>, expect: Stamp },
@@ -135,6 +137,7 @@ impl Request {
             Request::Trash { paths } | Request::Delete { paths } => paths.clone(),
             Request::Rename { pairs } => pairs.iter().flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path.clone()],
+            Request::Duplicate { source, target } => vec![source.clone(), target.clone()],
             Request::Zip { folders } => folders.iter().flat_map(|f| [f.clone(), f.with_file_name(format!("{}.zip", f.file_name().unwrap_or_default().to_string_lossy()))]).collect(),
             Request::Undo(_) | Request::Redo(_) => return None,
         })
@@ -154,6 +157,7 @@ impl Request {
         let n = |v: usize| if v == 1 { "1 item".to_string() } else { format!("{v} items") };
         match self {
             Request::Copy { sources, .. } => format!("Copy {}", n(sources.len())),
+            Request::Duplicate { .. } => "Duplicate 1 item".to_string(),
             Request::Move { sources, .. } => format!("Move {}", n(sources.len())),
             Request::Trash { paths } => format!("Trash {}", n(paths.len())),
             Request::Delete { paths } => format!("Delete {}", n(paths.len())),
@@ -315,6 +319,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
     ctx.journal.write("start", &label, &serde_json::Value::Null);
     let res = match req {
         Request::Copy { sources, dest, conflict } => transfer(&sources, &dest, conflict, false, &mut batch, ctx),
+        Request::Duplicate { source, target } => duplicate(&source, &target, &mut batch, ctx),
         Request::Move { sources, dest, conflict } => transfer(&sources, &dest, conflict, true, &mut batch, ctx),
         Request::Trash { paths } => paths.iter().try_for_each(|p| do_step(Planned::Trash(p.clone()), &mut batch, ctx)),
         Request::Delete { paths } => paths.iter().try_for_each(|p| do_step(Planned::Delete(p.clone()), &mut batch, ctx)),
@@ -514,6 +519,26 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
         }
     }
     Ok(())
+}
+
+/// One item copied under another name; nothing is ever overwritten.
+fn duplicate(source: &Path, target: &Path, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    if exists(target) {
+        bail!("{} exists already", target.file_name().unwrap_or_default().to_string_lossy());
+    }
+    if target.starts_with(source) {
+        bail!("can't put {} into itself", source.display());
+    }
+    let dest = target.parent().context("no folder to put it in")?;
+    let mut items = Vec::new();
+    walk_items(source, &mut items);
+    if let Some(problem) = crate::drives::check_fit(&items, &crate::drives::fs_type(dest).unwrap_or_default(), crate::drives::space(dest).map(|(free, _)| free), &dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()) {
+        bail!("{problem}");
+    }
+    let total: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
+    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: Some(dest.to_path_buf()) });
+    start_item(ctx, &target.file_name().unwrap_or_default().to_string_lossy());
+    do_step(Planned::Copy(source.to_path_buf(), target.to_path_buf()), batch, ctx)
 }
 
 /// Zip each folder beside itself (checked), then trash it. Stops at the first error.
