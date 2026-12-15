@@ -386,6 +386,7 @@ mod tests {
         assert_eq!(find("q").map(|a| a.name), Some("quit"));
         assert!(find("nope").is_none());
     }
+    #[cfg(unix)]
     use std::sync::mpsc;
 
     #[test]

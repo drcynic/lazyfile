@@ -1,6 +1,4 @@
-# Windows: link the C runtime statically, so lazyissue.exe runs without the
+# Windows: link the C runtime statically, so lazyfile.exe runs without the
 # "Visual C++ Redistributable" installed.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
-
-size_underline = true
