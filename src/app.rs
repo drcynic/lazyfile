@@ -275,6 +275,17 @@ const DWELL: Duration = Duration::from_millis(700);
 pub const BORN: Duration = Duration::from_millis(1800);
 /// How long the undo hint lights up after an operation.
 pub const UNDO_FLASH: Duration = Duration::from_millis(2500);
+/// How long the two panels' divider slides.
+pub const SLIDE: Duration = Duration::from_millis(150);
+
+/// What the two panels' layout is sliding from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slide {
+    /// Opening: from one panel.
+    Open,
+    /// The wide list moving to the other column (Tab, or Ctrl+arrows changing sides).
+    Across,
+}
 
 /// A click in the search summary.
 #[derive(Clone, Debug, PartialEq)]
@@ -414,6 +425,8 @@ pub struct App {
     pub panel: Option<Panel>,
     /// With two panels: the active list is the left one.
     pub active_left: bool,
+    /// The layout sliding into place (since when, from what).
+    pub slide: Option<(Instant, Slide)>,
     /// The other list's folder when two panels were closed (they open there again).
     last_panel: Option<PathBuf>,
     /// A search set aside while renaming one of its hits (it comes back after).
@@ -471,6 +484,7 @@ impl App {
             reading: false,
             panel: None,
             active_left: true,
+            slide: None,
             last_panel: None,
             back: Vec::new(),
             forward: Vec::new(),
@@ -1445,7 +1459,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.undo_flash.is_some_and(|t| t.elapsed() < UNDO_FLASH) || self.sort_flash.is_some_and(|t| t.elapsed() < UNDO_FLASH)
+        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.undo_flash.is_some_and(|t| t.elapsed() < UNDO_FLASH) || self.sort_flash.is_some_and(|t| t.elapsed() < UNDO_FLASH) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
     }
 
     pub fn on_msg(&mut self, m: Msg) {
@@ -3106,8 +3120,12 @@ impl App {
             let dir = self.last_panel.clone().filter(|p| p.is_dir()).unwrap_or_else(|| self.cwd.clone());
             self.open_panel(&dir);
         }
-        if self.panel.is_some() {
+        if self.panel.is_some() && self.active_left == left {
             self.active_left = !left;
+            // just opened: it slides open (on that side); else the wide list moves across
+            if !self.slide.is_some_and(|(t, k)| k == Slide::Open && t.elapsed() < SLIDE) {
+                self.slide = Some((Instant::now(), Slide::Across));
+            }
         }
     }
 
@@ -3125,9 +3143,10 @@ impl App {
         if self.hits.width > 0 && self.hits.width < 80 {
             return self.fail("Too narrow for a second panel");
         }
-        // a fresh pair: the active list on the left
+        // a fresh pair: the active list on the left; the layout slides open
         if self.panel.is_none() {
             self.active_left = true;
+            self.slide = Some((Instant::now(), Slide::Open));
         }
         self.panel = Some(Panel::at(dir));
         self.refresh_panel();
@@ -3163,6 +3182,7 @@ impl App {
         self.panel = Some(mine);
         self.refresh_panel();
         self.active_left = !self.active_left;
+        self.slide = Some((Instant::now(), Slide::Across));
     }
 
     /// Read the panel's folder again (after operations, on reload).
@@ -5569,6 +5589,8 @@ pub mod tests {
         }
         app.open_panel(&out);
         let draw = |app: &mut App| {
+            // the layout in place (not sliding)
+            app.slide = None;
             let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
             term.draw(|f| crate::ui::draw(f, app)).unwrap();
         };
@@ -5604,6 +5626,38 @@ pub mod tests {
         assert!(app.filter.is_empty() && app.panel.is_some());
         app.on_key(key(KeyCode::Esc));
         assert!(app.panel.is_none());
+    }
+
+    #[test]
+    fn the_divider_slides_into_place() {
+        let (d, mut app) = fixture();
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        let cols = |app: &mut App| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
+            term.draw(|f| crate::ui::draw(f, app)).unwrap();
+            (app.hits.list, app.hits.panel)
+        };
+        let one = cols(&mut app).0;
+        let done = || Instant::now() - Duration::from_secs(1);
+        // opening: at first as with one panel, the other list hardly there
+        app.open_panel(&out);
+        assert!(matches!(app.slide, Some((_, Slide::Open))) && app.animating());
+        let (list, panel) = cols(&mut app);
+        assert!(list.x <= one.x + 1 && panel.width <= 2, "starts from one panel: {list:?} {panel:?}");
+        app.slide = Some((done(), Slide::Open));
+        let (list, panel) = cols(&mut app);
+        assert!(list.width > panel.width && panel.width > 20, "in place");
+        let (wide, narrow) = (list.width, panel.width);
+        // Tab: the divider starts where it was (the wide column on the left) and moves
+        app.on_key(key(KeyCode::Tab));
+        assert!(matches!(app.slide, Some((_, Slide::Across))));
+        let (list, panel) = cols(&mut app);
+        assert!(panel.x < list.x && panel.width > list.width, "still where it was: {list:?} {panel:?}");
+        app.slide = Some((done(), Slide::Across));
+        let (list, panel) = cols(&mut app);
+        assert!(panel.x < list.x && list.width.abs_diff(wide) <= 1 && panel.width.abs_diff(narrow) <= 1, "moved across");
+        assert!(!app.animating());
     }
 
     #[test]
@@ -5658,6 +5712,7 @@ pub mod tests {
         app.close_panel();
         app.open_panel(&out);
         assert_eq!(app.cwd, r);
+        app.slide = None;
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();

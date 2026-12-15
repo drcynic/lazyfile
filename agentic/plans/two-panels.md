@@ -33,7 +33,11 @@ replaces the target panel.
 - [x] 1. Two lists with a fixed ratio: per-list state (folder, cursor, filter, history),
       `Tab` switches, `m`/`c` to the other list, `Esc` leaves; sidebar and preview at
       70%, the preview hidden when there's no room. The target panel removed. README.
-- [ ] 2. The sliding divider on `Tab`, entering and leaving.
+- [x] 2. The sliding divider on `Tab` (and Ctrl+arrows changing sides) and on entering:
+      150 ms, eased (cubic out), on the 16 ms animation frames. Opening, the sidebar
+      and the preview narrow from their one-panel widths while the other list grows
+      from nothing. Leaving stays instant (after closing there's nothing left to draw;
+      it would need the panel kept for the slide).
 - [ ] 3. Details: spaces per list, the mouse (a click on the narrow list makes it
       active, dragging a file across moves it), remembering the layout across restarts.
 

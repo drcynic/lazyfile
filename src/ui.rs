@@ -181,14 +181,28 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         }
         let lists = main.width - side2 - preview2;
         let active = lists * 65 / 100;
+        // where the left column ends, once in place
+        let left_to = if app.active_left { active } else { lists - active };
+        // sliding there (eased): opening, the sidebar and the preview narrow while the
+        // other list grows from nothing; across, the divider moves
+        let slide = app.slide.map(|(t, k)| (t.elapsed().as_secs_f32() / crate::app::SLIDE.as_secs_f32(), k)).filter(|(x, _)| *x < 1.0).map(|(x, k)| (1.0 - (1.0 - x).powi(3), k));
+        let lerp = |a: u16, b: u16, k: f32| (a as f32 + (b as f32 - a as f32) * k).round() as u16;
+        let (side2, preview2, left) = match slide {
+            Some((k, crate::app::Slide::Open)) => {
+                // from the one-panel widths
+                let (s, p) = (lerp(side, side2, k), lerp(preview, preview2, k));
+                let lists_now = main.width.saturating_sub(s + p);
+                let other = lerp(0, lists - active, k).min(lists_now);
+                (s, p, if app.active_left { lists_now - other } else { other })
+            }
+            Some((k, crate::app::Slide::Across)) => (side2, preview2, lerp(lists - left_to, left_to, k)),
+            None => (side2, preview2, left_to),
+        };
+        show_preview = show_preview || preview2 > 0;
+        let lists = main.width.saturating_sub(side2 + preview2);
         cons.push(Constraint::Length(side2));
-        if app.active_left {
-            cons.extend([Constraint::Length(active), Constraint::Length(lists - active)]);
-            (list_at, other_at) = (1, 2);
-        } else {
-            cons.extend([Constraint::Length(lists - active), Constraint::Length(active)]);
-            (list_at, other_at) = (2, 1);
-        }
+        cons.extend([Constraint::Length(left), Constraint::Length(lists - left)]);
+        (list_at, other_at) = if app.active_left { (1, 2) } else { (2, 1) };
         cons.push(Constraint::Length(preview2));
         preview_at = 3;
     } else {

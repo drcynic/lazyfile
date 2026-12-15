@@ -8,7 +8,8 @@ First version.
   one wide. `Tab` switches (each list keeps its own folder, cursor, filter and
   history), `M`/`C` go to the other list, `Shift+Tab` opens the spaces picker, `Esc`
   goes back to one panel. The sidebar and the preview narrow to 70%. `Ctrl+←`/`Ctrl+→`
-  put the other list on that side without changing the active one.
+  put the other list on that side without changing the active one. The divider
+  slides when switching and opening.
 - `:duplicate` copies the focused item beside it under a name you type (undoable;
   never overwrites).
 - Search: after `S` the order in the bottom border ("by size") lights up and fades.
