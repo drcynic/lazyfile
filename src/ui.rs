@@ -2116,7 +2116,59 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     for r in app.offset..(app.offset + h).min(app.view.len()) {
         lines.push(list_row(app, r, w, &ctx));
     }
-    f.render_widget(Paragraph::new(lines), list);
+    app.list_shot = lines.clone();
+    let turn = app.turn.as_ref().map(|t| (t.start.elapsed().as_secs_f32() / crate::app::TURN.as_secs_f32(), t.deeper));
+    match turn {
+        Some((t, deeper)) if t < 1.0 => draw_turn(f, list, app, lines, t, deeper),
+        _ => {
+            app.turn = None;
+            f.render_widget(Paragraph::new(lines), list);
+        }
+    }
+}
+
+/// Into or out of a folder, `t` of the way (0…1): the old rows fade out where they
+/// were, the new ones slide in from the right (deeper) or the left, and fade in.
+fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, t: f32, deeper: bool) {
+    const COLS: f32 = 8.0;
+    let k = 1.0 - (1.0 - t).powi(3); // ease out
+    let old: Vec<Line<'static>> = app
+        .turn
+        .as_ref()
+        .map(|turn| {
+            turn.old
+                .iter()
+                .cloned()
+                .map(|mut l| {
+                    fade_spans(&mut l.spans, BASE, 1.0 - k);
+                    if let Some(bg) = l.style.bg {
+                        l.style = l.style.bg(blend(bg, BASE, 1.0 - k));
+                    }
+                    l
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.render_widget(Paragraph::new(old), list);
+    // the new rows, drawn aside, then laid over the old ones where they show anything
+    let mut new = lines;
+    for l in &mut new {
+        fade_spans(&mut l.spans, BASE, 0.4 + 0.6 * k);
+    }
+    let mut buf = ratatui::buffer::Buffer::empty(list);
+    ratatui::widgets::Widget::render(Paragraph::new(new), list, &mut buf);
+    let shift = ((1.0 - k) * COLS).round() as i32 * if deeper { 1 } else { -1 };
+    let out = f.buffer_mut();
+    for y in list.y..list.y + list.height {
+        for x in list.x..list.x + list.width {
+            let c = &buf[(x, y)];
+            let tx = x as i32 + shift;
+            if tx < list.x as i32 || tx >= (list.x + list.width) as i32 || (c.symbol() == " " && matches!(c.bg, Color::Reset | BASE)) {
+                continue;
+            }
+            out[(tx as u16, y)] = c.clone();
+        }
+    }
 }
 
 /// A scrollbar on the right border of `area`, only when `total` rows overflow `view`.

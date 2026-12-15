@@ -182,7 +182,8 @@ show the keys of the scheme in use.
   path is `Ctrl+L`; `1`…`9` go to a space. In the spaces picker `j` `k` move too.
 - **Keyboard guard.** Mashed keys or a cat on the keyboard shouldn't empty a folder.
   When two *different* weighty commands (trash, delete, move, copy, undo, redo) come
-  within half a second, the second is held back with a note ("Cat on the keyboard?").
+  within half a second, the second is held back with a note ("Cat on the keyboard?
+  Skipped the move, too fast after the trash").
   The first one ran as usual and `u` undoes it. The same command twice (`d` `d`) is
   fine, and nothing waits: there's no delay on any key. `keyboard_guard_ms` sets the
   time (0: off). It works the same in both key schemes.
@@ -574,6 +575,10 @@ Dates are dimmer and read `2026-12-30 12:12`; changes of the last ten minutes re
 with age on a log scale: today's files stand out, files older than two years are dim.
 
 New or changed files **flash** green for a moment, also when another program writes them.
+
+Going into a folder, its list slides in from the right while the old one fades out
+(going up: from the left), in about a tenth of a second. `transitions = false` turns
+that off.
 
 ## Keyboard shortcuts
 
@@ -1032,6 +1037,7 @@ size_underline = true     # bytes: underline the first digit of each group of th
 size_bars = true          # a bar beside each size, against the folder's biggest item
 git = true                # in a git repository: change marks, ignored dimmed, the branch
 keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
+transitions = true        # into and out of folders: the new list slides in, the old one fades
 
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
 ```

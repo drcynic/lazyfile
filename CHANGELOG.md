@@ -4,6 +4,8 @@
 
 First version.
 
+- Into and out of folders: the new list slides in, the old one fades out
+  (`transitions = false` turns it off).
 - Snapshots: `:snapshot` (or `lazyfile snapshot FOLDER [-o FILE]` without the screen)
   writes a folder's names, sizes, dates and checksums (ncdu's JSON format); a snapshot
   opens like an archive and compares against a live folder, checksums standing in for

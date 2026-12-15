@@ -32,6 +32,8 @@ pub struct Config {
     /// Two different weighty commands (trash, move, copy, undo, redo) this close (ms):
     /// the second is held back. 0 turns that off.
     pub keyboard_guard_ms: u64,
+    /// Into and out of folders, the new list slides in and the old one fades out.
+    pub transitions: bool,
     /// "magnitude" (12.3k, three significant digits, colored by unit) or "bytes".
     pub size_format: String,
     /// The search (`/`) lists at most this many paths below the folder.
@@ -92,6 +94,8 @@ impl Default for Config {
             git: true,
             // the tests press keys faster than anyone: off there (on where tested)
             keyboard_guard_ms: if cfg!(test) { 0 } else { 500 },
+            // the tests draw right after a change of folder: off there (on where tested)
+            transitions: !cfg!(test),
             size_format: "magnitude".into(),
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),
