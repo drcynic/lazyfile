@@ -476,7 +476,7 @@ they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden fi
 | `R` `F2` | Rename (several items: the rename dialog) |
 | `N` `F7` | New folder (`a/b/c` makes nested folders) |
 | `T` | New file |
-| `D` `Del` `F8` | To the trash |
+| `D` `Del` `F8` | To the trash; the next item in the direction you were moving gets the focus (the one above after moving up), as in a photo app |
 | `Shift+Del` | Delete for good (asks) |
 | `U` `Ctrl+Z` | Undo |
 | `Y` `Ctrl+Y` | Redo |

@@ -4,6 +4,8 @@
 
 First version.
 
+- After trashing or moving away the focused item, the focus goes on in the direction
+  you were browsing: the item above after moving up, below after moving down.
 - The list's bottom left shows the free space of the drive the folder is on, also the
   system drive, colored as it runs low. Free space reads in whole units from 10 on
   (`463G free`, also in the sidebar), with a decimal below (`1.4G`).

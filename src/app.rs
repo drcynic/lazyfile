@@ -432,6 +432,9 @@ pub struct App {
     pub keymap: crate::keymap::Keymap,
     /// Labels that just changed, and when (see [`Lit`]).
     pub lit: Vec<(Lit, Instant)>,
+    /// The last cursor step went up: when the focused item goes, the one above takes the
+    /// focus (as a photo app goes on in the direction you were browsing).
+    going_up: bool,
     /// Free and total bytes of the drive holding the shown folder: for which folder, when
     /// asked, the answer (read in a thread: a hung network mount doesn't stop the UI).
     free_here: FreeHere,
@@ -555,6 +558,7 @@ impl App {
             edit: None,
             rename_in_editor: None,
             lit: Vec::new(),
+            going_up: false,
             free_here: Default::default(),
             free_asked: None,
             keymap: crate::keymap::Keymap::new(&cfg.bindings, &cfg.unbind, cfg.vim_keys()),
@@ -876,9 +880,15 @@ impl App {
             self.sizes.want(dirs);
         }
         self.refilter();
-        // the focused item gone (trashed, moved away): the cursor keeps its row, so the
-        // next item takes its place (the one before, at the end)
-        self.cursor = focus.and_then(|n| self.view.iter().position(|&i| self.entries[i].name == n)).unwrap_or(self.cursor);
+        // the focused item gone (trashed, moved away): the next one in the direction you
+        // were going takes its place: the cursor keeps its row (the one below moved up into
+        // it), or, going up, goes to the row above (the one before, at the end anyway)
+        let found = focus.as_ref().and_then(|n| self.view.iter().position(|&i| self.entries[i].name == *n));
+        self.cursor = match found {
+            Some(r) => r,
+            None if focus.is_some() && self.going_up => self.cursor.saturating_sub(1),
+            None => self.cursor,
+        };
         self.clamp_cursor();
     }
 
@@ -999,6 +1009,9 @@ impl App {
     pub fn move_cursor(&mut self, delta: isize) {
         if self.view.is_empty() {
             return;
+        }
+        if delta != 0 {
+            self.going_up = delta < 0;
         }
         let n = self.view.len() as isize;
         if self.filter.is_empty() || self.match_count() == 0 {
@@ -4068,6 +4081,32 @@ pub mod tests {
         let row = screen.iter().find(|l| l.contains(" free ")).unwrap_or_else(|| panic!("{}", screen.join("\n")));
         // on the list's bottom rule, left of the order
         assert!(row.contains("─ ") && row.find(" free ") < row.find("by name"), "{row}");
+    }
+
+    #[test]
+    fn after_trashing_the_focus_goes_on_in_the_browsing_direction() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        for n in ["photo-001.jpg", "photo-002.jpg", "photo-003.jpg", "photo-004.jpg", "photo-005.jpg"] {
+            std::fs::write(r.join(n), "x").unwrap();
+        }
+        app.reload();
+        let at = |app: &App| app.focused().map(|e| e.name.clone()).unwrap_or_default();
+        type_text(&mut app, "photo-004");
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(at(&app), "photo-004.jpg");
+        // going up: the one above comes next
+        app.on_key(key(KeyCode::Up));
+        assert_eq!(at(&app), "photo-003.jpg");
+        app.on_key(key(KeyCode::Delete));
+        settle(&mut app);
+        assert_eq!(at(&app), "photo-002.jpg", "browsing up: the one above");
+        // going down: the one below
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(at(&app), "photo-004.jpg");
+        app.on_key(key(KeyCode::Delete));
+        settle(&mut app);
+        assert_eq!(at(&app), "photo-005.jpg", "browsing down: the one below");
     }
 
     #[test]
