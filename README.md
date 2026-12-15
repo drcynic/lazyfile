@@ -350,7 +350,8 @@ and date on its side, and between them its state and direction: `▶` only on th
 (its name shows very faintly on the right, where a copy would go), `◀` only on the
 right, `≠▶` different and newer on the left, `◀≠` newer on the right, `≠` different but
 neither is newer, `=` the same (faded). A folder that is only on one side is one row,
-with its files counted. The newer date is bright. On the right: the focused pair's
+with its files counted. Sizes look as in the list; dates are shaded by age as in the
+list, over both sides together (the newest brightest). On the right: the focused pair's
 size and date (once when the same; else left over right, the characters that change
 bright; the exact bytes in brackets), and which is newer by how much. Two files of the
 same size whose dates differ are read: the same bytes count as the same (`=`, "only

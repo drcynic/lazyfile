@@ -440,6 +440,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     use crate::compare::State;
     let dates_c = lit_style(app, Lit::CompareDates, SUBTEXT);
     let shown_c = lit_style(app, Lit::CompareShown, SUBTEXT);
+    let (magnitude_sizes, underline) = (app.cfg.magnitude_sizes(), app.cfg.size_underline);
     let Mode::Compare(c) = &mut app.mode else { return };
     // the focused pair on the right: narrow, or (→, reading its differences) wide
     let facts_w = if c.reading { area.width * 60 / 100 } else if area.width >= 110 { (area.width as u32 * 30 / 100 * 7 / 10 + 6) as u16 } else { 0 };
@@ -512,12 +513,22 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let w = list.width as usize;
     let half = w.saturating_sub(MID + 1) / 2;
     let dated = half >= 48;
-    let cols_w = if dated { 8 + 17 } else { 8 };
-    let name_w = half.saturating_sub(cols_w + 1);
     let now = SystemTime::now();
+    // sizes as in the list; dates shaded by age as in the list, over both sides at once
+    let metas = || o.rows.iter().flat_map(|r| [r.left.as_ref(), r.right.as_ref()]).flatten();
+    let size_w = if magnitude_sizes { 8 } else { metas().map(|m| m.size).max().unwrap_or(0).to_string().len().max(4) + 1 };
+    let ages = metas().filter_map(|m| m.modified).map(|t| crate::dates::log_age(t, now));
+    let ages = ages.fold(None, |acc: Option<(f64, f64)>, a| Some(acc.map_or((a, a), |(lo, hi)| (lo.min(a), hi.max(a)))));
+    let fresh = |t: Option<SystemTime>| match (t, ages) {
+        (Some(t), Some((lo, hi))) if hi > lo => 0.6 - 0.3 * ((crate::dates::log_age(t, now) - lo) / (hi - lo)) as f32,
+        (Some(_), _) => 0.6,
+        _ => 0.3,
+    };
+    let cols_w = if dated { size_w + 1 + 17 } else { size_w + 1 };
+    let name_w = half.saturating_sub(cols_w + 1);
     // one half: the name (folder part dimmed), size, date. `ghost`: not there, but would
     // be copied there: the name very faint. `tone`: how strong (faded when the same).
-    let side = |rel: &str, dir: bool, m: Option<&crate::compare::Meta>, ghost: bool, newer: bool, tone: f32, accent: Color| -> Vec<Span<'static>> {
+    let side = |rel: &str, dir: bool, m: Option<&crate::compare::Meta>, ghost: bool, tone: f32, accent: Color| -> Vec<Span<'static>> {
         let name = if dir { format!("{rel}/") } else { rel.to_string() };
         let shown = trunc_middle(&name, name_w);
         let cut = crate::compare::folder_of(rel).len();
@@ -535,11 +546,13 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             Span::styled(head.to_string(), fg(blend(OVERLAY0, BASE, tone))),
             Span::styled(tail.to_string(), { let st = fg(blend(name_c, BASE, tone)); if dir { st.bold() } else { st } }),
             Span::raw(pad),
-            Span::styled(format!("{:>7} ", human_size(m.size)), fg(blend(SUBTEXT, BASE, tone))),
         ];
+        let shade = |c: Color| blend(c, BASE, tone);
+        v.extend(if magnitude_sizes { size_magnitude(m.size, false, dir, size_w, 1.0, shade) } else { size_spans(m.size, false, size_w, if dir { 0.5 } else { 1.0 }, underline, shade) });
+        v.push(Span::raw(" "));
         if dated {
             let date = if m.is_dir && m.files > 0 { format!("{} files", m.files) } else { m.modified.map(|t| crate::dates::list(t, now)).unwrap_or_default() };
-            v.push(Span::styled(format!("{date:<16} "), if newer { fg(TEXT).bold() } else { fg(blend(OVERLAY0, BASE, tone)) }));
+            v.push(Span::styled(format!("{date:<16} "), fg(blend(TEXT, BASE, fresh(m.modified) * tone))));
         }
         v
     };
@@ -566,10 +579,10 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             (State::Differs, _) => " ≠ ",
         };
         let mut spans = vec![Span::styled(if cursor { "▌" } else { " " }, fg(LAVENDER))];
-        spans.extend(side(&r.rel, dir, r.left.as_ref(), r.state == State::Right && r.left.is_none(), r.state == State::Left && both, tone, lc));
+        spans.extend(side(&r.rel, dir, r.left.as_ref(), r.state == State::Right && r.left.is_none(), tone, lc));
         spans.push(Span::styled(mid, fg(blend(state_color(r.state), BASE, tone)).bold()));
         spans.push(Span::raw(" "));
-        spans.extend(side(&r.rel, dir, r.right.as_ref(), r.state == State::Left && r.right.is_none(), r.state == State::Right && both, tone, rc));
+        spans.extend(side(&r.rel, dir, r.right.as_ref(), r.state == State::Left && r.right.is_none(), tone, rc));
         let mut line = Line::from(spans);
         if cursor {
             line = line.style(Style::default().bg(SURFACE0));
