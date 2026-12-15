@@ -44,6 +44,8 @@ pub enum Msg {
     Listed(PathBuf),
     /// The empty folders of a listed folder (checked in a worker).
     Empty(PathBuf, Vec<PathBuf>),
+    /// The git status of a repository (its root), when there is one.
+    Git(PathBuf, Option<crate::git::Status>),
 }
 
 /// A folder listing taking longer than [`LIST_WAIT`]: it arrives as [`Msg::Listed`].
@@ -659,6 +661,11 @@ pub struct App {
     /// The search's list of what's hidden was opened (stays so for the next searches).
     search_hidden_open: bool,
     reload_due: Option<Instant>,
+    /// The shown folder's repository: its git status (None outside one, or without git).
+    pub git: Option<Arc<crate::git::Status>>,
+    /// A `git status` running; asked again meanwhile: run once more after it.
+    git_busy: bool,
+    git_again: bool,
     /// A folder being read in a worker, slower than `list_wait` (slow drives).
     pub loading: Option<Loading>,
     /// Where drive indexes are kept, and the drives (mount points) using one now.
@@ -795,6 +802,9 @@ impl App {
             session_path: env.session.clone(),
             search_hidden_open: false,
             reload_due: None,
+            git: None,
+            git_busy: false,
+            git_again: false,
             loading: None,
             index_dir: env.index_dir.clone(),
             indexed: Vec::new(),
@@ -1079,6 +1089,30 @@ impl App {
             }
         }
         self.rebuild(focus);
+        self.ask_git();
+    }
+
+    /// The shown folder's git status, in a worker (one at a time: asked while one runs,
+    /// it runs again after).
+    fn ask_git(&mut self) {
+        let root = if self.cfg.git && self.archive.is_none() { crate::git::repo_root(&self.cwd) } else { None };
+        let Some(root) = root else {
+            self.git = None;
+            return;
+        };
+        if self.git.as_ref().is_some_and(|g| g.root != root) {
+            self.git = None;
+        }
+        if self.git_busy {
+            self.git_again = true;
+            return;
+        }
+        self.git_busy = true;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let s = crate::git::status(&root);
+            let _ = tx.send(Msg::Git(root, s));
+        });
     }
 
     fn watch_dir(&mut self) {
@@ -1882,6 +1916,15 @@ impl App {
                 self.attach_indexes();
             }
             Msg::Listed(dir) => self.finish_loading(&dir),
+            Msg::Git(root, status) => {
+                self.git_busy = false;
+                if self.cfg.git && self.archive.is_none() && crate::git::repo_root(&self.cwd).as_ref() == Some(&root) {
+                    self.git = status.map(Arc::new);
+                }
+                if std::mem::take(&mut self.git_again) {
+                    self.ask_git();
+                }
+            }
             Msg::Empty(dir, found) => {
                 if self.listed.as_ref() == Some(&dir) {
                     let found: HashSet<PathBuf> = found.into_iter().collect();
@@ -5280,6 +5323,38 @@ pub mod tests {
         let (d, _) = fixture();
         let app = App::new(Config { show_hidden: false, ..cfg }, root(&d), test_env(d.path()));
         (d, app)
+    }
+
+    #[test]
+    fn git_marks_and_branch_in_a_repository() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&r).args(args).output();
+        if !git(&["init", "-q", "-b", "trunk"]).is_ok_and(|o| o.status.success()) {
+            return; // no git here: nothing to test
+        }
+        std::fs::write(r.join(".gitignore"), "beta.rs\n").unwrap();
+        app.reload();
+        let t0 = Instant::now();
+        while app.git.is_none() && t0.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 14)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let rows: Vec<String> = term.backend().buffer().content.chunks(160).map(|r| r.iter().map(|c| c.symbol()).collect()).collect();
+        assert!(rows[0].contains("⎇ trunk"), "{}", rows[0]);
+        let alpha = rows.iter().find(|l| l.contains("alpha.txt")).unwrap();
+        assert!(alpha.contains("+ "), "untracked: {alpha}");
+        let src = rows.iter().find(|l| l.contains("src/")).unwrap();
+        assert!(src.contains("+ "), "an untracked folder: {src}");
+        let beta = rows.iter().find(|l| l.contains("beta.rs")).unwrap();
+        assert!(!beta.contains("+ "), "ignored, not marked: {beta}");
+        // outside a repository: nothing
+        app.cfg.git = false;
+        app.reload();
+        assert!(app.git.is_none());
     }
 
     #[test]

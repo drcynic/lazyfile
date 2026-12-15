@@ -516,6 +516,16 @@ eighths of a column, folders blue), so where the space goes shows at a glance; f
 get theirs once counted. It needs room: a narrow list leaves it out. `size_bars = false`
 turns it off.
 
+In a **git repository**, a mark beside each size says what changed: `M` (or `D`, `T`)
+changed and not staged (peach), a letter in green for what's staged (`A` added, `M`, `R`
+renamed), `+` untracked (teal), `!` a merge conflict (red). A folder with changes below
+it gets a `•` in the color of what matters most there. Ignored files and folders are
+dimmed like hidden ones. The list's title shows the branch, how far it is ahead or
+behind its upstream, and how many files changed (`⎇ main ↑1 · 3 changed`). It's one
+`git status` per repository, run in the background each time the folder is read
+(`Ctrl+R` reads it again); git never takes a lock for it. Without git, or with
+`git = false`, nothing shows.
+
 `size_format = "bytes"` shows exact bytes instead, without separators: brightness groups
 the digits (in each group of three the hundreds digit brightest, groups brighter towards
 the front), and the hundreds digits are underlined (`size_underline = false` turns that
@@ -980,6 +990,7 @@ editor_command = ""       # the editor for E (and editor = "external"); empty: $
 unbind = []               # built-in keys taken away, e.g. ["d"]
 size_underline = true     # bytes: underline the first digit of each group of three
 size_bars = true          # a bar left of each size, against the folder's biggest item
+git = true                # in a git repository: change marks, ignored dimmed, the branch
 
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
 ```

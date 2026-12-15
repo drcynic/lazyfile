@@ -9,6 +9,7 @@ mod drives;
 mod editor;
 mod markdown;
 mod filter;
+mod git;
 mod index;
 mod input;
 mod keymap;

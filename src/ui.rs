@@ -1994,6 +1994,23 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     }
     title.extend(path_title(app, area.width as usize * 3 / 4));
     title.push(Span::raw(" "));
+    // in a git repository: its branch, ahead / behind its upstream
+    if let Some(g) = app.git.as_deref()
+        && let Some(b) = &g.branch
+    {
+        let mut s = format!("⎇ {b}");
+        if g.ahead > 0 {
+            s.push_str(&format!(" ↑{}", g.ahead));
+        }
+        if g.behind > 0 {
+            s.push_str(&format!(" ↓{}", g.behind));
+        }
+        title.push(Span::styled(s, fg(blend(MAUVE, BASE, 0.8))));
+        if g.changed() > 0 {
+            title.push(Span::styled(format!(" · {} changed", g.changed()), fg(blend(PEACH, BASE, 0.7))));
+        }
+        title.push(Span::raw(" "));
+    }
     if !app.filter.is_empty() || app.filtering {
         let none = !app.filter.is_empty() && app.match_count() == 0;
         title.push(Span::styled(format!("{} ", ic.filter), fg(if none { RED } else { PEACH })));
@@ -2370,7 +2387,10 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     } else {
         name_tint(e.kind)
     };
-    let name_color = shade(if e.hidden && !selected { blend(name_base, BASE, 0.55) } else { name_base });
+    // git: ignored items dimmed like hidden ones; changes marked beside the size
+    let git = app.git.as_deref();
+    let ignored = git.is_some_and(|g| g.ignored(&e.path));
+    let name_color = shade(if (e.hidden || ignored) && !selected { blend(name_base, BASE, 0.55) } else { name_base });
 
     let size_w = ctx.size_w;
     // inside an archive a folder's size comes from its index
@@ -2400,7 +2420,9 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
         Some(_) if right_w > 0 && w >= right_w + BAR_W + 1 + 32 => BAR_W + 1,
         _ => 0,
     };
-    let right_w = right_w + bar_w;
+    // the git mark: two columns, in a repository
+    let git_w = if right_w > 0 && git.is_some() { 2 } else { 0 };
+    let right_w = right_w + bar_w + git_w;
 
     let icon = file_icon(&e.name, e.kind);
     let mut spans = vec![
@@ -2464,6 +2486,21 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
         return Line::from(spans).style(Style::default().bg(bg));
     }
     let mut right = Vec::new();
+    if git_w > 0 {
+        use crate::git::Level;
+        right.push(match git.and_then(|g| g.mark(&e.path, e.is_dir)) {
+            Some(m) => {
+                let c = match m.level {
+                    Level::Conflict => RED,
+                    Level::Changed => PEACH,
+                    Level::Untracked => TEAL,
+                    Level::Staged => GREEN,
+                };
+                Span::styled(format!("{} ", m.ch), fg(shade(c)).bold())
+            }
+            None => Span::raw("  "),
+        });
+    }
     if bar_w > 0 {
         let bar = bytes.zip(ctx.max_size).map_or_else(|| " ".repeat(BAR_W), |(b, m)| size_bar(b, m, BAR_W));
         right.push(Span::styled(bar, fg(shade(blend(if e.is_dir { BLUE } else { SUBTEXT }, BASE, 0.35)))));

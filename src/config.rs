@@ -27,6 +27,8 @@ pub struct Config {
     pub size_underline: bool,
     /// A bar left of each size: its share of the biggest item in the folder.
     pub size_bars: bool,
+    /// In a git repository: marks for changed files, ignored ones dimmed, the branch.
+    pub git: bool,
     /// "magnitude" (12.3k, three significant digits, colored by unit) or "bytes".
     pub size_format: String,
     /// The search (`/`) lists at most this many paths below the folder.
@@ -84,6 +86,7 @@ impl Default for Config {
             image_protocol: "auto".into(),
             size_underline: true,
             size_bars: true,
+            git: true,
             size_format: "magnitude".into(),
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),
