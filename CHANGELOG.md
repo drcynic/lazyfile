@@ -4,6 +4,8 @@
 
 First version.
 
+- The size histogram (folder preview, search) has three times the resolution: each row
+  (a factor of ten) holds three thin braille bars, for ×1, ×2 and ×5 of its size.
 - A label whose state just changed lights up, the same way everywhere (orange, fading
   back): the order (`S`, `I`, `:sort`), hidden files shown (`H`/`.`, with the count),
   the search's text/fuzzy/regex, quick edit's wrap, the undo hint after an operation.

@@ -23,11 +23,31 @@ pub struct Summary {
     pub exts: Vec<(String, usize, u64)>,
     /// Files by size, one bucket per factor of ten: < 100 B, < 1k, < 10k, … , ≥ 1G.
     pub sizes: [usize; SIZE_BUCKETS],
+    /// The same, each bucket in three (see [`size_fine`]), for a finer histogram.
+    pub fine: [usize; SIZE_FINE],
 }
 
 pub const SIZE_BUCKETS: usize = 9;
 /// The lower bound of each size bucket.
 pub const SIZE_LABELS: [&str; SIZE_BUCKETS] = ["0", "100", "1k", "10k", "100k", "1M", "10M", "100M", "1G"];
+
+/// Three steps per size bucket: from its lower bound ×1, ×2 and ×5 (the first bucket,
+/// 0–100 B, as if it started at 10).
+pub const SIZE_FINE: usize = SIZE_BUCKETS * 3;
+
+/// The fine size step of `bytes` (bucket × 3 + step).
+pub fn size_fine(bytes: u64) -> usize {
+    let b = size_bucket(bytes);
+    let lower = if b == 0 { 10 } else { 10u64.saturating_pow(b as u32 + 1) };
+    b * 3
+        + if bytes < lower.saturating_mul(2) {
+            0
+        } else if bytes < lower.saturating_mul(5) {
+            1
+        } else {
+            2
+        }
+}
 
 /// The size bucket of `bytes`.
 pub fn size_bucket(bytes: u64) -> usize {
@@ -80,6 +100,7 @@ pub fn facet(paths: &[Item], ranked: &[usize], ext: Option<&str>, size: Option<u
         }
         if ext_ok {
             sum.sizes[bucket] += 1;
+            sum.fine[size_fine(*bytes)] += 1;
         }
         if ext_ok && size_ok {
             sum.files += 1;
@@ -1159,6 +1180,10 @@ mod tests {
         assert_eq!(size_bucket(100), 1);
         assert_eq!(size_bucket(12_345), 3);
         assert_eq!(size_bucket(5_000_000_000), SIZE_BUCKETS - 1);
+        // three steps per bucket: ×1, ×2, ×5 of its lower bound
+        assert_eq!([size_fine(5), size_fine(30), size_fine(99)], [0, 1, 2]);
+        assert_eq!([size_fine(1000), size_fine(2000), size_fine(5000), size_fine(9999)], [6, 7, 8, 8]);
+        assert_eq!(size_fine(u64::MAX), SIZE_FINE - 1);
         let paths: Vec<Item> = vec![
             ("a/one.PNG".into(), false, 2000),
             ("a/two.png".into(), false, 50),

@@ -707,6 +707,8 @@ type Click = (u16, Option<(u16, u16)>, Facet);
 struct StatsView<'a> {
     exts: &'a [(String, usize, u64)],
     sizes: [usize; crate::search::SIZE_BUCKETS],
+    /// Three steps per bucket, when known: three thin bars per row.
+    fine: Option<[usize; crate::search::SIZE_FINE]>,
     ext_active: Option<&'a str>,
     size_active: Option<usize>,
     /// List every extension, not only the most common.
@@ -840,6 +842,28 @@ fn ext_lines(v: &StatsView, width: usize, height: usize, total: std::num::NonZer
     (lines, clicks)
 }
 
+/// Three thin bars in one row of braille, on its top three dot rows (the fourth stays
+/// empty, a gap to the next row): two dots per column across, scaled to `max`.
+fn fine_bar(steps: &[usize], max: usize, width: usize) -> String {
+    // dot bits: left column rows 0–2 = 0x01 0x02 0x04, right column = 0x08 0x10 0x20
+    let halves: Vec<usize> = steps.iter().map(|&n| (n * width * 2).div_ceil(max.max(1))).collect();
+    let cols = halves.iter().copied().max().unwrap_or(0).div_ceil(2);
+    (0..cols)
+        .map(|c| {
+            let mut bits = 0u32;
+            for (row, &h) in halves.iter().enumerate() {
+                if h > 2 * c {
+                    bits |= 1 << row;
+                }
+                if h > 2 * c + 1 {
+                    bits |= 8 << row;
+                }
+            }
+            char::from_u32(0x2800 + bits).unwrap_or(' ')
+        })
+        .collect()
+}
+
 /// The size histogram, a bar per factor of ten, in `width` columns.
 fn size_lines(v: &StatsView, width: usize) -> (Vec<Line<'static>>, Vec<Click>) {
     let dim = |a: f32| fg(blend(TEXT, BASE, a));
@@ -852,14 +876,22 @@ fn size_lines(v: &StatsView, width: usize) -> (Vec<Line<'static>>, Vec<Click>) {
         last = last.max(b);
     }
     let max = v.sizes.iter().copied().max().unwrap_or(1).max(1);
+    // three steps per row when they add up (else one bar per row)
+    let fine = v.fine.filter(|f| (0..v.sizes.len()).all(|b| f[b * 3..b * 3 + 3].iter().sum::<usize>() == v.sizes[b]));
+    let fine_max = fine.map_or(1, |f| f.iter().copied().max().unwrap_or(1).max(1));
     let count_w = v.sizes.iter().map(|&n| n.to_string().width()).max().unwrap_or(1);
     for (b, &n) in v.sizes.iter().enumerate().take(last + 1).skip(first) {
         let active = v.size_active == Some(b);
         let count = format!("{:>count_w$}", n);
         let bar_w = width.saturating_sub(6 + 1 + count_w);
         // dotted (braille), two steps per column: lighter than solid blocks
-        let halves = (n * bar_w * 2).div_ceil(max);
-        let bar = format!("{}{}", "⣿".repeat(halves / 2), if halves % 2 == 1 { "⡇" } else { "" });
+        let bar = match fine {
+            Some(f) => fine_bar(&f[b * 3..b * 3 + 3], fine_max, bar_w),
+            None => {
+                let halves = (n * bar_w * 2).div_ceil(max);
+                format!("{}{}", "⣿".repeat(halves / 2), if halves % 2 == 1 { "⡇" } else { "" })
+            }
+        };
         let pad = width.saturating_sub(6 + bar.width() + count.width());
         let mut line = Line::from(vec![
             Span::styled(format!("{:>5} ", crate::search::SIZE_LABELS[b]), if active { fg(PEACH).bold() } else { dim(0.6) }),
@@ -895,6 +927,7 @@ fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
     let view = StatsView {
         exts: &sum.exts,
         sizes: sum.sizes,
+        fine: Some(sum.fine),
         ext_active: s.ext_filter.as_deref(),
         size_active: s.size_filter,
         all_exts: s.all_exts,
@@ -2143,7 +2176,11 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         for (a, b) in sizes.iter_mut().zip(st.sizes) {
             *a = b as usize;
         }
-        let view = StatsView { exts: &exts, sizes, ext_active: None, size_active: None, all_exts: false, more: false, ext_offset: 0 };
+        let mut fine = [0usize; crate::search::SIZE_FINE];
+        for (a, b) in fine.iter_mut().zip(st.fine) {
+            *a = b as usize;
+        }
+        let view = StatsView { exts: &exts, sizes, fine: Some(fine), ext_active: None, size_active: None, all_exts: false, more: false, ext_offset: 0 };
         // the room it needs, leaving a few rows for the folder's contents
         let room = (area.height as usize).saturating_sub(lines.len() + 6);
         let (more, clicks) = stats_lines(&view, width, room);
@@ -2159,7 +2196,7 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     if let Some(p) = &preview
         && let Some((exts, sizes)) = &p.stats
     {
-        let view = StatsView { exts, sizes: *sizes, ext_active: None, size_active: None, all_exts: false, more: false, ext_offset: 0 };
+        let view = StatsView { exts, sizes: *sizes, fine: None, ext_active: None, size_active: None, all_exts: false, more: false, ext_offset: 0 };
         let room = (area.height as usize).saturating_sub(lines.len() + 6);
         lines.extend(stats_lines(&view, width, room).0);
     }
@@ -3048,6 +3085,17 @@ mod tests {
     fn folded(path: &str, max: usize) -> String {
         let chars: Vec<char> = path.chars().collect();
         super::fold_path(path, max).into_iter().map(|a| a.map_or('…', |i| chars[i])).collect()
+    }
+
+    #[test]
+    fn three_size_steps_share_a_row_of_braille() {
+        // all three full: every column has the top three dots on both sides
+        assert_eq!(super::fine_bar(&[4, 4, 4], 4, 2), "⠿⠿");
+        // only the middle step, half as many: one column, its middle dots
+        assert_eq!(super::fine_bar(&[0, 2, 0], 4, 2), "⠒");
+        // a step of three halves: a full column and a left half
+        assert_eq!(super::fine_bar(&[3, 0, 0], 4, 2), "⠉⠁");
+        assert_eq!(super::fine_bar(&[0, 0, 0], 4, 2), "");
     }
 
     #[test]
