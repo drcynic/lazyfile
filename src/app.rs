@@ -365,6 +365,8 @@ pub struct App {
     pub keymap: crate::keymap::Keymap,
     /// When the last operation finished: the undo hint lights up for a moment.
     pub undo_flash: Option<Instant>,
+    /// When the search's order changed (S): the bottom border's "by …" lights up.
+    pub sort_flash: Option<Instant>,
     /// keys = "vim": typing into the quick filter after `/` (Enter keeps it, Esc clears).
     pub filtering: bool,
     /// keys = "vim": the first `g` of `gg`.
@@ -471,6 +473,7 @@ impl App {
             edit: None,
             rename_in_editor: None,
             undo_flash: None,
+            sort_flash: None,
             keymap: crate::keymap::Keymap::new(&cfg.bindings, &cfg.unbind, cfg.vim_keys()),
             filtering: false,
             g_pending: false,
@@ -1146,6 +1149,7 @@ impl App {
             KeyCode::Char('S') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 s.next_sort();
                 let label = s.sort_label();
+                self.sort_flash = Some(Instant::now());
                 self.info(format!("Sorted by {label}"));
             }
             // R renames and comes back to the search
@@ -1422,7 +1426,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.undo_flash.is_some_and(|t| t.elapsed() < UNDO_FLASH)
+        !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.undo_flash.is_some_and(|t| t.elapsed() < UNDO_FLASH) || self.sort_flash.is_some_and(|t| t.elapsed() < UNDO_FLASH)
     }
 
     pub fn on_msg(&mut self, m: Msg) {
@@ -5338,6 +5342,16 @@ pub mod tests {
         let Mode::Search(s) = &app.mode else { panic!() };
         assert_eq!(s.input.text(), "*.rs", "the word and the bar are gone");
         assert!(s.hidden.is_empty() && s.hits.iter().any(|&i| s.paths[i].0 == "build/gen.rs"), "shown again");
+    }
+
+    #[test]
+    fn a_new_order_lights_up_in_the_bottom_border() {
+        let (_d, mut app) = fixture();
+        app.on_key(ch('/'));
+        wait_search(&mut app);
+        assert!(app.sort_flash.is_none());
+        app.on_key(ch('S'));
+        assert!(app.sort_flash.is_some() && app.animating(), "lit, and drawn again while it fades");
     }
 
     /// Click "n hidden" in the search's bottom border; the screen after.

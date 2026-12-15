@@ -4,6 +4,7 @@
 
 First version.
 
+- Search: after `S` the order in the bottom border ("by size") lights up and fades.
 - Search: what's hidden no longer takes a row above the hits. The total in the bottom
   border opens a list under the hits (counts per word, a click shows them again).
 - Move and copy to a typed path, as with F6 in Total Commander: in the list `M`/`C`
