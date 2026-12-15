@@ -61,7 +61,8 @@ existed; snapshots as a side stay there and come in a later stage here.
 ## Open questions
 
 - The side pane could show both images, one above the other, for image pairs (the
-  user, 2026-12-15).
+  user, 2026-12-15). A file on one side only already previews as in the list
+  (built 2026-12-15).
 
 - A folder only on one side is one row; opening it to see (and pick among) its files
   waits for stage 2, where directions make it useful.

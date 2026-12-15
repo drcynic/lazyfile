@@ -839,6 +839,11 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         lines.push(line);
     }
     f.render_widget(Paragraph::new(lines), list);
+    // a file on one side only: its preview, as in the list (nothing to compare)
+    let alone = c.focused().is_some_and(|r| r.left.is_none() != r.right.is_none() && r.left.as_ref().or(r.right.as_ref()).is_some_and(|m| !m.is_dir));
+    if facts_area.width > 0 && alone {
+        return draw_preview(f, facts_area, app);
+    }
     // the focused pair's facts
     if facts_area.width > 0 {
         let mut fl: Vec<Line> = Vec::new();

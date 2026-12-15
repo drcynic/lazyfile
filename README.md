@@ -383,6 +383,8 @@ for slow drives, phones and network folders.
   new` on the right. The bottom rule
   has the options (`b`, `f`) on the left and the same files counted on the right
   (and those that differ with neither newer, if any).
+- A file on one side only has nothing to compare with: the side pane previews it as
+  the list does (text, Markdown, images, PDFs, …), and the wheel scrolls it.
 - **Syncing** works like a selection: choose the rows, check, go. Each row has a
   direction: proposed, the newer file or the one only on one side goes across; files
   that differ with neither newer have none (`≠`, or `·` on one side only). `Space`

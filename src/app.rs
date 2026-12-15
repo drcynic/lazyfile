@@ -1788,6 +1788,17 @@ impl App {
     }
 
     pub fn preview_entry(&self) -> Option<Entry> {
+        // comparing: a file on one side only (nothing to compare it with) previews as in
+        // the list
+        if let Mode::Compare(c) = &self.mode {
+            let r = c.focused()?;
+            let (root, m) = match (&r.left, &r.right) {
+                (Some(m), None) => (&c.left, m),
+                (None, Some(m)) => (&c.right, m),
+                _ => return None,
+            };
+            return if m.is_dir { None } else { Entry::from_path(&crate::compare::path_of(root, &r.rel)) };
+        }
         if let Some(s) = self.search() {
             return s.focused().and_then(|p| Entry::from_path(&p));
         }
@@ -1905,6 +1916,7 @@ impl App {
                     c.refilter();
                 }
                 self.ask_diff();
+                self.ask_preview();
             }
             Msg::Diffed(generation, rel, d) => {
                 if let Mode::Compare(c) = &mut self.mode
@@ -3776,6 +3788,7 @@ impl App {
     fn on_compare_key(&mut self, k: KeyEvent) {
         self.compare_key(k);
         self.ask_diff();
+        self.ask_preview();
     }
 
     fn compare_key(&mut self, k: KeyEvent) {
@@ -4242,6 +4255,16 @@ impl App {
         let (x, y) = (m.column, m.row);
         // compare: the wheel moves through the pairs, or over the differences scrolls them;
         // a click focuses a pair
+        if matches!(self.mode, Mode::Compare(_)) {
+            // a file on one side only, previewed: the wheel scrolls it
+            let p = self.hits.preview;
+            let over = x >= p.x && x < p.x + p.width && y >= p.y && y < p.y + p.height;
+            match m.kind {
+                MouseEventKind::ScrollDown if over && self.preview_entry().is_some() => return self.scroll_preview_by(3),
+                MouseEventKind::ScrollUp if over && self.preview_entry().is_some() => return self.scroll_preview_by(-3),
+                _ => {}
+            }
+        }
         if let Mode::Compare(c) = &mut self.mode {
             let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
             let (list, facts) = (self.hits.list, self.hits.preview);
@@ -4260,6 +4283,7 @@ impl App {
                 _ => return,
             }
             self.ask_diff();
+            self.ask_preview();
             return;
         }
         // a command in the list: run it (one taking arguments: typed, to add them)
@@ -4860,6 +4884,44 @@ pub mod tests {
     }
 
     #[test]
+    fn a_file_on_one_side_previews_as_in_the_list() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let (a, b) = (r.join("a"), r.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("notes.txt"), "a line only the right has").unwrap();
+        std::fs::write(a.join("both.txt"), "one").unwrap();
+        std::fs::write(b.join("both.txt"), "two!").unwrap();
+        app.go_to(&a);
+        app.open_panel(&b);
+        app.slide = None;
+        app.start_compare();
+        let t0 = Instant::now();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 14)).unwrap();
+        let shown = |term: &ratatui::Terminal<ratatui::backend::TestBackend>| term.backend().buffer().content.iter().map(|c| c.symbol()).collect::<String>();
+        loop {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+            if let Mode::Compare(c) = &mut app.mode
+                && let Some(o) = &c.outcome
+                && let Some(i) = c.view.iter().position(|&i| o.rows[i].rel == "notes.txt")
+                && c.cursor != i
+            {
+                c.cursor = i;
+                app.on_key(key(KeyCode::Null));
+            }
+            term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            if shown(&term).contains("a line only the right has") || t0.elapsed() > Duration::from_secs(5) {
+                break;
+            }
+        }
+        assert!(shown(&term).contains("a line only the right has"), "the right one's text, in the side pane");
+        assert!(matches!(app.mode, Mode::Compare(_)));
+    }
+
+    #[test]
     fn a_sync_copies_as_proposed_or_set_and_compares_again() {
         use crate::compare::{Dir, State};
         let (d, mut app) = fixture();
@@ -5016,7 +5078,7 @@ pub mod tests {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 20)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
-        assert!(screen.contains("…/root/a ⇄ …/root/b") && screen.contains("only-left.txt") && screen.contains("▶") && screen.contains("only on"), "{screen}");
+        assert!(screen.contains("…/root/a ⇄ …/root/b") && screen.contains("only-left.txt") && screen.contains("▶") && screen.contains("Modified"), "{screen}");
         // a text file on both sides, different: → shows its lines by side
         std::fs::write(a.join("notes.txt"), "same line\nleft words\n").unwrap();
         std::fs::write(b.join("notes.txt"), "same line\nright words\n").unwrap();
