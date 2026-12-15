@@ -30,7 +30,7 @@ existed; snapshots as a side stay there and come in a later stage here.
 
 - [x] 1. The view, read-only: `:compare` with two panels; walk both sides in a
       worker; rows with states; folders only on one side as one row; size + date with
-      tolerance; ignore dates (`d`); what is listed (`f`, not `s`, which sorts elsewhere: changed + new, all, changed; was `=`); `Esc` back.
+      tolerance; by size only (`b`; `d` trashes in the list), again with `F5` (`r` renames); what is listed (`f`, not `s`, which sorts elsewhere: changed + new, all, changed; was `=`); `Esc` back.
       Tests with two temp trees. Built (`src/compare.rs`, `Mode::Compare`): the outcome
       arrives whole, with a count of items looked at meanwhile (not row by row yet);
       rows show the folder part of the path dimmed instead of folder headings.

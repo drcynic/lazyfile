@@ -3657,12 +3657,14 @@ impl App {
                 self.light(Lit::CompareShown);
             }
             // dates count or not: compared again
-            KeyCode::Char('d') => {
+            // b: by size only (or size and date); not d, which is trash in the list
+            KeyCode::Char('b') => {
                 c.opts.ignore_dates = !c.opts.ignore_dates;
                 self.light(Lit::CompareDates);
                 self.run_compare();
             }
-            KeyCode::Char('r') | KeyCode::F(5) => self.run_compare(),
+            // F5 only: r renames in the list
+            KeyCode::F(5) => self.run_compare(),
             // the sides swap: here and in the two panels behind
             KeyCode::Char('x') if ctrl => {
                 c.swap();
@@ -4522,7 +4524,7 @@ pub mod tests {
         // a text file on both sides, different: → shows its lines by side
         std::fs::write(a.join("notes.txt"), "same line\nleft words\n").unwrap();
         std::fs::write(b.join("notes.txt"), "same line\nright words\n").unwrap();
-        app.on_key(ch('r'));
+        app.on_key(key(KeyCode::F(5)));
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(5) {
             if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {

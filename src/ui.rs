@@ -474,7 +474,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let border = LAVENDER;
     // the title centered, each folder at its end of the top rule: one parent (dim) and the
     // part that tells the two apart (bright)
-    let title = Line::from(vec![Span::styled(" ⇄ Compare ", fg(PEACH).bold())]).centered();
+    let title = Line::from(vec![Span::styled(" Compare ", fg(PEACH).bold())]).centered();
     let (lname, rname) = telling_apart(&c.left, &c.right);
     let named = |(parent, own): (String, String), col: Color| vec![Span::styled(" ", fg(col)), Span::styled(parent, fg(blend(col, BASE, 0.55))), Span::styled(own, fg(col).bold()), Span::raw(" ")];
     let left_title = Line::from(named(lname, GREEN)).left_aligned();
@@ -501,9 +501,9 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let rule = fg(blend(border, BASE, 0.6));
     let options = Line::from(vec![
         Span::styled("─ ", fg(border)),
-        Span::styled("dates ", fg(OVERLAY0)),
-        Span::styled(if c.opts.ignore_dates { "ignored" } else { "compared" }, dates_c),
-        Span::styled(" (d)", fg(OVERLAY0)),
+        Span::styled("by ", fg(OVERLAY0)),
+        Span::styled(if c.opts.ignore_dates { "size only" } else { "size and date" }, dates_c),
+        Span::styled(" (b)", fg(OVERLAY0)),
         Span::styled(" · ", rule),
         Span::styled("showing ", fg(OVERLAY0)),
         Span::styled(c.show.label(), shown_c),
@@ -628,10 +628,10 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         // state and direction in one: ≠▶ left newer, ◀≠ right newer, ▶ only left
         let mid = match (r.state, both) {
             (State::Same, _) => " = ",
-            (State::Left, true) => "≠▶ ",
-            (State::Right, true) => " ◀≠",
-            (State::Left, false) => " ▶ ",
-            (State::Right, false) => " ◀ ",
+            (State::Left, true) => " ≠▶",
+            (State::Right, true) => "◀≠ ",
+            (State::Left, false) => "  ▶",
+            (State::Right, false) => "◀  ",
             (State::Differs, _) => " ≠ ",
         };
         let mut spans = vec![Span::styled(if cursor { "▌" } else { " " }, fg(LAVENDER))];
@@ -663,7 +663,11 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                     if l.size == rt.size {
                         fl.push(Line::from(vec![Span::styled("Size      ", dim), Span::styled(short(l), fg(TEXT)), Span::styled(format!("  ({})", exact(l)), dim)]));
                     } else {
-                        fl.extend(changed_pair("Size      ", &format!("{:>9}  ({})", short(l), exact(l)), &format!("{:>9}  ({})", short(rt), exact(rt))));
+                        // the short sizes padded alike, so the brackets line up
+                        let w = short(l).len().max(short(rt).len());
+                        let (el, er) = (exact(l), exact(rt));
+                        let ew = el.len().max(er.len());
+                        fl.extend(changed_pair("Size      ", &format!("{:<w$}  ({el:>ew$})", short(l)), &format!("{:<w$}  ({er:>ew$})", short(rt))));
                     }
                     let (wl, wr) = (when(l), when(rt));
                     if wl == wr {
@@ -2812,7 +2816,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
             Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("← esc", "back to the list")],
-            _ => &[("↑↓", "move"), ("→", "differences"), ("f", "filter"), ("d", "dates"), ("r", "compare again"), ("ctrl-x", "swap sides"), ("esc", "back"), ("Q", "quit")],
+            _ => &[("↑↓", "move"), ("→", "differences"), ("f", "filter"), ("b", "by size only"), ("F5", "compare again"), ("ctrl-x", "swap sides"), ("esc", "back"), ("Q", "quit")],
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
@@ -3416,7 +3420,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("ctrl-c", "… while copying: cancel"),
     (":duplicate", "A copy beside it, under a new name"),
     (":zip", "Each folder into a zip beside it (checked)"),
-    (":compare", "Two panels: compare their folders (f, d, esc)"),
+    (":compare", "Two panels: compare their folders (f, b, F5, esc)"),
     ("", "Two panels"),
     ("ctrl-← →", "On a folder: the other list, on that side"),
     ("ctrl-← →", "On a file: send it to the list on that side"),
