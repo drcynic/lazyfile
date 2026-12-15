@@ -1003,7 +1003,7 @@ contents are kept for a month in lazyfile's state folder (`saved/`).
 | `~/.local/state/lazyfile/undo.json` | The undo stack |
 | `~/.local/state/lazyfile/journal.jsonl` | Every file operation, written before it runs |
 | `~/.local/state/lazyfile/spaces.json` | The spaces |
-| `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders (the last 300; several lazyfiles quitting add theirs to it), the commands run last and the command line's history, what the compare view lists, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
+| `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders (the last 300; several lazyfiles quitting add theirs to it), the commands run last and the command line's history (merged like the folders), what the compare view lists, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
 | `~/.cache/lazyfile/sizes.json` | Folder sizes |
 
 (On macOS and Windows these live in the platform's usual folders.)

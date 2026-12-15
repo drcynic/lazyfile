@@ -983,11 +983,14 @@ impl App {
         history.push(self.cwd.clone());
         // other lazyfiles may have saved since this one started: their folders are kept,
         // this one's come after (newer), none twice
-        let saved = crate::session::Session::load(Some(f)).history;
-        let mut merged: Vec<PathBuf> = saved.into_iter().filter(|p| !history.contains(p)).collect();
+        let saved = crate::session::Session::load(Some(f));
+        let mut merged: Vec<PathBuf> = saved.history.into_iter().filter(|p| !history.contains(p)).collect();
         merged.append(&mut history);
         let mut history = merged;
         let skip = history.len().saturating_sub(HISTORY);
+        // the command line's history too: the others' lines first, this one's after
+        let mut commands: Vec<String> = saved.command_history.into_iter().filter(|c| !self.cmd.history.contains(c)).collect();
+        commands.extend(self.cmd.history.iter().cloned());
         let s = crate::session::Session {
             show_hidden: Some(self.show_hidden),
             sort: Some(self.sort),
@@ -998,7 +1001,7 @@ impl App {
             last_panel: self.panel.as_ref().map(|p| p.dir.clone()).or_else(|| self.last_panel.clone()),
             compare_show: Some(self.compare_show.key().to_string()),
             commands: self.cmd.used.clone(),
-            command_history: self.cmd.history.iter().skip(self.cmd.history.len().saturating_sub(crate::command::HISTORY_KEPT)).cloned().collect(),
+            command_history: commands.split_off(commands.len().saturating_sub(crate::command::HISTORY_KEPT)),
         };
         let _ = s.save(f);
     }
@@ -5715,12 +5718,16 @@ pub mod tests {
         let mut two = App::new(Config::default(), r.clone(), env());
         one.back = vec![r.join("a")];
         two.back = vec![r.join("b")];
+        one.cmd.history = vec!["ls".into()];
+        two.cmd.history = vec!["make".into()];
         one.save_session();
         two.go_to(&r.join("c"));
         two.save_session();
         let h = crate::session::Session::load(Some(&d.path().join("side/session.json"))).history;
         assert!(h.contains(&r.join("a")) && h.contains(&r.join("b")), "the first one's folders kept: {h:?}");
         assert_eq!(h.last(), Some(&two.cwd), "ends where the last one was left");
+        let c = crate::session::Session::load(Some(&d.path().join("side/session.json"))).command_history;
+        assert_eq!(c, ["ls", "make"], "both command lines' histories, the last one's newest");
     }
 
     #[test]
