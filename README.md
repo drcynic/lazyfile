@@ -390,8 +390,9 @@ for slow drives, phones and network folders.
   go (again: none), `>` `<` set the direction (and choose it). A chosen row has a full
   arrow `▶` `◀`, its source in the selection yellow and what it would replace crossed
   out; one not chosen a small dim `▸`
-  `◂`; a direction set by hand is mauve. The bottom rule sums up what's chosen (or, with
-  nothing chosen, what could go). `c` arms the sync (with nothing chosen, everything
+  `◂`; a direction set by hand is mauve. The middle of the bottom rule sums up what goes each
+  way, under the arrows (`29 · 8.3M ▶ ┊ ◀ 55 · 4.9M`): what's chosen, in yellow, or
+  with nothing chosen, what could go. `c` arms the sync (with nothing chosen, everything
   that could go; cancelling chooses nothing again): the arrows turn orange and the
   footer asks once with the totals. `y` copies every
   chosen row its way as one batch: what's replaced goes to the trash first, dates are

@@ -610,6 +610,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         bottom.push((if c.view.is_empty() { "no differences".into() } else { format!("{}/{}", c.cursor + 1, c.view.len()) }, OVERLAY0));
     }
     let t = c.tally();
+    let mut sync_sum: Option<(crate::app::SyncPlan, bool)> = None;
     if c.outcome.is_some() {
         // the counts that belong to neither side
         if t.differ > t.newer_left + t.newer_right {
@@ -620,17 +621,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         // go (dim)
         let chosen = c.plan(false);
         let any = chosen[0].0 + chosen[1].0 > 0;
-        let [(rn, rb, _), (ln, lb, _)] = if any { chosen } else { c.plan(true) };
-        let (lead, rc, lc) = if any { ("chosen", YELLOW, YELLOW) } else { ("could go", OVERLAY0, OVERLAY0) };
-        if ln > 0 {
-            bottom.insert(0, (format!("◀ {ln} · {}", human_size(lb)), lc));
-        }
-        if rn > 0 {
-            bottom.insert(0, (format!("▶ {rn} · {}", human_size(rb)), rc));
-        }
-        if rn + ln > 0 {
-            bottom[0].0.insert_str(0, &format!("{lead} "));
-        }
+        sync_sum = Some((if any { chosen } else { c.plan(true) }, any));
     }
     // the options in the bottom rule, on the left
     let rule = fg(blend(border, BASE, 0.6));
@@ -644,7 +635,22 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         Span::styled(c.show.label(), shown_c),
         Span::styled(" (f) ", fg(OVERLAY0)),
     ]);
-    let block = panel_block(border).title(top_rule).title_bottom(options).title_bottom(segs(&bottom, border));
+    // in the middle of the bottom rule, under the arrows: what goes each way, mirrored
+    // (the chosen rows, yellow; with none chosen, what could go, dim)
+    let sync_line = sync_sum.filter(|([r, l], _)| r.0 + l.0 > 0).map(|([(rn, rb, _), (ln, lb, _)], any)| {
+        let col = if any { YELLOW } else { OVERLAY0 };
+        let left = if rn > 0 { format!(" {rn} · {} ▶ ", human_size(rb)) } else { " ".into() };
+        let right = if ln > 0 { format!(" ◀ {ln} · {} ", human_size(lb)) } else { " ".into() };
+        // the shorter half filled with rule, so the middle is the middle
+        let w = left.width().max(right.width());
+        let rule = |n: usize| Span::styled("─".repeat(n), fg(border));
+        Line::from(vec![rule(w - left.width()), Span::styled(left, fg(col)), Span::styled("┊", fg(blend(border, BASE, 0.6))), Span::styled(right.clone(), fg(col)), rule(w - right.width())]).centered()
+    });
+    let mut block = panel_block(border).title(top_rule).title_bottom(options);
+    if let Some(l) = sync_line {
+        block = block.title_bottom(l);
+    }
+    let block = block.title_bottom(segs(&bottom, border));
     let inner = block.inner(list_area);
     f.render_widget(block, list_area);
     if inner.height < 2 {

@@ -211,7 +211,7 @@ impl CompareView {
 
     /// What a sync would do: (to the right: items, bytes, of which replacing), (to the
     /// left: the same); over the chosen rows, or with `all` over every one that could be.
-    pub fn plan(&self, all: bool) -> [(usize, u64, usize); 2] {
+    pub fn plan(&self, all: bool) -> SyncPlan {
         use crate::compare::Dir;
         let mut out = [(0, 0, 0); 2];
         let rows: Vec<&crate::compare::Row> = if all { self.movable().collect() } else { self.to_sync().collect() };
@@ -332,6 +332,10 @@ impl Show {
         }
     }
 }
+
+/// What a sync would do each way: (items, bytes, of which replacing) to the right, then
+/// to the left.
+pub type SyncPlan = [(usize, u64, usize); 2];
 
 /// The compare view's counts (see [`CompareView::tally`]).
 #[derive(Default, Debug, PartialEq)]
