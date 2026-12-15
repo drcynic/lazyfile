@@ -715,6 +715,8 @@ pub struct App {
     config_path: Option<PathBuf>,
     /// A file to open in quick edit once its folder is listed (`:config`).
     edit_when_listed: Option<PathBuf>,
+    /// The config's previewers, for the preview worker.
+    pub previewers: Arc<Vec<crate::previewers::Previewer>>,
     /// Counts listings: background checks of one stop when a newer one is there.
     listing_gen: Arc<std::sync::atomic::AtomicU64>,
     /// The files in the list that open as folders (archives, snapshots): drawn with a `/`,
@@ -872,6 +874,7 @@ impl App {
             config_path: env.config.clone(),
             edit_when_listed: None,
             enterable: HashMap::new(),
+            previewers: Arc::new(cfg.previewers.clone()),
             listing_gen: Arc::default(),
             session_path: env.session.clone(),
             search_hidden_open: false,

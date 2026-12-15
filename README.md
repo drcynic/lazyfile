@@ -458,6 +458,41 @@ different, also files changed in place with the same size and date.
   forgery. ncdu and gdu exports open in lazyfile too (without checksums: compared by
   size and date).
 
+### Previewers
+
+A previewer is a program that turns a file into a picture or text, named in the config.
+lazyfile runs it for the files it matches, before its own previews; if it fails or
+isn't installed, the preview is lazyfile's own, with a line saying why.
+
+```toml
+[[previewers]]
+name = "DICOM"                          # shown in the facts: "via DICOM"
+match = ["*.dcm", "magic:DICM@128"]     # names (case ignored), or bytes at an offset
+command = ["dcmj2pnm", "--write-png", "{path}", "{out}.png"]
+output = "image"                        # a picture written at {out} (an extension may be added)
+
+[[previewers]]
+name = "RAW"
+match = ["*.cr3", "*.nef", "*.arw"]
+command = ["exiftool", "-b", "-PreviewImage", "{path}"]
+output = "image-stdout"                 # the picture's bytes on stdout
+
+[[previewers]]
+name = "media info"
+match = ["*.mkv"]
+command = ["mediainfo", "{path}"]
+output = "text"                         # text on stdout (colors removed)
+```
+
+- **Placeholders:** `{path}` (the file), `{out}` (where to write, in lazyfile's private
+  folder), `{width}` `{height}` (the preview's size in pixels), `{page}`.
+- **Bytes:** `magic:TEXT@OFFSET`, or `magic:hex:89504e47@0`; without `@`, at the start.
+- **Safe:** no shell runs the command; a file name is one argument, whatever it holds.
+  A program gets 10 seconds. What it gave is kept for the file as it is, so going back
+  to it doesn't run it again.
+- Mistakes in an entry (no command, an unknown placeholder, `image` without `{out}`)
+  are told at start.
+
 ### Zipping folders
 
 `:zip` packs the focused folder (or each selected one) into a zip beside it
@@ -933,6 +968,8 @@ the row.
   is built in; big ones are decoded at a reduced resolution, enough for the preview.
   The neighbors of the focused file are prepared ahead, so moving through a folder of
   pictures doesn't flash.
+- **Previewers of your own**: outside programs named in the config preview what
+  lazyfile doesn't know, before its own previews (see [Previewers](#previewers)).
 - **PDFs**: a page (needs `pdftoppm`), which one of how many and the title (`pdfinfo`).
   The mouse wheel over it turns pages, as do `↑↓`/`PgUp`/`PgDn` while
   [reading](#reading-a-file) it (`→`); the next page is prepared ahead.
@@ -1056,6 +1093,13 @@ git = true                # in a git repository: change marks, ignored dimmed, t
 keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
 transitions = true        # into and out of folders: the new list slides in, the old one fades
 transition_ms = 100       # how long that takes
+
+# Outside programs that preview files (before the built-in previews), e.g. DICOM:
+# [[previewers]]
+# name = "DICOM"
+# match = ["*.dcm", "magic:DICM@128"]
+# command = ["dcmj2pnm", "--write-png", "{path}", "{out}.png"]
+# output = "image"
 
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
 ```

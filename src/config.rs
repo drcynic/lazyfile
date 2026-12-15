@@ -76,6 +76,8 @@ pub struct Config {
     pub editor_command: String,
     /// Keys taken away from their built-in actions (`["d", "D"]`).
     pub unbind: Vec<String>,
+    /// Outside programs that preview files, before the built-in previews.
+    pub previewers: Vec<crate::previewers::Previewer>,
     /// Action name → key or keys (`trash = "x"`, `rename = ["F2", "ctrl-e"]`).
     pub bindings: std::collections::BTreeMap<String, crate::keymap::Keys>,
 }
@@ -116,6 +118,7 @@ impl Default for Config {
             editor_command: String::new(),
             unbind: Vec::new(),
             bindings: Default::default(),
+            previewers: Vec::new(),
         }
     }
 }
@@ -190,7 +193,11 @@ pub fn load() -> (Config, Option<String>) {
     match std::fs::read_to_string(&p) {
         Err(_) => (Config::default(), None),
         Ok(text) => match toml::from_str::<Config>(&text) {
-            Ok(c) => (c, None),
+            Ok(c) => {
+                let problems = crate::previewers::problems(&c.previewers);
+                let warning = (!problems.is_empty()).then(|| format!("{}: {}", p.display(), problems.join("; ")));
+                (c, warning)
+            }
             Err(e) => (Config::default(), Some(format!("{}: {}", p.display(), e.message()))),
         },
     }

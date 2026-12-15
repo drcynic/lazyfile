@@ -56,25 +56,25 @@ program may add one), `{width}` `{height}` (the preview's size in pixels, when k
 
 ## Stages
 
-- [ ] 1. Config: `previewers` read and checked (unknown placeholders, empty command,
+- [x] 1. Config: `previewers` read and checked (unknown placeholders, empty command,
       unknown output: a warning at start, as for other config errors).
-- [ ] 2. Matching: globs on the name; `magic:` bytes at an offset (hex or text).
+- [x] 2. Matching: globs on the name; `magic:` bytes at an offset (hex or text).
       Previewers are tried before the built-in previews? See open questions.
-- [ ] 3. Running: no shell, the time limit, `{out}` in the private folder; output
+- [x] 3. Running: no shell, the time limit, `{out}` in the private folder; output
       read as an image (the formats lazyfile decodes) or as text (escape codes
       removed, as for the command line's output: `command::clean`).
-- [ ] 4. Caching: by path, size and date (like the preview cache), so moving back
+- [x] 4. Caching: by path, size and date (like the preview cache), so moving back
       and forth doesn't run the program again; old outputs pruned.
-- [ ] 5. Facts: "via <name>", the program's error line when it fails; a missing
+- [x] 5. Facts: "via <name>", the program's error line when it fails; a missing
       program says so once instead of failing on every file.
-- [ ] 6. README section with the examples above, CHANGELOG.
+- [x] 6. README section with the examples above, CHANGELOG.
 - [ ] 7. (Maybe) paging: `{page}`, a program saying how many pages there are.
 
 ## Open questions
 
-- **Before or after the built-in previews?** Before lets the user override anything
-  (e.g. a better PDF renderer); after only fills gaps. Leaning: before, but only for
-  entries that match; a built-in format stays built in unless a previewer names it.
+- ~~Before or after the built-in previews?~~ **Before** (decided 2026-12-15): a
+  matching previewer wins; one that fails or is missing leaves the file to the
+  built-in preview, with a fact saying why.
 - **Text with colours?** Programs like `bat` or `glow` print ANSI colours. Reading
   them into styled text is more work than stripping them; start with stripping.
 - **Examples shipped?** A commented-out set in `default_config.toml` (`:config`

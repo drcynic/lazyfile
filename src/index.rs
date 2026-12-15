@@ -248,7 +248,7 @@ pub fn wanted(patterns: &[String], root: &Path, label: &str) -> bool {
     patterns.iter().any(|p| if p.contains('/') { glob(p.trim_end_matches('/'), &root.to_string_lossy()) } else { glob(p, label) })
 }
 
-fn glob(pat: &str, s: &str) -> bool {
+pub fn glob(pat: &str, s: &str) -> bool {
     let (p, s): (Vec<char>, Vec<char>) = (pat.chars().collect(), s.chars().collect());
     // classic two-pointer wildcard match
     let (mut i, mut j, mut star, mut mark) = (0, 0, None, 0);

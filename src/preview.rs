@@ -75,6 +75,8 @@ pub struct Request {
     pub png: bool,
     /// The page of a PDF (0-based).
     pub page: u32,
+    /// Outside programs from the config, tried before the built-in previews.
+    pub previewers: std::sync::Arc<Vec<crate::previewers::Previewer>>,
 }
 
 /// The entry to show now, and neighbors to prepare in the cache.
@@ -187,6 +189,30 @@ fn make(req: &Request) -> Preview {
         folder(&req.path, &mut p);
         return p;
     }
+    // previewers from the config first; one failing leaves the file to the built-in ones
+    if !req.previewers.is_empty() {
+        use std::io::Read;
+        let mut head = Vec::new();
+        if let Ok(f) = std::fs::File::open(&req.path) {
+            let _ = f.take(4096).read_to_end(&mut head);
+        }
+        for pv in req.previewers.iter().filter(|pv| pv.matches(&req.path, &head)) {
+            match crate::previewers::run(pv, &req.path, req.max_px, req.page) {
+                Ok(shown) => {
+                    match shown {
+                        crate::previewers::Shown::Image(img) => {
+                            p.facts.push(("Size".into(), format!("{} × {} px", img.width(), img.height())));
+                            p.body = Body::Image(img);
+                        }
+                        crate::previewers::Shown::Text(lines) => p.body = Body::Text(lines.into_iter().map(Line::raw).collect()),
+                    }
+                    p.facts.push(("Preview".into(), format!("via {}", pv.label())));
+                    return finish(req, p);
+                }
+                Err(e) => p.facts.push(("Previewer".into(), format!("{}: {e}", pv.label()))),
+            }
+        }
+    }
     // documents (HTML, Word, OpenDocument, PowerPoint, Excel, EPUB, RTF): read as
     // Markdown, shown as Markdown is
     if let Some(doc) = crate::docs::read(&req.path, req.max_bytes) {
@@ -211,7 +237,12 @@ fn make(req: &Request) -> Preview {
         Kind::Pdf => pdf(&req.path, req.page, &mut p),
         _ => text(&req.path, req.max_bytes, &mut p),
     }
-    // fit the preview area: less to encode for the terminal
+    finish(req, p)
+}
+
+/// The last touches: a picture fitted to the preview area (less to encode for the
+/// terminal), and encoded as PNG where the terminal takes it so.
+fn finish(req: &Request, mut p: Preview) -> Preview {
     if let Body::Image(img) = &p.body {
         let (w, h) = req.max_px;
         if w > 16 && h > 16 && (img.width() > w || img.height() > h) {
@@ -605,7 +636,7 @@ const TOOL_MAX: std::time::Duration = std::time::Duration::from_secs(if cfg!(tes
 
 /// Run a preview tool, its output collected, killed when it takes longer than
 /// [`TOOL_MAX`].
-fn limited(cmd: &mut Command) -> std::io::Result<std::process::Output> {
+pub fn limited(cmd: &mut Command) -> std::io::Result<std::process::Output> {
     use std::io::Read;
     let mut child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn()?;
     // read beside it, so a full pipe never stalls the tool
@@ -848,7 +879,7 @@ mod tests {
 
     fn req(path: &Path, is_dir: bool) -> Request {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), png: true, page: 0 }
+        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), png: true, page: 0, previewers: Default::default() }
     }
 
     #[test]
@@ -874,6 +905,35 @@ mod tests {
         assert!(t.elapsed() < TOOL_MAX + std::time::Duration::from_secs(2));
         let o = limited(Command::new("sh").args(["-c", "echo hi"])).unwrap();
         assert_eq!(o.stdout, b"hi\n");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn previewers_come_first_and_fall_back() {
+        use crate::previewers::{Output, Previewer};
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("data.txt");
+        std::fs::write(&f, "plain text\n").unwrap();
+        let pv = |cmd: &str| Previewer { name: "upper".into(), matches: vec!["*.txt".into()], command: vec!["sh".into(), "-c".into(), cmd.into(), "sh".into(), "{path}".into()], output: Output::Text };
+        let text = |p: &Preview| match &p.body {
+            Body::Text(l) => l.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect::<Vec<_>>().join("\n"),
+            _ => String::new(),
+        };
+        // matching: its output, before the built-in text preview
+        let r = Request { previewers: std::sync::Arc::new(vec![pv("tr a-z A-Z < \"$1\"")]), ..req(&f, false) };
+        let p = make(&r);
+        assert_eq!(text(&p), "PLAIN TEXT");
+        assert!(p.facts.contains(&("Preview".into(), "via upper".into())));
+        // failing: the built-in preview, and why it failed
+        let r = Request { previewers: std::sync::Arc::new(vec![pv("echo broken >&2; exit 1")]), ..req(&f, false) };
+        let p = make(&r);
+        assert!(text(&p).contains("plain text"), "{}", text(&p));
+        assert!(p.facts.contains(&("Previewer".into(), "upper: broken".into())), "{:?}", p.facts);
+        // not matching: not run
+        let other = d.path().join("data.md");
+        std::fs::write(&other, "x").unwrap();
+        let r = Request { previewers: std::sync::Arc::new(vec![pv("exit 1")]), ..req(&other, false) };
+        assert!(!make(&r).facts.iter().any(|(k, _)| k == "Previewer"));
     }
 
     #[test]

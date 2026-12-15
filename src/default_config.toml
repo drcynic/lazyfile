@@ -31,4 +31,11 @@ keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the s
 transitions = true        # into and out of folders: the new list slides in, the old one fades
 transition_ms = 100       # how long that takes
 
+# Outside programs that preview files (before the built-in previews), e.g. DICOM:
+# [[previewers]]
+# name = "DICOM"
+# match = ["*.dcm", "magic:DICM@128"]
+# command = ["dcmj2pnm", "--write-png", "{path}", "{out}.png"]
+# output = "image"
+
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)

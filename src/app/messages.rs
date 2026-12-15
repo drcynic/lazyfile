@@ -452,6 +452,7 @@ impl App {
             max_px: self.preview_px,
             png: self.image_mode == ImageMode::Direct,
             page: if matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) { self.preview_offset(&e.path) as u32 } else { 0 },
+            previewers: self.previewers.clone(),
         }
     }
 

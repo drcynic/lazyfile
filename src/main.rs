@@ -22,6 +22,7 @@ mod preview;
 mod rename;
 mod search;
 mod sizes;
+mod previewers;
 mod private;
 mod snapshot;
 mod phones;

@@ -4,6 +4,9 @@
 
 First version.
 
+- Previewers: outside programs named in the config (`[[previewers]]`) preview files
+  by name or content, before the built-in previews (DICOM through DCMTK, RAW through
+  exiftool, …); no shell, a time limit, outputs kept per file.
 - JPEG 2000 images (`.jp2`, `.j2k`, `.jpx`, …) preview like other images; big ones are
   decoded at a reduced resolution.
 - The symlink icon is a level chain (it leaned, like a faux italic).
