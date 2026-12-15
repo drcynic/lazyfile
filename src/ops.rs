@@ -510,7 +510,10 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     for src in sources {
         let Some(name) = src.file_name() else { continue };
-        if dest.starts_with(src) {
+        // (also through a link: dest may be a link to a folder inside src)
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let src_is_dir = std::fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
+        if dest.starts_with(src) || (src_is_dir && real(dest).starts_with(real(src))) {
             bail!("can't put {} into itself", src.display());
         }
         let mut target = dest.join(name);
@@ -750,6 +753,23 @@ fn replace_content(path: &Path, source: &Path) -> Result<()> {
 }
 
 /// Every item below `p` (and `p`): name, size, is folder; symlinks not followed.
+/// Two items hold the same: the same names and sizes all the way down (a copy checked
+/// against its original).
+fn same_tree(a: &Path, b: &Path) -> bool {
+    let (mut x, mut y) = (Vec::new(), Vec::new());
+    walk_items(a, &mut x);
+    walk_items(b, &mut y);
+    // (the top's own name may differ: a copy under another name)
+    for v in [&mut x, &mut y] {
+        if let Some(top) = v.first_mut() {
+            top.0.clear();
+        }
+    }
+    x.sort();
+    y.sort();
+    x == y
+}
+
 fn walk_items(p: &Path, out: &mut Vec<(String, u64, bool)>) {
     let Ok(m) = std::fs::symlink_metadata(p) else { return };
     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -872,6 +892,10 @@ fn move_any(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
             copy_any(from, to, ctx)?;
+            // the copy checked before the original goes
+            if !same_tree(from, to) {
+                bail!("the copy of {} doesn't match it: the original stays where it is", from.display());
+            }
             ctx.trash.trash(from).with_context(|| format!("copied, but can't trash the original {}", from.display()))
         }
         Err(e) => Err(anyhow!("{}: {e}", from.display())),
@@ -1134,6 +1158,33 @@ mod tests {
         let (_, e) = t.run(Request::Move { sources: vec![t.p("a")], dest: t.p("a/b"), conflict: Conflict::Skip });
         assert!(e.unwrap().contains("itself"));
         assert!(t.p("a/b").exists());
+    }
+
+    #[test]
+    fn a_copy_is_checked_against_its_original() {
+        let t = setup();
+        t.write("a/sub/f.txt", "abc");
+        t.write("a/g.txt", "x");
+        fs::create_dir(t.p("d")).unwrap();
+        t.ok(Request::Copy { sources: vec![t.p("a")], dest: t.p("d"), conflict: Conflict::Skip });
+        assert!(same_tree(&t.p("a"), &t.p("d/a")));
+        // one byte short, one file missing: not the same
+        fs::write(t.p("d/a/sub/f.txt"), "ab").unwrap();
+        assert!(!same_tree(&t.p("a"), &t.p("d/a")));
+        fs::write(t.p("d/a/sub/f.txt"), "abc").unwrap();
+        fs::remove_file(t.p("d/a/g.txt")).unwrap();
+        assert!(!same_tree(&t.p("a"), &t.p("d/a")));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn copy_into_a_link_to_inside_itself_refused() {
+        let t = setup();
+        t.write("a/sub/f.txt", "x");
+        std::os::unix::fs::symlink(t.p("a/sub"), t.p("into")).unwrap();
+        let (_, err) = t.run(Request::Copy { sources: vec![t.p("a")], dest: t.p("into"), conflict: Conflict::Skip });
+        assert!(err.is_some_and(|e| e.contains("into itself")));
+        assert!(!t.p("a/sub/a").exists(), "nothing copied");
     }
 
     #[test]

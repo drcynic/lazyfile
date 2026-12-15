@@ -4,6 +4,9 @@
 
 First version.
 
+- File safety: a move to another drive checks the copy (names and sizes) before the
+  original goes to the trash; copying a folder into a link that leads inside it is
+  refused.
 - Security: lazyfile's own temporary files (archive entries unpacked for a look,
   video frames, PDF pages, HEIF images, the list for renaming in an editor) go into a
   private folder, not a shared /tmp another user could put files or links into first;
