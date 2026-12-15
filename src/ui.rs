@@ -1169,6 +1169,8 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 let used: usize = names.iter().map(|s| s.width()).sum();
                 v.extend(names);
                 v.push(Span::raw(" ".repeat(room.saturating_sub(used))));
+                // a little quieter than the active list
+                fade_spans(&mut v, bg, 0.85);
                 v
             };
             let mut row = lead(w.saturating_sub(icon_w));

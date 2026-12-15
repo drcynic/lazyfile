@@ -5,7 +5,7 @@
 First version.
 
 - Two panels: the other list drawn like the list (icons, folder and file colors,
-  extensions shaded); extensions shaded in names cut short too.
+  extensions shaded), a little dimmer; extensions shaded in names cut short too.
 - Two panels: `Ctrl+←`/`Ctrl+→` on a file no longer moves it to the other list (too
   easy to press by accident); `m` does.
 - `:config` opens the config file (made with every default, commented, when there's
