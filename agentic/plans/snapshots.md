@@ -94,6 +94,9 @@ take arguments, which a palette can't. Details in
 
 ### Sync
 
+*Superseded 2026-12-15 by [compare-sync.md](compare-sync.md), which builds on two
+panels; snapshots as a side are its stage 5.*
+
 Total Commander: two folders, compare by date, size and optionally contents, a list of
 all differences with arrows (`→` copy right, `←` copy left, `=` equal, `≠` differs),
 filters to show/hide each kind, per-file direction changes, then "Synchronize".
