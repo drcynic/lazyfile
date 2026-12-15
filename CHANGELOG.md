@@ -4,6 +4,8 @@
 
 First version.
 
+- The order in the list's bottom border lights up when it changes (`S`, `I`, `:sort`),
+  as it already did in the search.
 - Image previews are turned upright as the photo's EXIF orientation says (iPhone
   portraits were shown lying on their side).
 - HEIC/HEIF previews (iPhone photos), through `heif-dec`/`heif-convert` or ImageMagick.

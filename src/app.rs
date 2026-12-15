@@ -2446,6 +2446,7 @@ impl App {
                     .find(|k| k.label() == arg || matches!((k, arg.as_str()), (SortKey::Modified, "modified" | "time") | (SortKey::Extension, "extension" | "ext")))
                     .ok_or_else(|| format!("sort by name, date, size or type, not \"{arg}\""))?;
                 self.sort.key = key;
+                self.sort_flash = Some(Instant::now());
                 self.rebuild(None);
                 self.info(format!("Sorted by {}", key.label()));
             }
@@ -2744,11 +2745,13 @@ impl App {
             }
             'S' => {
                 self.sort.key = self.sort.key.next();
+                self.sort_flash = Some(Instant::now());
                 self.rebuild(None);
                 self.info(format!("Sorted by {}", self.sort.key.label()));
             }
             'I' => {
                 self.sort.reverse = !self.sort.reverse;
+                self.sort_flash = Some(Instant::now());
                 self.rebuild(None);
             }
             'O' => {
@@ -5665,6 +5668,13 @@ pub mod tests {
         assert!(app.sort_flash.is_none());
         app.on_key(ch('S'));
         assert!(app.sort_flash.is_some() && app.animating(), "lit, and drawn again while it fades");
+        // in the list too (S and I), not only in the search
+        let (_d, mut app) = fixture();
+        app.on_key(ch('S'));
+        assert!(app.sort_flash.is_some() && app.animating());
+        app.sort_flash = None;
+        app.on_key(ch('I'));
+        assert!(app.sort_flash.is_some());
     }
 
     /// Click "n hidden" in the search's bottom border; the screen after.

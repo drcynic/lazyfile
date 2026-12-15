@@ -1347,7 +1347,12 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     if app.sort.reverse {
         sort.push_str(" ↑");
     }
-    bottom.push((sort, OVERLAY0));
+    // just changed (S, I): lit up, fading back
+    let sort_c = match app.sort_flash.map(|t| t.elapsed()).filter(|e| *e < crate::app::UNDO_FLASH) {
+        Some(e) => blend(OVERLAY0, PEACH, e.as_secs_f32() / crate::app::UNDO_FLASH.as_secs_f32()),
+        None => OVERLAY0,
+    };
+    bottom.push((sort, sort_c));
     if app.show_hidden {
         bottom.push(("hidden shown".into(), OVERLAY0));
     }
