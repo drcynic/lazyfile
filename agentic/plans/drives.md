@@ -54,7 +54,18 @@ Written 2026-12-13 from the user's use case ("copy files to a USB stick").
 
 ## Settled questions
 
-- Network mounts: not drives; only `/dev/…` sources count.
+- Network mounts: not drives; only `/dev/…` sources count. Except phones (2026-12-15):
+  `fuse.ifuse` mounts count wherever they are.
+- iPhones/iPads (`src/phones.rs`): KDE and GNOME reach them through KIO/gvfs `afc://`,
+  which isn't a file system, so lazyfile mounts them itself with `ifuse` (the same media
+  tree Dolphin shows, minus per-app documents) into
+  `$XDG_RUNTIME_DIR/lazyfile/phones/<name>`. The drive watcher does it: an Apple USB
+  vendor id in `/sys` first, so no command runs without a phone; `idevice_id -l`,
+  `idevicename`; a failed mount (not trusted) is told once and retried every 10 s;
+  eject unmounts with `fusermount3` and isn't undone until the phone is plugged in
+  again; an unplugged phone's mount is taken away. `mount_phones = false` turns it off.
+  Mounting automatically rather than on Enter: a phone then behaves like a stick, with
+  no "unmounted drive" state in the sidebar.
 - A drive keeps its number across plug-ins while lazyfile runs (remembered by mount
   point), when that number is still free.
 
