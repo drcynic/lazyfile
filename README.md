@@ -511,6 +511,11 @@ dim, kilobytes gray, megabytes bright, gigabytes and terabytes warm. Folder size
 in parentheses, `(12.3G)`; the parentheses don't shift the numbers. Empty folders say so: `old/  (empty)`; folders with only
 folders below, no files, too (`shell/  (no files)`, once their size is counted).
 
+A thin **bar** left of each size shows it against the biggest item in the folder (in
+eighths of a column, folders blue), so where the space goes shows at a glance; folders
+get theirs once counted. It needs room: a narrow list leaves it out. `size_bars = false`
+turns it off.
+
 `size_format = "bytes"` shows exact bytes instead, without separators: brightness groups
 the digits (in each group of three the hundreds digit brightest, groups brighter towards
 the front), and the hundreds digits are underlined (`size_underline = false` turns that
@@ -974,6 +979,7 @@ editor = "quick"          # → on a file being read: "quick" edit, or "external
 editor_command = ""       # the editor for E (and editor = "external"); empty: $VISUAL, $EDITOR, vi
 unbind = []               # built-in keys taken away, e.g. ["d"]
 size_underline = true     # bytes: underline the first digit of each group of three
+size_bars = true          # a bar left of each size, against the folder's biggest item
 
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
 ```

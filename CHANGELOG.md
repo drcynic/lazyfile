@@ -4,6 +4,8 @@
 
 First version.
 
+- A bar left of each size in the list, against the biggest item in the folder
+  (`size_bars = false` turns it off).
 - Previews of documents, read like Markdown: HTML, Word (`.docx`), OpenDocument
   (`.odt`, `.ods`, `.odp`), PowerPoint (`.pptx`), Excel (`.xlsx`), EPUB and RTF:
   headings, lists, tables, links, bold and italic, with a word count (#13).

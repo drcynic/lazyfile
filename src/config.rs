@@ -25,6 +25,8 @@ pub struct Config {
     pub image_protocol: String,
     /// Underline the first digit of each group of three in sizes (format "bytes").
     pub size_underline: bool,
+    /// A bar left of each size: its share of the biggest item in the folder.
+    pub size_bars: bool,
     /// "magnitude" (12.3k, three significant digits, colored by unit) or "bytes".
     pub size_format: String,
     /// The search (`/`) lists at most this many paths below the folder.
@@ -81,6 +83,7 @@ impl Default for Config {
             preview_max_bytes: 256 * 1024,
             image_protocol: "auto".into(),
             size_underline: true,
+            size_bars: true,
             size_format: "magnitude".into(),
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),

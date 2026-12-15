@@ -2093,7 +2093,7 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let ages = ages.fold(None, |acc: Option<(f64, f64)>, a| Some(acc.map_or((a, a), |(lo, hi)| (lo.min(a), hi.max(a)))));
     // two panels switching: the size and date fade in as this list widens
     let fade = if app.panel_shown() { across(app).unwrap_or(1.0) } else { 1.0 };
-    let ctx = RowCtx { now, size_w, ages, fade };
+    let ctx = RowCtx { now, size_w, ages, fade, max_size: app.cfg.size_bars.then_some(max_size).filter(|&m| m > 0) };
     let w = list.width as usize;
     let mut lines = Vec::with_capacity(h);
     for r in app.offset..(app.offset + h).min(app.view.len()) {
@@ -2130,6 +2130,21 @@ struct RowCtx {
     size_w: usize,
     /// The newest and oldest item of the folder, as [`dates::log_age`].
     ages: Option<(f64, f64)>,
+    /// The biggest item's size: the size bars are drawn against it (None: no bars).
+    max_size: Option<u64>,
+}
+
+/// Columns of the size bar.
+const BAR_W: usize = 8;
+
+/// `part` of `whole` as a bar of `width` columns, in eighths (▏ … █); empty where none.
+fn size_bar(part: u64, whole: u64, width: usize) -> String {
+    let eighths = if whole == 0 { 0 } else { ((part as f64 / whole as f64) * (width * 8) as f64).round() as usize };
+    let mut s = "█".repeat(eighths / 8);
+    if eighths % 8 > 0 {
+        s.push([' ', '▏', '▎', '▍', '▌', '▋', '▊', '▉'][eighths % 8]);
+    }
+    format!("{s:<width$}")
 }
 
 /// The list's title: where you are. In a space: its keycap and name, then the folders
@@ -2359,7 +2374,12 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
 
     let size_w = ctx.size_w;
     // inside an archive a folder's size comes from its index
-    let size = match if e.is_dir && app.archive.is_none() { app.sizes.get(&e.path) } else { crate::sizes::Size::Exact(e.size) } {
+    let known = if e.is_dir && app.archive.is_none() { app.sizes.get(&e.path) } else { crate::sizes::Size::Exact(e.size) };
+    let bytes = match known {
+        crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => Some(b),
+        _ => None,
+    };
+    let size = match known {
         crate::sizes::Size::Exact(b) => size_cell(&app.cfg, b, false, e.is_dir, size_w, shade),
         crate::sizes::Size::Estimate(b) => size_cell(&app.cfg, b, true, true, size_w, shade),
         crate::sizes::Size::Scanning => vec![Span::styled(format!("{:>size_w$}", "…"), fg(shade(blend(TEXT, BASE, 0.3))))],
@@ -2375,6 +2395,12 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     };
     // reading a file (or too narrow for the columns, beside command output): names only
     let right_w = if app.reading || w < size_w + 2 + 16 + 1 + 24 { 0 } else { size_w + 2 + 16 + 1 };
+    // the size bar, when there's room for it too
+    let bar_w = match ctx.max_size {
+        Some(_) if right_w > 0 && w >= right_w + BAR_W + 1 + 32 => BAR_W + 1,
+        _ => 0,
+    };
+    let right_w = right_w + bar_w;
 
     let icon = file_icon(&e.name, e.kind);
     let mut spans = vec![
@@ -2437,7 +2463,13 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     if app.reading {
         return Line::from(spans).style(Style::default().bg(bg));
     }
-    let mut right = size;
+    let mut right = Vec::new();
+    if bar_w > 0 {
+        let bar = bytes.zip(ctx.max_size).map_or_else(|| " ".repeat(BAR_W), |(b, m)| size_bar(b, m, BAR_W));
+        right.push(Span::styled(bar, fg(shade(blend(if e.is_dir { BLUE } else { SUBTEXT }, BASE, 0.35)))));
+        right.push(Span::raw(" "));
+    }
+    right.extend(size);
     right.push(Span::raw("  "));
     right.push(Span::styled(format!("{date:>16} "), fg(shade(blend(TEXT, BASE, fresh)))));
     fade_spans(&mut right, bg, ctx.fade);
@@ -3763,6 +3795,15 @@ mod telling_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn size_bars_in_eighths() {
+        assert_eq!(size_bar(100, 100, 8), "████████");
+        assert_eq!(size_bar(50, 100, 8), "████    ");
+        assert_eq!(size_bar(1, 64, 8), "▏       ", "an eighth of a column");
+        assert_eq!(size_bar(0, 100, 8), "        ");
+        assert_eq!(size_bar(5, 0, 8), "        ");
+    }
 
     fn folded(path: &str, max: usize) -> String {
         let chars: Vec<char> = path.chars().collect();

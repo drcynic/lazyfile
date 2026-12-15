@@ -5283,6 +5283,26 @@ pub mod tests {
     }
 
     #[test]
+    fn size_bars_left_of_the_sizes() {
+        let (d, mut app) = fixture();
+        std::fs::write(root(&d).join("big.bin"), vec![0u8; 4000]).unwrap();
+        std::fs::write(root(&d).join("half.bin"), vec![0u8; 2000]).unwrap();
+        app.reload();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 14)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let buf = term.backend().buffer();
+        let rows: Vec<String> = buf.content.chunks(160).map(|r| r.iter().map(|c| c.symbol()).collect()).collect();
+        let big = rows.iter().find(|r| r.contains("big.bin")).unwrap();
+        let half = rows.iter().find(|r| r.contains("half.bin")).unwrap();
+        assert!(big.contains("████████ "), "{big}");
+        assert!(half.contains("████     ") && !half.contains("█████"), "{half}");
+        // off in the config: none
+        app.cfg.size_bars = false;
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        assert!(!term.backend().buffer().content.iter().any(|c| c.symbol() == "█"));
+    }
+
+    #[test]
     fn vim_w_wraps_and_shift_w_pins() {
         let (_d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
         let was = app.wrap;
