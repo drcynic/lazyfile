@@ -568,9 +568,6 @@ pub enum Lit {
 /// How long the two panels' divider slides.
 pub const SLIDE: Duration = Duration::from_millis(150);
 
-/// Going into a folder or out of it: how long the new list takes to slide in.
-pub const TURN: Duration = Duration::from_millis(140);
-
 /// A change of folder being shown: the old list's rows (fading out) and which way the
 /// new one comes in (deeper: from the right).
 pub struct Turn {
@@ -667,6 +664,8 @@ pub struct App {
     pub list_shot: Vec<ratatui::text::Line<'static>>,
     /// Into or out of a folder: the transition running.
     pub turn: Option<Turn>,
+    /// A transition waiting for the new folder's listing: which way, the old rows.
+    turn_from: Option<(bool, Vec<ratatui::text::Line<'static>>)>,
     /// A space that just came to be (a new folder, a folder moved into): its number and
     /// since when; its row pulses so it's noticed.
     pub space_born: Option<(usize, Instant)>,
@@ -806,6 +805,7 @@ impl App {
             flights: Vec::new(),
             list_shot: Vec::new(),
             turn: None,
+            turn_from: None,
             space_born: None,
             preview_scroll: None,
             reading: false,
@@ -1015,8 +1015,9 @@ impl App {
             }
         }
         // into a folder (from the right) or out of it (from the left): the transition
+        // (it starts when the listing is there: a slow one would leave nothing to slide)
         if changed && self.cfg.transitions && !self.list_shot.is_empty() && matches!(self.mode, Mode::Normal) {
-            self.turn = Some(Turn { start: Instant::now(), deeper: !self.cwd.starts_with(dir), old: std::mem::take(&mut self.list_shot) });
+            self.turn_from = Some((!self.cwd.starts_with(dir), std::mem::take(&mut self.list_shot)));
         }
         self.cwd = dir.to_path_buf();
         self.archive = if dir.is_dir() { None } else { crate::archive::split(dir).map(|(a, _)| a) };
@@ -1122,6 +1123,14 @@ impl App {
         }
         self.rebuild(focus);
         self.ask_git();
+        if let Some((deeper, old)) = self.turn_from.take() {
+            self.turn = Some(Turn { start: Instant::now(), deeper, old });
+        }
+    }
+
+    /// How long a transition takes.
+    pub fn turn_len(&self) -> Duration {
+        Duration::from_millis(self.cfg.transition_ms.max(1))
     }
 
     /// The shown folder's git status, in a worker (one at a time: asked while one runs,
@@ -1932,7 +1941,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < TURN) || !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
+        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
     }
 
     pub fn on_msg(&mut self, m: Msg) {
@@ -5527,7 +5536,7 @@ pub mod tests {
 
     #[test]
     fn into_a_folder_the_new_list_slides_in_from_the_right() {
-        let (d, mut app) = fixture_with(Config { transitions: true, ..Config::default() });
+        let (d, mut app) = fixture_with(Config { transitions: true, transition_ms: 300, ..Config::default() });
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 12)).unwrap();
         let col = |term: &ratatui::Terminal<ratatui::backend::TestBackend>, text: &str| {
             let rows: Vec<String> = term.backend().buffer().content.chunks(120).map(|r| r.iter().map(|c| c.symbol()).collect()).collect();
@@ -5539,7 +5548,7 @@ pub mod tests {
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let moving = col(&term, "main.rs").expect("listed, on its way");
         assert!(moving > resting, "starts to the right: {moving} vs {resting}");
-        std::thread::sleep(crate::app::TURN + Duration::from_millis(20));
+        std::thread::sleep(app.turn_len() + Duration::from_millis(20));
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         assert_eq!(col(&term, "main.rs"), Some(resting), "then where it belongs");
         assert!(app.turn.is_none());

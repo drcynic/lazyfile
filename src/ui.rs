@@ -2113,13 +2113,17 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let ctx = RowCtx { now, size_w, ages, fade, max_size: app.cfg.size_bars.then_some(max_size).filter(|&m| m > 0) };
     let w = list.width as usize;
     let mut lines = Vec::with_capacity(h);
+    // each row's columns at the right (size, bar, date): they stay put in a transition
+    let mut fixed_w = Vec::with_capacity(h);
     for r in app.offset..(app.offset + h).min(app.view.len()) {
-        lines.push(list_row(app, r, w, &ctx));
+        let (line, fixed) = list_row(app, r, w, &ctx);
+        lines.push(line);
+        fixed_w.push(fixed);
     }
     app.list_shot = lines.clone();
-    let turn = app.turn.as_ref().map(|t| (t.start.elapsed().as_secs_f32() / crate::app::TURN.as_secs_f32(), t.deeper));
+    let turn = app.turn.as_ref().map(|t| (t.start.elapsed().as_secs_f32() / app.turn_len().as_secs_f32(), t.deeper));
     match turn {
-        Some((t, deeper)) if t < 1.0 => draw_turn(f, list, app, lines, t, deeper),
+        Some((t, deeper)) if t < 1.0 => draw_turn(f, list, app, lines, &fixed_w, t, deeper),
         _ => {
             app.turn = None;
             f.render_widget(Paragraph::new(lines), list);
@@ -2128,8 +2132,11 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
 }
 
 /// Into or out of a folder, `t` of the way (0…1): the old rows fade out where they
-/// were, the new ones slide in from the right (deeper) or the left, and fade in.
-fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, t: f32, deeper: bool) {
+/// were; the new names slide in from the right (deeper) or the left and fade in. The
+/// columns at the right (`fixed_w` per row: size, bar, date) stay put: a character
+/// that differs from the old one there fades in (or the old one out), the rest just
+/// is.
+fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, fixed_w: &[usize], t: f32, deeper: bool) {
     const COLS: f32 = 8.0;
     let k = 1.0 - (1.0 - t).powi(3); // ease out
     let old: Vec<Line<'static>> = app
@@ -2151,22 +2158,40 @@ fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, t:
         .unwrap_or_default();
     f.render_widget(Paragraph::new(old), list);
     // the new rows, drawn aside, then laid over the old ones where they show anything
-    let mut new = lines;
-    for l in &mut new {
-        fade_spans(&mut l.spans, BASE, 0.4 + 0.6 * k);
-    }
     let mut buf = ratatui::buffer::Buffer::empty(list);
-    ratatui::widgets::Widget::render(Paragraph::new(new), list, &mut buf);
+    ratatui::widgets::Widget::render(Paragraph::new(lines), list, &mut buf);
     let shift = ((1.0 - k) * COLS).round() as i32 * if deeper { 1 } else { -1 };
+    let fade_in = |c: &mut ratatui::buffer::Cell, by: f32| {
+        if let Color::Rgb(..) = c.fg {
+            c.fg = blend(c.fg, BASE, by);
+        }
+    };
+    let blank = |c: &ratatui::buffer::Cell| c.symbol() == " " && matches!(c.bg, Color::Reset | BASE);
     let out = f.buffer_mut();
-    for y in list.y..list.y + list.height {
-        for x in list.x..list.x + list.width {
-            let c = &buf[(x, y)];
+    let right = list.x + list.width;
+    for (i, y) in (list.y..list.y + list.height).enumerate() {
+        let fixed = right - (fixed_w.get(i).copied().unwrap_or(0) as u16).min(list.width);
+        // the names: sliding, up to where the fixed columns start
+        for x in list.x..fixed {
+            let mut c = buf[(x, y)].clone();
             let tx = x as i32 + shift;
-            if tx < list.x as i32 || tx >= (list.x + list.width) as i32 || (c.symbol() == " " && matches!(c.bg, Color::Reset | BASE)) {
+            if tx < list.x as i32 || tx >= fixed as i32 || blank(&c) {
                 continue;
             }
-            out[(tx as u16, y)] = c.clone();
+            fade_in(&mut c, 0.4 + 0.6 * k);
+            out[(tx as u16, y)] = c;
+        }
+        // the fixed columns: the same character stays, another one fades in
+        for x in fixed..right {
+            let mut c = buf[(x, y)].clone();
+            let same = out[(x, y)].symbol() == c.symbol();
+            if blank(&c) && !same {
+                continue; // the old one fading out shows
+            }
+            if !same {
+                fade_in(&mut c, k);
+            }
+            out[(x, y)] = c;
         }
     }
 }
@@ -2434,7 +2459,8 @@ fn ext_start(name: &str) -> Option<usize> {
     name.rfind('.').filter(|&i| i > 0 && i + 1 < name.len())
 }
 
-fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
+/// A row of the list, and how wide its columns at the right are (size, bar, date).
+fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usize) {
     let now = ctx.now;
     let e = app.row(r).expect("row in view");
     let matched = app.is_match(r);
@@ -2573,7 +2599,7 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     let pad = w.saturating_sub(used + right_w);
     spans.push(Span::raw(" ".repeat(pad)));
     if app.reading {
-        return Line::from(spans).style(Style::default().bg(bg));
+        return (Line::from(spans).style(Style::default().bg(bg)), 0);
     }
     let mut right = Vec::new();
     if git_w > 0 {
@@ -2602,8 +2628,9 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     right.push(Span::raw("  "));
     right.push(Span::styled(format!("{date:>16} "), fg(shade(blend(TEXT, BASE, fresh)))));
     fade_spans(&mut right, bg, ctx.fade);
+    let fixed: usize = right.iter().map(|s| s.content.width()).sum();
     spans.extend(right);
-    Line::from(spans).style(Style::default().bg(bg))
+    (Line::from(spans).style(Style::default().bg(bg)), fixed)
 }
 
 /// How far two panels are in switching sides (eased, 0 to 1); None when they aren't.

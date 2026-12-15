@@ -34,6 +34,8 @@ pub struct Config {
     pub keyboard_guard_ms: u64,
     /// Into and out of folders, the new list slides in and the old one fades out.
     pub transitions: bool,
+    /// How long a transition takes (ms).
+    pub transition_ms: u64,
     /// "magnitude" (12.3k, three significant digits, colored by unit) or "bytes".
     pub size_format: String,
     /// The search (`/`) lists at most this many paths below the folder.
@@ -96,6 +98,8 @@ impl Default for Config {
             keyboard_guard_ms: if cfg!(test) { 0 } else { 500 },
             // the tests draw right after a change of folder: off there (on where tested)
             transitions: !cfg!(test),
+            // slow while it's being tuned (2026-12-15); then about 150
+            transition_ms: 2000,
             size_format: "magnitude".into(),
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),
