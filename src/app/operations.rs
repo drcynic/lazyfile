@@ -1,0 +1,679 @@
+//! File operations: copy, move, trash, rename, undo, …; asking first where it matters.
+use super::*;
+
+impl App {
+    pub(super) fn send(&mut self, req: Request) {
+        // inside archives nothing is changed or copied yet: said at once
+        if Self::touches_archive(&req) {
+            return self.fail("Inside an archive, nothing can be changed or copied out yet");
+        }
+        // nothing is tried on a read-only drive: said at once, not as a failure later
+        if let Some(d) = self.read_only_drive(&req) {
+            let hint = if d.fs == "hfsplus" { " (Linux mounts journaled Mac drives read-only)" } else { "" };
+            return self.fail(format!("{} is read-only ({}): nothing can be changed there{hint}", d.label, d.fs));
+        }
+        // which lane: what is quick doesn't wait behind a long copy, unless it touches
+        // what is queued there; whatever touches what the quick lane has follows it
+        let touches = req.touches();
+        let with_main = self.lane_main.iter().any(|t| ops::overlap(t, &touches));
+        let with_quick = self.lane_quick.iter().any(|t| ops::overlap(t, &touches));
+        let quick = !with_main && (with_quick || req.quick());
+        if quick {
+            if self.pending == 0 {
+                self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
+            }
+            self.pending += 1;
+            self.lane_quick.push_back(touches);
+            let _ = self.quick.tx.send(req);
+            return;
+        }
+        self.pending += 1;
+        self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
+        self.lane_main.push_back(touches);
+        let _ = self.worker.tx.send(req);
+    }
+
+    /// Whether a request reads or changes something inside an archive.
+    pub(super) fn touches_archive(req: &Request) -> bool {
+        req.touches().is_some_and(|ps| ps.iter().any(|p| !p.exists() && crate::archive::split(p).is_some()))
+    }
+
+    /// The read-only drive a request would change something on, if any.
+    pub(super) fn read_only_drive(&self, req: &Request) -> Option<&crate::drives::Drive> {
+        let paths: Vec<&Path> = match req {
+            Request::Copy { dest, .. } => vec![dest],
+            Request::Move { sources, dest, .. } => sources.iter().map(PathBuf::as_path).chain([dest.as_path()]).collect(),
+            Request::Trash { paths } | Request::Delete { paths } => paths.iter().map(PathBuf::as_path).collect(),
+            Request::Rename { pairs } => pairs.iter().map(|(a, _)| a.as_path()).collect(),
+            Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
+            Request::Duplicate { target, .. } => vec![target],
+            Request::Zip { folders } => folders.iter().map(PathBuf::as_path).collect(),
+            Request::Sync { copies } => copies.iter().map(|c| c.to.as_path()).collect(),
+            Request::Undo(_) | Request::Redo(_) => vec![],
+        };
+        self.drives.iter().find(|d| d.read_only && paths.iter().any(|p| p.starts_with(&d.root)))
+    }
+
+    /// Copy or move into `dest`; asks first when names exist there.
+    pub fn transfer(&mut self, dest: PathBuf, moving: bool) {
+        // into the target panel: the selection or else the focused item; here: the
+        // selection (the focused item is here already)
+        let sources: Vec<PathBuf> = if self.panel.is_some() && dest != self.cwd { self.targets() } else { self.selection.iter().cloned().collect() };
+        self.transfer_paths(sources, dest, moving);
+    }
+
+    pub fn transfer_paths(&mut self, sources: Vec<PathBuf>, dest: PathBuf, moving: bool) {
+        if sources.is_empty() {
+            self.fail(format!("Select something first (space), then {} it here", if moving { "move" } else { "copy" }));
+            return;
+        }
+        if moving && sources.iter().all(|s| s.parent() == Some(dest.as_path())) {
+            self.info("Already here");
+            return;
+        }
+        if let Some(s) = sources.iter().find(|s| dest.starts_with(s)) {
+            self.fail(format!("Can't put {} into itself", s.file_name().unwrap_or_default().to_string_lossy()));
+            return;
+        }
+        let clashes = ops::clashes(&sources, &dest);
+        let request = if moving {
+            Request::Move { sources, dest, conflict: Conflict::Skip }
+        } else {
+            Request::Copy { sources, dest, conflict: Conflict::Skip }
+        };
+        if clashes.is_empty() {
+            self.start_transfer(request);
+        } else {
+            self.mode = Mode::Conflict { request, clashes };
+        }
+    }
+
+    pub(super) fn start_transfer(&mut self, request: Request) {
+        // the target folder becomes a space (not the target panel's: that is a view)
+        if let Request::Copy { dest, .. } | Request::Move { dest, .. } = &request
+            && self.panel.as_ref().is_none_or(|p| p.dir != *dest)
+        {
+            self.touch_after = Some(dest.clone());
+        }
+        self.selection.clear();
+        self.send(request);
+    }
+
+    pub(super) fn resolve_conflict(&mut self, choice: Conflict) {
+        let Mode::Conflict { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        let request = match request {
+            Request::Copy { sources, dest, .. } => Request::Copy { sources, dest, conflict: choice },
+            Request::Move { sources, dest, .. } => Request::Move { sources, dest, conflict: choice },
+            r => r,
+        };
+        self.start_transfer(request);
+    }
+
+    pub(super) fn clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
+        if self.clipboard.is_none() {
+            match arboard::Clipboard::new() {
+                Ok(c) => self.clipboard = Some(c),
+                Err(e) => {
+                    self.fail(format!("No clipboard: {e}"));
+                    return None;
+                }
+            }
+        }
+        self.clipboard.as_mut()
+    }
+
+    /// Shift+P: the paths of the selection (or the focused item) as text.
+    pub fn copy_paths(&mut self) {
+        let paths = self.targets();
+        if paths.is_empty() {
+            return;
+        }
+        let text = paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
+        let n = paths.len();
+        if cfg!(test) {
+            self.info(format!("Copied {n} path(s)"));
+            return;
+        }
+        if let Some(c) = self.clipboard() {
+            match c.set_text(text) {
+                Ok(()) => self.info(if n == 1 { "Copied the path".to_string() } else { format!("Copied {n} paths") }),
+                Err(e) => self.fail(format!("Clipboard: {e}")),
+            }
+        }
+    }
+
+    /// Ctrl+C: the files themselves, to paste into another app or file manager.
+    pub fn copy_files(&mut self) {
+        let paths = self.targets();
+        if paths.is_empty() || cfg!(test) {
+            return;
+        }
+        let n = paths.len();
+        if let Some(c) = self.clipboard() {
+            match c.set().file_list(&paths) {
+                Ok(()) => self.info(format!("{n} file{} on the clipboard: paste into any app", if n == 1 { "" } else { "s" })),
+                Err(e) => self.fail(format!("Clipboard: {e}")),
+            }
+        }
+    }
+
+    /// Ctrl+V: files from the clipboard (or pasted paths) are copied here.
+    pub fn paste_files(&mut self) {
+        if cfg!(test) {
+            return;
+        }
+        let Some(c) = self.clipboard() else { return };
+        let files = c.get().file_list().ok().filter(|f| !f.is_empty()).or_else(|| {
+            let text = c.get_text().ok()?;
+            let v: Vec<PathBuf> = text.lines().map(|l| PathBuf::from(l.trim().trim_start_matches("file://"))).filter(|p| p.is_absolute() && ops::exists(p)).collect();
+            (!v.is_empty()).then_some(v)
+        });
+        match files {
+            Some(f) => {
+                let dest = self.cwd.clone();
+                self.transfer_paths(f, dest, false);
+            }
+            None => self.info("No files on the clipboard"),
+        }
+    }
+
+    /// Ctrl+G: a small window to drag the files into other apps (ripdrag or dragon-drop).
+    pub fn drag(&mut self) {
+        let paths = self.targets();
+        if paths.is_empty() || cfg!(test) {
+            return;
+        }
+        for (tool, args) in [("ripdrag", vec!["--and-exit"]), ("dragon-drop", vec!["--and-exit", "--all"]), ("dragon", vec!["--and-exit", "--all"])] {
+            let spawned = std::process::Command::new(tool)
+                .args(&args)
+                .args(&paths)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            if let Ok(child) = spawned {
+                reap(child);
+                self.info(format!("Drag the files from the {tool} window"));
+                return;
+            }
+        }
+        self.fail("Install ripdrag or dragon-drop to drag files into other apps (or use Ctrl+C)");
+    }
+
+    pub fn trash_targets(&mut self, permanent: bool) {
+        let paths = self.targets();
+        if paths.is_empty() {
+            return;
+        }
+        // a trash folder can't go into the trash (into itself)
+        if !permanent && let Some(t) = paths.iter().find(|p| is_trash_folder(p)) {
+            let name = t.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            self.fail(format!("{name} is a trash folder: it can't go to the trash. Shift+Del deletes it for good"));
+            return;
+        }
+        let elsewhere = paths.iter().filter(|p| p.parent() != Some(self.cwd.as_path())).count();
+        let what = if paths.len() == 1 {
+            paths[0].file_name().unwrap_or_default().to_string_lossy().into_owned()
+        } else if elsewhere > 0 {
+            format!("{} items ({elsewhere} in other folders)", paths.len())
+        } else {
+            format!("{} items", paths.len())
+        };
+        if permanent {
+            self.mode = Mode::Confirm { question: format!("Delete {what} for good? This can't be undone."), request: Request::Delete { paths }, dont_ask: false };
+            return;
+        }
+        // a folder (not a link to one) takes all inside it: asks first, unless told not to
+        let folders = paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())).count();
+        if !self.cfg.ask_trash(paths.len(), elsewhere > 0, folders > 0) {
+            self.send(Request::Trash { paths });
+            return;
+        }
+        let what = if paths.len() == 1 && folders == 1 { format!("the folder {what}") } else { what };
+        // "don't ask again" only where folders are what made it ask
+        let dont_ask = folders > 0 && !self.cfg.ask_trash(paths.len(), elsewhere > 0, false);
+        self.mode = Mode::Confirm { question: format!("Move {what} to the trash?"), request: Request::Trash { paths }, dont_ask };
+    }
+
+    /// "Don't ask again" for folders going to the trash: from now on, and in the config
+    /// (one line, so it can be turned back there).
+    pub(super) fn dont_ask_for_folders(&mut self) {
+        self.cfg.confirm_trash = "multiple".into();
+        let Some(p) = self.config_path.clone() else { return };
+        match crate::config::set_line(&p, "confirm_trash", "\"multiple\"") {
+            Ok(()) => self.info(format!("Won't ask for folders again (confirm_trash = \"multiple\" in {}; \"folders\" asks again)", crate::ui::tilde(&p))),
+            Err(e) => self.fail(format!("Won't ask again until lazyfile quits: {} can't be written ({e})", crate::ui::tilde(&p))),
+        }
+    }
+
+    /// Quit; while operations run a popup asks first: wait for them, stop them, or stay.
+    pub fn request_quit(&mut self) {
+        if self.pending == 0 {
+            self.quit = true;
+        } else if self.quit_when_idle && self.quit_cancels {
+            // asked again while stopping: go now
+            self.quit = true;
+        } else {
+            self.mode = Mode::QuitBusy;
+        }
+    }
+
+    /// The answer in the quit popup.
+    pub(super) fn on_quit_busy_key(&mut self, k: KeyEvent) {
+        self.mode = Mode::Normal;
+        match k.code {
+            KeyCode::Char('w') | KeyCode::Enter => {
+                self.quit_when_idle = true;
+                self.quit_cancels = false;
+                self.info("Quitting when everything is done (q: ask again)");
+            }
+            KeyCode::Char('s') | KeyCode::Char('q') => {
+                self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.quit_when_idle = true;
+                self.quit_cancels = true;
+                self.info("Stopping, then quitting (q again: quit now)");
+            }
+            _ => {
+                self.quit_when_idle = false;
+                self.info("Still running");
+            }
+        }
+    }
+
+    pub fn undo_last(&mut self) {
+        match self.undo.pop() {
+            Some(b) => {
+                let label = b.label.clone();
+                self.send(Request::Undo(b));
+                self.info(format!("Undoing: {label}"));
+            }
+            None => self.info("Nothing to undo"),
+        }
+    }
+
+    pub fn redo_last(&mut self) {
+        match self.redo.pop() {
+            Some(b) => self.send(Request::Redo(b)),
+            None => self.info("Nothing to redo"),
+        }
+    }
+
+    pub(super) fn op_done(&mut self, batch: Batch, error: Option<String>, kind: DoneKind) {
+        self.pending = self.pending.saturating_sub(1);
+        // a sync (or an undo) done or stopped: compared again, so the list shows what's left
+        if let Mode::Compare(c) = &mut self.mode
+            && c.syncing
+        {
+            c.syncing = false;
+            self.run_compare();
+        }
+        // a new folder: likely where things go next
+        if kind != DoneKind::Undo {
+            for s in &batch.steps {
+                if let ops::Step::Created { path, dir: true } = s {
+                    self.made.retain(|p| p != path);
+                    self.made.push(path.clone());
+                }
+            }
+        }
+        if self.quit_when_idle {
+            // stopping: keep cancelling what was queued behind it
+            if self.pending > 0 {
+                if self.quit_cancels {
+                    self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            } else {
+                self.quit = true;
+            }
+        }
+        if self.pending == 0 {
+            self.progress = None;
+            if let Some(root) = self.eject_after.take() {
+                self.start_eject(&root);
+            }
+        }
+        let n = batch.steps.len();
+        if batch.undoable() {
+            match kind {
+                DoneKind::Do => {
+                    self.undo.push(batch.clone());
+                    self.redo.clear();
+                    // the way back lights up for a moment
+                    self.light(Lit::Undo);
+                }
+                DoneKind::Undo => self.redo.push(batch.clone()),
+                DoneKind::Redo => self.undo.push(batch.clone()),
+            }
+            ops::save_undo(self.undo_path.as_deref(), &self.undo);
+        }
+        if kind == DoneKind::Do
+            && let Some(dir) = self.touch_after.take()
+            && dir.is_dir()
+            && !self.drives.iter().any(|d| dir.starts_with(&d.root))
+        {
+            let new = self.spaces.slot_of(&dir).is_none();
+            self.spaces.touch(&dir);
+            if new && let Some(slot) = self.spaces.slot_of(&dir) {
+                self.space_born = Some((slot, Instant::now()));
+            }
+        }
+        // a quick edit saved (or not)
+        if let Mode::Edit(ed) = &mut self.mode {
+            let saved = batch.steps.iter().find_map(|s| match s {
+                ops::Step::Rewrote { path, stamp, .. } if *path == ed.path && kind == DoneKind::Do => Some(*stamp),
+                _ => None,
+            });
+            if let Some(stamp) = saved {
+                ed.saved(stamp);
+                if ed.leave_after_save {
+                    self.leave_edit();
+                }
+            } else if ed.saving {
+                ed.saving = false;
+                ed.leave_after_save = false;
+            }
+        }
+        for s in &batch.steps {
+            if let ops::Step::Moved { from, to } = s {
+                self.spaces.moved(from, to);
+            }
+            match s {
+                ops::Step::Moved { from, to } | ops::Step::Copied { from, to, .. } | ops::Step::Uncopied { from, to } | ops::Step::Packed { from, to, .. } => {
+                    self.sizes.invalidate(from);
+                    self.sizes.invalidate(to);
+                }
+                ops::Step::Trashed { path } | ops::Step::Restored { path } | ops::Step::Created { path, .. } | ops::Step::Removed { path, .. } | ops::Step::Deleted { path } | ops::Step::Rewrote { path, .. } => {
+                    self.sizes.invalidate(path)
+                }
+            }
+        }
+        let now = Instant::now();
+        let results: Vec<PathBuf> = batch.steps.iter().filter_map(|s| s.result().map(|p| p.to_path_buf())).collect();
+        for p in &results {
+            self.flash.insert(p.clone(), now);
+        }
+        // items that are gone leave the selection
+        self.selection.retain(|p| ops::exists(p));
+        let focus = self.focus_after.take().or_else(|| results.iter().find(|p| p.parent() == Some(self.cwd.as_path())).cloned());
+        let name = focus.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+        let cwd = self.cwd.clone();
+        self.load_dir(&cwd, name.as_deref());
+        self.refresh_panel();
+        let verb = match kind {
+            DoneKind::Do => "",
+            DoneKind::Undo => "Undone: ",
+            DoneKind::Redo => "Redone: ",
+        };
+        // how to take it back (nothing to say for a permanent delete)
+        let undoable = n > 0 && !batch.steps.iter().any(|s| matches!(s, ops::Step::Deleted { .. }));
+        let hint = match (kind, undoable) {
+            (_, false) => "",
+            (DoneKind::Undo, true) => " · Y to redo",
+            (_, true) => " · U to undo",
+        };
+        match error {
+            Some(e) if n > 0 => self.fail(format!("{verb}{}: stopped after {n} steps: {e}{hint}", batch.label)),
+            Some(e) => self.fail(format!("{verb}{}: {e}", batch.label)),
+            None => self.info(format!("{verb}{}{hint}", batch.label)),
+        }
+    }
+
+    /// R: one item inline, several in the multi-rename dialog.
+    pub(super) fn rename(&mut self) {
+        if self.selection.len() > 1 {
+            let items = self.ordered_selection();
+            self.mode = Mode::MultiRename(crate::rename::Dialog::new(items));
+        } else {
+            self.start_input(InputKind::Rename);
+        }
+    }
+
+    /// Rename these: one inline, several in the dialog.
+    pub(super) fn rename_paths(&mut self, items: Vec<PathBuf>) {
+        match items.as_slice() {
+            [] => {}
+            [one] => {
+                let name = one.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                self.mode = Mode::Input { kind: InputKind::Rename, input: TextInput::for_rename(&name), target: Some(one.clone()) };
+            }
+            _ => self.mode = Mode::MultiRename(crate::rename::Dialog::new(items)),
+        }
+    }
+
+    /// Back to the search set aside for renaming.
+    pub(super) fn unpark_search(&mut self) {
+        if let Some(s) = self.parked_search.take() {
+            self.reading = false;
+            self.mode = Mode::Search(s);
+        }
+    }
+
+    /// The search, also while set aside.
+    pub fn search(&self) -> Option<&crate::search::Search> {
+        match (&self.mode, &self.parked_search) {
+            (Mode::Search(s), _) => Some(s),
+            (_, Some(s)) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The selection in list order (this folder), then others by path.
+    pub fn ordered_selection(&self) -> Vec<PathBuf> {
+        let pos = |p: &PathBuf| self.view.iter().position(|&i| self.entries[i].path == *p);
+        let mut v: Vec<PathBuf> = self.selection.iter().cloned().collect();
+        v.sort_by(|a, b| match (pos(a), pos(b)) {
+            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => a.parent().cmp(&b.parent()).then_with(|| listing::natural_cmp(&a.to_string_lossy(), &b.to_string_lossy())),
+        });
+        v
+    }
+
+    pub(super) fn apply_rename(&mut self, pairs: Vec<(PathBuf, PathBuf)>) {
+        let pairs: Vec<(PathBuf, PathBuf)> = pairs.into_iter().filter(|(a, b)| a != b).collect();
+        if pairs.is_empty() {
+            self.info("No names changed");
+            return;
+        }
+        // a search shows the new names at once
+        if let Some(s) = self.parked_search.as_mut() {
+            s.renamed(&pairs);
+        }
+        for (a, b) in &pairs {
+            if self.selection.remove(a) {
+                self.selection.insert(b.clone());
+            }
+        }
+        if let Some(f) = self.focused().map(|e| e.path.clone())
+            && let Some((_, b)) = pairs.iter().find(|(a, _)| *a == f)
+        {
+            self.focus_after = Some(b.clone());
+        }
+        self.send(Request::Rename { pairs });
+    }
+
+    /// The names came back from $EDITOR.
+    pub fn finish_editor_rename(&mut self, items: Vec<PathBuf>, text: &str) {
+        match crate::rename::from_editor(&items, text) {
+            Ok(pairs) => self.apply_rename(pairs),
+            Err(e) => self.fail(e),
+        }
+    }
+
+    pub(super) fn on_multi_rename_key(&mut self, k: KeyEvent) {
+        let Mode::MultiRename(d) = &mut self.mode else { return };
+        let alt = k.modifiers.contains(KeyModifiers::ALT);
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        match k.code {
+            KeyCode::Esc => self.mode = Mode::Normal,
+            KeyCode::Tab | KeyCode::Down => d.next_field(false),
+            KeyCode::BackTab | KeyCode::Up => d.next_field(true),
+            KeyCode::PageUp => d.scroll = d.scroll.saturating_sub(10),
+            KeyCode::PageDown => d.scroll += 10,
+            KeyCode::Char('t') if alt => d.insert_time(),
+            KeyCode::Char('p') if alt => d.insert_place(),
+            KeyCode::Char('r') if alt => d.regex = !d.regex,
+            KeyCode::Char('e') if alt => d.keep_ext = !d.keep_ext,
+            KeyCode::Char('e') if ctrl => {
+                let items = d.items.clone();
+                self.mode = Mode::Normal;
+                self.rename_in_editor = Some(items);
+            }
+            KeyCode::Enter => {
+                if d.reading_dates() {
+                    self.info("Still reading the dates…");
+                    return;
+                }
+                let preview = d.preview();
+                if let Some((p, _, Some(problem))) = preview.iter().find(|(_, _, pr)| pr.is_some()) {
+                    let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    self.fail(format!("{name}: {problem}"));
+                    return;
+                }
+                let pairs = preview.into_iter().map(|(p, n, _)| (p.clone(), p.with_file_name(n))).collect();
+                self.mode = Mode::Normal;
+                self.apply_rename(pairs);
+            }
+            _ => {
+                d.input().on_key(k);
+                d.want_dates();
+            }
+        }
+    }
+
+    pub(super) fn start_input(&mut self, kind: InputKind) {
+        let (input, target) = match kind {
+            InputKind::Rename => match self.focused() {
+                Some(e) => (TextInput::for_rename(&e.name), Some(e.path.clone())),
+                None => return,
+            },
+            InputKind::GoTo => (TextInput::new(&crate::ui::tilde(&self.cwd)), None),
+            // its own name to change, as in rename (the cursor before the extension)
+            InputKind::Duplicate => match self.focused() {
+                Some(e) if e.name != ".." => (TextInput::for_rename(&e.name), Some(e.path.clone())),
+                _ => return,
+            },
+            _ => (TextInput::default(), None),
+        };
+        self.mode = Mode::Input { kind, input, target };
+    }
+
+    pub(super) fn finish_input(&mut self) {
+        let Mode::Input { kind, input, target } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        let text = input.text();
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        match kind {
+            InputKind::NewFolder | InputKind::NewFile => {
+                if text.contains('/') && kind == InputKind::NewFile {
+                    self.fail("A file name can't contain /");
+                    return;
+                }
+                // "a/b/c" makes nested folders: only the first is recorded (undo removes it if still empty)
+                let first = text.split('/').next().unwrap_or(text);
+                let path = self.cwd.join(first);
+                self.focus_after = Some(path.clone());
+                if kind == InputKind::NewFolder {
+                    self.touch_after = Some(path.clone());
+                }
+                self.send(Request::Create { path: path.clone(), dir: kind == InputKind::NewFolder });
+                if let Some(rest) = text.split_once('/').map(|(_, r)| r).filter(|r| !r.is_empty()) {
+                    let _ = std::fs::create_dir_all(path.join(rest));
+                }
+            }
+            InputKind::Rename => {
+                let Some(from) = target else { return };
+                if text.contains('/') {
+                    self.fail("A name can't contain /");
+                    return;
+                }
+                let to = from.with_file_name(text);
+                self.apply_rename(vec![(from, to)]);
+            }
+            InputKind::Duplicate => {
+                let Some(source) = target else { return };
+                if text.contains('/') {
+                    self.fail("A name can't contain /");
+                    return;
+                }
+                let target = source.with_file_name(text);
+                if ops::exists(&target) {
+                    self.fail(format!("{text} exists already"));
+                    return;
+                }
+                self.send(Request::Duplicate { source, target });
+            }
+            InputKind::GoTo => {
+                let p = expand_tilde(text);
+                let p = if p.is_absolute() { p } else { self.cwd.join(p) };
+                if ops::exists(&p) {
+                    self.go_to(&p);
+                } else {
+                    self.fail(format!("{} doesn't exist", p.display()));
+                }
+            }
+        }
+    }
+
+    pub(super) fn on_mode_key(&mut self, k: KeyEvent) {
+        match &mut self.mode {
+            Mode::Normal => {}
+            Mode::MultiRename(_) => self.on_multi_rename_key(k),
+            Mode::Search(_) => self.on_search_key(k),
+            Mode::Spaces { .. } => self.on_spaces_key(k),
+            Mode::Edit(_) => self.on_edit_key(k),
+            Mode::History(_) => self.on_history_key(k),
+            Mode::Command => self.on_command_key(k),
+            Mode::Compare(_) => self.on_compare_key(k),
+            Mode::Input { input, .. } => match k.code {
+                KeyCode::Esc => self.mode = Mode::Normal,
+                KeyCode::Enter => self.finish_input(),
+                KeyCode::Tab => {
+                    // complete a path (go to)
+                    let t = input.text();
+                    if let Some(c) = complete_path(&t) {
+                        input.set(&c);
+                    }
+                }
+                _ => {
+                    input.on_key(k);
+                }
+            },
+            Mode::Confirm { .. } => match k.code {
+                KeyCode::Char('a') if matches!(self.mode, Mode::Confirm { dont_ask: true, .. }) => {
+                    if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
+                        self.selection.clear();
+                        self.send(request);
+                    }
+                    self.dont_ask_for_folders();
+                }
+                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                    if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
+                        if matches!(request, Request::Trash { .. } | Request::Delete { .. } | Request::Zip { .. }) {
+                            self.selection.clear();
+                        }
+                        self.send(request);
+                    }
+                }
+                _ => {
+                    self.mode = Mode::Normal;
+                    self.info("Cancelled");
+                }
+            },
+            Mode::QuitBusy => self.on_quit_busy_key(k),
+            Mode::Conflict { .. } => match k.code {
+                KeyCode::Char('s') | KeyCode::Char('S') => self.resolve_conflict(Conflict::Skip),
+                KeyCode::Char('o') | KeyCode::Char('O') => self.resolve_conflict(Conflict::Overwrite),
+                KeyCode::Char('k') | KeyCode::Char('K') | KeyCode::Enter => self.resolve_conflict(Conflict::KeepBoth),
+                KeyCode::Esc | KeyCode::Char('c') => {
+                    self.mode = Mode::Normal;
+                    self.info("Cancelled");
+                }
+                _ => {}
+            },
+        }
+    }
+}

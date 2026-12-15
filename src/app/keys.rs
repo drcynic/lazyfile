@@ -1,0 +1,634 @@
+//! Keys: the two schemes (vim, commander), each mode's keys, the keyboard guard.
+use super::*;
+
+impl App {
+    pub fn on_key(&mut self, k: KeyEvent) {
+        // a key brings the cursor back into view
+        self.follow = true;
+        if let Mode::Search(s) = &mut self.mode {
+            s.follow = true;
+        }
+        if self.help {
+            self.help = false;
+            return;
+        }
+        // the config's bindings, in the list and while reading (not while typing a filter)
+        if matches!(self.mode, Mode::Normal) && !self.filtering {
+            if let Some(t) = self.keymap.lookup(&k) {
+                self.g_pending = false;
+                return self.do_target(t);
+            }
+            if self.keymap.is_unbound(&k) {
+                return;
+            }
+        }
+        let k = if self.cfg.vim_keys() {
+            match self.vim_key(k) {
+                Some(k) => k,
+                None => return,
+            }
+        } else {
+            k
+        };
+        if !matches!(self.mode, Mode::Normal) {
+            self.on_mode_key(k);
+            if matches!(self.mode, Mode::Normal) {
+                self.unpark_search();
+            }
+            return;
+        }
+        self.on_normal_key(k);
+    }
+
+    /// Do what a bound key or a named command means.
+    pub(super) fn do_target(&mut self, t: crate::keymap::Target) {
+        match t {
+            crate::keymap::Target::Key(k) => self.on_normal_key(k),
+            crate::keymap::Target::Filter if self.cfg.vim_keys() => {
+                self.reading = false;
+                self.filtering = true;
+            }
+            crate::keymap::Target::Filter => self.info("Type to filter"),
+            crate::keymap::Target::Space(n) => self.activate_space(n),
+            crate::keymap::Target::Named("index_drive") => self.index_drive(),
+            crate::keymap::Target::Named("zip") => self.zip_targets(),
+            crate::keymap::Target::Named("duplicate") => self.start_input(InputKind::Duplicate),
+            crate::keymap::Target::Named("compare") => self.start_compare(),
+            crate::keymap::Target::Named("snapshot") => self.write_snapshot(),
+            crate::keymap::Target::Named("config") => self.open_config(),
+            crate::keymap::Target::Named("config_reset") => self.reset_config(),
+            crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
+        }
+    }
+
+    /// The keyboard guard: a weighty command (trash, move, copy, undo, redo) right after
+    /// a *different* one is held back, with a word why. Mashed keys, a cat on the
+    /// keyboard: the first one ran (and is undoable), the second doesn't.
+    pub(super) fn guard_holds_back(&mut self, k: &KeyEvent) -> bool {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let what = match k.code {
+            KeyCode::Char('D') | KeyCode::F(8) | KeyCode::Delete => "trash",
+            KeyCode::Char('M') | KeyCode::F(6) => "move",
+            KeyCode::Char('C') | KeyCode::F(5) => "copy",
+            KeyCode::Char('U') => "undo",
+            KeyCode::Char('z') if ctrl => "undo",
+            KeyCode::Char('Y') => "redo",
+            _ => return false,
+        };
+        let window = Duration::from_millis(self.cfg.keyboard_guard_ms);
+        if window.is_zero() || self.reading {
+            return false;
+        }
+        let now = Instant::now();
+        let prev = self.last_weighty.filter(|&(w, t)| w != what && now.duration_since(t) < window).map(|(w, _)| w);
+        self.last_weighty = Some((what, now));
+        let Some(prev) = prev else { return false };
+        const QUIPS: [&str; 5] = ["Cat on the keyboard?", "Whoa, easy there!", "Two big things in a blink?", "Is someone sitting on the keys?", "Did the dog walk across?"];
+        let quip = QUIPS[self.quip % QUIPS.len()];
+        self.quip += 1;
+        self.fail(format!("{quip} Skipped the {what}, too fast after the {prev} (keyboard_guard_ms)"));
+        true
+    }
+
+    /// `:config`: to the config file, in quick edit. With none yet, it's made first, every
+    /// setting at its default and commented.
+    pub(super) fn open_config(&mut self) {
+        let Some(p) = self.config_path.clone() else { return self.fail("No config file here") };
+        if !p.exists() {
+            let made = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| {
+                use std::io::Write;
+                std::fs::OpenOptions::new().write(true).create_new(true).open(&p)?.write_all(crate::config::DEFAULT.as_bytes())
+            });
+            if let Err(e) = made {
+                return self.fail(format!("Can't make {}: {e}", p.display()));
+            }
+            self.info("Made the config file, every setting at its default");
+        }
+        self.edit_when_listed = Some(p.clone());
+        self.go_to_item(&p);
+    }
+
+    /// `:config_reset`: the config file back to the defaults, saved like a quick edit (the
+    /// old one kept: `u` brings it back). Settings apply at the next start.
+    pub(super) fn reset_config(&mut self) {
+        let Some(p) = self.config_path.clone() else { return self.fail("No config file here") };
+        let Some(expect) = ops::Stamp::of(&p) else { return self.open_config() };
+        if std::fs::read_to_string(&p).is_ok_and(|t| t == crate::config::DEFAULT) {
+            return self.info("The config file is the default already");
+        }
+        self.send(Request::Write { path: p, content: crate::config::DEFAULT.as_bytes().to_vec(), expect });
+        self.info("Config file reset to the defaults (u undoes); they apply at the next start");
+    }
+
+    /// `:snapshot`: a snapshot of the focused folder (or, on a file, of the shown one),
+    /// written into the shown folder, in a worker. A new file: nothing is replaced.
+    pub(super) fn write_snapshot(&mut self) {
+        if self.archive.is_some() {
+            return self.fail("Inside an archive: nothing to take a snapshot of");
+        }
+        let folder = self.focused().filter(|e| e.is_dir && !e.is_symlink).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
+        let name = crate::snapshot::file_name(&folder);
+        let mut out = self.cwd.join(&name);
+        let mut n = 2;
+        while out.exists() {
+            out = self.cwd.join(name.replace(".ncdu.json", &format!("-{n}.ncdu.json")));
+            n += 1;
+        }
+        self.info(format!("Taking a snapshot of {}…", folder.file_name().unwrap_or_default().to_string_lossy()));
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let msg = match crate::snapshot::write(&folder, &out, &mut |_| {}) {
+                Ok(s) => format!(
+                    "Snapshot written: {} ({} files, {}{})",
+                    out.file_name().unwrap_or_default().to_string_lossy(),
+                    s.files,
+                    crate::listing::human_size(s.bytes),
+                    if s.unreadable > 0 { format!(", {} unreadable", s.unreadable) } else { String::new() }
+                ),
+                Err(e) => format!("Snapshot failed: {e}"),
+            };
+            let _ = tx.send(Msg::Note(msg));
+        });
+    }
+
+    /// `:zip`: the selected folders (or the focused one) each into a zip beside it,
+    /// checked, then the folder to the trash. Undoable.
+    pub(super) fn zip_targets(&mut self) {
+        let paths = self.targets();
+        if paths.is_empty() {
+            return;
+        }
+        if let Some(p) = paths.iter().find(|p| !std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())) {
+            return self.fail(format!("{} isn't a folder: only folders are zipped", p.file_name().unwrap_or_default().to_string_lossy()));
+        }
+        if paths.len() == 1 {
+            self.send(Request::Zip { folders: paths });
+        } else {
+            let question = format!("Zip {} folders (each into its own zip, then the folders to the trash)?", paths.len());
+            self.mode = Mode::Confirm { question, request: Request::Zip { folders: paths }, dont_ask: false };
+        }
+    }
+
+    /// `:index_drive`: an index for the drive of the shown folder (kept from now on,
+    /// whenever the drive is plugged in), and the whole drive counted in the
+    /// background to fill it.
+    pub(super) fn index_drive(&mut self) {
+        let Some(d) = self.drives.iter().find(|d| self.cwd.starts_with(&d.root)) else {
+            return self.fail("Not on a drive: indexes are for drives in the sidebar");
+        };
+        let Some(dir) = self.index_dir.clone() else { return };
+        let Some(uuid) = crate::drives::fs_uuid(&d.dev) else {
+            return self.fail(format!("{}: can't tell this drive's file system id", d.label));
+        };
+        let (root, label) = (d.root.clone(), d.label.clone());
+        if !self.indexed.contains(&root) {
+            self.sizes.attach_index(root.clone(), dir.join(format!("{uuid}.gz")));
+            self.indexed.push(root.clone());
+        }
+        self.sizes.count_all(&root);
+        self.info(format!("Indexing {label}: counting it in the background (the folders you look at come first)"));
+    }
+
+    /// Run a named command (`:sort size`) from the list. Err: what was wrong, shown in
+    /// the row.
+    pub(super) fn run_named(&mut self, action: &'static crate::keymap::Action, args: &[String]) -> Result<(), String> {
+        let arg = args.join(" ");
+        match (action.name, args.is_empty()) {
+            (_, true) => {
+                let t = action.target().ok_or_else(|| format!("{} can't be run from here", action.name))?;
+                self.do_target(t);
+            }
+            ("sort", false) => {
+                use crate::listing::SortKey;
+                let key = [SortKey::Name, SortKey::Modified, SortKey::Size, SortKey::Extension]
+                    .into_iter()
+                    .find(|k| k.label() == arg || matches!((k, arg.as_str()), (SortKey::Modified, "modified" | "time") | (SortKey::Extension, "extension" | "ext")))
+                    .ok_or_else(|| format!("sort by name, date, size or type, not \"{arg}\""))?;
+                self.sort.key = key;
+                self.light(Lit::Sort);
+                self.rebuild(None);
+                self.info(format!("Sorted by {}", key.label()));
+            }
+            ("goto", false) => {
+                let p = expand_tilde(&arg);
+                let p = if p.is_absolute() { p } else { self.cwd.join(p) };
+                if !ops::exists(&p) {
+                    return Err(format!("{} doesn't exist", p.display()));
+                }
+                self.go_to(&p);
+            }
+            ("filter", false) => self.set_filter(arg),
+            (name, false) => return Err(format!("{name} takes no arguments")),
+        }
+        Ok(())
+    }
+
+    /// The command line has the focus and shows the list of commands (not the output of
+    /// the last shell command): while typing a command, or when nothing ran yet.
+    pub fn cmd_list_shown(&self) -> bool {
+        if !matches!(self.mode, Mode::Command) {
+            return false;
+        }
+        let text = self.cmd.input.text();
+        let t = text.trim_start();
+        if t.is_empty() { self.cmd.run.is_none() } else { !t.starts_with('!') }
+    }
+
+    /// The command line has the focus and shows the last shell command's output.
+    pub fn cmd_output_shown(&self) -> bool {
+        matches!(self.mode, Mode::Command) && self.cmd.run.is_some() && !self.cmd_list_shown()
+    }
+
+    /// What the list of commands shows: all, the matches of the name being typed, or the
+    /// command whose arguments are being typed.
+    pub fn cmd_list(&self) -> Vec<&'static crate::keymap::Action> {
+        let text = self.cmd.input.text();
+        if text.trim().is_empty() {
+            return self.commands_in_order();
+        }
+        if crate::command::naming(&text).is_some() {
+            return self.cmd_matches();
+        }
+        match crate::command::parse(&text) {
+            crate::command::Parsed::Named(n, _) => crate::command::find(&n).into_iter().collect(),
+            _ => vec![],
+        }
+    }
+
+    /// All commands, for an empty command line: the ones used last first, then those
+    /// without a key (the command line is their way in), then the ones with keys.
+    pub fn commands_in_order(&self) -> Vec<&'static crate::keymap::Action> {
+        let vim = self.cfg.vim_keys();
+        let keyed = |a: &crate::keymap::Action| !a.shown_key(vim).is_empty() || self.keymap.shown.iter().any(|(_, n)| *n == a.name);
+        let mut out: Vec<&'static crate::keymap::Action> = self.cmd.used.iter().rev().filter_map(|n| crate::keymap::ACTIONS.iter().find(|a| a.name == n)).collect();
+        let rest = crate::keymap::ACTIONS.iter().filter(|a| !out.iter().any(|o| o.name == a.name));
+        let (bare, keys): (Vec<_>, Vec<_>) = rest.partition(|a| !keyed(a));
+        out.extend(bare);
+        out.extend(keys);
+        out
+    }
+
+    /// The commands matching the name being typed in the command line.
+    pub fn cmd_matches(&self) -> Vec<&'static crate::keymap::Action> {
+        crate::command::naming(&self.cmd.input.text()).map(crate::command::matches).unwrap_or_default()
+    }
+
+    /// A key in the list (or while reading a file), after the bindings and the vim keys.
+    pub(super) fn on_normal_key(&mut self, k: KeyEvent) {
+        if self.guard_holds_back(&k) {
+            return;
+        }
+        if k.modifiers == KeyModifiers::ALT {
+            match k.code {
+                KeyCode::Left => return self.step_history(true),
+                KeyCode::Right => return self.step_history(false),
+                KeyCode::Down => return self.open_history(None),
+                _ => {}
+            }
+        }
+        if k.modifiers.contains(KeyModifiers::CONTROL) && !k.modifiers.contains(KeyModifiers::SHIFT) {
+            match k.code {
+                KeyCode::Left => return self.panel_key(true),
+                KeyCode::Right => return self.panel_key(false),
+                _ => {}
+            }
+        }
+        if self.reading && self.on_reading_key(k) {
+            return;
+        }
+        self.on_list_key(k);
+    }
+
+    /// keys = "vim": h j k l, gg, G, J K as the arrows, Home, End and Shift+arrows; `/`
+    /// starts typing into the quick filter; the other letters are the Shift commands
+    /// without Shift (`.`: hidden files), digits go to a space. Returns the key to
+    /// handle, or None if it was handled here. Only in the list (and reading) and the
+    /// spaces picker.
+    pub(super) fn vim_key(&mut self, k: KeyEvent) -> Option<KeyEvent> {
+        let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let arrow = |code, shift: bool| KeyEvent::new(code, if shift { KeyModifiers::SHIFT } else { KeyModifiers::NONE });
+        if matches!(self.mode, Mode::Spaces { .. }) {
+            return Some(match k.code {
+                KeyCode::Char('j') if plain => arrow(KeyCode::Down, false),
+                KeyCode::Char('k') if plain => arrow(KeyCode::Up, false),
+                _ => k,
+            });
+        }
+        if !matches!(self.mode, Mode::Normal) {
+            return Some(k);
+        }
+        let g = std::mem::take(&mut self.g_pending);
+        if self.filtering {
+            match k.code {
+                KeyCode::Char(c) if plain => self.set_filter(format!("{}{c}", self.filter)),
+                KeyCode::Backspace if self.filter.is_empty() => self.filtering = false,
+                KeyCode::Backspace => {
+                    let mut f = self.filter.clone();
+                    f.pop();
+                    self.set_filter(f);
+                }
+                // done typing, and open the match (into the folder) in one go
+                KeyCode::Enter => {
+                    self.filtering = false;
+                    return Some(k);
+                }
+                KeyCode::Esc => {
+                    self.filtering = false;
+                    self.set_filter(String::new());
+                }
+                _ => return Some(k),
+            }
+            return None;
+        }
+        // Alt+h l j: history back, forward, the list (as Alt+← → ↓); Ctrl+h j l can't be
+        // told from Backspace, Enter and go-to in most terminals
+        if k.modifiers == KeyModifiers::ALT {
+            let code = match k.code {
+                KeyCode::Char('h') => KeyCode::Left,
+                KeyCode::Char('l') => KeyCode::Right,
+                KeyCode::Char('j') => KeyCode::Down,
+                _ => return Some(k),
+            };
+            return Some(KeyEvent::new(code, KeyModifiers::ALT));
+        }
+        if !plain {
+            return Some(k);
+        }
+        Some(match k.code {
+            // H L: history back and forward (as in ranger)
+            KeyCode::Char('H') => KeyEvent::new(KeyCode::Left, KeyModifiers::ALT),
+            KeyCode::Char('L') => KeyEvent::new(KeyCode::Right, KeyModifiers::ALT),
+            KeyCode::Char('j') => arrow(KeyCode::Down, false),
+            KeyCode::Char('k') => arrow(KeyCode::Up, false),
+            KeyCode::Char('h') => arrow(KeyCode::Left, false),
+            KeyCode::Char('l') => arrow(KeyCode::Right, false),
+            KeyCode::Char('J') => arrow(KeyCode::Down, true),
+            KeyCode::Char('K') => arrow(KeyCode::Up, true),
+            KeyCode::Char('G') => arrow(KeyCode::End, false),
+            KeyCode::Char('g') if g => arrow(KeyCode::Home, false),
+            KeyCode::Char('g') => {
+                self.g_pending = true;
+                return None;
+            }
+            KeyCode::Char('/') => {
+                self.reading = false;
+                self.filtering = true;
+                return None;
+            }
+            // !: a shell command (as in ranger)
+            KeyCode::Char('!') => {
+                self.open_command();
+                self.cmd.input.set("!");
+                return None;
+            }
+            // w: long lines wrap or not (as Alt+Z; W pins, as in the commander scheme)
+            KeyCode::Char('w') => KeyEvent::new(KeyCode::Char('z'), KeyModifiers::ALT),
+            // the Shift commands without Shift
+            KeyCode::Char('.') => KeyEvent::new(KeyCode::Char('H'), KeyModifiers::SHIFT),
+            KeyCode::Char(c) if c.is_ascii_lowercase() => KeyEvent::new(KeyCode::Char(c.to_ascii_uppercase()), KeyModifiers::SHIFT),
+            // 1…9: that space (as Shift+digit)
+            KeyCode::Char(c @ '1'..='9') if !k.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.activate_space(c as usize - '1' as usize);
+                return None;
+            }
+            _ => k,
+        })
+    }
+
+    pub(super) fn on_list_key(&mut self, k: KeyEvent) {
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = k.modifiers.contains(KeyModifiers::ALT);
+        let page = (self.hits.list.height as isize - 1).max(1);
+        if !shift {
+            self.anchor = None;
+        }
+        match k.code {
+            KeyCode::Up | KeyCode::Down if shift => {
+                let a = *self.anchor.get_or_insert(self.cursor);
+                self.move_cursor(if k.code == KeyCode::Up { -1 } else { 1 });
+                // extend from the anchor: everything between is selected
+                self.select_range(a, self.cursor, true);
+            }
+            KeyCode::Up => self.move_cursor(-1),
+            KeyCode::Down => self.move_cursor(1),
+            KeyCode::PageUp => self.move_cursor(-page),
+            KeyCode::PageDown => self.move_cursor(page),
+            KeyCode::Home => self.cursor_to_end(false),
+            KeyCode::End => self.cursor_to_end(true),
+            KeyCode::Left => self.go_up(),
+            KeyCode::Right => self.go_right(),
+            KeyCode::Enter => self.open_focused(),
+            KeyCode::Backspace => {
+                if self.filter.is_empty() {
+                    self.go_up();
+                } else {
+                    let mut f = self.filter.clone();
+                    f.pop();
+                    self.set_filter(f);
+                }
+            }
+            KeyCode::Esc => {
+                if !self.filter.is_empty() {
+                    self.set_filter(String::new());
+                } else if !self.selection.is_empty() {
+                    let n = self.selection.len();
+                    self.selection.clear();
+                    self.info(format!("Selection cleared ({n})"));
+                } else if self.cmd_shown {
+                    // a running command goes on; its end shows as a message
+                    self.cmd_shown = false;
+                } else if self.panel.is_some() {
+                    self.close_panel();
+                }
+            }
+            KeyCode::Char(' ') | KeyCode::Insert if !ctrl => {
+                self.toggle_select(self.cursor);
+                self.move_cursor(1);
+            }
+            KeyCode::Delete if shift => self.trash_targets(true),
+            KeyCode::Delete => self.trash_targets(false),
+            KeyCode::F(2) => self.rename(),
+            KeyCode::F(5) => self.move_or_copy(false),
+            KeyCode::F(6) => self.move_or_copy(true),
+            KeyCode::F(7) => self.start_input(InputKind::NewFolder),
+            KeyCode::F(8) => self.trash_targets(false),
+            KeyCode::Char(d @ '1'..='9') if alt => self.activate_space(d as usize - '1' as usize),
+            // two panels: Tab switches lists, Shift+Tab opens the spaces
+            KeyCode::Tab if self.panel_shown() => self.swap_panel(),
+            KeyCode::BackTab if self.panel_shown() => self.open_spaces(),
+            KeyCode::Tab => self.open_spaces(),
+            KeyCode::Char('x') if ctrl => self.swap_sides(),
+            KeyCode::Char('y') if ctrl => self.redo_last(),
+            KeyCode::Char('z') if ctrl => self.undo_last(),
+            KeyCode::Char('l') if ctrl => self.start_input(InputKind::GoTo),
+            KeyCode::Char('f') if ctrl => self.start_search(),
+            KeyCode::Char('c') if ctrl && self.pending > 0 => {
+                self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.info("Cancelling…");
+            }
+            KeyCode::Char('c') if ctrl => self.copy_files(),
+            KeyCode::Char('v') if ctrl => self.paste_files(),
+            KeyCode::Char('g') if ctrl => self.drag(),
+            KeyCode::F(1) => self.help = true,
+            KeyCode::F(10) => self.request_quit(),
+            KeyCode::Char('q') if ctrl => self.request_quit(),
+            KeyCode::Char('r') if ctrl => {
+                self.reload();
+                self.info("Reloaded");
+            }
+            KeyCode::Char('u') if ctrl => self.set_filter(String::new()),
+            KeyCode::Char('z') if alt => {
+                self.wrap = !self.wrap;
+                self.info(if self.wrap { "Long lines wrap" } else { "Long lines run on" });
+            }
+            // Ctrl+Shift+digit (or Alt+Shift+digit, for terminals that don't report the
+            // former): send the selection there (moved on the same disk, else copied)
+            KeyCode::Char(c) if (ctrl || alt) && self.space_digit(c, shift).is_some() => {
+                let n = self.space_digit(c, shift).unwrap_or(0);
+                self.send_to_space(n, None);
+            }
+            KeyCode::Char(c) if !ctrl && !alt => self.on_char(c),
+            _ => {}
+        }
+    }
+
+    /// Which space (0-based) a Shift+digit key means: the shifted character of the
+    /// keyboard layout, or the digit itself with Shift held (kitty keyboard protocol).
+    pub(super) fn space_digit(&self, c: char, shift: bool) -> Option<usize> {
+        self.shift_digits.iter().position(|&d| d == c).or_else(|| ('1'..='9').contains(&c).then(|| c as usize - '1' as usize).filter(|_| shift))
+    }
+
+    pub(super) fn on_char(&mut self, c: char) {
+        // Shift+digit: go to that space
+        if let Some(n) = self.shift_digits.iter().position(|&d| d == c) {
+            self.activate_space(n);
+            return;
+        }
+        match c {
+            '?' => self.help = true,
+            '/' => self.start_search(),
+            ':' => self.open_command(),
+            '~' => {
+                if let Some(h) = dirs::home_dir() {
+                    self.go_to(&h);
+                }
+            }
+            'A' => self.select_all(),
+            'H' => {
+                self.show_hidden = !self.show_hidden;
+                self.light(Lit::Hidden);
+                self.rebuild(None);
+                self.info(if self.show_hidden { "Showing hidden files" } else { "Hiding hidden files" });
+            }
+            'S' => {
+                self.sort.key = self.sort.key.next();
+                self.light(Lit::Sort);
+                self.rebuild(None);
+                self.info(format!("Sorted by {}", self.sort.key.label()));
+            }
+            'I' => {
+                self.sort.reverse = !self.sort.reverse;
+                self.light(Lit::Sort);
+                self.rebuild(None);
+            }
+            'O' => {
+                if let Some(p) = self.focused().map(|e| e.path.clone()) {
+                    self.open_external(&p);
+                }
+            }
+            'Q' => self.request_quit(),
+            'M' => self.move_or_copy(true),
+            'C' => self.move_or_copy(false),
+            'D' => self.trash_targets(false),
+            'R' => self.rename(),
+            'N' => self.start_input(InputKind::NewFolder),
+            'T' => self.start_input(InputKind::NewFile),
+            'U' => self.undo_last(),
+            'Y' => self.redo_last(),
+            'G' => self.start_input(InputKind::GoTo),
+            'W' => self.toggle_pin(),
+            'P' => self.copy_paths(),
+            'E' => {
+                if let Some(e) = self.focused().filter(|e| !e.is_dir) {
+                    self.edit = Some(e.path.clone());
+                }
+            }
+            c if filter::is_filter_char(c) => {
+                let f = format!("{}{c}", self.filter);
+                self.set_filter(f);
+            }
+            _ => {}
+        }
+    }
+
+    /// Ctrl/Alt+Shift+1…9 (or the picker's m/c): move or copy the selection into space n.
+    /// Move or copy the selection into the folder of space `slot`.
+    /// Move (`Some(true)`), copy (`Some(false)`) or send (`None`: move on the same disk,
+    /// copy to another one) the selection or the focused item into space or drive `slot`.
+    pub(super) fn send_to_space(&mut self, slot: usize, moving: Option<bool>) {
+        let Some(dest) = self.slot_root(slot) else {
+            self.fail(format!("Space {} is empty", slot + 1));
+            return;
+        };
+        if !dest.is_dir() {
+            self.fail(format!("{} is gone", crate::ui::tilde(&dest)));
+            return;
+        }
+        // the selection, or else the focused item
+        let sources = self.targets();
+        let auto = moving.is_none();
+        let moving = moving.unwrap_or_else(|| sources.iter().all(|s| crate::drives::same_fs(s, &dest)));
+        let label = match sources.as_slice() {
+            [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            many => format!("{} items", many.len()),
+        };
+        // it flies from the focused row (when visible) into the space
+        let row = self.cursor.checked_sub(self.hits.list_offset).filter(|&r| r < self.hits.list.height as usize);
+        let from = row.map(|r| (self.hits.list.x + 2, self.hits.list.y + r as u16));
+        let before = self.pending;
+        let n = sources.len();
+        let name = self.slot_name(slot);
+        self.transfer_paths(sources, dest, moving);
+        if self.pending > before {
+            if let Some(from) = from {
+                self.flights.push(Flight { label: if moving { label } else { format!("+ {label}") }, copy: !moving, from, slot, start: Instant::now() });
+            }
+            if auto && !moving {
+                let what = if n == 1 { "1 item".to_string() } else { format!("{n} items") };
+                self.info(format!("Copying {what} to {name} (another disk: copied, not moved)"));
+            }
+        }
+    }
+
+    /// Eject the drive with number `slot`: now, or when the running operations are done
+    /// (they may still be writing to it).
+    pub(super) fn eject_slot(&mut self, slot: usize) {
+        let Some(d) = self.drives.iter().find(|d| d.slot == Some(slot)) else {
+            self.fail(format!("{} isn't a drive", slot + 1));
+            return;
+        };
+        let (root, label) = (d.root.clone(), d.label.clone());
+        if self.pending > 0 {
+            self.eject_after = Some(root);
+            self.info(format!("Ejecting {label} when the copying is done"));
+        } else {
+            self.start_eject(&root);
+        }
+    }
+
+    pub(super) fn start_eject(&mut self, root: &Path) {
+        let Some(d) = self.drives.iter().find(|d| d.root == root).cloned() else { return };
+        // don't stand on it
+        if self.cwd.starts_with(&d.root) {
+            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+            self.go_to(&home);
+        }
+        self.info(format!("Ejecting {}…", d.label));
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let res = crate::drives::eject(&d);
+            let _ = tx.send(Msg::Ejected(d.label.clone(), d.root.clone(), res));
+        });
+    }
+}

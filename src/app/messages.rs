@@ -1,0 +1,651 @@
+//! What the workers send back (listings, sizes, previews, operations done, …), and the tick.
+use super::*;
+
+impl App {
+    pub fn info(&mut self, m: impl Into<String>) {
+        self.message = Some((m.into(), false, Instant::now()));
+    }
+
+    pub fn fail(&mut self, m: impl Into<String>) {
+        self.message = Some((m.into(), true, Instant::now()));
+    }
+
+    /// Called every frame.
+    pub fn tick(&mut self) {
+        // spaces may have taken a drive's number
+        self.number_drives();
+        if let Mode::MultiRename(d) = &mut self.mode {
+            d.poll();
+        }
+        self.flights.retain(|f| f.start.elapsed() < FLIGHT + LANDING);
+        if self.space_born.is_some_and(|(_, t)| t.elapsed() >= BORN) {
+            self.space_born = None;
+        }
+        if let Some((_, err, t)) = &self.message
+            && t.elapsed() > Duration::from_secs(if *err { 8 } else { 3 })
+        {
+            self.message = None;
+        }
+        if self.reload_due.is_some_and(|t| t.elapsed() > Duration::from_millis(150)) {
+            self.reload_due = None;
+            self.reload();
+        }
+        self.flash.retain(|_, t| t.elapsed() < FLASH);
+        if self.resort_due.is_some_and(|t| t.elapsed() > Duration::from_millis(500)) {
+            self.resort_due = None;
+            self.rebuild(None);
+        }
+        if let Mode::Search(s) = &mut self.mode {
+            s.refresh();
+            let tx = self.tx.clone();
+            s.update_grep(move |g, b, done| {
+                let _ = tx.send(Msg::Grep(g, b, done));
+            });
+        }
+        self.ask_preview();
+    }
+
+    pub fn start_search(&mut self) {
+        if self.archive.is_some() {
+            return self.info("Searching inside archives comes later: the quick filter works here");
+        }
+        let tx = self.tx.clone();
+        let max = self.cfg.search_max_entries.max(1);
+        let seed = self.sizes.index_items(&self.cwd, self.show_hidden, max);
+        let mut s = crate::search::Search::start(self.cwd.clone(), self.show_hidden, max, &self.cfg.search_skip, seed, move |g, b, done| {
+            let _ = tx.send(Msg::Found(g, b, done));
+        });
+        s.set_standing(&self.cfg.search_hide, dirs::home_dir().as_deref());
+        s.hidden_open = self.search_hidden_open;
+        // what was typed in the quick filter carries over
+        s.input.set(&self.filter);
+        self.set_filter(String::new());
+        self.mode = Mode::Search(Box::new(s));
+    }
+
+    /// List again (hidden files toggled), keeping what was typed, the filters and the
+    /// order.
+    pub(super) fn restart_search(&mut self) {
+        let Mode::Search(old) = &mut self.mode else { return };
+        old.cancel();
+        let tx = self.tx.clone();
+        let max = self.cfg.search_max_entries.max(1);
+        let seed = self.sizes.index_items(&old.root, self.show_hidden, max);
+        let skip = old.skip().to_vec();
+        let mut s = crate::search::Search::start(old.root.clone(), self.show_hidden, max, &skip, seed, move |g, b, done| {
+            let _ = tx.send(Msg::Found(g, b, done));
+        });
+        s.input = std::mem::take(&mut old.input);
+        s.grep = std::mem::take(&mut old.grep);
+        s.in_grep = old.in_grep;
+        s.fuzzy = old.fuzzy;
+        s.regex = old.regex;
+        s.ext_filter = old.ext_filter.take();
+        s.size_filter = old.size_filter;
+        s.sort = old.sort;
+        s.all_exts = old.all_exts;
+        // the config's hidden entries as they were (some may have been shown again)
+        s.standing = std::mem::take(&mut old.standing);
+        s.hidden_open = old.hidden_open;
+        self.mode = Mode::Search(Box::new(s));
+    }
+
+    /// A click on an extension or size in a folder's preview: into that folder, and
+    /// search it for those files.
+    pub(super) fn search_folder_for(&mut self, facet: Facet) {
+        let Some(e) = self.preview_entry().filter(|e| e.is_dir) else { return };
+        self.load_dir(&e.path, None);
+        self.start_search();
+        if let Mode::Search(s) = &mut self.mode {
+            match facet {
+                Facet::Ext(x) => s.ext_filter = Some(x),
+                Facet::Size(b) => s.size_filter = Some(b),
+                Facet::MoreExts => {}
+            }
+        }
+    }
+
+    pub(super) fn on_search_key(&mut self, k: KeyEvent) {
+        if self.reading && self.on_reading_key(k) {
+            return;
+        }
+        let Mode::Search(s) = &mut self.mode else { return };
+        let page = self.hits.list.height.max(2) as usize - 1;
+        match k.code {
+            // → at the end of the query on a file: read it in a wide preview
+            // Tab: type the name query, or text to look for inside the files
+            KeyCode::Tab | KeyCode::BackTab => s.in_grep = !s.in_grep,
+            KeyCode::Right if s.typing().cursor >= s.typing().chars.len() && s.focused().is_some_and(|p| !p.is_dir()) => self.reading = true,
+            // Esc: close, at the hit's folder with the hit focused (← goes back)
+            KeyCode::Esc => {
+                let hit = s.focused();
+                s.cancel();
+                self.mode = Mode::Normal;
+                if let Some(p) = hit {
+                    self.go_to_item(&p);
+                }
+            }
+            KeyCode::Char('f') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                s.fuzzy = !s.fuzzy;
+                s.regex = false;
+                self.lit.retain(|(l, _)| *l != Lit::Matching);
+                self.lit.push((Lit::Matching, Instant::now()));
+                s.refresh();
+            }
+            // Ctrl+R: the query is a regular expression
+            KeyCode::Char('r') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                s.regex = !s.regex;
+                s.fuzzy = false;
+                s.refresh();
+                self.lit.retain(|(l, _)| *l != Lit::Matching);
+                self.lit.push((Lit::Matching, Instant::now()));
+            }
+            KeyCode::Up => s.cursor = s.cursor.saturating_sub(1),
+            KeyCode::Down => s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1)),
+            KeyCode::PageUp => s.cursor = s.cursor.saturating_sub(page),
+            KeyCode::PageDown => s.cursor = (s.cursor + page).min(s.hits.len().saturating_sub(1)),
+            // a space is text in the content field
+            KeyCode::Char(' ') if s.in_grep => {
+                s.grep.on_key(k);
+            }
+            KeyCode::Char(' ') | KeyCode::Insert => {
+                if let Some(p) = s.focused() {
+                    if !self.selection.remove(&p) {
+                        self.selection.insert(p);
+                    }
+                    if let Mode::Search(s) = &mut self.mode {
+                        s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1));
+                    }
+                }
+            }
+            // Backspace with nothing typed: drop the sidebar filters, then leave the
+            // search where it started (like stepping back out)
+            // Backspace in an empty content field: back to the name query
+            KeyCode::Backspace if s.in_grep && s.grep.text().is_empty() => s.in_grep = false,
+            KeyCode::Backspace if !s.in_grep && s.input.text().is_empty() => {
+                if s.ext_filter.is_some() || s.size_filter.is_some() {
+                    s.ext_filter = None;
+                    s.size_filter = None;
+                    s.refresh_filters();
+                } else {
+                    s.cancel();
+                    self.mode = Mode::Normal;
+                }
+            }
+            // Enter: open a file with its app (the search stays), enter a folder
+            KeyCode::Enter => {
+                if let Some(p) = s.focused() {
+                    if p.is_dir() {
+                        s.cancel();
+                        self.mode = Mode::Normal;
+                        self.go_to(&p);
+                    } else {
+                        self.open_external(&p);
+                    }
+                }
+            }
+            // the search ignores case, so capitals are free for commands: they act on
+            // the hit as if Enter went there first (Q just quits)
+            // A: select every hit (again: unselect them); the search stays
+            KeyCode::Char('A') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                let hits: Vec<PathBuf> = s.hits.iter().map(|&i| s.root.join(&s.paths[i].0)).collect();
+                if hits.iter().all(|p| self.selection.contains(p)) {
+                    for p in &hits {
+                        self.selection.remove(p);
+                    }
+                } else {
+                    self.selection.extend(hits);
+                }
+            }
+            // H: hidden files in or out; the search lists again and stays
+            KeyCode::Char('H') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                self.show_hidden = !self.show_hidden;
+                self.light(Lit::Hidden);
+                self.restart_search();
+                self.rebuild(None);
+                self.info(if self.show_hidden { "Showing hidden files" } else { "Hiding hidden files" });
+            }
+            // S: how the hits are ordered; the search stays
+            KeyCode::Char('S') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                s.next_sort();
+                let label = s.sort_label();
+                self.light(Lit::Sort);
+                self.info(format!("Sorted by {label}"));
+            }
+            // R renames and comes back to the search
+            KeyCode::Char('R') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                let hit = s.focused();
+                let Mode::Search(s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+                self.parked_search = Some(s);
+                let items = if self.selection.is_empty() { hit.into_iter().collect() } else { self.ordered_selection() };
+                self.rename_paths(items);
+                if matches!(self.mode, Mode::Normal) {
+                    self.unpark_search();
+                }
+            }
+            KeyCode::Char(c) if !s.in_grep && c.is_ascii_uppercase() && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                let hit = s.focused();
+                s.cancel();
+                self.mode = Mode::Normal;
+                if let Some(p) = hit.filter(|_| c != 'Q') {
+                    self.go_to_item(&p);
+                }
+                self.on_list_key(k);
+            }
+            _ => {
+                s.typing().on_key(k);
+                s.refresh();
+            }
+        }
+    }
+
+    /// Ask the preview worker for the focused entry, if not asked yet.
+    /// The entry the preview shows: the search hit while searching, else the focused row.
+    /// First shown line of the preview text (0 when another file was scrolled).
+    pub fn preview_offset(&self, path: &Path) -> usize {
+        match self.preview_scroll.as_ref().filter(|(p, _)| p == path) {
+            Some(s) => s.1,
+            // a content search hit: start a few lines above the match
+            None => self.grep_line(path).map_or(0, |l| self.shown_line(path, l.saturating_sub(1) as usize).saturating_sub(3)),
+        }
+    }
+
+    /// Where source line `src` of `path` is in its preview (Markdown is rendered: lines
+    /// join), and back.
+    pub fn shown_line(&self, path: &Path, src: usize) -> usize {
+        self.preview.as_ref().filter(|p| p.path == path).map_or(src, |p| p.shown_line(src))
+    }
+
+    pub(super) fn source_line(&self, path: &Path, shown: usize) -> usize {
+        self.preview.as_ref().filter(|p| p.path == path).map_or(shown, |p| p.source_line(shown))
+    }
+
+    /// The line (1-based) where the content search matched in the focused hit `path`.
+    pub fn grep_line(&self, path: &Path) -> Option<u32> {
+        let s = self.search()?;
+        let i = *s.hits.get(s.cursor)?;
+        (s.root.join(&s.paths[i].0) == path).then(|| s.grep_hits.get(&i).map(|h| h.0)).flatten()
+    }
+
+    /// The wheel over the preview text: scroll it by `delta` lines. Returns whether it was there.
+    pub(super) fn scroll_preview(&mut self, x: u16, y: u16, delta: isize) -> bool {
+        let r = self.hits.preview;
+        if !(x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) {
+            return false;
+        }
+        self.scroll_preview_by(delta);
+        true
+    }
+
+    /// Scroll the preview text by `delta` lines (clamped to its end).
+    pub(super) fn scroll_preview_by(&mut self, delta: isize) {
+        let Some(e) = self.preview_entry() else { return };
+        // a PDF turns pages: one per step
+        if let Some(pages) = self.preview.as_ref().filter(|p| p.path == e.path).and_then(|p| p.pages) {
+            let at = self.preview_offset(&e.path).saturating_add_signed(delta.signum()).min(pages.saturating_sub(1) as usize);
+            self.preview_scroll = Some((e.path, at));
+            return;
+        }
+        let max = self.hits.preview_lines.saturating_sub(self.hits.preview.height as usize);
+        let at = self.preview_offset(&e.path).saturating_add_signed(delta).min(max);
+        self.preview_scroll = Some((e.path, at));
+    }
+
+    /// Keys while reading a file. Returns false for keys that end reading (and then
+    /// do what they do in the list).
+    pub(super) fn on_reading_key(&mut self, k: KeyEvent) -> bool {
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        let page = (self.hits.preview.height as isize - 1).max(1);
+        match k.code {
+            // Shift+↑↓: the next / previous file, still reading
+            KeyCode::Up | KeyCode::Down if shift => {
+                let d = if k.code == KeyCode::Up { -1 } else { 1 };
+                match &mut self.mode {
+                    Mode::Search(s) => s.cursor = s.cursor.saturating_add_signed(d).min(s.hits.len().saturating_sub(1)),
+                    _ => self.move_cursor(d),
+                }
+            }
+            KeyCode::Up => self.scroll_preview_by(-1),
+            KeyCode::Down => self.scroll_preview_by(1),
+            KeyCode::PageUp => self.scroll_preview_by(-page),
+            KeyCode::PageDown | KeyCode::Char(' ') => self.scroll_preview_by(page),
+            KeyCode::Home => self.scroll_preview_by(isize::MIN / 2),
+            KeyCode::End => self.scroll_preview_by(isize::MAX / 2),
+            // → again: edit it
+            KeyCode::Right => self.start_edit(),
+            KeyCode::Char('z') if k.modifiers.contains(KeyModifiers::ALT) => {
+                self.wrap = !self.wrap;
+                self.info(if self.wrap { "Long lines wrap" } else { "Long lines run on (scroll sideways in quick edit)" });
+            }
+            KeyCode::Left | KeyCode::Esc => self.reading = false,
+            _ => {
+                self.reading = false;
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Quick edit of the file being read, from the top line shown.
+    pub(super) fn start_edit(&mut self) {
+        let Some(e) = self.preview_entry().filter(|e| !e.is_dir) else { return };
+        // editor = "external": the editor, not quick edit
+        if self.cfg.external_editor() {
+            self.edit = Some(e.path.clone());
+            return;
+        }
+        let mut ed = match crate::editor::Editor::open(&e.path, self.cfg.edit_max_bytes) {
+            Ok(ed) => ed,
+            Err(why) => {
+                self.fail(format!("Can't edit {}: {why}", e.name));
+                return;
+            }
+        };
+        ed.wrap = self.wrap;
+        // from a content search hit: the cursor on the match (when it's in view), the word
+        // marked, the view where the preview was
+        let shown = self.preview_offset(&e.path);
+        let top = self.source_line(&e.path, shown);
+        // the last source line in view (past the last shown line: the end of the file)
+        let below = shown + (self.hits.preview.height as usize).max(8);
+        let shown_count = self.preview.as_ref().filter(|p| p.path == e.path).and_then(|p| p.line_map.as_ref().map(|m| m.len()));
+        let bottom = if shown_count.is_some_and(|n| below >= n) { usize::MAX } else { self.source_line(&e.path, below) };
+        ed.find = self.search().filter(|s| s.grepping()).map(|s| s.grep.text());
+        match self.grep_line(&e.path).map(|l| l.saturating_sub(1) as usize) {
+            Some(m) if m >= top && m <= bottom => ed.go_to_match(m, top),
+            _ => ed.go_to_line(top),
+        }
+        // a search waits behind the editor
+        if matches!(self.mode, Mode::Search(_)) {
+            let Mode::Search(s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+            self.parked_search = Some(s);
+        }
+        self.reading = true;
+        self.mode = Mode::Edit(Box::new(ed));
+    }
+
+    pub(super) fn on_edit_key(&mut self, k: KeyEvent) {
+        let page = (self.hits.preview.height as usize).saturating_sub(1).max(1);
+        let Mode::Edit(ed) = &mut self.mode else { return };
+        let wrap = ed.wrap;
+        let action = ed.on_key(k, page);
+        if ed.wrap != wrap {
+            self.lit.retain(|(x, _)| *x != Lit::Wrap);
+            self.lit.push((Lit::Wrap, Instant::now()));
+        }
+        match action {
+            crate::editor::Action::None => {}
+            crate::editor::Action::Leave => self.leave_edit(),
+            crate::editor::Action::Copy(text) => {
+                self.edit_clip = text.clone();
+                if !cfg!(test)
+                    && let Some(c) = self.clipboard()
+                {
+                    let _ = c.set_text(text);
+                }
+            }
+            crate::editor::Action::Paste => {
+                // the system clipboard, else what quick edit copied
+                let sys = if cfg!(test) { None } else { self.clipboard().and_then(|c| c.get_text().ok()) };
+                let text = sys.unwrap_or_else(|| self.edit_clip.clone());
+                if let Mode::Edit(ed) = &mut self.mode {
+                    ed.paste(&text);
+                }
+            }
+            crate::editor::Action::Save => {
+                if ed.saving {
+                    return;
+                }
+                if !ed.dirty() {
+                    if ed.leave_after_save {
+                        self.leave_edit();
+                    } else {
+                        self.info("Nothing changed");
+                    }
+                    return;
+                }
+                ed.saving = true;
+                let req = Request::Write { path: ed.path.clone(), content: ed.content(), expect: ed.stamp };
+                self.send(req);
+            }
+        }
+    }
+
+    /// Back to reading the file (in the search, if editing started there), where the
+    /// cursor was.
+    pub(super) fn leave_edit(&mut self) {
+        let Mode::Edit(ed) = &self.mode else { return };
+        let (path, top) = (ed.path.clone(), ed.top);
+        self.wrap = ed.wrap;
+        self.mode = Mode::Normal;
+        self.unpark_search();
+        self.reading = true;
+        let shown = self.shown_line(&path, top);
+        self.preview_scroll = Some((path, shown));
+    }
+
+    pub fn preview_entry(&self) -> Option<Entry> {
+        // comparing: a file on one side only (nothing to compare it with) previews as in
+        // the list
+        if let Mode::Compare(c) = &self.mode {
+            let r = c.focused()?;
+            let (root, m) = match (&r.left, &r.right) {
+                (Some(m), None) => (&c.left, m),
+                (None, Some(m)) => (&c.right, m),
+                _ => return None,
+            };
+            return if m.is_dir { None } else { Entry::from_path(&crate::compare::path_of(root, &r.rel)) };
+        }
+        if let Some(s) = self.search() {
+            return s.focused().and_then(|p| Entry::from_path(&p));
+        }
+        self.focused().cloned()
+    }
+
+    pub(super) fn preview_request(&self, e: &Entry) -> crate::preview::Request {
+        crate::preview::Request {
+            path: e.path.clone(),
+            modified: e.modified,
+            is_dir: e.is_dir,
+            kind: e.kind,
+            max_bytes: self.cfg.preview_max_bytes,
+            max_px: self.preview_px,
+            png: self.image_mode == ImageMode::Direct,
+            page: if matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) { self.preview_offset(&e.path) as u32 } else { 0 },
+        }
+    }
+
+    /// Ask the preview worker for the focused entry (and to prepare its neighbors).
+    pub fn ask_preview(&mut self) {
+        let Some(e) = self.preview_entry() else {
+            // nothing focused (e.g. a search restarting): ask again when something is
+            self.preview = None;
+            self.preview_asked = None;
+            return;
+        };
+        // a folder's stats come from the size scanner, which collects them on request
+        // (once per focus: a folder it skips, like a network mount, isn't asked again)
+        if e.is_dir && self.archive.is_none() && self.stats_asked.as_ref() != Some(&e.path) {
+            self.sizes.want_stats(&e.path);
+            self.stats_asked = Some(e.path.clone());
+        }
+        let main = self.preview_request(&e);
+        let key = (e.path.clone(), e.modified, self.preview_px, main.page);
+        if self.preview_asked.as_ref() == Some(&key) {
+            return;
+        }
+        let mut prefetch: Vec<crate::preview::Request> = if matches!(self.mode, Mode::Normal) {
+            [self.cursor + 1, self.cursor.wrapping_sub(1)].into_iter().filter_map(|r| self.row(r)).map(|n| self.preview_request(n)).collect()
+        } else {
+            Vec::new()
+        };
+        // a PDF or video: the next page / position too, and the one before, so turning
+        // and scrubbing are quick both ways
+        if matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) {
+            let mut next = main.clone();
+            next.page += 1;
+            let at = main.page;
+            prefetch.insert(0, next);
+            if at > 0 {
+                let mut prev = main.clone();
+                prev.page = at - 1;
+                prefetch.insert(1, prev);
+            }
+        }
+        self.preview_asked = Some(key);
+        self.preview_waiting = true;
+        let _ = self.preview_tx.send(crate::preview::Job { main, prefetch });
+    }
+
+    /// The encoded image for `path`, if one was made.
+    pub fn image_for(&mut self, path: &Path) -> Option<&mut ratatui_image::protocol::StatefulProtocol> {
+        self.images.iter_mut().find(|(p, _)| p == path).map(|(_, i)| i)
+    }
+
+    pub fn animating(&self) -> bool {
+        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || !self.flights.is_empty() || self.space_born.is_some() || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
+    }
+
+    pub fn on_msg(&mut self, m: Msg) {
+        match m {
+            Msg::FsChanged(dir) => {
+                if dir == self.cwd && self.reload_due.is_none() {
+                    self.reload_due = Some(Instant::now());
+                }
+            }
+            Msg::Drives(d) => {
+                self.drives = d;
+                self.number_drives();
+                self.attach_indexes();
+            }
+            Msg::Listed(dir) => self.finish_loading(&dir),
+            Msg::Git(root, status) => {
+                self.git_busy = false;
+                if self.cfg.git && self.archive.is_none() && crate::git::repo_root(&self.cwd).as_ref() == Some(&root) {
+                    self.git = status.map(Arc::new);
+                }
+                if std::mem::take(&mut self.git_again) {
+                    self.ask_git();
+                }
+            }
+            Msg::Enterable(dir, found) => {
+                if self.listed.as_ref() == Some(&dir) {
+                    self.enterable = found;
+                }
+            }
+            Msg::Empty(dir, found) => {
+                if self.listed.as_ref() == Some(&dir) {
+                    let found: HashSet<PathBuf> = found.into_iter().collect();
+                    for e in &mut self.entries {
+                        e.empty = found.contains(&e.path);
+                    }
+                }
+            }
+            Msg::Cmd(id, e) => {
+                let done = matches!(e, crate::command::Event::Done(_));
+                if self.cmd.on_event(id, e) && done {
+                    // what it changed shows at once
+                    self.reload();
+                    if let Some(r) = self.cmd.run.as_ref().filter(|_| !matches!(self.mode, Mode::Command)) {
+                        let msg = match &r.status {
+                            crate::command::Status::Exited(0) => format!("Done: {}", r.command),
+                            crate::command::Status::Exited(c) => format!("Exit {c}: {}", r.command),
+                            crate::command::Status::Stopped => format!("Stopped: {}", r.command),
+                            crate::command::Status::Failed(e) => format!("Couldn't run {}: {e}", r.command),
+                            crate::command::Status::Running => String::new(),
+                        };
+                        self.info(msg);
+                    }
+                }
+            }
+            Msg::Note(n) => self.info(n),
+            Msg::Compared(g, outcome) => {
+                if let Mode::Compare(c) = &mut self.mode
+                    && c.generation == g
+                {
+                    c.outcome = Some(outcome);
+                    c.refilter();
+                }
+                self.ask_diff();
+                self.ask_preview();
+            }
+            Msg::Diffed(generation, rel, d) => {
+                if let Mode::Compare(c) = &mut self.mode
+                    && c.diff_gen == generation
+                {
+                    c.diffs.insert(rel, d);
+                }
+            }
+            Msg::Ejected(label, root, res) => match res {
+                Ok(off) => {
+                    self.drives.retain(|d| d.root != root);
+                    self.info(if off { format!("{label} is off: pull it out") } else { format!("{label} unmounted: safe to pull out") });
+                }
+                Err(e) => self.fail(format!("Couldn't eject {label}: {e}")),
+            },
+            Msg::Sizes => {
+                if self.sort.key == listing::SortKey::Size && self.resort_due.is_none() {
+                    self.resort_due = Some(Instant::now());
+                }
+            }
+            Msg::Found(g, batch, done) => {
+                let s = match (&mut self.mode, &mut self.parked_search) {
+                    (Mode::Search(s), _) => Some(s),
+                    (_, Some(s)) => Some(s),
+                    _ => None,
+                };
+                if let Some(s) = s
+                    && s.generation == g
+                {
+                    s.add(batch, done);
+                }
+            }
+            Msg::Grep(g, batch, done) => {
+                let s = match (&mut self.mode, &mut self.parked_search) {
+                    (Mode::Search(s), _) => Some(s),
+                    (_, Some(s)) => Some(s),
+                    _ => None,
+                };
+                if let Some(s) = s
+                    && s.grep_gen == g
+                {
+                    s.add_grep(batch, done);
+                }
+            }
+            Msg::Ops(ops::Event::Progress(p)) => {
+                // the next item started: the one before is done; show it where it went
+                // (the last one comes with the reload when everything is done)
+                let finished = self.progress.as_ref().filter(|o| o.current != p.current && !o.current.is_empty() && !p.current.is_empty() && o.label == p.label).map(|o| o.current.clone());
+                if let (Some(name), Some(dest)) = (finished, p.dest.clone()) {
+                    self.arrived_in(&dest, &name);
+                }
+                self.progress = Some(p);
+            }
+            Msg::Preview(p) => {
+                // the shown entry (for a PDF: the page wanted now)
+                if self.preview_entry().is_some_and(|e| e.path == p.path && (!matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) || self.preview_offset(&e.path) as u32 == p.page)) {
+                    if let (crate::preview::Body::Image(img), Some(picker), ImageMode::Protocol) = (&p.body, &self.picker, self.image_mode) {
+                        // a few encoded images are kept: moving back and forth costs nothing
+                        self.images.retain(|(q, _)| *q != p.path);
+                        self.images.push((p.path.clone(), picker.new_resize_protocol(img.clone())));
+                        if self.images.len() > 6 {
+                            self.images.remove(0);
+                        }
+                    }
+                    self.preview = Some(p);
+                    self.preview_waiting = false;
+                }
+            }
+            Msg::Ops(ops::Event::Done { batch, error, kind }) => {
+                self.lane_main.pop_front();
+                self.op_done(batch, error, kind)
+            }
+            // the quick lane's progress isn't shown: it's over at once
+            Msg::QuickOps(ops::Event::Progress(_)) => {}
+            Msg::QuickOps(ops::Event::Done { batch, error, kind }) => {
+                self.lane_quick.pop_front();
+                self.op_done(batch, error, kind)
+            }
+        }
+    }
+}
