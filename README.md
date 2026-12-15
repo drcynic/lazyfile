@@ -330,6 +330,22 @@ every item.
 `Shift+Del` deletes for good, after a question; that can't be undone. Neither can what
 a command from the [command line](#command-line) does.
 
+### Typed destinations
+
+Like `F6` in Total Commander: `M` (`m`) with nothing to bring here opens the list of
+where to move it, and there you can also type where it goes. Text that starts with `.`,
+`~` or `/`, or holds a `/`, is a path, from the folder you're in:
+
+- `..` up one, `../archive` beside this folder, `sub/dir` below it, `~/Pictures` or
+  `/mnt/x` anywhere;
+- the first row shows where that is (`new folder` when only its last part doesn't exist
+  yet: `Enter` makes it, then moves the items in; both can be undone);
+- the rows below are the folders it could go on to; `Tab` completes the name (the row
+  under the cursor, or as much as they share), `↑↓` looks at them.
+
+Other text filters the list as before. `C` (`c`) copies the same way, and `Alt+↓` goes
+to a typed path.
+
 ### Folder sizes
 
 Folder sizes are counted in the background, the visible folders first, and cached.
@@ -407,7 +423,7 @@ they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden fi
 | `Shift+↑↓` | Extend the selection |
 | `A` | Select all matches (again: none) |
 | `Esc` | Clear the filter, then the selection, then close the target panel |
-| `M` `F6` | Move the selection here (with the [target panel](#target-panel) open: there). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces (the list shows each; folders you just made come first), `Enter` sends it and brings you back |
+| `M` `F6` | Move the selection here (with the [target panel](#target-panel) open: there). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces (the list shows each; folders you just made come first), `Enter` sends it and brings you back. Or type a path there: `..` (up one), `../archive`, `~/Pictures`, `sub/dir`; `Tab` completes folder names, and a new last folder is made ([Typed destinations](#typed-destinations)) |
 | `C` `F5` | Copy, the same way |
 | `Ctrl+←` | On a folder: show it in the target panel. On a file, with the panel open: move the selection (or the file) into it |
 | `Ctrl+→` | Swap the target panel and the list |

@@ -215,6 +215,34 @@ fn history_match(p: &Path, f: &str) -> bool {
 }
 
 /// Where a history row's folder is, as shown: `~/dev/` (ends in `/`).
+/// Whether what's typed in the history list is a path (`..`, `~/x`, `/mnt`, `a/b`), not a
+/// filter.
+pub fn is_typed_path(t: &str) -> bool {
+    t.starts_with('.') || t.starts_with('~') || t.starts_with('/') || t.contains('/')
+}
+
+/// A typed path from `origin`: `~` is home, `..` goes up, nothing touches the disk.
+pub fn resolve_typed(origin: &Path, t: &str) -> PathBuf {
+    let joined = if t == "~" || t.starts_with("~/") {
+        dirs::home_dir().unwrap_or_default().join(t.trim_start_matches('~').trim_start_matches('/'))
+    } else {
+        origin.join(t)
+    };
+    let mut out = PathBuf::new();
+    for c in joined.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                if out.parent().is_some() {
+                    out.pop();
+                }
+            }
+            std::path::Component::CurDir => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 pub fn history_parent(p: &Path) -> String {
     p.parent()
         .map(|q| {
@@ -2692,9 +2720,73 @@ impl App {
     }
 
     /// What the history list shows with its filter (matched on the path, `~` for home).
+    /// A typed path instead: where it leads first, then the folders it could go on to
+    /// (what `Tab` completes).
     pub fn history_shown(&self) -> Vec<PathBuf> {
         let Mode::History(h) = &self.mode else { return Vec::new() };
+        if is_typed_path(&h.filter) {
+            let dest = resolve_typed(&h.origin, &h.filter);
+            let mut out = vec![dest.clone()];
+            out.extend(self.typed_completions(&h.origin, &h.filter));
+            out.retain(|p| !h.sources.contains(p));
+            out.dedup();
+            return out;
+        }
         h.items.iter().filter(|p| history_match(p, &h.filter)).cloned().collect()
+    }
+
+    /// The folders a typed path could go on to: in the folder it names when it ends in
+    /// `/`, else beside its last part, starting like it (hidden ones when typed with `.`).
+    fn typed_completions(&self, origin: &Path, typed: &str) -> Vec<PathBuf> {
+        let dest = resolve_typed(origin, typed);
+        let last = typed.rsplit('/').next().unwrap_or("");
+        let (dir, prefix) = if typed.ends_with('/') || last == ".." || last == "." || last == "~" { (dest.clone(), String::new()) } else { (dest.parent().map(Path::to_path_buf).unwrap_or_default(), last.to_lowercase()) };
+        let Ok(rd) = std::fs::read_dir(&dir) else { return Vec::new() };
+        let mut out: Vec<PathBuf> = rd
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().to_lowercase();
+                n.starts_with(&prefix) && (!n.starts_with('.') || prefix.starts_with('.') || self.show_hidden)
+            })
+            .map(|e| e.path())
+            .filter(|p| *p != dest)
+            .collect();
+        out.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+        out.truncate(200);
+        out
+    }
+
+    /// Tab in the history list on a typed path: the row under the cursor, or the one
+    /// completion there is, or as much as all of them share.
+    fn complete_typed(&mut self) {
+        let shown = self.history_shown();
+        let Mode::History(h) = &mut self.mode else { return };
+        if !is_typed_path(&h.filter) {
+            return;
+        }
+        let names: Vec<String> = if h.cursor > 0 {
+            shown.get(h.cursor).into_iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect()
+        } else {
+            shown.iter().skip(1).filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect()
+        };
+        let Some(first) = names.first() else { return };
+        let keep = h.filter.rfind('/').map_or("", |i| &h.filter[..=i]).to_string();
+        let keep = if keep.is_empty() && matches!(h.filter.as_str(), ".." | "~") { format!("{}/", h.filter) } else { keep };
+        let text = if names.len() == 1 {
+            format!("{keep}{first}/")
+        } else {
+            // the part all share (by characters, any case: as typed by the first)
+            let mut n = first.chars().count();
+            for other in &names[1..] {
+                n = n.min(first.chars().zip(other.chars()).take_while(|(a, b)| a.to_lowercase().eq(b.to_lowercase())).count());
+            }
+            format!("{keep}{}", first.chars().take(n).collect::<String>())
+        };
+        if text.chars().count() >= h.filter.chars().count() {
+            h.filter = text;
+            h.cursor = 0;
+        }
     }
 
     /// The folder under the history list's cursor.
@@ -2707,21 +2799,22 @@ impl App {
     /// where you are; moving through it shows each folder in the list right away.
     fn open_history(&mut self, send: Option<bool>) {
         let mut items = self.history_items(send.is_some());
-        if items.is_empty() {
+        // M/C opens anyway: a path can be typed
+        if items.is_empty() && send.is_none() {
             return self.info(if send.is_some() { "Nowhere to send it yet: the folders you visit and your spaces show up here" } else { "No history yet: the folders you visit gather here" });
         }
         let sources = if send.is_some() { self.targets() } else { Vec::new() };
         items.insert(0, self.cwd.clone());
         self.reading = false;
         // picking a target starts on the first one
-        let cursor = usize::from(send.is_some());
+        let cursor = usize::from(send.is_some() && items.len() > 1);
         self.mode = Mode::History(Box::new(History { cursor, filter: String::new(), send, items, origin: self.cwd.clone(), sources }));
         self.history_follow();
     }
 
     /// The list shows the folder under the cursor (not a visit).
     fn history_follow(&mut self) {
-        if let Some(p) = self.history_focused().filter(|p| *p != self.cwd) {
+        if let Some(p) = self.history_focused().filter(|p| *p != self.cwd && p.is_dir()) {
             self.look_at(&p);
         }
     }
@@ -2854,6 +2947,15 @@ impl App {
             KeyCode::Down => h.cursor = (h.cursor + 1).min(n.saturating_sub(1)),
             KeyCode::PageUp | KeyCode::Home => h.cursor = 0,
             KeyCode::PageDown | KeyCode::End => h.cursor = n.saturating_sub(1),
+            KeyCode::Tab => {
+                self.complete_typed();
+                self.history_follow();
+                return;
+            }
+            KeyCode::Enter | KeyCode::Right if is_typed_path(&h.filter) => {
+                let Some(dest) = self.history_focused() else { return };
+                return self.history_go_typed(dest);
+            }
             KeyCode::Enter | KeyCode::Right => {
                 let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
                 match h.send {
@@ -2879,7 +2981,8 @@ impl App {
                 h.filter.pop();
                 h.cursor = 0;
             }
-            KeyCode::Char(c) if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) && c != ' ' => {
+            // a space only in a path (a filter has none)
+            KeyCode::Char(c) if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) && (c != ' ' || is_typed_path(&h.filter)) => {
                 h.filter.push(c);
                 h.cursor = 0;
             }
@@ -2888,6 +2991,31 @@ impl App {
         let changed = matches!(&self.mode, Mode::History(h) if h.cursor != before) || matches!(k.code, KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Esc);
         if changed {
             self.history_follow();
+        }
+    }
+
+    /// Enter on a typed path in the history list: M/C send there (making the folder when
+    /// only its last part is new), Alt+↓ goes there.
+    fn history_go_typed(&mut self, dest: PathBuf) {
+        let Mode::History(h) = &self.mode else { return };
+        let (send, origin) = (h.send, h.origin.clone());
+        let exists = dest.is_dir();
+        if !exists && (send.is_none() || !dest.parent().is_some_and(Path::is_dir)) {
+            return self.fail(format!("No folder {}", crate::ui::tilde(&dest)));
+        }
+        let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        match send {
+            Some(moving) => {
+                if self.cwd != origin {
+                    self.look_at(&origin);
+                }
+                if !exists {
+                    // made first (journaled, undoable); what goes in waits for it
+                    self.send(Request::Create { path: dest.clone(), dir: true });
+                }
+                self.transfer_paths(h.sources, dest, moving);
+            }
+            None => self.go_to(&dest),
         }
     }
 
@@ -4042,9 +4170,11 @@ pub mod tests {
     fn move_with_nothing_to_bring_here_picks_a_target() {
         let (d, mut app) = fixture();
         let r = root(&d);
-        // no history, no spaces: it says so, nothing moves
+        // no history, no spaces: the list opens for a typed path; Esc, nothing moves
         app.on_key(ch('M'));
-        assert!(matches!(app.mode, Mode::Normal) && app.message.is_some());
+        assert!(matches!(app.mode, Mode::History(_)));
+        app.on_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Normal));
         assert_eq!(app.pending, 0);
         // having been somewhere: M on a file here picks from the history
         let out = d.path().join("out");
@@ -4155,6 +4285,54 @@ pub mod tests {
         app.on_key(ch('A'));
         app.on_key(ch('D'));
         assert!(matches!(app.mode, Mode::Confirm { dont_ask: false, .. }));
+    }
+
+    #[test]
+    fn a_typed_path_is_where_m_moves_to() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let screen = |app: &mut App| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
+            term.draw(|f| crate::ui::draw(f, app)).unwrap();
+            term.backend().buffer().content().iter().map(|c| c.symbol()).collect::<String>()
+        };
+        // a new folder beside this one: made, and the file goes in; you stay here
+        type_text(&mut app, "alpha");
+        app.on_key(ch('M'));
+        assert!(matches!(&app.mode, Mode::History(h) if h.send == Some(true)), "opens with no history too");
+        type_text(&mut app, "../archive");
+        assert_eq!(app.history_focused(), Some(d.path().join("archive")));
+        assert!(screen(&mut app).contains("archive/ new folder"));
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert!(d.path().join("archive/alpha.txt").is_file() && !r.join("alpha.txt").exists());
+        assert_eq!(app.cwd, r);
+        // Tab completes a folder name
+        app.on_key(key(KeyCode::Esc));
+        type_text(&mut app, "beta");
+        app.on_key(ch('M'));
+        type_text(&mut app, "./s");
+        app.on_key(key(KeyCode::Tab));
+        assert!(matches!(&app.mode, Mode::History(h) if h.filter == "./src/"));
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert!(r.join("src/beta.rs").is_file());
+        // .. : up one
+        app.on_key(key(KeyCode::Esc));
+        type_text(&mut app, "cargo");
+        app.on_key(ch('M'));
+        type_text(&mut app, "..");
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert!(d.path().join("Cargo.toml").is_file());
+        // two parts new: not made, said
+        app.on_key(key(KeyCode::Esc));
+        type_text(&mut app, "src");
+        app.on_key(ch('M'));
+        type_text(&mut app, "../a/b");
+        app.on_key(key(KeyCode::Enter));
+        assert!(r.join("src").is_dir() && !d.path().join("a").exists());
+        assert!(matches!(app.mode, Mode::History(_)), "stays open to fix the path");
     }
 
     #[test]

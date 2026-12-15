@@ -527,7 +527,13 @@ fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         // row (where the list was opened) says so
         let name = format!("{}/", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string()));
         let bg = if i == cursor { cursor_bg() } else { BASE };
-        let here = if *p == origin { " here" } else { "" };
+        let here = if *p == origin {
+            " here"
+        } else if i == 0 && crate::app::is_typed_path(&filter) && !p.is_dir() {
+            if p.parent().is_some_and(|q| q.is_dir()) && send.is_some() { " new folder" } else { " not found" }
+        } else {
+            ""
+        };
         let name = trunc(&name, w.saturating_sub(here.width()));
         let parent_full = crate::app::history_parent(p);
         let room = w.saturating_sub(name.width() + here.width());
@@ -535,7 +541,7 @@ fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let pad = w.saturating_sub(parent.width() + name.width() + here.width());
         // the filter's matches in the shown text, underlined in orange (as in the list)
         let full = format!("{parent_full}{name}");
-        let ranges = crate::filter::matches(&full, &filter).unwrap_or_default();
+        let ranges = if crate::app::is_typed_path(&filter) { Vec::new() } else { crate::filter::matches(&full, &filter).unwrap_or_default() };
         let cut = parent_full.chars().count() - parent.chars().count();
         let dim = fg(blend(OVERLAY0, bg, 0.85));
         let bright = fg(if i == cursor { TEXT } else { SUBTEXT }).bold();
@@ -2182,9 +2188,9 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     };
     let sending = if let Mode::History(h) = &app.mode { Some(h.send) } else { None };
     let hints: &[(&str, &str)] = if sending == Some(Some(true)) {
-        &[("type", "filter"), ("↑↓", "look"), ("enter", "move there, come back"), ("esc", "cancel")]
+        &[("type", "filter"), (".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "move there, come back"), ("esc", "cancel")]
     } else if sending == Some(Some(false)) {
-        &[("type", "filter"), ("↑↓", "look"), ("enter", "copy there, come back"), ("esc", "cancel")]
+        &[("type", "filter"), (".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "copy there, come back"), ("esc", "cancel")]
     } else if sending.is_some() {
         &[("type", "filter"), ("↑↓", "look"), ("enter", "stay"), ("esc", "back")]
     } else if let Mode::Spaces { .. } = app.mode {

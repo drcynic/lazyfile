@@ -4,6 +4,9 @@
 
 First version.
 
+- Move and copy to a typed path, as with F6 in Total Commander: in the list `M`/`C`
+  open, `..`, `../archive`, `~/Pictures` or `sub/dir` is where it goes, `Tab` completes
+  folder names, and a new last folder is made first.
 - Moving a folder to the trash asks first, even a single one in view. The question
   offers "don't ask again" (`a`), which sets `confirm_trash = "multiple"` in the config;
   `"always"` asks for every item.
