@@ -183,7 +183,7 @@ const NERD: Icons = Icons {
     app: "\u{f07c}",
     search: "\u{f422}",
     filter: "\u{f422}",
-    link: "\u{f0c1}",
+    link: "\u{f0337}", // (a level chain; f0c1 leans)
     warn: "\u{f071}",
     pin: "\u{f435}",
     drive: "\u{f287}",
