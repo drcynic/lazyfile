@@ -692,8 +692,9 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let side = |rel: &str, dir: bool, m: Option<&crate::compare::Meta>, ghost: bool, tone: f32, accent: Color| -> Vec<Span<'static>> {
         let name = if dir { format!("{rel}/") } else { rel.to_string() };
         let shown = trunc_middle(&name, name_w);
-        let cut = crate::compare::folder_of(rel).len();
-        let (head, tail) = if shown == name && cut > 0 { shown.split_at(cut + 1) } else { ("", shown.as_str()) };
+        // the folder part dim: up to the last / still shown (also when shortened)
+        let cut = if shown == name { crate::compare::folder_of(rel).len() + usize::from(rel.contains('/')) } else { shown.trim_end_matches('/').rfind('/').map_or(0, |i| i + 1) };
+        let (head, tail) = shown.split_at(cut);
         let pad = " ".repeat(name_w.saturating_sub(shown.width()) + 1);
         let Some(m) = m else {
             if !ghost {
