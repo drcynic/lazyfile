@@ -352,10 +352,10 @@ fn diff_lines(d: &crate::compare::Diff, width: usize) -> Vec<Line<'static>> {
             }
             out
         }
-        Diff::Binary { rows, differing, compared, left_len, right_len } => {
+        Diff::Binary { rows, differing, left_len, right_len, .. } => {
             let mut out = vec![Line::from(vec![
-                Span::styled(format!("{differing} bytes"), fg(PEACH)),
-                Span::styled(format!(" differ in {}", human_size(*compared)), dim),
+                Span::styled(format!("{differing} byte{}", if *differing == 1 { "" } else { "s" }), fg(PEACH)),
+                Span::styled(" differ", dim),
             ])];
             // a hex dump, the two sides stacked: the address once, the left bytes and
             // their text, then under them the right ones; the bytes that differ bright.
