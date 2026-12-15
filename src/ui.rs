@@ -1938,7 +1938,16 @@ fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         let room = width.saturating_sub(10).max(10);
         for (n, part) in wrap_path(&text, room).into_iter().enumerate() {
             let label = if n == 0 { "Folder" } else { "" };
-            lines.push(Line::from(vec![Span::styled(format!("{label:<10}"), fg(OVERLAY0)), Span::styled(part, fg(SUBTEXT))]));
+            // the separators shaded, as in the list
+            let mut spans = vec![Span::styled(format!("{label:<10}"), fg(OVERLAY0))];
+            for piece in part.split_inclusive('/') {
+                let (name, slash) = piece.strip_suffix('/').map_or((piece, ""), |n| (n, "/"));
+                spans.push(Span::styled(name.to_string(), fg(SUBTEXT)));
+                if !slash.is_empty() {
+                    spans.push(Span::styled("/", fg(blend(SUBTEXT, BASE, 0.5))));
+                }
+            }
+            lines.push(Line::from(spans));
         }
     }
     if !e.is_dir {

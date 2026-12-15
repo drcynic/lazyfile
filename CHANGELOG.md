@@ -17,7 +17,7 @@ First version.
   one.
 - Fixed: the search crashed on a long file name in a deep folder (folding the path).
 - Search: long paths fold in the middle (start, `…`, end with the name) instead of
-  losing their start; the preview shows the focused hit's whole folder.
+  losing their start; the preview shows the focused hit's whole folder (its `/` shaded).
 - Search: `search_hide` in the config hides folders in every search (`obj/`
   everywhere, `~/.claude/` there), shown in the hidden row with counts and as a total
   in the bottom border; a click shows them for that search.
