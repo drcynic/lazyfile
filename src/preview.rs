@@ -483,7 +483,7 @@ fn heif(path: &Path) -> Result<DynamicImage, String> {
         ];
         let mut last = String::from("needs heif-dec (libheif) or ImageMagick");
         for (tool, args) in tries {
-            match std::process::Command::new(tool).args(&args).stdin(std::process::Stdio::null()).output() {
+            match limited(std::process::Command::new(tool).args(&args)) {
                 Ok(o) if o.status.success() && part.is_file() && std::fs::rename(&part, &out).is_ok() => break,
                 Ok(o) => last = String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("failed").to_string(),
                 Err(_) => {}
@@ -539,6 +539,42 @@ fn have(tool: &str) -> bool {
     *m.entry(tool.to_string()).or_insert_with(|| Command::new(tool).arg("-version").output().is_ok() || Command::new(tool).arg("-v").output().is_ok())
 }
 
+/// How long an outside tool may take for a preview: one that hangs on a file (broken,
+/// or made to) would hold up every preview after it.
+const TOOL_MAX: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+
+/// Run a preview tool, its output collected, killed when it takes longer than
+/// [`TOOL_MAX`].
+fn limited(cmd: &mut Command) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    let mut child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn()?;
+    // read beside it, so a full pipe never stalls the tool
+    let pipe = |r: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut r) = r {
+                let _ = r.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let out = pipe(child.stdout.take().map(|r| Box::new(r) as Box<dyn Read + Send>));
+    let err = pipe(child.stderr.take().map(|r| Box::new(r) as Box<dyn Read + Send>));
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break st;
+        }
+        if start.elapsed() > TOOL_MAX {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "took too long"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    };
+    Ok(std::process::Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
+}
+
 fn tmp_png(tag: &str) -> PathBuf {
     let dir = crate::private::dir("frames").unwrap_or_else(|_| std::env::temp_dir());
     dir.join(format!("{}-{tag}.png", std::process::id()))
@@ -552,7 +588,7 @@ fn load_png(path: &Path) -> Option<DynamicImage> {
 
 fn pdf(path: &Path, page: u32, p: &mut Preview) {
     if have("pdfinfo")
-        && let Ok(o) = Command::new("pdfinfo").arg(path).output()
+        && let Ok(o) = limited(Command::new("pdfinfo").arg(path))
     {
         for line in String::from_utf8_lossy(&o.stdout).lines() {
             if let Some((k, v)) = line.split_once(':') {
@@ -578,7 +614,7 @@ fn pdf(path: &Path, page: u32, p: &mut Preview) {
     let out = tmp_png("pdf");
     let stem = out.with_extension("");
     let n = (page + 1).to_string();
-    let ok = Command::new("pdftoppm").args(["-png", "-f", &n, "-l", &n, "-singlefile", "-scale-to", "1200"]).arg(path).arg(&stem).output().is_ok_and(|o| o.status.success());
+    let ok = limited(Command::new("pdftoppm").args(["-png", "-f", &n, "-l", &n, "-singlefile", "-scale-to", "1200"]).arg(path).arg(&stem)).is_ok_and(|o| o.status.success());
     if ok && let Some(img) = load_png(&out) {
         p.body = Body::Image(img);
     }
@@ -590,7 +626,7 @@ fn media_facts(path: &Path, p: &mut Preview) -> Option<f64> {
         return None;
     }
     // local files only: a "video" that is a playlist doesn't make it fetch anything
-    let Ok(o) = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height,r_frame_rate", "-of", "json"]).arg(path).output() else {
+    let Ok(o) = limited(Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height,r_frame_rate", "-of", "json"]).arg(path)) else {
         return None;
     };
     let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout) else { return None };
@@ -655,12 +691,13 @@ fn video(path: &Path, step: u32, p: &mut Preview) {
     }
     // the frame there; fall back to the first
     for at in &times {
-        let ok = Command::new("ffmpeg")
+        let ok = limited(
+            Command::new("ffmpeg")
             .args(["-v", "error", "-y", "-protocol_whitelist", "file,pipe", "-ss", at.as_str(), "-i"])
             .arg(path)
             .args(["-frames:v", "1", "-vf", "scale='min(1200,iw)':-2"])
             .arg(&out)
-            .output()
+        )
             .is_ok_and(|o| o.status.success());
         if ok && let Some(img) = load_png(&out) {
             p.body = Body::Image(img);
@@ -765,6 +802,18 @@ mod tests {
         let p = make(&req(&snap.join("notes.txt"), false));
         let want = format!("{:016x} (xxh3)", crate::snapshot::checksum(&folder.join("notes.txt")).unwrap());
         assert!(p.facts.contains(&("Checksum".into(), want)), "{:?}", p.facts);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_tool_that_hangs_is_stopped() {
+        let t = std::time::Instant::now();
+        // (a short limit would need a parameter; sleep longer than the limit instead)
+        let r = limited(Command::new("sh").args(["-c", "echo hi; sleep 30"]));
+        assert!(r.is_err_and(|e| e.kind() == std::io::ErrorKind::TimedOut));
+        assert!(t.elapsed() < TOOL_MAX + std::time::Duration::from_secs(2));
+        let o = limited(Command::new("sh").args(["-c", "echo hi"])).unwrap();
+        assert_eq!(o.stdout, b"hi\n");
     }
 
     #[test]

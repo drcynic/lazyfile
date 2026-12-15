@@ -4,6 +4,8 @@
 
 First version.
 
+- Previews: an outside tool (ffmpeg, pdftoppm, …) that takes longer than 10 s is
+  stopped, so one file can't hold up every preview after it.
 - Snapshots are read up to 256 MB (a bigger JSON file isn't read whole into memory
   just to preview it).
 - File safety: a move to another drive checks the copy (names and sizes) before the
