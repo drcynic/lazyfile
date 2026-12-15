@@ -3312,3 +3312,51 @@ fn items_in_a_running_copy_are_marked_until_done() {
     app.on_msg(Msg::Ops(ops::Event::Done { batch: ops::Batch::new("Copy 2 items"), error: None, kind: DoneKind::Do }));
     assert_eq!((app.busy(a), app.busy(b)), (None, None));
 }
+
+#[test]
+fn rename_setups_come_back_with_up_and_presets_after_them() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dir = r.join("pics");
+    std::fs::create_dir(&dir).unwrap();
+    for n in ["a b.txt", "c d.txt"] {
+        std::fs::write(dir.join(n), n).unwrap();
+    }
+    let items = vec![dir.join("a b.txt"), dir.join("c d.txt")];
+    // a rename that ran: remembered
+    app.rename_paths(items.clone());
+    let Mode::MultiRename(dlg) = &mut app.mode else { panic!("the dialog") };
+    dlg.to.set("x $n");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert_eq!(app.rename_history.last().map(|s| s.to.as_str()), Some("x $n"));
+    // next time: ↑ brings it back, then the presets; ↓ back to what was typed
+    let items = vec![dir.join("x 1.txt"), dir.join("x 2.txt")];
+    app.rename_paths(items);
+    let to = |app: &App| match &app.mode {
+        Mode::MultiRename(d) => d.to.text(),
+        _ => panic!("the dialog"),
+    };
+    assert_eq!(to(&app), "$&", "opens as always");
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(to(&app), "x $n");
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(to(&app), "$T", "then the presets");
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Up));
+    }
+    assert_eq!(to(&app), "_", "the last preset: spaces to underscores");
+    let Mode::MultiRename(dlg) = &app.mode else { panic!() };
+    assert_eq!(dlg.setup().find, " ");
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(to(&app), "_", "stays at the end");
+    for _ in 0..5 {
+        app.on_key(key(KeyCode::Down));
+    }
+    assert_eq!(to(&app), "$&", "back to what was typed");
+    app.on_key(key(KeyCode::Esc));
+    // kept across sessions
+    app.save_session();
+    let again = App::new(Config::default(), r.clone(), test_env(d.path()));
+    assert_eq!(again.rename_history.last().map(|s| s.to.as_str()), Some("x $n"));
+}

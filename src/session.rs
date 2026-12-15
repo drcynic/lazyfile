@@ -28,6 +28,8 @@ pub struct Session {
     pub command_history: Vec<String>,
     /// What the compare view lists: "changed", "changed_new", "all".
     pub compare_show: Option<String>,
+    /// The rename dialog's setups that ran, the last one last.
+    pub rename_history: Vec<crate::rename::Setup>,
 }
 
 /// The other list of two panels.

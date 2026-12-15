@@ -18,6 +18,40 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
+/// A whole rename setup: what's remembered of a rename that ran, and what `↑`/`↓` in
+/// "Rename to" brings back.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Setup {
+    pub find: String,
+    pub to: String,
+    pub start: String,
+    pub date: String,
+    pub place: String,
+    pub regex: bool,
+    pub keep_ext: bool,
+}
+
+impl Default for Setup {
+    fn default() -> Setup {
+        Setup { find: String::new(), to: "$&".into(), start: "1".into(), date: crate::taken::DEFAULT_FORMAT.into(), place: "city".into(), regex: false, keep_ext: true }
+    }
+}
+
+/// Setups kept (the newest).
+pub const SETUPS_KEPT: usize = 20;
+
+/// Useful from the first rename on: offered after the ones used.
+pub fn built_ins() -> Vec<Setup> {
+    let d = Setup::default;
+    vec![
+        Setup { to: "$T".into(), ..d() },
+        Setup { to: "$T $P".into(), date: "YYYY-MM-DD".into(), place: "city, code".into(), ..d() },
+        Setup { to: "$nnn $&".into(), ..d() },
+        Setup { find: " ".into(), to: "_".into(), ..d() },
+    ]
+}
+
 pub struct Dialog {
     pub items: Vec<PathBuf>,
     pub find: TextInput,
@@ -38,6 +72,12 @@ pub struct Dialog {
     /// Where, looked up with the dates.
     pub places: Option<Vec<Option<crate::places::Place>>>,
     taken_rx: Option<Receiver<Read>>,
+    /// What `↑` in "Rename to" goes through: the setups used, newest first, then the
+    /// built-in ones.
+    pub recall: Vec<Setup>,
+    /// Where in `recall` (None: what was typed), and what was typed.
+    recall_at: Option<usize>,
+    typed: Option<Box<Setup>>,
 }
 
 impl Dialog {
@@ -56,7 +96,46 @@ impl Dialog {
             taken: None,
             places: None,
             taken_rx: None,
+            recall: Vec::new(),
+            recall_at: None,
+            typed: None,
         }
+    }
+
+    /// The dialog's setup as it is now.
+    pub fn setup(&self) -> Setup {
+        Setup { find: self.find.text(), to: self.to.text(), start: self.start.text(), date: self.date.text(), place: self.place.text(), regex: self.regex, keep_ext: self.keep_ext }
+    }
+
+    fn apply(&mut self, s: &Setup) {
+        self.find.set(&s.find);
+        self.to.set(&s.to);
+        self.start.set(&s.start);
+        self.date.set(&s.date);
+        self.place.set(&s.place);
+        self.regex = s.regex;
+        self.keep_ext = s.keep_ext;
+        self.want_dates();
+    }
+
+    /// `↑` (older) or `↓` (back toward what was typed) through [`Dialog::recall`].
+    pub fn step_recall(&mut self, older: bool) {
+        let next = match (self.recall_at, older) {
+            (None, true) if !self.recall.is_empty() => Some(0),
+            (Some(i), true) if i + 1 < self.recall.len() => Some(i + 1),
+            (Some(i), false) if i > 0 => Some(i - 1),
+            (Some(_), false) => None,
+            (at, _) => return self.recall_at = at,
+        };
+        if self.recall_at.is_none() {
+            self.typed = Some(Box::new(self.setup()));
+        }
+        self.recall_at = next;
+        let s = match next {
+            Some(i) => self.recall[i].clone(),
+            None => self.typed.take().map(|b| *b).unwrap_or_default(),
+        };
+        self.apply(&s);
     }
 
     pub fn input(&mut self) -> &mut TextInput {
@@ -506,6 +585,21 @@ pub fn from_editor(items: &[PathBuf], text: &str) -> Result<Vec<(PathBuf, PathBu
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_presets_rename_as_they_say() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("a b c.txt");
+        std::fs::write(&f, "x").unwrap();
+        let mut dlg = Dialog::new(vec![f.clone()]);
+        dlg.recall = built_ins();
+        for _ in 0..4 {
+            dlg.step_recall(true);
+        }
+        assert_eq!(dlg.preview()[0].1, "a_b_c.txt", "every space");
+        dlg.step_recall(false);
+        assert_eq!(dlg.preview()[0].1, "001 a b c.txt");
+    }
+
     use super::*;
 
     fn rule(find: &str, to: &str) -> Rule {

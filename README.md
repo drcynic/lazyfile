@@ -725,6 +725,13 @@ space or dash around `$P` goes with it. Without a city near, `city` says the reg
 
 ![Renaming 127 photos by when and where they were taken](docs/screenshots/rename-by-date.png)
 
+**Earlier renames and presets.** `↑` in "Rename to" brings back the renames you ran
+before, the whole setup (all fields and switches), newest first; the last 20 are kept
+between runs. After them come a few presets: `$T` (when taken), `$T $P` with the date
+as `YYYY-MM-DD` and the place as `city, code`, `$nnn $&` (numbered), and spaces to
+underscores. `↓` goes back toward what you typed. The dialog always opens with the
+names as they are (`$&`), so nothing from last time applies by surprise.
+
 `Ctrl+E` instead opens all the names in `$EDITOR`, one per line: change the lines, save
 and quit, and lazyfile renames each item to its line (lines can't be added or removed).
 Numbers follow the list order. The whole rename is one undo step.

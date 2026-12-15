@@ -425,7 +425,7 @@ impl App {
     pub(super) fn rename(&mut self) {
         if self.selection.len() > 1 {
             let items = self.ordered_selection();
-            self.mode = Mode::MultiRename(crate::rename::Dialog::new(items));
+            self.mode = Mode::MultiRename(Box::new(self.rename_dialog(items)));
         } else {
             self.start_input(InputKind::Rename);
         }
@@ -439,8 +439,21 @@ impl App {
                 let name = one.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 self.mode = Mode::Input { kind: InputKind::Rename, input: TextInput::for_rename(&name), target: Some(one.clone()) };
             }
-            _ => self.mode = Mode::MultiRename(crate::rename::Dialog::new(items)),
+            _ => self.mode = Mode::MultiRename(Box::new(self.rename_dialog(items))),
         }
+    }
+
+    /// The rename dialog, with the setups to recall: those used (newest first), then
+    /// the built-in ones not among them.
+    fn rename_dialog(&self, items: Vec<PathBuf>) -> crate::rename::Dialog {
+        let mut d = crate::rename::Dialog::new(items);
+        d.recall = self.rename_history.iter().rev().cloned().collect();
+        for b in crate::rename::built_ins() {
+            if !d.recall.contains(&b) {
+                d.recall.push(b);
+            }
+        }
+        d
     }
 
     /// Back to the search set aside for renaming.
@@ -510,6 +523,8 @@ impl App {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         match k.code {
             KeyCode::Esc => self.mode = Mode::Normal,
+            // in "Rename to": the setups used before, and the built-in ones
+            KeyCode::Up | KeyCode::Down if d.field == 1 && !alt && !ctrl => d.step_recall(k.code == KeyCode::Up),
             KeyCode::Tab | KeyCode::Down => d.next_field(false),
             KeyCode::BackTab | KeyCode::Up => d.next_field(true),
             KeyCode::PageUp => d.scroll = d.scroll.saturating_sub(10),
@@ -535,6 +550,14 @@ impl App {
                     return;
                 }
                 let pairs = preview.into_iter().map(|(p, n, _)| (p.clone(), p.with_file_name(n))).collect();
+                // remembered for next time (not the do-nothing default)
+                let setup = d.setup();
+                if setup != crate::rename::Setup::default() {
+                    self.rename_history.retain(|s| *s != setup);
+                    self.rename_history.push(setup);
+                    let over = self.rename_history.len().saturating_sub(crate::rename::SETUPS_KEPT);
+                    self.rename_history.drain(..over);
+                }
                 self.mode = Mode::Normal;
                 self.apply_rename(pairs);
             }

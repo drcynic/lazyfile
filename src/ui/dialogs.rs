@@ -137,6 +137,7 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
     keys.extend(key("esc", "cancel"));
     lines.push(Line::from(keys));
     lines.push(Line::from(key("ctrl-e", "edit all names as text in $EDITOR")));
+    lines.push(Line::from(key("↑↓", "in Rename to: renames used before, presets")));
     f.render_widget(Paragraph::new(lines), left);
     f.render_widget(Paragraph::new(vec![Line::styled("│", fg(SURFACE1)); cols[1].height as usize]), cols[1]);
 

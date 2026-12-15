@@ -114,7 +114,7 @@ pub enum Mode {
     /// Names exist in the target folder: skip, overwrite or keep both.
     Conflict { request: Request, clashes: Vec<PathBuf> },
     /// Renaming several items.
-    MultiRename(crate::rename::Dialog),
+    MultiRename(Box<crate::rename::Dialog>),
     /// Searching below the shown folder.
     Search(Box<crate::search::Search>),
     /// Tab: pick a space. `then` is a pending m (move) or c (copy) waiting for a digit.
@@ -700,6 +700,8 @@ pub struct App {
     pub progress: Option<ops::Progress>,
     /// When the running batch started (its label and total): for the time left.
     pub progress_clock: Option<((String, u64), Instant)>,
+    /// The rename dialog's setups that ran, the last one last (kept in the session).
+    pub rename_history: Vec<crate::rename::Setup>,
     /// Paths that appeared or changed, and since when (they flash).
     pub flash: HashMap<PathBuf, Instant>,
     /// Files flying into spaces.
@@ -857,6 +859,7 @@ impl App {
             pending: 0,
             progress: None,
             progress_clock: None,
+            rename_history: Vec::new(),
             flash: HashMap::new(),
             flights: Vec::new(),
             list_shot: Vec::new(),
@@ -997,6 +1000,7 @@ impl App {
         }
         self.cmd.used = s.commands;
         self.cmd.history = s.command_history;
+        self.rename_history = s.rename_history;
         let mut history = s.history;
         history.truncate(HISTORY);
         self.back = history;
@@ -1022,6 +1026,9 @@ impl App {
         // the command line's history too: the others' lines first, this one's after
         let mut commands: Vec<String> = saved.command_history.into_iter().filter(|c| !self.cmd.history.contains(c)).collect();
         commands.extend(self.cmd.history.iter().cloned());
+        // and the rename setups, the same way
+        let mut renames: Vec<crate::rename::Setup> = saved.rename_history.into_iter().filter(|r| !self.rename_history.contains(r)).collect();
+        renames.extend(self.rename_history.iter().cloned());
         let s = crate::session::Session {
             show_hidden: Some(self.show_hidden),
             sort: Some(self.sort),
@@ -1033,6 +1040,7 @@ impl App {
             compare_show: Some(self.compare_show.key().to_string()),
             commands: self.cmd.used.clone(),
             command_history: commands.split_off(commands.len().saturating_sub(crate::command::HISTORY_KEPT)),
+            rename_history: renames.split_off(renames.len().saturating_sub(crate::rename::SETUPS_KEPT)),
         };
         let _ = s.save(f);
     }

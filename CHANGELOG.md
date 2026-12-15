@@ -4,6 +4,9 @@
 
 First version.
 
+- The rename dialog remembers the renames you ran (the last 20, between runs): `↑` in
+  "Rename to" brings them back, then a few presets (by date, date and place, numbered,
+  spaces to underscores).
 - Items in a running operation are marked in the lists: a dot while they wait, a spinner
   while they're worked on.
 - Long file operations show the time left (`~20 min left`) in the footer instead of the
