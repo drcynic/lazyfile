@@ -159,7 +159,7 @@ end
   low (`drive_low_free`); bottom right: the order, hidden files, the count.
 - **Right:** the [preview](#preview) of the focused item.
 - **Footer:** the keys that matter right now, and the last undoable action or the
-  progress of a running copy: a bar, the item being copied (after a few seconds the time left instead, `~20 min left`), and `ctrl-c stop` (press it
+  progress of a running copy: a bar, the item being copied (after a few seconds the time left instead, `~20 min left`), and `ctrl-c stop`. In the lists, items still waiting in an operation carry a quiet dot `·`, the one worked on a spinner; done ones lose it (press it
   or click it; `Esc` never stops a copy). Quitting while something runs asks first:
   wait until it's done and then quit, stop it and quit, or keep working. New folders and files, renames, and moves on
   the same drive don't wait for a running copy, unless they touch what it touches (its

@@ -24,12 +24,14 @@ impl App {
             }
             self.pending += 1;
             self.lane_quick.push_back(touches);
+            self.busy_changed();
             let _ = self.quick.tx.send(req);
             return;
         }
         self.pending += 1;
         self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
         self.lane_main.push_back(touches);
+        self.busy_changed();
         let _ = self.worker.tx.send(req);
     }
 
@@ -676,5 +678,25 @@ impl App {
                 _ => {}
             },
         }
+    }
+}
+
+impl App {
+    /// The queues changed: what they touch, again.
+    pub(super) fn busy_changed(&mut self) {
+        self.busy_paths = self.lane_main.iter().chain(self.lane_quick.iter()).flatten().flatten().cloned().collect();
+    }
+
+    /// Whether an item is in a queued operation: `Some(true)` it's being worked on now,
+    /// `Some(false)` it waits; None: not (or done with already).
+    pub fn busy(&self, path: &Path) -> Option<bool> {
+        if !self.busy_paths.contains(path) {
+            return None;
+        }
+        let name = path.file_name()?.to_string_lossy();
+        if self.busy_done.contains(name.as_ref()) {
+            return None;
+        }
+        Some(self.progress.as_ref().is_some_and(|p| p.current == name))
     }
 }

@@ -688,6 +688,10 @@ pub struct App {
     /// What the requests in each lane touch, oldest first (popped as each is done).
     lane_main: std::collections::VecDeque<Option<Vec<PathBuf>>>,
     lane_quick: std::collections::VecDeque<Option<Vec<PathBuf>>>,
+    /// What the queued operations touch (both lanes), for the marks in the lists.
+    busy_paths: HashSet<PathBuf>,
+    /// Names the running batch is done with: no longer marked.
+    busy_done: HashSet<String>,
     pub undo: Vec<Batch>,
     pub redo: Vec<Batch>,
     undo_path: Option<PathBuf>,
@@ -845,6 +849,8 @@ impl App {
             quick,
             lane_main: Default::default(),
             lane_quick: Default::default(),
+            busy_paths: HashSet::new(),
+            busy_done: HashSet::new(),
             undo: ops::load_undo(env.undo.as_deref()),
             redo: Vec::new(),
             undo_path: env.undo.clone(),

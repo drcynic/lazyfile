@@ -89,7 +89,11 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
             }
             let lead = |room: usize| {
                 let mut v = vec![Span::raw(" "), Span::styled(format!("{icon} "), fg(dim(kind_color(e.kind))))];
-                let names = name_spans(&label, e.is_dir, room, style, bg);
+                let busy = app.busy(&e.path);
+                let mut names = name_spans(&label, e.is_dir, room.saturating_sub(if busy.is_some() { 2 } else { 0 }), style, bg);
+                if let Some(now) = busy {
+                    names.push(busy_mark(now, bg));
+                }
                 let used: usize = names.iter().map(|s| s.width()).sum();
                 v.extend(names);
                 v.push(Span::raw(" ".repeat(room.saturating_sub(used))));

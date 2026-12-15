@@ -3287,3 +3287,28 @@ fn search_and_jump() {
     assert_eq!(app.cwd, root(&d).join("src"));
     assert_eq!(app.focused().unwrap().name, "main.rs");
 }
+
+#[test]
+fn items_in_a_running_copy_are_marked_until_done() {
+    let (_d, mut app) = fixture();
+    let files: Vec<PathBuf> = app.entries.iter().filter(|e| !e.is_dir).take(2).map(|e| e.path.clone()).collect();
+    let [a, b] = &files[..] else { panic!("two files in the fixture") };
+    let name = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
+    // as if a copy of both were queued and working on the first
+    app.pending = 1;
+    app.lane_main.push_back(Some(files.clone()));
+    app.busy_changed();
+    let prog = |current: &str| ops::Progress { label: "Copy 2 items".into(), done: 1, total: 10, current: current.into(), dest: None };
+    app.on_msg(Msg::Ops(ops::Event::Progress(prog(&name(a)))));
+    assert_eq!((app.busy(a), app.busy(b)), (Some(true), Some(false)), "the first worked on, the second waits");
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains(&format!("{} ·", name(b))), "a dot after the waiting one");
+    // the next one: the first is done
+    app.on_msg(Msg::Ops(ops::Event::Progress(prog(&name(b)))));
+    assert_eq!((app.busy(a), app.busy(b)), (None, Some(true)));
+    // all done: no marks
+    app.on_msg(Msg::Ops(ops::Event::Done { batch: ops::Batch::new("Copy 2 items"), error: None, kind: DoneKind::Do }));
+    assert_eq!((app.busy(a), app.busy(b)), (None, None));
+}

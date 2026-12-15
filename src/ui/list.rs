@@ -667,7 +667,8 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     } else {
         None
     };
-    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint.map_or(0, |h| h.width()) + usize::from(app.enterable.contains_key(&e.path)));
+    let busy = app.busy(&e.path);
+    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint.map_or(0, |h| h.width()) + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 });
     let shown = trunc_middle(&name, name_room);
     let mut style = fg(name_color);
     if e.is_dir {
@@ -711,6 +712,9 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     }
     if e.is_dir && app.has_selection_below(&e.path) {
         spans.push(Span::styled(" ●", fg(YELLOW)));
+    }
+    if let Some(now) = busy {
+        spans.push(busy_mark(now, bg));
     }
     let used: usize = spans.iter().map(|s| s.width()).sum();
     let pad = w.saturating_sub(used + right_w);
@@ -766,5 +770,17 @@ pub(super) fn fade_spans(spans: &mut [Span<'static>], bg: Color, k: f32) {
         if let Some(c) = s.style.fg {
             s.style = s.style.fg(blend(c, bg, k));
         }
+    }
+}
+
+/// An item in a queued operation: a spinner while it's worked on, a quiet dot while it
+/// waits.
+pub(super) fn busy_mark(now: bool, bg: Color) -> Span<'static> {
+    if now {
+        const SPIN: [char; 8] = ['⣾', '⣽', '⣻', '⢿', '⡿', '⣟', '⣯', '⣷'];
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        Span::styled(format!(" {}", SPIN[(ms / 100 % 8) as usize]), fg(YELLOW))
+    } else {
+        Span::styled(" ·", fg(blend(YELLOW, bg, 0.6)).bold())
     }
 }

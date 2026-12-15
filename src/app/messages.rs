@@ -622,6 +622,10 @@ impl App {
                 }
                 // a new batch (or one counting again): its clock starts now
                 let key = (p.label.clone(), p.total);
+                // the item before is done: its mark goes
+                if let Some(o) = self.progress.as_ref().filter(|o| o.label == p.label && !o.current.is_empty() && o.current != p.current) {
+                    self.busy_done.insert(o.current.clone());
+                }
                 if self.progress_clock.as_ref().is_none_or(|(k, _)| *k != key) || self.progress.as_ref().is_some_and(|o| p.done < o.done) {
                     self.progress_clock = Some((key, Instant::now()));
                 }
@@ -644,12 +648,15 @@ impl App {
             }
             Msg::Ops(ops::Event::Done { batch, error, kind }) => {
                 self.lane_main.pop_front();
+                self.busy_done.clear();
+                self.busy_changed();
                 self.op_done(batch, error, kind)
             }
             // the quick lane's progress isn't shown: it's over at once
             Msg::QuickOps(ops::Event::Progress(_)) => {}
             Msg::QuickOps(ops::Event::Done { batch, error, kind }) => {
                 self.lane_quick.pop_front();
+                self.busy_changed();
                 self.op_done(batch, error, kind)
             }
         }
