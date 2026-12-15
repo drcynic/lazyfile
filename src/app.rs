@@ -5661,6 +5661,39 @@ pub mod tests {
     }
 
     #[test]
+    fn sizes_and_dates_fade_across_when_panels_switch() {
+        let (d, mut app) = fixture();
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        std::fs::write(out.join("one.txt"), "o").unwrap();
+        app.open_panel(&out);
+        app.slide = None;
+        app.on_key(key(KeyCode::Tab));
+        // the dates ("now") in each column, and how bright the wide one's are
+        let look = |app: &mut App| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
+            term.draw(|f| crate::ui::draw(f, app)).unwrap();
+            let b = term.backend().buffer().clone();
+            let text = |r: Rect| (r.y..r.y + r.height).map(|y| (r.x..r.x + r.width).map(|x| b[(x, y)].symbol().to_string()).collect::<String>()).collect::<String>();
+            let (list, panel) = (app.hits.list, app.hits.panel);
+            let at = (list.y..list.y + list.height).flat_map(|y| (list.x..list.x + list.width).map(move |x| (x, y))).find(|&(x, y)| b[(x, y)].symbol() == "n" && b[(x + 1, y)].symbol() == "o" && b[(x + 2, y)].symbol() == "w");
+            let bright = at.map(|p| b[p].fg);
+            (text(panel).contains("now"), bright)
+        };
+        // the start: the narrow one still has its dates, the wide one's are faded out
+        let (narrow_dates, start) = look(&mut app);
+        assert!(narrow_dates, "the dates leaving with the narrowing list");
+        app.slide = Some((Instant::now() - Duration::from_secs(1), Slide::Across));
+        let (narrow_dates, end) = look(&mut app);
+        assert!(!narrow_dates, "gone once in place");
+        let lum = |c: Option<ratatui::style::Color>| match c {
+            Some(ratatui::style::Color::Rgb(r, g, b)) => r as u32 + g as u32 + b as u32,
+            _ => 0,
+        };
+        assert!(lum(start) < lum(end), "the wide one's dates come in: {start:?} → {end:?}");
+    }
+
+    #[test]
     fn the_space_line_joins_the_list_beside_the_sidebar() {
         let (d, mut app) = fixture();
         let r = root(&d);

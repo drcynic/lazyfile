@@ -504,6 +504,8 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
             offset = at + 1 - h;
         }
     }
+    let fade_out = across(app);
+    let now = SystemTime::now();
     let lines: Vec<Line> = shown
         .iter()
         .enumerate()
@@ -528,7 +530,21 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 let k = 1.0 - t.elapsed().as_secs_f32() / FLASH.as_secs_f32();
                 style = style.bg(blend(GREEN, BASE, 0.45 * k.max(0.0)));
             }
-            Line::from(vec![Span::raw("  "), Span::styled(format!("{name:<w$}"), style)])
+            let mut row = vec![Span::raw("  "), Span::styled(format!("{name:<w$}"), style)];
+            // two panels switching: this list was the wide one; its size and date fade
+            // out while there's room for them
+            if let Some(k) = fade_out.filter(|_| w >= 9 + 2 + 16 + 12) {
+                let name = trunc(&if e.is_dir { format!("{}/", e.name) } else { e.name.clone() }, w - 9 - 2 - 16 - 1);
+                let b = if e.is_dir { match app.sizes.get(&e.path) { crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => Some(b), _ => None } } else { Some(e.size) };
+                let mut right = b.map_or_else(|| vec![Span::raw(" ".repeat(9))], |b| size_cell(&app.cfg, b, false, e.is_dir, 9, |c| c));
+                right.push(Span::raw("  "));
+                right.push(Span::styled(format!("{:>16}", e.modified.map(|t| dates::list(t, now)).unwrap_or_default()), fg(blend(TEXT, BASE, 0.5))));
+                fade_spans(&mut right, BASE, 1.0 - k);
+                let room = w - 9 - 2 - 16;
+                row = vec![Span::raw("  "), Span::styled(format!("{name:<room$}"), style)];
+                row.extend(right);
+            }
+            Line::from(row)
         })
         .collect();
     f.render_widget(Paragraph::new(lines), rows);
@@ -1384,7 +1400,9 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     // dates are shaded by age relative to this folder: its newest item brightest
     let ages = app.view.iter().filter_map(|&i| app.entries[i].modified).map(|t| dates::log_age(t, now));
     let ages = ages.fold(None, |acc: Option<(f64, f64)>, a| Some(acc.map_or((a, a), |(lo, hi)| (lo.min(a), hi.max(a)))));
-    let ctx = RowCtx { now, size_w, ages };
+    // two panels switching: the size and date fade in as this list widens
+    let fade = if app.panel_shown() { across(app).unwrap_or(1.0) } else { 1.0 };
+    let ctx = RowCtx { now, size_w, ages, fade };
     let w = list.width as usize;
     let mut lines = Vec::with_capacity(h);
     for r in app.offset..(app.offset + h).min(app.view.len()) {
@@ -1414,6 +1432,9 @@ fn scrollbar(f: &mut Frame, area: Rect, total: usize, view: usize, offset: usize
 
 struct RowCtx {
     now: SystemTime,
+    /// How much of the size and date shows (1: all; less while two panels switch and
+    /// this list became the wide one).
+    fade: f32,
     /// Width of the size column.
     size_w: usize,
     /// The newest and oldest item of the folder, as [`dates::log_age`].
@@ -1724,10 +1745,31 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     if app.reading {
         return Line::from(spans).style(Style::default().bg(bg));
     }
-    spans.extend(size);
-    spans.push(Span::raw("  "));
-    spans.push(Span::styled(format!("{date:>16} "), fg(shade(blend(TEXT, BASE, fresh)))));
+    let mut right = size;
+    right.push(Span::raw("  "));
+    right.push(Span::styled(format!("{date:>16} "), fg(shade(blend(TEXT, BASE, fresh)))));
+    fade_spans(&mut right, bg, ctx.fade);
+    spans.extend(right);
     Line::from(spans).style(Style::default().bg(bg))
+}
+
+/// How far two panels are in switching sides (eased, 0 to 1); None when they aren't.
+fn across(app: &App) -> Option<f32> {
+    let (t, kind) = app.slide?;
+    let x = t.elapsed().as_secs_f32() / crate::app::SLIDE.as_secs_f32();
+    (kind == crate::app::Slide::Across && x < 1.0).then(|| 1.0 - (1.0 - x).powi(3))
+}
+
+/// Fade spans toward the background `bg`: `k` 1 as they are, 0 gone.
+fn fade_spans(spans: &mut [Span<'static>], bg: Color, k: f32) {
+    if k >= 1.0 {
+        return;
+    }
+    for s in spans {
+        if let Some(c) = s.style.fg {
+            s.style = s.style.fg(blend(c, bg, k));
+        }
+    }
 }
 
 fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {

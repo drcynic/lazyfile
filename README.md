@@ -291,7 +291,7 @@ width; on a narrow screen the preview gives way first, then the sidebar.
 - **`Tab` switches:** the other list becomes the active one, wide, with its own folder,
   cursor, filter and history; this one becomes the narrow one. Each list keeps its
   place in its column; the divider slides across (as it slides open when two panels
-  open). `Shift+Tab` opens the spaces picker (`Tab` does elsewhere), and
+  open), and the sizes and dates fade over to the list becoming wide. `Shift+Tab` opens the spaces picker (`Tab` does elsewhere), and
   digits jump the active list to a space.
 - **`M` and `C` go to the other list:** the selection, or else the focused item, moves
   or copies into its folder, and what arrives glows there. The footer says where

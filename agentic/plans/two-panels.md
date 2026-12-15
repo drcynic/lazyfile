@@ -68,3 +68,6 @@ replaces the target panel.
 - The narrow list is framed like the active one, in quiet colors (SURFACE1), its space
   as a tab in the title; the orange line, the rule and the `×` are gone.
 - The line from a space in the sidebar joins whichever list is beside the sidebar.
+- While the divider slides across, the size and date columns fade: in on the list
+  becoming wide, out on the one becoming narrow (drawn there only during the slide,
+  while its rows have room). Not on opening: the sizes were already there.
