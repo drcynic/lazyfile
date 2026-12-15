@@ -4,6 +4,8 @@
 
 First version.
 
+- Two panels: `Ctrl+←`/`Ctrl+→` on a file no longer moves it to the other list (too
+  easy to press by accident); `m` does.
 - `:config` opens the config file (made with every default, commented, when there's
   none); `:config_reset` writes the defaults over it (undoable).
 - Snapshots: a file's preview shows its checksum.

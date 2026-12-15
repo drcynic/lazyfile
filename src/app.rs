@@ -3803,8 +3803,9 @@ impl App {
         if let Some(d) = self.focused().filter(|e| e.is_dir).map(|e| e.path.clone()) {
             self.open_panel(&d);
         } else if self.panel_shown() && on_side {
-            let dest = self.target_dir();
-            return self.transfer(dest, true);
+            // a file toward the other list: no move (too easy to press by accident)
+            let (m, c) = if self.cfg.keys == "vim" { ("m", "c") } else { ("M", "C") };
+            return self.info(format!("{m} moves it to the other list, {c} copies"));
         } else if self.panel.is_none() {
             let dir = self.last_panel.clone().filter(|p| p.is_dir()).unwrap_or_else(|| self.cwd.clone());
             self.open_panel(&dir);
@@ -7551,12 +7552,15 @@ pub mod tests {
         assert!(app.panel.is_none());
         // without the panel, M is "here" again
         assert_eq!(app.target_dir(), r);
-        // with it on the right, Ctrl+→ moves the focused item there, like M
+        // with it on the right, Ctrl+→ on a file moves nothing (it says what does); M does
         app.open_panel(&out);
         assert!(app.active_left);
         type_text(&mut app, "beta");
         app.on_key(key(KeyCode::Esc));
         app.on_key(ctrl(KeyCode::Right));
+        settle(&mut app);
+        assert!(r.join("beta.rs").exists() && app.message.as_ref().is_some_and(|m| m.0.contains("moves it")));
+        app.on_key(KeyEvent::new(KeyCode::Char('M'), KeyModifiers::SHIFT));
         settle(&mut app);
         assert!(out.join("beta.rs").exists() && !r.join("beta.rs").exists());
         // Ctrl+← on a file: the other list goes to the left, nothing moves, the active

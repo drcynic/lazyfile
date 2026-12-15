@@ -320,8 +320,8 @@ search (`/`) doesn't go into archives; both come next (see
 Sorting into one place is easier when you can see it, and work in it. `Ctrl+←` on a
 folder opens two panels: that folder on the left, narrow, and the list you're in, wide,
 still the active one (`Ctrl+→`: the folder on the right). On a file they open where they
-were last (or here); with two panels open, `Ctrl+←`/`Ctrl+→` on a file move it into the
-other list when it's on that side, else put the other list on that side. Neither ever
+were last (or here); with two panels open, `Ctrl+←`/`Ctrl+→` on a file put the other
+list on that side (toward it they only say that `m` moves and `c` copies). Neither ever
 changes which list is active. The narrow list is framed like the active one, in quiet
 colors, with its space as a tab in the title; the line from a space in the sidebar
 joins whichever list is beside it. In the spaces picker, `→` on a space
@@ -335,9 +335,7 @@ width; on a narrow screen the preview gives way first, then the sidebar.
   digits jump the active list to a space.
 - **`M` and `C` go to the other list:** the selection, or else the focused item, moves
   or copies into its folder, and what arrives glows there. The footer says where
-  (`M move → exports`). `Ctrl+←`/`Ctrl+→` toward the other list moves too: the
-  selection, or the focused file, after which the next one is focused, so pressing it
-  again sends one file after another. The selection stays when you switch, so you can select on one side and send
+  (`M move → exports`). The selection stays when you switch, so you can select on one side and send
   from the other.
 - **`Ctrl+X` swaps the sides:** the active list moves to the other side and the other
   list comes over, each with its folder; the active one stays active, with its cursor
@@ -608,7 +606,7 @@ they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden fi
 | `Esc` | Clear the filter, then the selection, then back to one panel |
 | `M` `F6` | Move the selection here (with [two panels](#two-panels): to the other list). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces (the list shows each; folders you just made come first), `Enter` sends it and brings you back. Or type a path there: `..` (up one), `../archive`, `~/Pictures`, `sub/dir`; `Tab` completes folder names, and a new last folder is made ([Typed destinations](#typed-destinations)) |
 | `C` `F5` | Copy, the same way |
-| `Ctrl+←` `Ctrl+→` | On a folder: two panels, that folder the other list on that side. On a file: move the selection (or the file) to the other list when it's on that side; else open two panels, or put the other list on that side. The active list stays active |
+| `Ctrl+←` `Ctrl+→` | On a folder: two panels, that folder the other list on that side. On a file: open two panels, or put the other list on that side. The active list stays active |
 | `Tab` (two panels) | Switch lists (`Shift+Tab`: the spaces picker) |
 | `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
@@ -836,8 +834,8 @@ a file (not in the dialogs, the search or quick edit).
 | `invert` | `I` | `i` | Invert the sort |
 | `reload` | `ctrl-r` | `ctrl-r` | Reload |
 | `wrap` | `alt-z` | `w` | Long lines wrap in the preview |
-| `panel` | `ctrl-left` | `ctrl-left` | Two panels: the other list on the left / move the file there |
-| `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels: the other list on the right / move the file there (`Tab` switches lists) |
+| `panel` | `ctrl-left` | `ctrl-left` | Two panels: the other list on the left |
+| `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels: the other list on the right (`Tab` switches lists) |
 | `swap_sides` | `ctrl-x` | `ctrl-x` | Two panels: swap their sides (the active list keeps its folder) |
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](#folder-sizes)) |
