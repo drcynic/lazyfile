@@ -2020,6 +2020,9 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         if g.changed() > 0 {
             title.push(Span::styled(format!(" · {} changed", g.changed()), fg(blend(PEACH, BASE, 0.7))));
         }
+        if g.ignored(&app.cwd) {
+            title.push(Span::styled(" · ignored", fg(blend(TEXT, BASE, 0.45)).italic()));
+        }
         title.push(Span::raw(" "));
     }
     if !app.filter.is_empty() || app.filtering {
@@ -2536,16 +2539,16 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usiz
     // git: ignored items dimmed like hidden ones; changes marked beside the size
     let git = app.git.as_deref();
     let ignored = git.is_some_and(|g| g.ignored(&e.path));
-    // hidden at 55 %; ignored by git at 75 % (icon too), labeled where the ignoring starts
-    // (inside an ignored folder every row is, so none says it)
+    // hidden at 55 %; ignored by git: labeled, and at 75 % (icon too) where the ignoring
+    // starts (inside an ignored folder every row is: dimming them all says nothing)
+    let ignored_here = ignored && !git.is_some_and(|g| g.ignored(&app.cwd));
     let name_color = shade(if e.hidden && !selected {
         blend(name_base, BASE, 0.55)
-    } else if ignored && !selected {
+    } else if ignored_here && !selected {
         blend(name_base, BASE, 0.75)
     } else {
         name_base
     });
-    let ignored_here = ignored && !git.is_some_and(|g| g.ignored(&app.cwd));
 
     let size_w = ctx.size_w;
     // inside an archive a folder's size comes from its index
@@ -2582,7 +2585,7 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usiz
     let icon = file_icon(&e.name, e.kind);
     let mut spans = vec![
         row_mark(selected, cursor),
-        Span::styled(format!("{icon} "), fg(shade(if ignored { blend(icon_color, BASE, 0.75) } else { icon_color }))),
+        Span::styled(format!("{icon} "), fg(shade(if ignored_here { blend(icon_color, BASE, 0.75) } else { icon_color }))),
     ];
     let mut name = e.name.clone();
     if e.is_dir {
@@ -2593,7 +2596,7 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usiz
         Some("  (empty)")
     } else if e.is_dir && matches!(app.sizes.get(&e.path), crate::sizes::Size::Exact(_)) && app.sizes.files(&e.path) == Some(0) {
         Some("  (no files)")
-    } else if ignored_here {
+    } else if ignored {
         Some("  (ignored)")
     } else {
         None

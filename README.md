@@ -559,8 +559,9 @@ In a **git repository**, a mark beside each size says what changed: `M` (or `D`,
 changed and not staged (peach), a letter in green for what's staged (`A` added, `M`, `R`
 renamed), `+` untracked (teal), `!` a merge conflict (red). A folder with changes below
 it gets a `•` in the color of what matters most there. Ignored files and folders are
-dimmed (less than hidden ones, the icon too) and say `(ignored)` behind the name;
-inside an ignored folder everything is, so nothing says it there. The list's title shows the branch, how far it is ahead or
+say `(ignored)` behind the name, and where the ignoring starts they're dimmed too
+(less than hidden ones, the icon too). Inside an ignored folder nothing is dimmed (it
+would be everything); the title says `· ignored`. The list's title shows the branch, how far it is ahead or
 behind its upstream, and how many files changed (`⎇ main ↑1 · 3 changed`). It's one
 `git status` per repository, run in the background each time the folder is read
 (`Ctrl+R` reads it again); git never takes a lock for it. Without git, or with
