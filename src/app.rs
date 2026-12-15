@@ -697,11 +697,10 @@ pub struct App {
     pub filtering: bool,
     /// keys = "vim": the first `g` of `gg`.
     g_pending: bool,
-    /// vim keys: the last command letter and when (for the typing guard).
-    last_letter: Option<(char, Instant)>,
-    /// A command that changes things at once (trash, undo, …), waiting out the typing
-    /// guard: the key it runs as, and when it was pressed.
-    held: Option<(KeyEvent, Instant)>,
+    /// The last weighty command (trash, move, …) and when: the keyboard guard.
+    last_weighty: Option<(&'static str, Instant)>,
+    /// Which of the guard's remarks comes next.
+    quip: usize,
     /// The command line (`:`): shown from the first `:` until Esc hides it.
     pub cmd: crate::command::CmdLine,
     pub cmd_shown: bool,
@@ -829,8 +828,8 @@ impl App {
             keymap: crate::keymap::Keymap::new(&cfg.bindings, &cfg.unbind, cfg.vim_keys()),
             filtering: false,
             g_pending: false,
-            last_letter: None,
-            held: None,
+            last_weighty: None,
+            quip: 0,
             cmd: Default::default(),
             cmd_shown: false,
             shell: None,
@@ -1434,13 +1433,6 @@ impl App {
             && t.elapsed() > Duration::from_secs(if *err { 8 } else { 3 })
         {
             self.message = None;
-        }
-        // a command waiting out the typing guard: nothing followed, so it runs
-        if self.held.is_some_and(|(_, t)| t.elapsed() >= Duration::from_millis(self.cfg.typing_guard_ms))
-            && let Some((k, _)) = self.held.take()
-            && matches!(self.mode, Mode::Normal)
-        {
-            self.on_normal_key(k);
         }
         if self.reload_due.is_some_and(|t| t.elapsed() > Duration::from_millis(150)) {
             self.reload_due = None;
@@ -2795,6 +2787,35 @@ impl App {
         }
     }
 
+    /// The keyboard guard: a weighty command (trash, move, copy, undo, redo) right after
+    /// a *different* one is held back, with a word why. Mashed keys, a cat on the
+    /// keyboard: the first one ran (and is undoable), the second doesn't.
+    fn guard_holds_back(&mut self, k: &KeyEvent) -> bool {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let what = match k.code {
+            KeyCode::Char('D') | KeyCode::F(8) | KeyCode::Delete => "trash",
+            KeyCode::Char('M') | KeyCode::F(6) => "move",
+            KeyCode::Char('C') | KeyCode::F(5) => "copy",
+            KeyCode::Char('U') => "undo",
+            KeyCode::Char('z') if ctrl => "undo",
+            KeyCode::Char('Y') => "redo",
+            _ => return false,
+        };
+        let window = Duration::from_millis(self.cfg.keyboard_guard_ms);
+        if window.is_zero() || self.reading {
+            return false;
+        }
+        let now = Instant::now();
+        let prev = self.last_weighty.filter(|&(w, t)| w != what && now.duration_since(t) < window).map(|(w, _)| w);
+        self.last_weighty = Some((what, now));
+        let Some(prev) = prev else { return false };
+        const QUIPS: [&str; 5] = ["Cat on the keyboard?", "Whoa, easy there!", "Two big things in a blink?", "Is someone sitting on the keys?", "Did the dog walk across?"];
+        let quip = QUIPS[self.quip % QUIPS.len()];
+        self.quip += 1;
+        self.fail(format!("{quip} The {what} wasn't done: too quick after the {prev} (u undoes that). keyboard_guard_ms = 0 turns this guard off"));
+        true
+    }
+
     /// `:snapshot`: a snapshot of the focused folder (or, on a file, of the shown one),
     /// written into the shown folder, in a worker. A new file: nothing is replaced.
     fn write_snapshot(&mut self) {
@@ -2950,6 +2971,9 @@ impl App {
 
     /// A key in the list (or while reading a file), after the bindings and the vim keys.
     fn on_normal_key(&mut self, k: KeyEvent) {
+        if self.guard_holds_back(&k) {
+            return;
+        }
         if k.modifiers == KeyModifiers::ALT {
             match k.code {
                 KeyCode::Left => return self.step_history(true),
@@ -3022,38 +3046,6 @@ impl App {
                 _ => return Some(k),
             };
             return Some(KeyEvent::new(code, KeyModifiers::ALT));
-        }
-        // the typing guard: two different command letters in quick succession are
-        // typing (into a filter, by habit), not commands
-        let guard = Duration::from_millis(self.cfg.typing_guard_ms);
-        let letter = match k.code {
-            KeyCode::Char(c) if plain && !guard.is_zero() && c.is_ascii_lowercase() && !matches!(c, 'h' | 'j' | 'k' | 'l' | 'g') => Some(c),
-            _ => None,
-        };
-        let now = Instant::now();
-        let burst = letter.zip(self.last_letter).is_some_and(|(c, (p, t))| c != p && now.duration_since(t) < guard);
-        if burst {
-            let first = self.last_letter.take().map(|(p, _)| p).unwrap_or(' ');
-            self.held = None;
-            self.reading = false;
-            self.filtering = true;
-            self.set_filter(format!("{first}{}", letter.unwrap_or(' ')));
-            self.info("Typed fast: that's a filter now, not commands (Esc clears it)");
-            return None;
-        }
-        // anything else: a waiting command runs first
-        if let Some((hk, _)) = self.held.take() {
-            self.on_normal_key(hk);
-            if !matches!(self.mode, Mode::Normal) {
-                return Some(k);
-            }
-        }
-        self.last_letter = letter.map(|c| (c, now));
-        // commands that change things at once wait out the guard (a second letter
-        // makes them typing)
-        if let Some(c @ ('d' | 'u' | 'y' | 'm' | 'c' | 'o' | 'e')) = letter {
-            self.held = Some((KeyEvent::new(KeyCode::Char(c.to_ascii_uppercase()), KeyModifiers::SHIFT), now));
-            return None;
         }
         if !plain {
             return Some(k);
@@ -5513,28 +5505,27 @@ pub mod tests {
     }
 
     #[test]
-    fn typing_fast_filters_instead_of_running_commands() {
-        let (d, mut app) = fixture_with(Config { keys: "vim".into(), typing_guard_ms: 250, ..Config::default() });
-        let sort = app.sort;
-        // d (trash) waits; s right after: typing, so a filter, nothing trashed or sorted
-        app.on_key(ch('d'));
-        app.on_key(ch('s'));
-        assert_eq!(app.filter, "ds");
-        assert!(app.filtering && app.sort == sort && app.pending == 0);
-        assert!(root(&d).join("alpha.txt").exists() && root(&d).join("beta.rs").exists());
-        app.on_key(key(KeyCode::Esc));
-        // a command alone runs once the moment has passed
+    fn two_weighty_commands_in_a_blink_the_second_is_held_back() {
+        let (_d, mut app) = fixture_with(Config { keyboard_guard_ms: 500, ..Config::default() });
+        // undo, then redo right after: the redo doesn't run
+        let guard = |app: &App| app.message.as_ref().is_some_and(|m| m.0.contains("keyboard_guard_ms"));
+        app.on_key(KeyEvent::new(KeyCode::Char('U'), KeyModifiers::SHIFT));
+        assert!(!guard(&app), "the first one isn't held back");
+        app.on_key(KeyEvent::new(KeyCode::Char('Y'), KeyModifiers::SHIFT));
+        assert!(guard(&app) && app.message.as_ref().unwrap().0.contains("redo") && app.message.as_ref().unwrap().1, "{:?}", app.message);
+        // the same command again is no mashing (redo, redo)
         app.message = None;
-        app.on_key(ch('u'));
-        assert!(app.message.is_none(), "waiting");
-        std::thread::sleep(Duration::from_millis(300));
-        app.tick();
-        assert!(app.message.is_some(), "u ran");
-        // the same letter twice is no typing (u u: undo twice), and slow letters are commands
-        app.on_key(ch('i'));
-        std::thread::sleep(Duration::from_millis(300));
-        app.on_key(ch('i'));
-        assert!(app.filter.is_empty() && app.sort == sort, "inverted twice");
+        app.on_key(KeyEvent::new(KeyCode::Char('Y'), KeyModifiers::SHIFT));
+        assert!(!guard(&app));
+        // and after a moment a different one is fine
+        std::thread::sleep(Duration::from_millis(550));
+        app.on_key(KeyEvent::new(KeyCode::Char('U'), KeyModifiers::SHIFT));
+        assert!(!guard(&app));
+        // off: nothing held back
+        app.cfg.keyboard_guard_ms = 0;
+        app.on_key(KeyEvent::new(KeyCode::Char('U'), KeyModifiers::SHIFT));
+        app.on_key(KeyEvent::new(KeyCode::Char('Y'), KeyModifiers::SHIFT));
+        assert!(!app.message.as_ref().is_some_and(|m| m.0.contains("keyboard_guard_ms")));
     }
 
     #[test]

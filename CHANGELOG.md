@@ -9,8 +9,9 @@ First version.
   opens like an archive and compares against a live folder, checksums standing in for
   the contents.
 - Windows builds work again (a stray line in `.cargo/config.toml` broke them).
-- vim keys: an optional typing guard (`typing_guard_ms`, off by default): two different
-  command letters in quick succession go into the quick filter instead of running.
+- A keyboard guard: two different weighty commands (trash, move, copy, undo, redo)
+  within half a second, the second is held back with a note (`keyboard_guard_ms`).
+- Folder and archive previews: file extensions shaded, as in the list.
 - Shortened names and paths (list, search, compare, the other panel): the characters
   before the `…` fade towards it, so the cut is easy to spot.
 - Git status in the list: marks for changed, staged, untracked and conflicting files,

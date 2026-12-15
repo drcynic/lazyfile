@@ -180,12 +180,12 @@ show the keys of the scheme in use.
 - Commands are single letters: `r` rename, `d` trash, `m` move, `c` copy, `n` new
   folder, `u` undo, … (`Shift` plus the letter works too). `.` shows hidden files; go to a
   path is `Ctrl+L`; `1`…`9` go to a space. In the spaces picker `j` `k` move too.
-- **Typing guard** (off by default, an experiment). Typing a name out of habit fires one
-  command per letter. With `typing_guard_ms = 250`, two different command letters within
-  that time are taken as typing: they go into the quick filter, and nothing runs; the
-  commands that change things at once (`d` `u` `y` `m` `c` `o` `e`) wait that long
-  first. Words often hold `h` `j` `k` `l` `g`, which still move, so it catches only
-  part of it; undo (`u`) is the reliable way back.
+- **Keyboard guard.** Mashed keys or a cat on the keyboard shouldn't empty a folder.
+  When two *different* weighty commands (trash, delete, move, copy, undo, redo) come
+  within half a second, the second is held back with a note ("Cat on the keyboard?").
+  The first one ran as usual and `u` undoes it. The same command twice (`d` `d`) is
+  fine, and nothing waits: there's no delay on any key. `keyboard_guard_ms` sets the
+  time (0: off). It works the same in both key schemes.
 
 **`commander`** (`keys = "commander"`), as in Total Commander: plain keys go into the
 quick filter at once, and **commands are Shift+letter** (the filter ignores case, so
@@ -1031,7 +1031,7 @@ unbind = []               # built-in keys taken away, e.g. ["d"]
 size_underline = true     # bytes: underline the first digit of each group of three
 size_bars = true          # a bar beside each size, against the folder's biggest item
 git = true                # in a git repository: change marks, ignored dimmed, the branch
-typing_guard_ms = 0       # vim keys: two command letters this fast (ms) are typing, a filter; 0: off
+keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
 
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
 ```
