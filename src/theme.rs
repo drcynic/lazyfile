@@ -80,7 +80,7 @@ pub fn kind_of(name: &str, is_dir: bool) -> Kind {
     }
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "ico" | "svg" | "heic" | "avif" | "tga" | "exr" | "hdr" | "qoi" => Kind::Image,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "ico" | "svg" | "heic" | "heif" | "avif" | "tga" | "exr" | "hdr" | "qoi" => Kind::Image,
         "mp4" | "mkv" | "mov" | "avi" | "webm" | "m4v" | "wmv" | "flv" | "mpg" | "mpeg" => Kind::Video,
         "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" | "wma" => Kind::Audio,
         "pdf" => Kind::Pdf,

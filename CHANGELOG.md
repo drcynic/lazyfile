@@ -4,6 +4,9 @@
 
 First version.
 
+- Image previews are turned upright as the photo's EXIF orientation says (iPhone
+  portraits were shown lying on their side).
+- HEIC/HEIF previews (iPhone photos), through `heif-dec`/`heif-convert` or ImageMagick.
 - Two panels: `Ctrl+X` swaps their sides (`swap_sides`); the active list keeps its
   folder, cursor and selection.
 - The help (`?`) shows every key: two panels, reading a file, eject, typed paths, the

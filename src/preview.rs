@@ -409,13 +409,64 @@ const MAX_PX: u32 = 1600;
 
 fn image_file(path: &Path, p: &mut Preview) {
     exif_facts(path, p);
-    match image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string()).and_then(|r| r.decode().map_err(|e| e.to_string())) {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let decoded = if ext == "heic" || ext == "heif" { heif(path) } else { decode_upright(path) };
+    match decoded {
         Ok(img) => {
             p.facts.insert(0, ("Size".into(), format!("{} × {} px", img.width(), img.height())));
             p.body = Body::Image(shrink(img));
         }
         Err(e) => p.facts.push(("Image".into(), format!("can't decode: {e}"))),
     }
+}
+
+/// Decode an image the way it is meant to be seen: turned as its EXIF orientation says
+/// (phones store photos as the sensor saw them and note the turn).
+pub fn decode_upright(path: &Path) -> Result<DynamicImage, String> {
+    use image::ImageDecoder;
+    let r = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?;
+    let mut dec = r.into_decoder().map_err(|e| e.to_string())?;
+    let orientation = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = DynamicImage::from_decoder(dec).map_err(|e| e.to_string())?;
+    img.apply_orientation(orientation);
+    Ok(img)
+}
+
+/// HEIC/HEIF (iPhone photos): decoded by an outside tool into a temporary JPEG, which
+/// comes out upright (the tools apply the file's own rotation). libheif's `heif-dec`
+/// (`heif-convert` before 1.17), else ImageMagick; without them, no picture.
+fn heif(path: &Path) -> Result<DynamicImage, String> {
+    use std::hash::{Hash, Hasher};
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (path, meta.len(), meta.modified().ok()).hash(&mut h);
+    let user = std::env::var("USER").unwrap_or_default();
+    let dir = std::env::temp_dir().join(format!("lazyfile-{user}")).join("heif");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out = dir.join(format!("{:016x}.jpg", h.finish()));
+    if !out.is_file() {
+        // written under another name first: a decode cut off never passes for a picture
+        let part = out.with_extension("part.jpg");
+        let src = path.as_os_str();
+        let tries: [(&str, Vec<&std::ffi::OsStr>); 3] = [
+            ("heif-dec", vec!["-q".as_ref(), "85".as_ref(), src, part.as_os_str()]),
+            ("heif-convert", vec!["-q".as_ref(), "85".as_ref(), src, part.as_os_str()]),
+            ("magick", vec![src, "-auto-orient".as_ref(), "-thumbnail".as_ref(), "2000x2000>".as_ref(), part.as_os_str()]),
+        ];
+        let mut last = String::from("needs heif-dec (libheif) or ImageMagick");
+        for (tool, args) in tries {
+            match std::process::Command::new(tool).args(&args).stdin(std::process::Stdio::null()).output() {
+                Ok(o) if o.status.success() && part.is_file() && std::fs::rename(&part, &out).is_ok() => break,
+                Ok(o) => last = String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("failed").to_string(),
+                Err(_) => {}
+            }
+        }
+        if !out.is_file() {
+            return Err(last);
+        }
+    }
+    // the tools have turned it already: read the pixels as they are
+    image::open(&out).map_err(|e| e.to_string())
 }
 
 fn shrink(img: DynamicImage) -> DynamicImage {
@@ -591,6 +642,32 @@ fn video(path: &Path, step: u32, p: &mut Preview) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn photos_turn_as_their_exif_says() {
+        let d = tempfile::tempdir().unwrap();
+        // a 4 × 2 picture, stored as the sensor saw it, noted "turn 90° clockwise" (6)
+        let mut jpg = Vec::new();
+        DynamicImage::new_rgb8(4, 2).write_to(&mut std::io::Cursor::new(&mut jpg), image::ImageFormat::Jpeg).unwrap();
+        let tiff: &[u8] = &[b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0];
+        let mut app1 = b"Exif\0\0".to_vec();
+        app1.extend_from_slice(tiff);
+        let len = (app1.len() + 2) as u16;
+        let mut out = jpg[..2].to_vec();
+        out.extend_from_slice(&[0xFF, 0xE1]);
+        out.extend_from_slice(&len.to_be_bytes());
+        out.extend_from_slice(&app1);
+        out.extend_from_slice(&jpg[2..]);
+        let p = d.path().join("photo-001.jpg");
+        std::fs::write(&p, &out).unwrap();
+        let img = decode_upright(&p).unwrap();
+        assert_eq!((img.width(), img.height()), (2, 4), "shown upright, as portrait");
+        // without the note: as stored
+        let q = d.path().join("photo-002.jpg");
+        std::fs::write(&q, &jpg).unwrap();
+        let img = decode_upright(&q).unwrap();
+        assert_eq!((img.width(), img.height()), (4, 2));
+    }
 
     /// A tiny PDF with `n` empty pages (no xref table: poppler rebuilds it).
     fn tiny_pdf(n: usize) -> String {

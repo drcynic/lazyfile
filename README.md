@@ -761,6 +761,9 @@ the row.
 - **Images** in the terminal's own graphics (kitty, sixel, iTerm2; in Konsole kitty
   graphics placed directly; otherwise half blocks), with EXIF facts: camera, lens,
   exposure, date taken, GPS. `image_protocol` in the config overrides the detection.
+  Photos are turned upright as their EXIF says (phones store them as the sensor saw
+  them). HEIC/HEIF (iPhone photos) show when `heif-dec` (libheif; `heif-convert` in
+  older versions) or ImageMagick is installed.
   The neighbors of the focused file are prepared ahead, so moving through a folder of
   pictures doesn't flash.
 - **PDFs**: a page (needs `pdftoppm`), which one of how many and the title (`pdfinfo`).
