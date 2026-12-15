@@ -381,6 +381,8 @@ for slow drives, phones and network folders.
   new` on the right. The bottom rule
   has the options (`b`, `f`) on the left and the same files counted on the right
   (and those that differ with neither newer, if any).
+- The mouse: the wheel moves through the pairs, or over the differences scrolls them; a
+  click focuses a pair.
 - `f` (filter) cycles what's listed: changed and new (files on one side only; the start),
   all (the same files too), changed (only files on both sides that differ). Folders come
   first, as in the list.

@@ -543,6 +543,8 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let facts_w = if c.reading { area.width * 60 / 100 } else if area.width >= 110 { (area.width as u32 * 30 / 100 * 7 / 10 + 6) as u16 } else { 0 };
     let list_area = Rect { width: area.width - facts_w, ..area };
     let facts_area = Rect { x: area.x + list_area.width, width: facts_w, ..area };
+    // where the wheel scrolls the differences (none when the pane is hidden)
+    app.hits.preview = facts_area;
     let border = LAVENDER;
     // the top rule: ⇄ in the middle, each folder against it (the left one ending there,
     // the right one starting there): one parent (dim) and the part that tells the two
@@ -823,8 +825,11 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                     fl = vec![head, verdict_line, Line::raw("")];
                     fl.extend(body.into_iter().skip(c.diff_scroll));
                 } else {
+                    // the wheel scrolls it here too
+                    let room = (facts_area.height as usize).saturating_sub(fl.len() + 2);
+                    c.diff_scroll = c.diff_scroll.min(body.len().saturating_sub(room));
                     fl.push(Line::raw(""));
-                    fl.extend(body);
+                    fl.extend(body.into_iter().skip(c.diff_scroll));
                 }
             }
         }

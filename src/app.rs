@@ -3990,6 +3990,28 @@ impl App {
 
     pub fn on_mouse(&mut self, m: MouseEvent) {
         let (x, y) = (m.column, m.row);
+        // compare: the wheel moves through the pairs, or over the differences scrolls them;
+        // a click focuses a pair
+        if let Mode::Compare(c) = &mut self.mode {
+            let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+            let (list, facts) = (self.hits.list, self.hits.preview);
+            let n = c.view.len();
+            match m.kind {
+                MouseEventKind::ScrollDown if inside(facts) => c.diff_scroll += 3,
+                MouseEventKind::ScrollUp if inside(facts) => c.diff_scroll = c.diff_scroll.saturating_sub(3),
+                MouseEventKind::ScrollDown if inside(list) => c.cursor = (c.cursor + 3).min(n.saturating_sub(1)),
+                MouseEventKind::ScrollUp if inside(list) => c.cursor = c.cursor.saturating_sub(3),
+                MouseEventKind::Down(MouseButton::Left) if inside(list) => {
+                    let row = c.offset + (y - list.y) as usize;
+                    if row < n {
+                        c.cursor = row;
+                    }
+                }
+                _ => return,
+            }
+            self.ask_diff();
+            return;
+        }
         // a command in the list: run it (one taking arguments: typed, to add them)
         if matches!(self.mode, Mode::Command)
             && self.cmd_list_shown()
@@ -4504,6 +4526,39 @@ pub mod tests {
         assert!(app.message.as_ref().is_some_and(|m| m.0.contains("two-panel")), "{:?}", app.message);
         assert!(!matches!(app.mode, Mode::Command));
         assert_eq!(app.cmd.used.last().map(String::as_str), Some("compare"));
+    }
+
+    #[test]
+    fn the_wheel_moves_through_the_compare_view() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let (a, b) = (r.join("a"), r.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        for i in 0..20 {
+            std::fs::write(a.join(format!("file-{i:02}.txt")), "x").unwrap();
+        }
+        app.go_to(&a);
+        app.open_panel(&b);
+        app.slide = None;
+        app.start_compare();
+        let t0 = Instant::now();
+        while matches!(&app.mode, Mode::Compare(c) if c.outcome.is_none()) && t0.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let l = app.hits.list;
+        let wheel = |kind| MouseEvent { kind, column: l.x + 3, row: l.y + 2, modifiers: KeyModifiers::NONE };
+        app.on_mouse(wheel(MouseEventKind::ScrollDown));
+        assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 3));
+        app.on_mouse(wheel(MouseEventKind::ScrollUp));
+        assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 0));
+        // a click focuses that row
+        app.on_mouse(wheel(MouseEventKind::Down(MouseButton::Left)));
+        assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 2));
     }
 
     #[test]
