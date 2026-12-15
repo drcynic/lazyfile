@@ -251,7 +251,8 @@ impl App {
 
     /// Sort, apply hidden-file setting and filter; put the cursor on `focus` if given.
     pub fn rebuild(&mut self, focus: Option<&str>) {
-        let focus = focus.map(|s| s.to_string()).or_else(|| self.focused().map(|e| e.name.clone()));
+        // what was focused, by the list as last built (the entries may have changed since)
+        let focus = focus.map(|s| s.to_string()).or_else(|| self.last_view.get(self.cursor).cloned()).or_else(|| self.focused().map(|e| e.name.clone()));
         let sizes = &self.sizes;
         let in_archive = self.archive.is_some();
         listing::sort_entries(&mut self.entries, self.sort, &|e: &Entry| {
@@ -277,12 +278,23 @@ impl App {
         // were going takes its place: the cursor keeps its row (the one below moved up into
         // it), or, going up, goes to the row above (the one before, at the end anyway)
         let found = focus.as_ref().and_then(|n| self.view.iter().position(|&i| self.entries[i].name == *n));
-        self.cursor = match found {
-            Some(r) => r,
-            None if focus.is_some() && self.going_up => self.cursor.saturating_sub(1),
-            None => self.cursor,
+        let old_at = focus.as_ref().and_then(|n| self.last_view.iter().position(|o| o == n));
+        self.cursor = match (found, old_at) {
+            (Some(r), _) => r,
+            // gone: the next item that's still there (going up: the one before), so
+            // items moved away above it don't push the cursor further down
+            (None, Some(k)) => {
+                let rows: HashMap<&str, usize> = self.view.iter().enumerate().map(|(r, &i)| (self.entries[i].name.as_str(), r)).collect();
+                let after = self.last_view[k + 1..].iter().find_map(|n| rows.get(n.as_str()).copied());
+                let before = self.last_view[..k].iter().rev().find_map(|n| rows.get(n.as_str()).copied());
+                let pick = if self.going_up { before.or(after) } else { after.or(before) };
+                pick.unwrap_or(self.cursor)
+            }
+            (None, None) if focus.is_some() && self.going_up => self.cursor.saturating_sub(1),
+            (None, None) => self.cursor,
         };
         self.clamp_cursor();
+        self.last_view = self.view.iter().map(|&i| self.entries[i].name.clone()).collect();
     }
 
     pub(super) fn refilter(&mut self) {

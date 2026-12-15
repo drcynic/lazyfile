@@ -3360,3 +3360,36 @@ fn rename_setups_come_back_with_up_and_presets_after_them() {
     let again = App::new(Config::default(), r.clone(), test_env(d.path()));
     assert_eq!(again.rename_history.last().map(|s| s.to.as_str()), Some("x $n"));
 }
+
+#[test]
+fn moving_away_items_above_and_at_the_cursor_lands_on_the_next_one_left() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dir = r.join("many");
+    std::fs::create_dir(&dir).unwrap();
+    for i in 1..=10 {
+        std::fs::write(dir.join(format!("f{i:02}.txt")), "x").unwrap();
+    }
+    let out = d.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    app.go_to_item(&dir.join("f06.txt"));
+    let t = Instant::now();
+    while app.focused().map(|e| e.name.as_str()) != Some("f06.txt") && t.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    assert_eq!(app.focused().map(|e| e.name.as_str()), Some("f06.txt"));
+    // two above it and the focused one go
+    let gone: Vec<PathBuf> = ["f02.txt", "f03.txt", "f06.txt"].iter().map(|n| dir.join(n)).collect();
+    app.send(Request::Move { sources: gone, dest: out, conflict: ops::Conflict::Skip });
+    settle(&mut app);
+    app.reload();
+    let t = Instant::now();
+    while app.entries.iter().any(|e| e.name == "f02.txt") && t.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    assert_eq!(app.focused().map(|e| e.name.as_str()), Some("f07.txt"), "the next one, not three rows further");
+}

@@ -4,6 +4,8 @@
 
 First version.
 
+- After moving or trashing many files, the cursor goes to the next item still there,
+  instead of keeping its row (and landing further down the list).
 - Rename dialog: a "plain letters" switch (`Alt+A`) writes accented letters plain
   (`Kraków` → `Krakow`); the date-and-place preset keeps the camera's number
   (`2015-08-14 Kraków, PL (0381).JPG`).
