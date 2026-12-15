@@ -2139,7 +2139,10 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
 fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, fixed_w: &[usize], t: f32, deeper: bool) {
     const COLS: f32 = 8.0;
     let k = 1.0 - (1.0 - t).powi(3); // where they are: ease out
-    let a = t; // how visible: evenly over the whole time
+    // how visible: evenly over the whole time going in; going up, the folder you come
+    // back to is there at once (only the one you leave fades)
+    let a = t;
+    let shown = if deeper { a } else { 1.0 };
     let old: Vec<Line<'static>> = app
         .turn
         .as_ref()
@@ -2183,7 +2186,7 @@ fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, fi
             if tx < list.x as i32 || tx >= fixed as i32 || blank(&c) {
                 continue;
             }
-            fade_in(&mut c, a);
+            fade_in(&mut c, shown);
             out[(tx as u16, y)] = c;
         }
         // the fixed columns: the same character stays, another one fades in
@@ -2194,7 +2197,7 @@ fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, fi
                 continue; // the old one fading out shows
             }
             if !same {
-                fade_in(&mut c, a);
+                fade_in(&mut c, shown);
             }
             out[(x, y)] = c;
         }
