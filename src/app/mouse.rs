@@ -144,7 +144,8 @@ impl App {
                         }
                     }
                     10 => d.keep_ext = !d.keep_ext,
-                    _ => d.regex = !d.regex,
+                    11 => d.regex = !d.regex,
+                    _ => d.plain = !d.plain,
                 }
                 return;
             }

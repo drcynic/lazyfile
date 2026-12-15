@@ -4,6 +4,9 @@
 
 First version.
 
+- Rename dialog: a "plain letters" switch (`Alt+A`) writes accented letters plain
+  (`Kraków` → `Krakow`); the date-and-place preset keeps the camera's number
+  (`2015-08-14 Kraków, PL (0381).JPG`).
 - Typing in the search stays quick in big lists (a million files): matching runs in
   slices of a few milliseconds between keys, the old hits shown until the new ones are
   ready.

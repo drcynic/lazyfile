@@ -30,12 +30,84 @@ pub struct Setup {
     pub place: String,
     pub regex: bool,
     pub keep_ext: bool,
+    /// Letters with accents written plain (`Kraków` → `Krakow`).
+    pub plain: bool,
 }
 
 impl Default for Setup {
     fn default() -> Setup {
-        Setup { find: String::new(), to: "$&".into(), start: "1".into(), date: crate::taken::DEFAULT_FORMAT.into(), place: "city".into(), regex: false, keep_ext: true }
+        Setup { find: String::new(), to: "$&".into(), start: "1".into(), date: crate::taken::DEFAULT_FORMAT.into(), place: "city".into(), regex: false, keep_ext: true, plain: false }
     }
+}
+
+/// `s` with its accented Latin letters written plain: `Kraków` → `Krakow`, `Straße` →
+/// `Strasse`. Other characters stay as they are.
+pub fn plain(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match plain_char(c) {
+            Some(p) => out.push_str(p),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+/// (Made from Unicode's decompositions of U+00C0–U+024F, plus the letters without one.)
+fn plain_char(c: char) -> Option<&'static str> {
+    if c.is_ascii() {
+        return None;
+    }
+    Some(match c {
+        'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' | 'Ā' | 'Ă' | 'Ą' | 'Ǎ' | 'Ǟ' | 'Ǡ' | 'Ǻ' | 'Ȁ' | 'Ȃ' | 'Ȧ' => "A",
+        'Æ' => "AE",
+        'Ç' | 'Ć' | 'Ĉ' | 'Ċ' | 'Č' => "C",
+        'Ď' | 'Ð' | 'Đ' => "D",
+        'È' | 'É' | 'Ê' | 'Ë' | 'Ē' | 'Ĕ' | 'Ė' | 'Ę' | 'Ě' | 'Ȅ' | 'Ȇ' | 'Ȩ' => "E",
+        'Ĝ' | 'Ğ' | 'Ġ' | 'Ģ' | 'Ǧ' | 'Ǵ' => "G",
+        'Ĥ' | 'Ȟ' | 'Ħ' => "H",
+        'Ì' | 'Í' | 'Î' | 'Ï' | 'Ĩ' | 'Ī' | 'Ĭ' | 'Į' | 'İ' | 'Ǐ' | 'Ȉ' | 'Ȋ' => "I",
+        'Ĵ' => "J",
+        'Ķ' | 'Ǩ' => "K",
+        'Ĺ' | 'Ļ' | 'Ľ' | 'Ł' | 'Ŀ' => "L",
+        'Ñ' | 'Ń' | 'Ņ' | 'Ň' | 'Ǹ' => "N",
+        'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' | 'Ō' | 'Ŏ' | 'Ő' | 'Ơ' | 'Ǒ' | 'Ǫ' | 'Ǭ' | 'Ȍ' | 'Ȏ' | 'Ȫ' | 'Ȭ' | 'Ȯ' | 'Ȱ' | 'Ø' => "O",
+        'Œ' => "OE",
+        'Ŕ' | 'Ŗ' | 'Ř' | 'Ȑ' | 'Ȓ' => "R",
+        'Ś' | 'Ŝ' | 'Ş' | 'Š' | 'Ș' => "S",
+        'ẞ' => "SS",
+        'Ţ' | 'Ť' | 'Ț' | 'Ŧ' => "T",
+        'Þ' => "Th",
+        'Ù' | 'Ú' | 'Û' | 'Ü' | 'Ũ' | 'Ū' | 'Ŭ' | 'Ů' | 'Ű' | 'Ų' | 'Ư' | 'Ǔ' | 'Ǖ' | 'Ǘ' | 'Ǚ' | 'Ǜ' | 'Ȕ' | 'Ȗ' => "U",
+        'Ŵ' => "W",
+        'Ý' | 'Ŷ' | 'Ÿ' | 'Ȳ' => "Y",
+        'Ź' | 'Ż' | 'Ž' => "Z",
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' | 'ǎ' | 'ǟ' | 'ǡ' | 'ǻ' | 'ȁ' | 'ȃ' | 'ȧ' => "a",
+        'æ' => "ae",
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
+        'ď' | 'ð' | 'đ' => "d",
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' | 'ȅ' | 'ȇ' | 'ȩ' => "e",
+        'ƒ' => "f",
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' | 'ǧ' | 'ǵ' => "g",
+        'ĥ' | 'ȟ' | 'ħ' => "h",
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ǐ' | 'ȉ' | 'ȋ' | 'ı' => "i",
+        'ĵ' | 'ǰ' => "j",
+        'ķ' | 'ǩ' => "k",
+        'ĺ' | 'ļ' | 'ľ' | 'ł' | 'ŀ' => "l",
+        'ñ' | 'ń' | 'ņ' | 'ň' | 'ǹ' => "n",
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ō' | 'ŏ' | 'ő' | 'ơ' | 'ǒ' | 'ǫ' | 'ǭ' | 'ȍ' | 'ȏ' | 'ȫ' | 'ȭ' | 'ȯ' | 'ȱ' | 'ø' => "o",
+        'œ' => "oe",
+        'ŕ' | 'ŗ' | 'ř' | 'ȑ' | 'ȓ' => "r",
+        'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => "s",
+        'ß' => "ss",
+        'ţ' | 'ť' | 'ț' | 'ŧ' => "t",
+        'þ' => "th",
+        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' | 'ư' | 'ǔ' | 'ǖ' | 'ǘ' | 'ǚ' | 'ǜ' | 'ȕ' | 'ȗ' => "u",
+        'ŵ' => "w",
+        'ý' | 'ÿ' | 'ŷ' | 'ȳ' => "y",
+        'ź' | 'ż' | 'ž' => "z",
+        _ => return None,
+    })
 }
 
 /// Setups kept (the newest).
@@ -46,7 +118,8 @@ pub fn built_ins() -> Vec<Setup> {
     let d = Setup::default;
     vec![
         Setup { to: "$T".into(), ..d() },
-        Setup { to: "$T $P".into(), date: "YYYY-MM-DD".into(), place: "city, code".into(), ..d() },
+        // the camera's number kept: names stay apart without " (2)"
+        Setup { find: ".*?(\\d+)".into(), regex: true, to: "$T $P ($1)".into(), date: "YYYY-MM-DD".into(), place: "city, code".into(), ..d() },
         Setup { to: "$nnn $&".into(), ..d() },
         Setup { find: " ".into(), to: "_".into(), ..d() },
     ]
@@ -63,6 +136,8 @@ pub struct Dialog {
     pub field: usize,
     pub regex: bool,
     pub keep_ext: bool,
+    /// Letters with accents written plain.
+    pub plain: bool,
     /// First preview row shown.
     pub scroll: usize,
     /// The `$P` format (shown while "Rename to" uses `$P`).
@@ -103,6 +178,7 @@ impl Dialog {
             field: 1,
             regex: false,
             keep_ext: true,
+            plain: false,
             scroll: 0,
             taken: None,
             places: None,
@@ -118,7 +194,7 @@ impl Dialog {
 
     /// The dialog's setup as it is now.
     pub fn setup(&self) -> Setup {
-        Setup { find: self.find.text(), to: self.to.text(), start: self.start.text(), date: self.date.text(), place: self.place.text(), regex: self.regex, keep_ext: self.keep_ext }
+        Setup { find: self.find.text(), to: self.to.text(), start: self.start.text(), date: self.date.text(), place: self.place.text(), regex: self.regex, keep_ext: self.keep_ext, plain: self.plain }
     }
 
     fn apply(&mut self, s: &Setup) {
@@ -129,6 +205,7 @@ impl Dialog {
         self.place.set(&s.place);
         self.regex = s.regex;
         self.keep_ext = s.keep_ext;
+        self.plain = s.plain;
         self.want_dates();
     }
 
@@ -275,6 +352,7 @@ impl Dialog {
             place: self.place.text(),
             uses_time: self.uses_time(),
             uses_place: self.uses_place(),
+            plain: self.plain,
         }
     }
 
@@ -352,6 +430,7 @@ struct Snapshot {
     place: String,
     uses_time: bool,
     uses_place: bool,
+    plain: bool,
 }
 
 impl Snapshot {
@@ -386,6 +465,11 @@ impl Snapshot {
             a.no_place = uses_place && no_place;
             if a.no_place {
                 a.tidy();
+            }
+            if self.plain {
+                for (t, _) in a.parts.iter_mut() {
+                    *t = plain(t);
+                }
             }
             a
         })
@@ -697,6 +781,35 @@ pub fn from_editor(items: &[PathBuf], text: &str) -> Result<Vec<(PathBuf, PathBu
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn plain_letters() {
+        assert_eq!(plain("Kraków, PL"), "Krakow, PL");
+        assert_eq!(plain("Zürich Straße Øresund Łódź"), "Zurich Strasse Oresund Lodz");
+        assert_eq!(plain("São Paulo – 東京"), "Sao Paulo – 東京", "only Latin letters change");
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("café.jpg");
+        std::fs::write(&f, "").unwrap();
+        let mut dlg = Dialog::new(vec![f]);
+        dlg.plain = true;
+        assert_eq!(dlg.preview()[0].1, "cafe.jpg", "the whole new name");
+    }
+
+    #[test]
+    fn the_preset_with_the_camera_number() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("IMG_0381.JPG");
+        std::fs::write(&f, "").unwrap();
+        let mut dlg = Dialog::new(vec![f]);
+        dlg.recall = built_ins();
+        dlg.step_recall(true);
+        dlg.step_recall(true);
+        let s = dlg.setup();
+        assert!(s.regex && s.to == "$T $P ($1)");
+        // (no dates read in a test: what's kept from the old name is the number)
+        let r = dlg.rule().apply_parts("IMG_0381", 0, 1, "2015-08-14", "Krakow, PL").unwrap();
+        assert_eq!(r.name(), "2015-08-14 Krakow, PL (0381)");
+    }
+
     #[test]
     fn the_presets_rename_as_they_say() {
         let d = tempfile::tempdir().unwrap();

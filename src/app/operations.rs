@@ -533,6 +533,7 @@ impl App {
             KeyCode::Char('p') if alt => d.insert_place(),
             KeyCode::Char('r') if alt => d.regex = !d.regex,
             KeyCode::Char('e') if alt => d.keep_ext = !d.keep_ext,
+            KeyCode::Char('a') if alt => d.plain = !d.plain,
             KeyCode::Char('e') if ctrl => {
                 let items = d.items.clone();
                 self.mode = Mode::Normal;

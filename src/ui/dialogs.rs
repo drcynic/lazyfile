@@ -83,7 +83,7 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
             _ => ("Start numbers at", &d.start, "1", vec![fg(seg_color(Seg::Number)); d.start.chars.len()]),
         }
     };
-    // clickable rows: the fields (0-3), keep extension (10), regex (11)
+    // clickable rows: the fields (0-3), keep extension (10), regex (11), plain letters (12)
     let mut clickable: Vec<(Rect, usize)> = Vec::new();
     let row = |n: usize| Rect { x: left.x, y: left.y + n as u16, width: left.width, height: 1 };
     for i in d.fields() {
@@ -130,6 +130,8 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
     lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.keep_ext)), fg(LAVENDER)), Span::styled("keep extension  ", fg(SUBTEXT)), Span::styled("alt-e", fg(OVERLAY0))]));
     clickable.push((row(lines.len()), 11));
     lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.regex)), fg(LAVENDER)), Span::styled("regex  ", fg(SUBTEXT)), Span::styled("alt-r", fg(OVERLAY0))]));
+    clickable.push((row(lines.len()), 12));
+    lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.plain)), fg(LAVENDER)), Span::styled("plain letters (ó → o)  ", fg(SUBTEXT)), Span::styled("alt-a", fg(OVERLAY0))]));
     lines.push(Line::raw(""));
     let key = |k: &str, t: &str| vec![Span::styled(k.to_string(), fg(LAVENDER).bold()), Span::styled(format!(" {t}  "), fg(OVERLAY0))];
     let mut keys = key("enter", "rename");

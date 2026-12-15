@@ -700,6 +700,9 @@ click), or a switch to flip it.
 - **Start numbers at.**
 - "keep extension" (`Alt+E`, on by default): all of it applies to the name without its
   extension.
+- "plain letters" (`Alt+A`): letters with accents are written plain in the new names
+  (`Kraków` → `Krakow`, `Straße` → `Strasse`), for tools and places that don't take
+  them. Other scripts stay as they are.
 
 Colors show where each part comes from, the same in the inputs, the legend and the
 preview: the match in the old names (peach), the current name `$&` (green), numbers
@@ -727,9 +730,10 @@ space or dash around `$P` goes with it. Without a city near, `city` says the reg
 
 **Earlier renames and presets.** `↑` in "Rename to" brings back the renames you ran
 before, the whole setup (all fields and switches), newest first; the last 20 are kept
-between runs. After them come a few presets: `$T` (when taken), `$T $P` with the date
-as `YYYY-MM-DD` and the place as `city, code`, `$nnn $&` (numbered), and spaces to
-underscores. `↓` goes back toward what you typed. The dialog always opens with the
+between runs. After them come a few presets: `$T` (when taken), `$T $P ($1)` with the
+regex `.*?(\d+)` (date as `YYYY-MM-DD`, place as `city, code`, and the camera's number
+kept: `IMG_0381.JPG` becomes `2015-08-14 Kraków, PL (0381).JPG`, unique without
+` (2)`), `$nnn $&` (numbered), and spaces to underscores. `↓` goes back toward what you typed. The dialog always opens with the
 names as they are (`$&`), so nothing from last time applies by surprise.
 
 `Ctrl+E` instead opens all the names in `$EDITOR`, one per line: change the lines, save
