@@ -152,6 +152,8 @@ pub struct Hits {
     pub panel_close: Rect,
     /// The search's hidden-row chips: (where, which word after `|`).
     pub hidden_chips: Vec<(Rect, usize)>,
+    /// "· n hidden" in the search's bottom border (opens the list of what hides).
+    pub hidden_count: Option<Rect>,
     /// "ctrl-c stop" beside the progress in the footer.
     pub stop: Rect,
     /// The width of the screen at the last frame (0 before the first).
@@ -345,6 +347,8 @@ pub struct App {
     watch: bool,
     /// The config file ("don't ask again" writes to it).
     config_path: Option<PathBuf>,
+    /// The search's list of what's hidden was opened (stays so for the next searches).
+    search_hidden_open: bool,
     reload_due: Option<Instant>,
     /// A folder being read in a worker, slower than `list_wait` (slow drives).
     pub loading: Option<Loading>,
@@ -457,6 +461,7 @@ impl App {
             watcher: None,
             watch: env.watch,
             config_path: env.config.clone(),
+            search_hidden_open: false,
             reload_due: None,
             loading: None,
             index_dir: env.index_dir.clone(),
@@ -993,6 +998,7 @@ impl App {
             let _ = tx.send(Msg::Found(g, b, done));
         });
         s.set_standing(&self.cfg.search_hide, dirs::home_dir().as_deref());
+        s.hidden_open = self.search_hidden_open;
         // what was typed in the quick filter carries over
         s.input.set(&self.filter);
         self.set_filter(String::new());
@@ -1022,6 +1028,7 @@ impl App {
         s.all_exts = old.all_exts;
         // the config's hidden entries as they were (some may have been shown again)
         s.standing = std::mem::take(&mut old.standing);
+        s.hidden_open = old.hidden_open;
         self.mode = Mode::Search(Box::new(s));
     }
 
@@ -3360,11 +3367,22 @@ impl App {
             return;
         }
         if let Mode::Search(s) = &mut self.mode {
-            // a hidden-row chip: show that again
+            // a row of what's hidden: show that again
             if matches!(m.kind, MouseEventKind::Down(MouseButton::Left))
                 && let Some(&(_, k)) = self.hits.hidden_chips.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y)
             {
                 s.unhide(k);
+                return;
+            }
+            // "n hidden" in the bottom border: open or close that list
+            if matches!(m.kind, MouseEventKind::Down(MouseButton::Left))
+                && let Some(r) = self.hits.hidden_count
+                && x >= r.x
+                && x < r.x + r.width
+                && y == r.y
+            {
+                s.hidden_open = !s.hidden_open;
+                self.search_hidden_open = s.hidden_open;
                 return;
             }
             match m.kind {
@@ -5312,12 +5330,29 @@ pub mod tests {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-        assert!(screen.contains("hidden  build/ 1 ×"), "the hidden row");
+        assert!(!screen.contains("hidden (") && app.hits.hidden_chips.is_empty(), "no list of them until asked");
+        let screen = open_hidden_list(&mut app);
+        assert!(screen.contains("hidden (1)") && screen.contains("build/") && screen.contains("1 hits"), "the list under the hits");
         let chip = app.hits.hidden_chips[0].0;
         app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: chip.x + 1, row: chip.y, modifiers: KeyModifiers::NONE });
         let Mode::Search(s) = &app.mode else { panic!() };
         assert_eq!(s.input.text(), "*.rs", "the word and the bar are gone");
         assert!(s.hidden.is_empty() && s.hits.iter().any(|&i| s.paths[i].0 == "build/gen.rs"), "shown again");
+    }
+
+    /// Click "n hidden" in the search's bottom border; the screen after.
+    fn open_hidden_list(app: &mut App) -> String {
+        let draw = |app: &mut App| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+            term.draw(|f| crate::ui::draw(f, app)).unwrap();
+            term.backend().buffer().clone()
+        };
+        let b = draw(app);
+        let r = app.hits.hidden_count.expect("a count to click");
+        let under: String = (r.x..r.x + r.width).map(|x| b[(x, r.y)].symbol().to_string()).collect();
+        assert!(under.contains("hidden") || under.contains("skipped"), "the click lands on the count: {under:?}");
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE });
+        draw(app).content().iter().map(|c| c.symbol()).collect()
     }
 
     #[test]
@@ -5343,7 +5378,8 @@ pub mod tests {
         wait_search(&mut app);
         let (found, screen) = hits(&mut app);
         assert_eq!(found, ["src/c.js", "target/debug/b.js"]);
-        assert!(screen.contains("skipped node_modules (not read)"), "said, not silent");
+        assert!(screen.contains("skipped ▴"), "said, not silent");
+        assert!(open_hidden_list(&mut app).contains("skipped node_modules (not read)"));
         app.on_key(key(KeyCode::Esc));
         app.go_to(&r);
         // a list of one's own replaces it
@@ -5353,7 +5389,7 @@ pub mod tests {
         wait_search(&mut app);
         let (found, screen) = hits(&mut app);
         assert_eq!(found, ["node_modules/lib/a.js", "src/c.js"]);
-        assert!(screen.contains("skipped target (not read)") && !screen.contains("node_modules (not read)"));
+        assert!(screen.contains("skipped target (not read)") && !screen.contains("node_modules (not read)"), "the list stays open");
     }
 
     #[test]
@@ -5376,7 +5412,9 @@ pub mod tests {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-        assert!(screen.contains("hidden  junk/ 2 ×") && screen.contains("· 3 hidden"), "chips and the total at the bottom");
+        assert!(screen.contains("· 3 hidden ▴"), "the total at the bottom");
+        let shown = open_hidden_list(&mut app);
+        assert!(shown.contains("junk/"));
         // a click shows them for this search; the query and the config stay
         let chip = app.hits.hidden_chips[0].0;
         app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: chip.x + 1, row: chip.y, modifiers: KeyModifiers::NONE });

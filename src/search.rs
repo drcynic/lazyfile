@@ -152,6 +152,8 @@ pub struct Search {
     pub hidden: Vec<(String, usize, bool)>,
     /// The config's `search_hide` for this search: (as written, as a pattern here).
     pub standing: Vec<(String, String)>,
+    /// The list of what's hidden is open (under the hits).
+    pub hidden_open: bool,
     /// Names never read in this search (the config's `search_skip`).
     skip: Vec<String>,
     /// Which of them it came across (shown in the hidden row, without counts).
@@ -231,6 +233,7 @@ impl Search {
             standing: Vec::new(),
             skip,
             skipped,
+            hidden_open: false,
             matched_query: None,
             matched_at: Instant::now(),
             grep: Default::default(),

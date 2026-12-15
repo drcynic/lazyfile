@@ -1682,11 +1682,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let filters: Vec<String> = s.ext_filter.iter().map(|e| if e.is_empty() { "no extension".to_string() } else { format!(".{e}") }).chain(s.size_filter.map(|b| format!("{}–{}", crate::search::SIZE_LABELS[b], crate::search::SIZE_LABELS.get(b + 1).unwrap_or(&"")))).collect();
     // "12345 files" before narrowing, "123/12345 files" after
     let narrowed = !s.input.text().trim().is_empty() || !filters.is_empty() || s.grepping();
-    let mut count = if narrowed { format!("{}/{} files", s.hits.len(), s.paths.len()) } else { format!("{} files", s.paths.len()) };
-    // never hidden in silence: how many in all, beside the count
-    if s.hidden_total() > 0 {
-        count.push_str(&format!(" · {} hidden", s.hidden_total()));
-    }
+    let count = if narrowed { format!("{}/{} files", s.hits.len(), s.paths.len()) } else { format!("{} files", s.paths.len()) };
     let mut bottom = if s.checking() {
         vec![(format!("{count} · from the index, checking…"), OVERLAY0)]
     } else if !s.done {
@@ -1705,6 +1701,16 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     }
     if selecting {
         bottom.insert(0, (format!("{} selected", app.selection.len()), YELLOW));
+    }
+    // never hidden in silence: how many in all, last (at the right end), a click opens
+    // the list of what hides them
+    app.hits.hidden_count = None;
+    if s.hidden_total() > 0 || !s.skipped().is_empty() {
+        let text = if s.hidden_total() > 0 { format!("{} hidden {}", s.hidden_total(), if s.hidden_open { "▾" } else { "▴" }) } else { format!("skipped {}", if s.hidden_open { "▾" } else { "▴" }) };
+        let tw = text.width() as u16;
+        // right-aligned, before " ─" and the corner
+        app.hits.hidden_count = Some(Rect { x: (area.x + area.width).saturating_sub(3 + tw), y: area.y + area.height - 1, width: tw, height: 1 });
+        bottom.push((text, MAUVE));
     }
     let block = panel_block(border)
         .title(Line::from(vec![
@@ -1741,39 +1747,47 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         Line::from(vec![Span::styled("tab", fg(blend(LAVENDER, BASE, 0.6)).bold()), Span::styled(" search inside files", fg(blend(OVERLAY0, BASE, 0.7)))]).right_aligned()
     };
     f.render_widget(Paragraph::new(content), Rect { x: inner.x + left_w as u16, width: right_w.saturating_sub(1) as u16, height: 1, ..inner });
-    // what the words after `|` hide, one chip each; a click shows it again
+    // what's hidden: a section under the list, opened by a click on "· n hidden" in the
+    // bottom border; a click on a row shows those again
     app.hits.hidden_chips.clear();
     let skipped = s.skipped();
-    if !s.hidden.is_empty() || !skipped.is_empty() {
-        let mut spans = if s.hidden.is_empty() { Vec::new() } else { vec![Span::styled(" hidden ", fg(OVERLAY0))] };
-        let mut x = inner.x + if s.hidden.is_empty() { 0 } else { 8 };
+    let mut section: Vec<(Line<'static>, Option<usize>)> = Vec::new();
+    if s.hidden_open && (!s.hidden.is_empty() || !skipped.is_empty()) {
+        let word_w = s.hidden.iter().map(|h| h.0.width()).max().unwrap_or(0).min(w / 2);
         for (k, (word, n, standing)) in s.hidden.iter().enumerate() {
-            if k > 0 {
-                spans.push(Span::styled(" · ", fg(SURFACE1)));
-                x += 3;
-            }
-            // from the config (search_hide): mauve; typed or picked with X: peach
+            // from the config (search_hide): mauve; typed after `|`: peach
             let c = if *standing { MAUVE } else { PEACH };
-            let chip = vec![Span::styled(format!(" {word} "), fg(c).bg(blend(c, BASE, 0.15))), Span::styled(format!("{n} × "), fg(OVERLAY0).bg(blend(c, BASE, 0.15)))];
-            let cw: u16 = chip.iter().map(|c| c.width() as u16).sum();
-            if x + cw > inner.x + inner.width {
-                break;
-            }
-            app.hits.hidden_chips.push((Rect { x, y: inner.y + 1, width: cw, height: 1 }, k));
-            x += cw;
-            spans.extend(chip);
+            let word = trunc(word, word_w);
+            section.push((
+                Line::from(vec![
+                    Span::styled(format!("  {word}{} ", " ".repeat(word_w.saturating_sub(word.width()))), fg(c)),
+                    Span::styled(format!("{n:>8} hits "), fg(OVERLAY0)),
+                    Span::styled("× show", fg(blend(OVERLAY0, BASE, 0.6))),
+                ]),
+                Some(k),
+            ));
         }
         // the config's search_skip: never read, so no counts and nothing to click
         if !skipped.is_empty() {
-            let text = format!("{}skipped {} (not read)", if s.hidden.is_empty() { " " } else { "   " }, skipped.join(" "));
-            let room = (inner.x + inner.width).saturating_sub(x) as usize;
-            if text.width() <= room {
-                spans.push(Span::styled(text, fg(blend(OVERLAY0, BASE, 0.7))));
-            }
+            section.push((Line::styled(format!("  skipped {} (not read)", skipped.join(" ")), fg(blend(OVERLAY0, BASE, 0.7))), None));
         }
-        f.render_widget(Paragraph::new(Line::from(spans)), Rect { y: inner.y + 1, height: 1, ..inner });
     }
-    let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
+    let list_h = inner.height - 2;
+    let section_h = if section.is_empty() { 0 } else { (section.len() as u16 + 1).min(list_h / 2) };
+    if section_h > 0 {
+        let top = inner.y + 2 + list_h - section_h;
+        let label = format!(" hidden ({}) ", s.hidden_total());
+        let rule = format!("──{label}{}", "─".repeat(w.saturating_sub(label.width() + 2)));
+        f.render_widget(Paragraph::new(Line::styled(rule, fg(blend(border, BASE, 0.5)))), Rect { y: top, height: 1, ..inner });
+        for (row, (line, k)) in section.into_iter().take(section_h as usize - 1).enumerate() {
+            let r = Rect { y: top + 1 + row as u16, height: 1, ..inner };
+            if let Some(k) = k {
+                app.hits.hidden_chips.push((r, k));
+            }
+            f.render_widget(Paragraph::new(line), r);
+        }
+    }
+    let list = Rect { y: inner.y + 2, height: list_h - section_h, ..inner };
     let h = list.height as usize;
     let size_w = if app.cfg.magnitude_sizes() { 9 } else { 13 };
     if s.follow {

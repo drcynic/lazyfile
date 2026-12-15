@@ -4,6 +4,8 @@
 
 First version.
 
+- Search: what's hidden no longer takes a row above the hits. The total in the bottom
+  border opens a list under the hits (counts per word, a click shows them again).
 - Move and copy to a typed path, as with F6 in Total Commander: in the list `M`/`C`
   open, `..`, `../archive`, `~/Pictures` or `sub/dir` is where it goes, `Tab` completes
   folder names, and a new last folder is made first.

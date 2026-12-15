@@ -522,8 +522,9 @@ anywhere below. Plain words beside a pattern still match anywhere (`*.obj tree`)
 **Hiding clutter.** Words after a `|` hide what they match, as Total Commander does:
 `*.obj | build/ bin/` lists `.obj` files, but none in `build` or `bin` folders. They are
 patterns as above, and a plain word there is a name too (`| bin` hides anything named
-`bin`, and all inside it). A row above the hits shows each with how many hits it hides
-(`hidden  build/ 1234 ×`); click one to show those again. In regex mode `|` means "or",
+`bin`, and all inside it). The bottom border says how many hits are hidden in all (`· 1234 hidden ▴`); click it
+for a list under the hits, one row per word with how many it hides, and click a row to
+show those again. Once opened, the list stays open for the next searches. In regex mode `|` means "or",
 so nothing is hidden there.
 
 Folders that are always noise go into the config:
@@ -533,11 +534,10 @@ search_hide = ["~/.claude/", "obj/", "bin/"]
 ```
 
 Names (`obj/`) are hidden everywhere; a place on disk (`~/…` or `/…`) only there, and
-not when you search inside it (that's on purpose). They're never hidden in silence:
-they lead the hidden row in their own color (mauve; what you typed or picked is
-orange), each with its count, and the bottom border says how many are hidden in all
-(`123/45678 files · 1321 hidden`). Click one to show those for this search; the config
-stays.
+not when you search inside it (that's on purpose). They're never hidden in silence: they
+count in the bottom border's total, and lead the list of what's hidden in their own
+color (mauve; what you typed is orange). Click one there to show those for this search;
+the config stays.
 
 Hiding still reads those folders: that's what gives the counts and shows them again at
 once. Folders too big to be worth reading go into `search_skip` instead (by name; the
@@ -547,8 +547,9 @@ default is `[".git", "node_modules"]`, and a list of your own replaces it):
 search_skip = [".git", "node_modules", "target/", ".venv/"]
 ```
 
-They are never read, so nothing is known of them: the hidden row only says
-`skipped node_modules (not read)` when the search came across one. The drive index
+They are never read, so nothing is known of them: the list of what's hidden
+only says `skipped node_modules (not read)` when the search came across one (with
+nothing hidden, the bottom border says `skipped ▴`). The drive index
 always leaves out `.git` and `node_modules`, whatever this says. The frame counts `12345 files` listed, or `123/12345 files` once you type or filter. `Space` adds hits
 to the selection, so you can gather files from many folders and move them at once;
 While searching, the sidebar sums up the matches (everything listed, before you type):
