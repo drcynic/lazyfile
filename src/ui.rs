@@ -752,11 +752,11 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             return vec![Span::styled(format!("{head}{tail}"), faint), Span::raw(pad), Span::raw(" ".repeat(cols_w))];
         };
         let name_c = if role == 1 { YELLOW } else if dir { BLUE } else { accent };
-        let mut v = vec![
+        let mut v = shade_cut(vec![
             Span::styled(head.to_string(), fg(blend(OVERLAY0, BASE, tone))),
             Span::styled(tail.to_string(), { let st = fg(blend(name_c, BASE, tone)); if dir { st.bold() } else { st } }),
-            Span::raw(pad),
-        ];
+        ], BASE);
+        v.push(Span::raw(pad));
         let shade = |c: Color| blend(c, BASE, tone);
         v.extend(if magnitude_sizes { size_magnitude(m.size, false, dir, size_w, 1.0, shade) } else { size_spans(m.size, false, size_w, if dir { 0.5 } else { 1.0 }, underline, shade) });
         v.push(Span::raw(" "));
@@ -1160,7 +1160,7 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 let k = 1.0 - t.elapsed().as_secs_f32() / FLASH.as_secs_f32();
                 style = style.bg(blend(GREEN, BASE, 0.45 * k.max(0.0)));
             }
-            let mut row = vec![Span::raw(" "), Span::styled(format!("{name:<w$}"), style)];
+            let mut row = shade_cut(vec![Span::raw(" "), Span::styled(format!("{name:<w$}"), style)], style.bg.unwrap_or(BASE));
             // two panels switching: this list was the wide one; its size and date fade
             // out while there's room for them
             if let Some(k) = fade_out.filter(|_| w >= 9 + 2 + 16 + 12) {
@@ -2151,6 +2151,30 @@ struct RowCtx {
     max_size: Option<u64>,
 }
 
+/// Where a shortened name was cut (`…`), made easy to spot: the three characters
+/// before it fade towards it, like text running under an edge.
+fn shade_cut(spans: Vec<Span<'static>>, bg: Color) -> Vec<Span<'static>> {
+    let mut chars: Vec<(char, Style)> = spans.iter().flat_map(|s| s.content.chars().map(move |c| (c, s.style))).collect();
+    let Some(at) = chars.iter().position(|&(c, _)| c == '…') else { return spans };
+    for (k, keep) in [(1, 0.3), (2, 0.55), (3, 0.8)] {
+        if let Some((c, st)) = at.checked_sub(k).and_then(|i| chars.get_mut(i))
+            && !c.is_whitespace()
+            && let Some(Color::Rgb(..)) = st.fg
+        {
+            st.fg = st.fg.map(|f| blend(f, bg, keep));
+        }
+    }
+    // back into runs of one style
+    let mut out: Vec<Span<'static>> = Vec::new();
+    for (c, st) in chars {
+        match out.last_mut() {
+            Some(s) if s.style == st => s.content.to_mut().push(c),
+            _ => out.push(Span::styled(c.to_string(), st)),
+        }
+    }
+    out
+}
+
 /// Columns of the size bar.
 const BAR_W: usize = 8;
 
@@ -2468,6 +2492,9 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     }
     if !run.is_empty() {
         spans.push(Span::styled(run, run_style));
+    }
+    if shown != name {
+        spans = shade_cut(spans, bg);
     }
     if e.is_symlink {
         spans.push(Span::styled(format!(" {}", icons().link), fg(shade(OVERLAY0))));
@@ -3832,6 +3859,20 @@ mod telling_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cut_fades_in() {
+        let out = shade_cut(vec![Span::styled("photo-0…01.jpg", fg(TEXT))], BASE);
+        let col = |i: usize| out.iter().flat_map(|s| s.content.chars().map(move |_| s.style.fg)).nth(i).flatten();
+        assert_eq!(out.iter().map(|s| s.content.as_ref()).collect::<String>(), "photo-0…01.jpg", "the text unchanged");
+        assert_eq!(col(3), Some(TEXT), "four before: as it was");
+        assert_eq!(col(4), Some(blend(TEXT, BASE, 0.8)));
+        assert_eq!(col(5), Some(blend(TEXT, BASE, 0.55)));
+        assert_eq!(col(6), Some(blend(TEXT, BASE, 0.3)), "nearest the cut: faintest");
+        assert_eq!(col(7), Some(TEXT), "the … itself as it was");
+        let plain = vec![Span::raw("no cut")];
+        assert_eq!(shade_cut(plain.clone(), BASE), plain);
+    }
 
     #[test]
     fn size_bars_in_eighths() {
