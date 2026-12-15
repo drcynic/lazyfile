@@ -2596,7 +2596,8 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usiz
         Some("  (empty)")
     } else if e.is_dir && matches!(app.sizes.get(&e.path), crate::sizes::Size::Exact(_)) && app.sizes.files(&e.path) == Some(0) {
         Some("  (no files)")
-    } else if ignored {
+    } else if ignored_here || (ignored && e.is_dir) {
+        // (files inside an ignored folder: the title says it, not every row)
         Some("  (ignored)")
     } else {
         None

@@ -4,8 +4,8 @@
 
 First version.
 
-- Git-ignored items say `(ignored)`, also inside ignored folders; they're dimmed only
-  where the ignoring starts (inside, the title says `· ignored`).
+- Git-ignored folders say `(ignored)`, also inside ignored folders (files only where
+  the ignoring starts); dimmed only there (inside, the title says `· ignored`).
 - Two panels: the other list drawn like the list (icons, folder and file colors,
   extensions shaded), a little dimmer; extensions shaded in names cut short too.
 - Two panels: `Ctrl+←`/`Ctrl+→` on a file no longer moves it to the other list (too
