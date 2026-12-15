@@ -954,7 +954,7 @@ impl App {
         let tx = self.tx.clone();
         let max = self.cfg.search_max_entries.max(1);
         let seed = self.sizes.index_items(&self.cwd, self.show_hidden, max);
-        let mut s = crate::search::Search::start(self.cwd.clone(), self.show_hidden, max, seed, move |g, b, done| {
+        let mut s = crate::search::Search::start(self.cwd.clone(), self.show_hidden, max, &self.cfg.search_skip, seed, move |g, b, done| {
             let _ = tx.send(Msg::Found(g, b, done));
         });
         s.set_standing(&self.cfg.search_hide, dirs::home_dir().as_deref());
@@ -972,7 +972,8 @@ impl App {
         let tx = self.tx.clone();
         let max = self.cfg.search_max_entries.max(1);
         let seed = self.sizes.index_items(&old.root, self.show_hidden, max);
-        let mut s = crate::search::Search::start(old.root.clone(), self.show_hidden, max, seed, move |g, b, done| {
+        let skip = old.skip().to_vec();
+        let mut s = crate::search::Search::start(old.root.clone(), self.show_hidden, max, &skip, seed, move |g, b, done| {
             let _ = tx.send(Msg::Found(g, b, done));
         });
         s.input = std::mem::take(&mut old.input);
@@ -5071,6 +5072,42 @@ pub mod tests {
         let Mode::Search(s) = &app.mode else { panic!() };
         assert_eq!(s.input.text(), "*.rs", "the word and the bar are gone");
         assert!(s.hidden.is_empty() && s.hits.iter().any(|&i| s.paths[i].0 == "build/gen.rs"), "shown again");
+    }
+
+    #[test]
+    fn skipped_folders_are_never_read_and_the_search_says_so() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        for f in ["node_modules/lib/a.js", "target/debug/b.js", "src/c.js"] {
+            std::fs::create_dir_all(r.join(f).parent().unwrap()).unwrap();
+            std::fs::write(r.join(f), "").unwrap();
+        }
+        let hits = |app: &mut App| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+            term.draw(|f| crate::ui::draw(f, app)).unwrap();
+            let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+            let Mode::Search(s) = &app.mode else { panic!() };
+            let mut hits: Vec<String> = s.hits.iter().map(|&i| s.paths[i].0.clone()).collect();
+            hits.sort();
+            (hits, screen)
+        };
+        // the default: node_modules
+        app.on_key(ch('/'));
+        type_text(&mut app, "*.js");
+        wait_search(&mut app);
+        let (found, screen) = hits(&mut app);
+        assert_eq!(found, ["src/c.js", "target/debug/b.js"]);
+        assert!(screen.contains("skipped node_modules (not read)"), "said, not silent");
+        app.on_key(key(KeyCode::Esc));
+        app.go_to(&r);
+        // a list of one's own replaces it
+        app.cfg.search_skip = vec!["target/".into()];
+        app.on_key(ch('/'));
+        type_text(&mut app, "*.js");
+        wait_search(&mut app);
+        let (found, screen) = hits(&mut app);
+        assert_eq!(found, ["node_modules/lib/a.js", "src/c.js"]);
+        assert!(screen.contains("skipped target (not read)") && !screen.contains("node_modules (not read)"));
     }
 
     #[test]

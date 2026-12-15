@@ -475,8 +475,8 @@ Numbers follow the list order. The whole rename is one undo step.
 
 ### Search
 
-`/` lists everything below the shown folder (breadth first, without `.git` and
-`node_modules`, up to `search_max_entries`, 2 million by default) and matches what you type against the paths (with file sizes): as plain text by default
+`/` lists everything below the shown folder (breadth first, without the folders in
+`search_skip`, `.git` and `node_modules` by default, up to `search_max_entries`, 2 million by default) and matches what you type against the paths (with file sizes): as plain text by default
 (every word must appear; hits in the file name first), fuzzy after `Ctrl+F`, a regular
 expression after `Ctrl+R` (`project.*\.cs$`; any case; the title says when it doesn't
 compile).
@@ -514,7 +514,19 @@ not when you search inside it (that's on purpose). They're never hidden in silen
 they lead the hidden row in their own color (mauve; what you typed or picked is
 orange), each with its count, and the bottom border says how many are hidden in all
 (`123/45678 files · 1321 hidden`). Click one to show those for this search; the config
-stays. The frame counts `12345 files` listed, or `123/12345 files` once you type or filter. `Space` adds hits
+stays.
+
+Hiding still reads those folders: that's what gives the counts and shows them again at
+once. Folders too big to be worth reading go into `search_skip` instead (by name; the
+default is `[".git", "node_modules"]`, and a list of your own replaces it):
+
+```toml
+search_skip = [".git", "node_modules", "target/", ".venv/"]
+```
+
+They are never read, so nothing is known of them: the hidden row only says
+`skipped node_modules (not read)` when the search came across one. The drive index
+always leaves out `.git` and `node_modules`, whatever this says. The frame counts `12345 files` listed, or `123/12345 files` once you type or filter. `Space` adds hits
 to the selection, so you can gather files from many folders and move them at once;
 While searching, the sidebar sums up the matches (everything listed, before you type):
 number of files and folders, total size, a bar of the file extensions (like GitHub's
@@ -781,6 +793,7 @@ drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /
 drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
 index = []                # drives that get an index (names or mount points, * for anything)
 search_hide = []          # hidden in every search, counted: "obj/" (everywhere), "~/.claude/" (that place)
+search_skip = [".git", "node_modules"]  # folder names the search never reads (no counts)
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
 wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
 keys = "vim"              # or "commander": typing filters, commands on Shift

@@ -4,6 +4,9 @@
 
 First version.
 
+- Search: `search_skip` in the config names the folders the search never reads
+  (default `.git` and `node_modules`, as before); the hidden row says when it skipped
+  one.
 - Fixed: the search crashed on a long file name in a deep folder (folding the path).
 - Search: long paths fold in the middle (start, `…`, end with the name) instead of
   losing their start; the preview shows the focused hit's whole folder.

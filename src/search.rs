@@ -100,7 +100,8 @@ pub fn summarize(paths: &[Item], hits: &[usize]) -> Summary {
     facet(paths, hits, None, None).1
 }
 
-/// Folders never searched (noise).
+/// Folders never read (noise): by the drive index always, by the search unless the
+/// config's `search_skip` says otherwise (this is its default).
 pub(crate) const SKIP: [&str; 2] = [".git", "node_modules"];
 
 pub struct Search {
@@ -151,6 +152,10 @@ pub struct Search {
     pub hidden: Vec<(String, usize, bool)>,
     /// The config's `search_hide` for this search: (as written, as a pattern here).
     pub standing: Vec<(String, String)>,
+    /// Names never read in this search (the config's `search_skip`).
+    skip: Vec<String>,
+    /// Which of them it came across (shown in the hidden row, without counts).
+    skipped: Arc<std::sync::Mutex<Vec<String>>>,
     matched_query: Option<(String, usize, bool, bool)>,
     matched_at: Instant,
     /// Text to look for inside the files (Tab switches to it).
@@ -186,11 +191,15 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 impl Search {
     /// List below `root` in a worker. `seed`: what the drive's index knows there, shown
     /// at once and checked by the listing (gone ones leave when it's done).
-    pub fn start(root: PathBuf, show_hidden: bool, max: usize, seed: Vec<Item>, out: impl Fn(u64, Vec<Item>, bool) + Send + 'static) -> Search {
+    pub fn start(root: PathBuf, show_hidden: bool, max: usize, skip: &[String], seed: Vec<Item>, out: impl Fn(u64, Vec<Item>, bool) + Send + 'static) -> Search {
         let generation = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
         let stop = Arc::new(AtomicBool::new(false));
-        let (r, st) = (root.clone(), stop.clone());
-        std::thread::Builder::new().name("search".into()).spawn(move || walk(&r, show_hidden, max, generation, &st, out)).expect("spawn search");
+        let skip: Vec<String> = skip.iter().map(|w| w.trim_end_matches('/').to_string()).filter(|w| !w.is_empty()).collect();
+        let skipped = Arc::new(std::sync::Mutex::new(Vec::new()));
+        // the index never has .git and node_modules, but may have what's skipped here
+        let seed: Vec<Item> = seed.into_iter().filter(|it| !it.0.split('/').any(|n| skip.iter().any(|w| w == n))).collect();
+        let (r, st, sk, sd) = (root.clone(), stop.clone(), skip.clone(), skipped.clone());
+        std::thread::Builder::new().name("search".into()).spawn(move || walk(&r, show_hidden, max, &sk, &sd, generation, &st, out)).expect("spawn search");
         Search {
             root,
             input: Default::default(),
@@ -220,6 +229,8 @@ impl Search {
             bad_regex: false,
             hidden: Vec::new(),
             standing: Vec::new(),
+            skip,
+            skipped,
             matched_query: None,
             matched_at: Instant::now(),
             grep: Default::default(),
@@ -499,6 +510,18 @@ impl Search {
         self.standing = list.iter().filter_map(|w| standing_pattern(w, &self.root, home).map(|p| (w.clone(), p))).collect();
         self.matched_query = None;
         self.refresh();
+    }
+
+    /// The names of `search_skip` this search came across (never read), in the config's
+    /// order.
+    pub fn skipped(&self) -> Vec<String> {
+        let seen = self.skipped.lock().expect("not poisoned");
+        self.skip.iter().filter(|w| seen.contains(w)).cloned().collect()
+    }
+
+    /// The names never read (to list again with the same).
+    pub fn skip(&self) -> &[String] {
+        &self.skip
     }
 
     /// How many hits are hidden in all.
@@ -828,7 +851,8 @@ pub fn fuzzy_positions(path: &str, query: &str) -> Vec<u32> {
     idx
 }
 
-fn walk(root: &Path, show_hidden: bool, max: usize, generation: u64, stop: &AtomicBool, out: impl Fn(u64, Vec<Item>, bool)) {
+#[allow(clippy::too_many_arguments)]
+fn walk(root: &Path, show_hidden: bool, max: usize, skip: &[String], skipped: &std::sync::Mutex<Vec<String>>, generation: u64, stop: &AtomicBool, out: impl Fn(u64, Vec<Item>, bool)) {
     let mut queue = VecDeque::from([PathBuf::new()]);
     let mut batch = Vec::new();
     let mut count = 0;
@@ -840,7 +864,14 @@ fn walk(root: &Path, show_hidden: bool, max: usize, generation: u64, stop: &Atom
         let Ok(rd) = std::fs::read_dir(root.join(&rel)) else { continue };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if (!show_hidden && name.starts_with('.')) || SKIP.contains(&name.as_str()) {
+            if !show_hidden && name.starts_with('.') {
+                continue;
+            }
+            if skip.contains(&name) {
+                let mut s = skipped.lock().expect("not poisoned");
+                if !s.contains(&name) {
+                    s.push(name);
+                }
                 continue;
             }
             let Ok(ft) = e.file_type() else { continue };
@@ -929,6 +960,10 @@ fn grep_file(path: &Path, re: &regex::bytes::Regex) -> Option<(u32, String)> {
 
 #[cfg(test)]
 mod tests {
+    fn skip_default() -> Vec<String> {
+        super::SKIP.iter().map(|s| s.to_string()).collect()
+    }
+
     #[test]
     fn wildcards_and_regex() {
         let paths: Vec<super::Item> = ["Editor/ProjectXml.cs", "Editor/Project.cs", "Core/readme.md", "Editor/project/notes.txt"].iter().map(|p| (p.to_string(), false, 0)).collect();
@@ -1067,7 +1102,7 @@ mod tests {
         std::fs::write(d.path().join("top.txt"), "").unwrap();
         std::fs::create_dir_all(d.path().join(".git/objects")).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut s = Search::start(d.path().to_path_buf(), true, 1000, Vec::new(), move |g, b, done| {
+        let mut s = Search::start(d.path().to_path_buf(), true, 1000, &skip_default(), Vec::new(), move |g, b, done| {
             tx.send((g, b, done)).unwrap();
         });
         while !s.done {
@@ -1095,7 +1130,7 @@ mod tests {
         // the index knows a/kept.jpg (with an old size) and a file deleted since
         let seed: Vec<Item> = vec![("a".into(), true, 0), ("a/kept.jpg".into(), false, 1), ("gone.jpg".into(), false, 9)];
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut s = Search::start(d.path().to_path_buf(), true, 1000, seed, move |g, b, done| {
+        let mut s = Search::start(d.path().to_path_buf(), true, 1000, &skip_default(), seed, move |g, b, done| {
             tx.send((g, b, done)).unwrap();
         });
         // before the listing reports: the index's paths, searchable
@@ -1158,7 +1193,7 @@ mod tests {
             std::fs::write(d.path().join(format!("f{i}")), "").unwrap();
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut s = Search::start(d.path().to_path_buf(), true, 5, Vec::new(), move |g, b, done| {
+        let mut s = Search::start(d.path().to_path_buf(), true, 5, &skip_default(), Vec::new(), move |g, b, done| {
             tx.send((g, b, done)).unwrap();
         });
         while !s.done {

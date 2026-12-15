@@ -41,6 +41,8 @@ pub struct Config {
     /// Hidden in every search, shown in its hidden row with counts: gitignore patterns
     /// (`obj/` everywhere) or places (`~/.claude/`).
     pub search_hide: Vec<String>,
+    /// Folders the search never reads (by name): fast, but nothing is known of them.
+    pub search_skip: Vec<String>,
     /// Quick edit opens text files up to this size.
     pub edit_max_bytes: u64,
     /// Long lines wrap in the preview and in quick edit (Alt+Z toggles).
@@ -77,6 +79,7 @@ impl Default for Config {
             drive_low_free: 0.15,
             index: Vec::new(),
             search_hide: Vec::new(),
+            search_skip: crate::search::SKIP.iter().map(|s| s.to_string()).collect(),
             edit_max_bytes: 1024 * 1024,
             wrap: true,
             keys: "vim".into(),

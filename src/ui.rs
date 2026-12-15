@@ -1737,9 +1737,10 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(content), Rect { x: inner.x + left_w as u16, width: right_w.saturating_sub(1) as u16, height: 1, ..inner });
     // what the words after `|` hide, one chip each; a click shows it again
     app.hits.hidden_chips.clear();
-    if !s.hidden.is_empty() {
-        let mut spans = vec![Span::styled(" hidden ", fg(OVERLAY0))];
-        let mut x = inner.x + 8;
+    let skipped = s.skipped();
+    if !s.hidden.is_empty() || !skipped.is_empty() {
+        let mut spans = if s.hidden.is_empty() { Vec::new() } else { vec![Span::styled(" hidden ", fg(OVERLAY0))] };
+        let mut x = inner.x + if s.hidden.is_empty() { 0 } else { 8 };
         for (k, (word, n, standing)) in s.hidden.iter().enumerate() {
             if k > 0 {
                 spans.push(Span::styled(" · ", fg(SURFACE1)));
@@ -1755,6 +1756,14 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
             app.hits.hidden_chips.push((Rect { x, y: inner.y + 1, width: cw, height: 1 }, k));
             x += cw;
             spans.extend(chip);
+        }
+        // the config's search_skip: never read, so no counts and nothing to click
+        if !skipped.is_empty() {
+            let text = format!("{}skipped {} (not read)", if s.hidden.is_empty() { " " } else { "   " }, skipped.join(" "));
+            let room = (inner.x + inner.width).saturating_sub(x) as usize;
+            if text.width() <= room {
+                spans.push(Span::styled(text, fg(blend(OVERLAY0, BASE, 0.7))));
+            }
         }
         f.render_widget(Paragraph::new(Line::from(spans)), Rect { y: inner.y + 1, height: 1, ..inner });
     }

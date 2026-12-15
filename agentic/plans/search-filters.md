@@ -42,6 +42,8 @@ results cluttered with build output, wanting a quick way to cut whole folders ou
 - [x] 4a. `search_hide` in the config: names everywhere, places (`~/…`, `/…`) there and
       not when searching inside them; mauve chips first in the hidden row, the total in
       the bottom border; a click shows them for this search.
+- [x] 4c. `search_skip` (default `.git`, `node_modules`): never read, said in the hidden
+      row ("skipped … (not read)") when one was met. The drive index keeps the fixed list.
 - [ ] 4b. Maybe: collapsing instead of hiding.
 
 ## Open questions
