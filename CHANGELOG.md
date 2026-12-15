@@ -4,6 +4,8 @@
 
 First version.
 
+- Started without a folder, lazyfile opens where it was left last time. `start_in =
+  "here"` in the config opens the shell's current folder instead.
 - `:compare` (two panels): the two folders compared, all the way down, in a view of its
   own: what's only on one side, newer, different or the same; dates ignored on request;
   tolerant of FAT's 2 s steps and time-zone hours. Two equal halves with the names on

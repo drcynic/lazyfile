@@ -60,12 +60,12 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let cli = Cli::parse(&args);
+    let (cfg, warning) = config::load();
     let start = match &cli.folder {
         Some(p) => std::fs::canonicalize(p).map_err(|e| anyhow::anyhow!("{p}: {e}"))?,
-        None => std::env::current_dir()?,
+        None => start_folder(&cfg.start_in, session::Session::default_path().as_deref(), std::env::current_dir()?),
     };
     let start = if start.is_dir() { start } else { start.parent().map(PathBuf::from).unwrap_or(start) };
-    let (cfg, warning) = config::load();
     theme::set_icon_style(cfg.icons);
     let drive_roots = if cfg.drive_roots.is_empty() { drives::default_roots() } else { cfg.drive_roots.clone() };
     let mount_phones = cfg.mount_phones;
@@ -361,5 +361,37 @@ mod tests {
         let f = d.path().join("cwd");
         write_cwd(&f, &d.path().join("some folder"));
         assert_eq!(std::fs::read_to_string(&f).unwrap(), d.path().join("some folder").to_string_lossy());
+    }
+}
+
+/// Where lazyfile starts when no folder is given: with `start_in = "last"` the folder it
+/// was left in last time (if it's still there), else `here`.
+fn start_folder(start_in: &str, session: Option<&std::path::Path>, here: PathBuf) -> PathBuf {
+    if start_in == "last"
+        && let Some(last) = session::Session::load(session).history.pop()
+        && last.is_dir()
+    {
+        return last;
+    }
+    here
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    #[test]
+    fn starts_where_it_was_left_or_here() {
+        let d = tempfile::tempdir().unwrap();
+        let (here, left) = (d.path().join("here"), d.path().join("left"));
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::create_dir_all(&left).unwrap();
+        let f = d.path().join("session.json");
+        assert_eq!(start_folder("last", Some(&f), here.clone()), here, "no session yet");
+        session::Session { history: vec![here.clone(), left.clone()], ..Default::default() }.save(&f).unwrap();
+        assert_eq!(start_folder("last", Some(&f), here.clone()), left);
+        assert_eq!(start_folder("here", Some(&f), here.clone()), here);
+        std::fs::remove_dir(&left).unwrap();
+        assert_eq!(start_folder("last", Some(&f), here.clone()), here, "gone: here");
     }
 }

@@ -97,7 +97,11 @@ into other apps).
 
 A program can't change its shell's folder, so lazyfile writes its last folder to a file
 when you quit (`--cwd-file FILE`), and a small shell function goes there. Add one to
-your shell's startup file and start lazyfile with `lzf` (any name will do):
+your shell's startup file and start lazyfile with `lzf` (any name will do).
+
+Started without a folder, lazyfile opens where you left it last time (`start_in =
+"last"`, the default); `start_in = "here"` opens the shell's current folder instead. A
+folder given on the command line always wins (`lzf .` for the current one).
 
 ```sh
 # bash, zsh (~/.bashrc, ~/.zshrc)
@@ -907,6 +911,7 @@ size_format = "magnitude" # or "bytes"
 search_max_entries = 2000000   # paths the search lists at most
 drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /media, /mnt
 mount_phones = true       # mount iPhones/iPads plugged in (needs ifuse) and list them as drives
+start_in = "last"          # started without a folder: "last" (where you left it) or "here" (the shell's folder)
 drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
 index = []                # drives that get an index (names or mount points, * for anything)
 search_hide = []          # hidden in every search, counted: "obj/" (everywhere), "~/.claude/" (that place)

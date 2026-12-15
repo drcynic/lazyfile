@@ -34,6 +34,9 @@ pub struct Config {
     pub drive_roots: Vec<PathBuf>,
     /// Mount iPhones and iPads plugged in over USB (with ifuse) and list them as drives.
     pub mount_phones: bool,
+    /// Started without a folder: "last" (where lazyfile was left last time) or "here"
+    /// (the shell's current folder).
+    pub start_in: String,
     /// Free space on a drive is drawn as low (peach) below this share, critical (red)
     /// below a third of it.
     pub drive_low_free: f64,
@@ -82,6 +85,7 @@ impl Default for Config {
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),
             mount_phones: true,
+            start_in: "last".into(),
             drive_low_free: 0.15,
             index: Vec::new(),
             search_hide: Vec::new(),
