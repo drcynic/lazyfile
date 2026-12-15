@@ -1070,7 +1070,11 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | File | Role |
 |---|---|
 | `src/main.rs` | Arguments, terminal setup, event loop, `$EDITOR` |
-| `src/app.rs` | State, keys, modes, selection, wiring of the workers |
+| `src/app/mod.rs` | State, keys, modes, selection, wiring of the workers |
+| `src/app/history.rs` | The folder history (Alt+← →, the Alt+↓ list) |
+| `src/app/panels.rs` | Two panels |
+| `src/app/mouse.rs` | Clicks, the wheel, drags |
+| `src/app/tests.rs` | The app's tests |
 | `src/ui.rs` | Rendering: panels, list, preview, dialogs, help |
 | `src/ops.rs` | File operations, journal, undo (the trash behind a trait) |
 | `src/listing.rs` | Reading and sorting a folder |
