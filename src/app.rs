@@ -133,13 +133,24 @@ pub enum ImageMode {
     Direct,
 }
 
-/// The target panel: a folder beside the list, names only. It has no cursor; swapping
-/// makes it the list.
+/// The other list of the two (the target): its folder as shown, and its own state,
+/// kept while it isn't the active one (Tab swaps it with the list).
 pub struct Panel {
     pub dir: PathBuf,
     pub entries: Vec<Entry>,
     pub offset: usize,
     pub error: Option<String>,
+    pub filter: String,
+    pub back: Vec<PathBuf>,
+    pub forward: Vec<PathBuf>,
+    /// The name under its cursor.
+    pub focus: Option<String>,
+}
+
+impl Panel {
+    pub fn at(dir: &Path) -> Panel {
+        Panel { dir: dir.to_path_buf(), entries: Vec::new(), offset: 0, error: None, filter: String::new(), back: Vec::new(), forward: Vec::new(), focus: None }
+    }
 }
 
 /// Screen areas of the last frame, for the mouse.
@@ -399,8 +410,12 @@ pub struct App {
     pub preview_scroll: Option<(PathBuf, usize)>,
     /// Reading a file: the preview is wide and ↑↓ scroll it (→ on a file, ← back).
     pub reading: bool,
-    /// The target panel: another folder beside the list, where M and C send things.
+    /// Two panels: the other list (the target), where M and C send things.
     pub panel: Option<Panel>,
+    /// With two panels: the active list is the left one.
+    pub active_left: bool,
+    /// The other list's folder when two panels were closed (they open there again).
+    last_panel: Option<PathBuf>,
     /// A search set aside while renaming one of its hits (it comes back after).
     pub parked_search: Option<Box<crate::search::Search>>,
     /// Asked for a preview that hasn't come yet.
@@ -455,6 +470,8 @@ impl App {
             preview_scroll: None,
             reading: false,
             panel: None,
+            active_left: true,
+            last_panel: None,
             back: Vec::new(),
             forward: Vec::new(),
             stepping: false,
@@ -2541,6 +2558,9 @@ impl App {
             KeyCode::F(7) => self.start_input(InputKind::NewFolder),
             KeyCode::F(8) => self.trash_targets(false),
             KeyCode::Char(d @ '1'..='9') if alt => self.activate_space(d as usize - '1' as usize),
+            // two panels: Tab switches lists, Shift+Tab opens the spaces
+            KeyCode::Tab if self.panel_shown() => self.swap_panel(),
+            KeyCode::BackTab if self.panel_shown() => self.open_spaces(),
             KeyCode::Tab => self.open_spaces(),
             KeyCode::Char('y') if ctrl => self.redo_last(),
             KeyCode::Char('z') if ctrl => self.undo_last(),
@@ -3052,7 +3072,7 @@ impl App {
         }
     }
 
-    /// M / C: into the target panel when open; else here, when the selection is
+    /// M / C: to the other list with two panels; else here, when the selection is
     /// elsewhere; else (nothing to bring here) pick where it goes from the history.
     fn move_or_copy(&mut self, moving: bool) {
         let here = self.panel.is_none() && (self.selection.is_empty() || self.selection_dirs().iter().all(|d| *d == self.cwd));
@@ -3064,16 +3084,16 @@ impl App {
         }
     }
 
-    // ----- the target panel -----
+    // ----- two panels -----
 
-    /// Where M and C put things: the target panel's folder when it is open, else here.
+    /// Where M and C put things: the other list's folder with two panels, else here.
     pub fn target_dir(&self) -> PathBuf {
         self.panel.as_ref().map_or_else(|| self.cwd.clone(), |p| p.dir.clone())
     }
 
-    /// Ctrl+← ("to the left"): on a folder, it goes into the panel (opening it, or in
-    /// place of what it showed). On a file with the panel on screen: move the selection
-    /// (or the file; the next one takes its row) into it.
+    /// Ctrl+←: on a folder, two panels with that folder as the other list. On a file:
+    /// with two panels, move the selection (or the file) to the other list; else open
+    /// two panels where they were last (or here).
     fn panel_key(&mut self) {
         if let Some(d) = self.focused().filter(|e| e.is_dir).map(|e| e.path.clone()) {
             self.open_panel(&d);
@@ -3081,7 +3101,8 @@ impl App {
             let dest = self.target_dir();
             self.transfer(dest, true);
         } else {
-            self.info("Ctrl+← on a folder opens it beside the list (or Tab, Ctrl+→ on a space)");
+            let dir = self.last_panel.clone().filter(|p| p.is_dir()).unwrap_or_else(|| self.cwd.clone());
+            self.open_panel(&dir);
         }
     }
 
@@ -3099,29 +3120,44 @@ impl App {
         if self.hits.width > 0 && self.hits.width < 80 {
             return self.fail("Too narrow for a second panel");
         }
-        if dir == self.cwd {
-            return self.fail("That's the folder you are in");
+        // a fresh pair: the active list on the left
+        if self.panel.is_none() {
+            self.active_left = true;
         }
-        self.panel = Some(Panel { dir: dir.to_path_buf(), entries: Vec::new(), offset: 0, error: None });
+        self.panel = Some(Panel::at(dir));
         self.refresh_panel();
         self.reading = false;
     }
 
     pub fn close_panel(&mut self) {
-        self.panel = None;
+        if let Some(p) = self.panel.take() {
+            self.last_panel = Some(p.dir);
+        }
     }
 
-    /// The panel becomes the list and the list's folder the panel; the selection stays.
+    /// Tab with two panels: the other list becomes the active one, with its folder,
+    /// cursor, filter and history; this one becomes the target. The selection stays.
     pub fn swap_panel(&mut self) {
         let Some(p) = self.panel.take() else { return };
-        let here = self.cwd.clone();
         if !p.dir.is_dir() {
             self.fail(format!("{} is gone", crate::ui::tilde(&p.dir)));
+            self.panel = Some(p);
             return;
         }
-        self.go_to(&p.dir);
-        self.panel = Some(Panel { dir: here, entries: Vec::new(), offset: 0, error: None });
+        let focus = self.focused().map(|e| e.name.clone());
+        let mine = Panel { filter: std::mem::take(&mut self.filter), back: std::mem::take(&mut self.back), forward: std::mem::take(&mut self.forward), focus, ..Panel::at(&self.cwd) };
+        self.back = p.back;
+        self.forward = p.forward;
+        // not a visit: each list keeps its own history
+        self.stepping = true;
+        self.load_dir(&p.dir, p.focus.as_deref());
+        self.stepping = false;
+        if !p.filter.is_empty() {
+            self.set_filter(p.filter);
+        }
+        self.panel = Some(mine);
         self.refresh_panel();
+        self.active_left = !self.active_left;
     }
 
     /// Read the panel's folder again (after operations, on reload).
@@ -5519,6 +5555,54 @@ pub mod tests {
     }
 
     #[test]
+    fn two_panels_tab_switches_and_each_keeps_its_own_state() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        for f in ["one.txt", "two.txt", "three.txt"] {
+            std::fs::write(out.join(f), "o").unwrap();
+        }
+        app.open_panel(&out);
+        let draw = |app: &mut App| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+            term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        };
+        draw(&mut app);
+        let (list, panel) = (app.hits.list, app.hits.panel);
+        assert!(list.x < panel.x && list.width > panel.width, "the active list on the left, wide");
+        // the list here has a filter and a cursor on beta
+        type_text(&mut app, "beta");
+        assert_eq!(app.focused().unwrap().name, "beta.rs");
+        // Tab: the other list is active, wide, on the right; m goes to the first one
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.cwd, out);
+        assert!(app.filter.is_empty(), "the other list's own filter (none)");
+        draw(&mut app);
+        assert!(app.hits.list.x > app.hits.panel.x && app.hits.list.width > app.hits.panel.width, "the wide one moved");
+        assert_eq!(app.target_dir(), r);
+        assert_eq!(app.panel.as_ref().unwrap().filter, "beta", "kept for when it's active again");
+        app.move_cursor(1);
+        let here = app.focused().unwrap().name.clone();
+        app.on_key(ch('M'));
+        settle(&mut app);
+        assert!(r.join(&here).is_file(), "moved to the other list's folder");
+        // Tab back: folder, filter and cursor as they were; no visit in the history
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.cwd, r);
+        assert_eq!(app.filter, "beta");
+        assert_eq!(app.focused().unwrap().name, "beta.rs");
+        assert!(!app.back.contains(&out), "each list keeps its own history");
+        // Shift+Tab: the spaces (none here: it says so); Esc: the filter, then the panels
+        app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("No spaces yet")));
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.filter.is_empty() && app.panel.is_some());
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.panel.is_none());
+    }
+
+    #[test]
     fn target_panel_takes_moves_and_swaps() {
         let (d, mut app) = fixture();
         let r = root(&d);
@@ -5532,11 +5616,12 @@ pub mod tests {
         assert_eq!(app.panel.as_ref().unwrap().dir, r.join("src"));
         assert!(r.join("src").exists());
         app.close_panel();
-        // on a file without a panel: only a hint
+        // on a file without a panel: two panels, where they were last
         type_text(&mut app, "cargo");
         app.on_key(key(KeyCode::Esc));
         app.on_key(ctrl(KeyCode::Left));
-        assert!(app.panel.is_none());
+        assert_eq!(app.panel.as_ref().map(|p| p.dir.clone()), Some(r.join("src")));
+        app.close_panel();
         app.open_panel(&out);
         assert_eq!(app.cwd, r);
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();

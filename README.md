@@ -11,7 +11,7 @@ commands, and undo for everything.
 
 **Status: early.** It works day to day on Linux; macOS and Windows build but are untested.
 
-![Folder sizes, a selection and the target panel](docs/screenshots/folders.png)
+![Folder sizes, a selection and two panels](docs/screenshots/folders.png)
 
 ## Highlights
 
@@ -47,7 +47,7 @@ commands, and undo for everything.
   - [Moving and copying with one panel](#moving-and-copying-with-one-panel)
   - [Spaces](#spaces)
   - [Drives](#drives)
-  - [Target panel](#target-panel)
+  - [Two panels](#two-panels)
   - [Zipping folders](#zipping-folders)
   - [Undo](#undo)
   - [Folder sizes](#folder-sizes)
@@ -237,7 +237,7 @@ space's folder, as a tab (`project▶ car/`), and a line joins the space's row t
   - `Shift+↑↓` (or `K`/`J`) moves the space under the cursor up or down: it swaps with
     the slot there, also an empty one, so its number changes (an empty slot it leaves
     stays a gap);
-  - `→` opens it as the [target panel](#target-panel), or puts it there;
+  - `→` opens it as the other list of [two panels](#two-panels);
   - `x` removes it (its number stays a gap), `u` brings it back (this session).
 - Click a space to go there.
 
@@ -275,27 +275,30 @@ A drive mounted read-only says `read-only` instead of its free space, and lazyfi
 refuses to change anything on it right away, with a message (Linux mounts Mac drives
 formatted with journaled HFS+ read-only). Copying from it works as usual.
 
-### Target panel
+### Two panels
 
-Sorting into one place is easier when you can see it. `Ctrl+←` on a folder opens it as a
-second, thin column between the sidebar and the list (or puts it in place of what that
-column showed): names only, with its own scrolling; the sidebar and the list each give
-it a fifth of their width. In the spaces picker (`Tab`), `→` on a space or drive opens it there, or puts it
-in place of what the panel showed. A line joins the panel to its space's number
-in the sidebar, which turns orange.
+Sorting into one place is easier when you can see it, and work in it. `Ctrl+←` on a
+folder opens two panels: the list you're in, wide, and that folder beside it, narrow (on
+a file: two panels where they were last, or here). In the spaces picker, `→` on a space
+or drive opens it as the other list. The sidebar and the preview narrow to 70% of their
+width; on a narrow screen the preview gives way first, then the sidebar.
 
-While it is open, **it is where `M` and `C` go**: the selection, or else the focused
-item, moves or copies into the panel's folder, and what arrives glows there. `Ctrl+←`
-("to the left") on a file moves too: the selection, or the focused file, after which the
-next one is focused, so pressing it again sends one file after another. Moving into the panel
-doesn't make its folder a space. The footer
-says where (`M move → exports`). The panel has no cursor of its own: `Ctrl+→`, or a click
-on it, swaps the two (the selection stays), so you can work over there and send things
-back. `Esc` closes it, after clearing the filter and the selection first, as does a click
-on the `×` in its title (neither stops a running copy). It steps aside while reading a file or searching, and the
-preview gives way to it on narrow screens.
+- **`Tab` switches:** the other list becomes the active one, wide, with its own folder,
+  cursor, filter and history; this one becomes the narrow one. Each list keeps its
+  place in its column. `Shift+Tab` opens the spaces picker (`Tab` does elsewhere), and
+  digits jump the active list to a space.
+- **`M` and `C` go to the other list:** the selection, or else the focused item, moves
+  or copies into its folder, and what arrives glows there. The footer says where
+  (`M move → exports`). `Ctrl+←` on a file moves too: the selection, or the focused
+  file, after which the next one is focused, so pressing it again sends one file after
+  another. The selection stays when you switch, so you can select on one side and send
+  from the other.
+- A click on the narrow list switches too; the wheel scrolls it.
+- `Esc` goes back to one panel, after clearing the filter and the selection first, as
+  does a click on the `×` in the narrow list's title (neither stops a running copy).
+  The two panels step aside while reading a file or searching.
 
-This is an experiment: see `agentic/plans/target-panel.md`.
+See `agentic/plans/two-panels.md`.
 
 ### Zipping folders
 
@@ -424,11 +427,12 @@ they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden fi
 | `Space` `Insert` | Select and move down |
 | `Shift+↑↓` | Extend the selection |
 | `A` | Select all matches (again: none) |
-| `Esc` | Clear the filter, then the selection, then close the target panel |
-| `M` `F6` | Move the selection here (with the [target panel](#target-panel) open: there). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces (the list shows each; folders you just made come first), `Enter` sends it and brings you back. Or type a path there: `..` (up one), `../archive`, `~/Pictures`, `sub/dir`; `Tab` completes folder names, and a new last folder is made ([Typed destinations](#typed-destinations)) |
+| `Esc` | Clear the filter, then the selection, then back to one panel |
+| `M` `F6` | Move the selection here (with [two panels](#two-panels): to the other list). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces (the list shows each; folders you just made come first), `Enter` sends it and brings you back. Or type a path there: `..` (up one), `../archive`, `~/Pictures`, `sub/dir`; `Tab` completes folder names, and a new last folder is made ([Typed destinations](#typed-destinations)) |
 | `C` `F5` | Copy, the same way |
-| `Ctrl+←` | On a folder: show it in the target panel. On a file, with the panel open: move the selection (or the file) into it |
-| `Ctrl+→` | Swap the target panel and the list |
+| `Ctrl+←` | On a folder: two panels, that folder the other list. On a file: with two panels, move the selection (or the file) to the other list; else open two panels |
+| `Tab` (two panels) | Switch lists (`Shift+Tab`: the spaces picker) |
+| `Ctrl+→` | Switch lists, as `Tab` |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
 | `Ctrl+Shift+1…9` `Alt+Shift+1…9` | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another |
 | `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
@@ -634,8 +638,8 @@ a file (not in the dialogs, the search or quick edit).
 | `pin` | `W` | `w` | Make this folder a space; on a space: pin / unpin |
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
-| `move` | `M` | `m` | Move the selection here (or into the target panel) |
-| `copy` | `C` | `c` | Copy the selection here (or into the target panel) |
+| `move` | `M` | `m` | Move the selection here (or to the other of two panels) |
+| `copy` | `C` | `c` | Copy the selection here (or to the other of two panels) |
 | `rename` | `R` | `r` | Rename |
 | `new_folder` | `N` | `n` | New folder |
 | `new_file` | `T` | `t` | New file |
@@ -654,8 +658,8 @@ a file (not in the dialogs, the search or quick edit).
 | `invert` | `I` | `i` | Invert the sort |
 | `reload` | `ctrl-r` | `ctrl-r` | Reload |
 | `wrap` | `alt-z` | `alt-z` | Long lines wrap in the preview |
-| `panel` | `ctrl-left` | `ctrl-left` | Target panel: show the folder / move the file there |
-| `swap_panel` | `ctrl-right` | `ctrl-right` | Target panel: swap with the list |
+| `panel` | `ctrl-left` | `ctrl-left` | Two panels: open them / move the file to the other list |
+| `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels: switch lists |
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](#folder-sizes)) |
 | `duplicate` | | | A copy of the focused item beside it, under a name you type |
@@ -705,7 +709,7 @@ the row.
 | click | Focus; double click opens; on a space or a selection folder: go there |
 | Ctrl+click, right click | Toggle selection |
 | Shift+click | Select a range |
-| click on the target panel | Swap it with the list; the wheel scrolls it |
+| click on the narrow list (two panels) | Switch to it; the wheel scrolls it |
 
 ## Preview
 

@@ -153,40 +153,68 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let (main, cmd_row, footer) = (rows[0], rows[1], rows[2]);
     app.hits.width = area.width;
     app.hits.panel = Rect::default();
-    // the target panel sits between the sidebar and the list (not while reading a file
-    // or searching): the sidebar and the list each give it a fifth of their width
-    // the history list (Alt+↓) takes the same column
+    // the history list (Alt+↓) takes its own column beside the sidebar; with two panels,
+    // the other list's column
     let history = matches!(app.mode, Mode::History(_));
-    let panel = (app.panel.is_some() || history) && !app.reading && app.search().is_none() && main.width >= 80;
-    let panel = panel && !app.cmd_output_shown();
-    let show_preview = main.width >= 100;
+    // two panels (not while reading a file or searching): the active list wide, the
+    // other narrow; the sidebar and the preview at 70% of their width, the preview
+    // giving way first, then the sidebar, when that leaves the lists too little
+    let two = app.panel_shown() && !app.cmd_output_shown() && main.width >= 80;
+    let panel = (two || history) && !app.reading && app.search().is_none() && main.width >= 80 && !app.cmd_output_shown();
+    let mut show_preview = main.width >= 100;
     // the command output takes the room a file being read gets
     let wide = app.reading || app.cmd_output_shown();
     let side = (main.width / 5).clamp(22, 34);
     let preview = if show_preview && !wide { main.width as u32 * 30 / 100 + 6 } else { 0 } as u16;
     let mut cons = vec![];
-    if panel {
-        // the sidebar and the list each give the panel a fifth; the history (a short
-        // mode) also takes the rest of the sidebar
-        let list = main.width.saturating_sub(side + preview);
-        let (side4, list4) = (if history { 0 } else { side * 4 / 5 }, list * 4 / 5);
-        cons.push(Constraint::Length(side4));
-        cons.push(Constraint::Length(main.width - side4 - list4 - preview));
+    // which split index holds the list, the other column (panel or history), the preview
+    let (list_at, other_at, preview_at);
+    if two {
+        let mut side2 = side * 7 / 10;
+        let mut preview2 = preview * 7 / 10;
+        if main.width.saturating_sub(side2 + preview2) < 70 {
+            preview2 = 0;
+            show_preview = false;
+        }
+        if main.width.saturating_sub(side2 + preview2) < 60 {
+            side2 = 0;
+        }
+        let lists = main.width - side2 - preview2;
+        let active = lists * 65 / 100;
+        cons.push(Constraint::Length(side2));
+        if app.active_left {
+            cons.extend([Constraint::Length(active), Constraint::Length(lists - active)]);
+            (list_at, other_at) = (1, 2);
+        } else {
+            cons.extend([Constraint::Length(lists - active), Constraint::Length(active)]);
+            (list_at, other_at) = (2, 1);
+        }
+        cons.push(Constraint::Length(preview2));
+        preview_at = 3;
     } else {
-        cons.push(Constraint::Length(side));
-    }
-    if show_preview && wide {
-        // reading: a narrow list (names only), the rest for the file
-        let list = (main.width.saturating_sub(side) / 3).max(28);
-        cons.extend([Constraint::Length(list), Constraint::Min(40)]);
-    } else if show_preview {
-        cons.extend([Constraint::Min(30), Constraint::Length(preview)]);
-    } else {
-        cons.push(Constraint::Min(30));
+        if panel {
+            // the history: the sidebar gives it all, the list a fifth
+            let list = main.width.saturating_sub(side + preview);
+            let list4 = list * 4 / 5;
+            cons.push(Constraint::Length(0));
+            cons.push(Constraint::Length(main.width - list4 - preview));
+        } else {
+            cons.push(Constraint::Length(side));
+        }
+        if show_preview && wide {
+            // reading: a narrow list (names only), the rest for the file
+            let list = (main.width.saturating_sub(side) / 3).max(28);
+            cons.extend([Constraint::Length(list), Constraint::Min(40)]);
+        } else if show_preview {
+            cons.extend([Constraint::Min(30), Constraint::Length(preview)]);
+        } else {
+            cons.push(Constraint::Min(30));
+        }
+        let p = usize::from(panel);
+        (list_at, other_at, preview_at) = (1 + p, 1, 2 + p);
     }
     let split = Layout::horizontal(cons).split(main);
-    let p = usize::from(panel);
-    let cols = [split[0], split[1 + p], split.get(2 + p).copied().unwrap_or_default()];
+    let cols = [split[0], split[list_at], split.get(preview_at).copied().unwrap_or_default()];
     app.hits.folders.clear();
     app.hits.spaces.clear();
     app.hits.facets.clear();
@@ -195,9 +223,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         draw_sidebar(f, cols[0], app);
     }
     if panel && history {
-        draw_history(f, split[1], app);
-    } else if panel {
-        draw_panel(f, split[1], app);
+        draw_history(f, split[other_at], app);
+    } else if two {
+        draw_panel(f, split[other_at], app);
     }
     if app.search().is_some() {
         draw_search(f, cols[1], app);
@@ -404,7 +432,7 @@ fn draw_command_output(f: &mut Frame, area: Rect, app: &mut App) {
     app.hits.preview = body;
 }
 
-/// The target panel: the folder M and C send to, names only, no cursor. No frame: a
+/// The other list of two panels (narrow): the folder M and C send to, names only. No frame: a
 /// line on its left, joined to its space's row in the sidebar.
 fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let name = app.panel_name();
@@ -419,8 +447,9 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
             c.set_symbol("│").set_fg(line_c);
         }
     }
-    // the connection: from the space's (or drive's) number to the line
-    let row = slot.and_then(|s| {
+    // the connection: from the space's (or drive's) number to the line (when it's the
+    // column beside the sidebar)
+    let row = slot.filter(|_| !app.active_left).and_then(|s| {
         app.hits.spaces.iter().find(|(_, n)| *n == s).map(|(r, _)| *r).or_else(|| {
             let d = app.drives.iter().position(|d| d.slot == Some(s))?;
             app.hits.drives.iter().find(|(_, i)| *i == d).map(|(r, _)| *r)
@@ -451,24 +480,39 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         f.render_widget(Paragraph::new(Line::styled(format!("{} {e}", ic.warn), fg(RED))), rows);
         return;
     }
-    if p.entries.is_empty() {
-        f.render_widget(Paragraph::new(Line::styled("empty", fg(OVERLAY0))), rows);
+    // its own filter (kept from when it was the active list)
+    let shown: Vec<&crate::listing::Entry> = p.entries.iter().filter(|e| crate::filter::matches(&e.name, &p.filter).is_some()).collect();
+    if shown.is_empty() {
+        f.render_widget(Paragraph::new(Line::styled(if p.filter.is_empty() { "empty" } else { "no match" }, fg(OVERLAY0))), rows);
         return;
     }
     let h = rows.height as usize;
-    let offset = p.offset.min(p.entries.len().saturating_sub(h));
-    let lines: Vec<Line> = p
-        .entries
+    // its cursor stays in view
+    let focus_at = p.focus.as_ref().and_then(|n| shown.iter().position(|e| e.name == *n));
+    let mut offset = p.offset.min(shown.len().saturating_sub(h));
+    if let Some(at) = focus_at {
+        if at < offset {
+            offset = at;
+        } else if at >= offset + h {
+            offset = at + 1 - h;
+        }
+    }
+    let lines: Vec<Line> = shown
         .iter()
+        .enumerate()
         .skip(offset)
         .take(h)
-        .map(|e| {
+        .map(|(i, e)| {
             let name = trunc(&if e.is_dir { format!("{}/", e.name) } else { e.name.clone() }, w);
             let color = if e.is_dir { SUBTEXT } else { name_tint(e.kind) };
             let color = if e.hidden { blend(color, BASE, 0.55) } else { color };
             let mut style = fg(color);
             if e.is_dir {
                 style = style.bold();
+            }
+            // where its cursor is: a quiet bar (it isn't the active list)
+            if Some(i) == focus_at {
+                style = style.bg(blend(SURFACE1, BASE, 0.6));
             }
             // arrivals glow, as in the list
             if let Some(t) = app.flash.get(&e.path) {
@@ -479,10 +523,10 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         })
         .collect();
     f.render_widget(Paragraph::new(lines), rows);
-    scrollbar(f, Rect { x: area.x, width: area.width, y: rows.y, height: rows.height }, p.entries.len(), h, offset, line_c);
+    scrollbar(f, Rect { x: area.x, width: area.width, y: rows.y, height: rows.height }, shown.len(), h, offset, line_c);
 }
 
-/// Alt+↓: the folders visited, newest first, in the target panel's column, one row
+/// Alt+↓: the folders visited, newest first, in the other panel's column, one row
 /// each: name, then where it is (shaded). The first row is where the list was opened.
 fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let Mode::History(h) = &app.mode else { return };
@@ -2222,7 +2266,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if sending.is_some() {
         &[("type", "filter"), ("↑↓", "look"), ("enter", "stay"), ("esc", "back")]
     } else if let Mode::Spaces { .. } = app.mode {
-        &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("→", "target panel"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
+        &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("→", "other panel"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         // what ↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
@@ -2275,14 +2319,14 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
             };
         }
     }
-    // the target panel open: M and C go there
+    // two panels: M and C go to the other list, Tab switches, Shift+Tab the spaces
     if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
         let to = app.panel_name();
-        hints.retain(|(k, _)| k != "M" && k != "C");
-        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("esc".into(), "close panel".into())]);
+        hints.retain(|(k, _)| k != "M" && k != "C" && k != "tab");
+        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("tab".into(), "switch".into()), ("⇧tab".into(), "spaces".into()), ("esc".into(), "one panel".into())]);
         if !app.selection.is_empty() {
             // Esc clears the selection first
-            hints.retain(|(k, d)| !(k == "esc" && d == "close panel"));
+            hints.retain(|(k, d)| !(k == "esc" && d == "one panel"));
         }
     }
     let room = (area.width as usize).saturating_sub(right.width() + 1);

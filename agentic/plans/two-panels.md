@@ -19,18 +19,18 @@ replaces the target panel.
 | Two real lists | Each list has its own folder, cursor, filter, history and scroll | You can work in either; that's what the target panel lacked |
 | Active and target | The active list is wide (about 65% of what the lists get), with sizes and dates; the other is narrow (names, a dimmed size where it fits) and is the target | lazyfile keeps one thing in focus; the narrow one shows where things go |
 | Switching | `Tab` makes the other list active; the divider slides (~150 ms, on the existing animation timer) | Muscle memory from commanders; the slide shows what happened |
-| Spaces picker | In two-panel mode `Tab` switches lists; the picker moves to another key there (open question). Digits jump the **active** list to a space | "Tab, 3, Tab" aims the target quickly |
+| Spaces picker | In two-panel mode `Tab` switches lists; `Shift+Tab` opens the picker there. Digits jump the **active** list to a space | "Tab, 3, Tab" aims the target quickly |
 | Move and copy | `m`/`c` go to the other list's folder (the selection, else the focused item), as F6/F5 in Total Commander | The target panel's job, without a separate thing to aim |
 | Selection | One selection, as now (it may span folders) | Selection first stays as it is |
 | Sidebar and preview | Both stay, at 70% of their usual width. If that leaves too little (narrow terminal or large font), the preview goes first, then the sidebar | The preview matters (user, 2026-12-15); hiding only when there's no room |
 | Reading a file | `→` reads the file as now: the preview takes the room, the lists narrow | Unchanged behavior |
 | Leaving | `Esc` leaves two-panel mode, but only when there's nothing else to cancel (filter, selection) | One Esc too many must not throw away the layout |
 | Entering | The key that opened the target panel (`ctrl-left`) opens two panels; the second list starts in the last target folder | No new key to learn |
-| The target panel | Removed (code, docs, its `×`, swap) once stage 1 works | Two ways to do the same thing is one too many |
+| The target panel | Replaced: its code became the narrow list (with a cursor, filter and history), its docs rewritten; its `×` stays as "back to one panel" | Two ways to do the same thing is one too many |
 
 ## Stages
 
-- [ ] 1. Two lists with a fixed ratio: per-list state (folder, cursor, filter, history),
+- [x] 1. Two lists with a fixed ratio: per-list state (folder, cursor, filter, history),
       `Tab` switches, `m`/`c` to the other list, `Esc` leaves; sidebar and preview at
       70%, the preview hidden when there's no room. The target panel removed. README.
 - [ ] 2. The sliding divider on `Tab`, entering and leaving.
@@ -39,8 +39,19 @@ replaces the target panel.
 
 ## Open questions
 
-- Which key opens the spaces picker in two-panel mode (`Tab` is taken)? Maybe `'` or
-  `alt-s`; digits keep working.
 - What the narrow list shows: names only, or names and a dimmed size when it fits?
 - The minimum widths before the preview, then the sidebar, give way (measure in use).
 - Where the search (`/`, `Ctrl+F`) runs: in the active list, over its folder (likely).
+
+## Notes from building stage 1
+
+- Built on the target panel's code: the active list is the app's list as before; the
+  other list is the panel, which now keeps a filter, a history and the name under its
+  cursor. `Tab` swaps that state with the list's (a swap isn't a visit). Each list
+  keeps its column; the wide one moves.
+- `Ctrl+←` on a file without two panels opens them where they were last (it was a
+  hint before). Two panels on the same folder are allowed (they were refused).
+- The narrow list's `×` stays: it goes back to one panel. A click elsewhere on the
+  narrow list switches, as it swapped before.
+- First sizes on 160 columns: sidebar 22, lists 65/35 of the rest, preview 38. The
+  preview goes when the lists would get under 70 columns, the sidebar under 60.
