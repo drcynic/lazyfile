@@ -1039,7 +1039,7 @@ size_bars = true          # a bar beside each size, against the folder's biggest
 git = true                # in a git repository: change marks, ignored dimmed, the branch
 keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
 transitions = true        # into and out of folders: the new list slides in, the old one fades
-transition_ms = 2000      # how long that takes (slow for now, while it's being tuned)
+transition_ms = 150       # how long that takes
 
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
 ```

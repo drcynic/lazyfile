@@ -98,8 +98,7 @@ impl Default for Config {
             keyboard_guard_ms: if cfg!(test) { 0 } else { 500 },
             // the tests draw right after a change of folder: off there (on where tested)
             transitions: !cfg!(test),
-            // slow while it's being tuned (2026-12-15); then about 150
-            transition_ms: 2000,
+            transition_ms: 150,
             size_format: "magnitude".into(),
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),
