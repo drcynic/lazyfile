@@ -1115,6 +1115,7 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | File | Role |
 |---|---|
 | `src/main.rs` | Arguments, terminal setup, event loop, `$EDITOR` |
+| `build.rs` | Puts the syntax set together at build time (syntect's and `src/syntaxes/`) |
 | `src/app/mod.rs` | State, keys, modes, selection, wiring of the workers |
 | `src/app/folder.rs` | Listing a folder, reloading, watching it, moving between folders |
 | `src/app/messages.rs` | What the workers send back, the tick |
@@ -1138,6 +1139,7 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | `src/spaces.rs` | Spaces |
 | `src/sizes.rs` | Folder size scanner and cache |
 | `src/preview.rs` | Preview worker |
+| `src/previewers.rs` | Previewers: outside programs from the config |
 | `src/kitty.rs` | Images placed directly with kitty graphics (Konsole) |
 | `src/dates.rs` | Date text and fading |
 | `src/input.rs` | One-line text field |

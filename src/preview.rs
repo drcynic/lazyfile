@@ -369,7 +369,8 @@ fn archive(path: &Path, format: crate::archive::Format, p: &mut Preview) {
 
 pub fn syntax_set() -> &'static syntect::parsing::SyntaxSet {
     static S: OnceLock<syntect::parsing::SyntaxSet> = OnceLock::new();
-    S.get_or_init(syntect::parsing::SyntaxSet::load_defaults_newlines)
+    // syntect's own syntaxes and those in src/syntaxes, put together by build.rs
+    S.get_or_init(|| syntect::dumps::from_uncompressed_data(include_bytes!(concat!(env!("OUT_DIR"), "/syntaxes.packdump"))).expect("the syntax set built in"))
 }
 
 pub fn theme_set() -> &'static syntect::highlighting::Theme {
@@ -967,6 +968,22 @@ mod tests {
         let text: Vec<String> = lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect()).collect();
         assert_eq!(text.iter().filter(|l| !l.is_empty()).cloned().collect::<Vec<_>>(), ["Welcome", "Hello there."], "no tags, no marks");
         assert!(p.facts.contains(&("Title".into(), "Home".into())), "{:?}", p.facts);
+    }
+
+    #[test]
+    fn toml_is_highlighted() {
+        let src = "# lazyfile\n[[previewers]]\nname = \"DICOM\" # a comment\nmatch = [\"*.dcm\", 'x']\nsize = 1_000\nok = true\nwhen = 2026-12-15\nt = { a = 1, b = \"c\" }\n";
+        assert_eq!(find_syntax(Path::new("config.toml"), "").map(|s| s.name.as_str()), Some("TOML"));
+        assert_eq!(find_syntax(Path::new("Cargo.lock"), "").map(|s| s.name.as_str()), Some("TOML"));
+        let lines = highlight(Path::new("config.toml"), src, 100);
+        assert_eq!(lines.len(), 8);
+        // every line in more than one color: comment, section, key, string, number, …
+        for (i, l) in lines.iter().enumerate().skip(1) {
+            let colors: std::collections::HashSet<_> = l.spans.iter().filter(|s| !s.content.trim().is_empty()).map(|s| s.style.fg).collect();
+            assert!(colors.len() > 1, "line {i}: {:?}", l.spans);
+        }
+        let text: String = lines.iter().flat_map(|l| l.spans.iter().map(|s| s.content.to_string())).collect::<Vec<_>>().join("");
+        assert_eq!(text.replace('\n', ""), src.replace('\n', ""));
     }
 
     #[test]

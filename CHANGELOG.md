@@ -4,6 +4,8 @@
 
 First version.
 
+- TOML files (config.toml, Cargo.toml, Cargo.lock, …) are highlighted in the preview and
+  in quick edit.
 - Previewers: outside programs named in the config (`[[previewers]]`) preview files
   by name or content, before the built-in previews (DICOM through DCMTK, RAW through
   exiftool, …); no shell, a time limit, outputs kept per file.

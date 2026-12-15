@@ -1,0 +1,115 @@
+%YAML 1.2
+---
+# A small TOML grammar for previews (written for lazyfile): comments, tables, keys,
+# strings, numbers, dates, booleans, arrays and inline tables.
+name: TOML
+file_extensions: [toml, tml, Cargo.lock, Pipfile, poetry.lock, uv.lock]
+scope: source.toml
+
+contexts:
+  main:
+    - include: comments
+    - match: '^\s*(\[\[)([^\]#]*)(\]\])'
+      captures:
+        1: punctuation.definition.table.toml
+        2: entity.name.section.toml
+        3: punctuation.definition.table.toml
+    - match: '^\s*(\[)([^\]#]*)(\])'
+      captures:
+        1: punctuation.definition.table.toml
+        2: entity.name.section.toml
+        3: punctuation.definition.table.toml
+    - match: '(?=[A-Za-z0-9_"''-])'
+      push: key
+
+  comments:
+    - match: '#.*$'
+      scope: comment.line.number-sign.toml
+
+  key:
+    - match: '[A-Za-z0-9_-]+'
+      scope: variable.other.key.toml
+    - match: '"(?:[^"\\]|\\.)*"'
+      scope: variable.other.key.toml
+    - match: "'[^']*'"
+      scope: variable.other.key.toml
+    - match: '\.'
+      scope: punctuation.separator.key.toml
+    - match: '\s*(=)\s*'
+      captures:
+        1: keyword.operator.assignment.toml
+      set: value
+    - match: '$'
+      pop: true
+
+  value:
+    - match: '$'
+      pop: true
+    - include: values
+    - include: comments
+
+  values:
+    - match: '"""'
+      scope: punctuation.definition.string.begin.toml
+      push:
+        - meta_scope: string.quoted.triple.toml
+        - match: '\\.'
+          scope: constant.character.escape.toml
+        - match: '"""'
+          scope: punctuation.definition.string.end.toml
+          pop: true
+    - match: "'''"
+      push:
+        - meta_scope: string.quoted.single.triple.toml
+        - match: "'''"
+          pop: true
+    - match: '"'
+      push:
+        - meta_scope: string.quoted.double.toml
+        - match: '\\.'
+          scope: constant.character.escape.toml
+        - match: '"|$'
+          pop: true
+    - match: "'[^']*'"
+      scope: string.quoted.single.toml
+    - match: '\b\d{4}-\d{2}-\d{2}([Tt ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?([Zz]|[+-]\d{2}:\d{2})?)?\b'
+      scope: constant.other.date.toml
+    - match: '\b\d{2}:\d{2}:\d{2}(\.\d+)?\b'
+      scope: constant.other.time.toml
+    - match: '\b(true|false)\b'
+      scope: constant.language.boolean.toml
+    - match: '[+-]?\b(0x[0-9A-Fa-f_]+|0o[0-7_]+|0b[01_]+|\d[\d_]*(\.[\d_]+)?([eE][+-]?\d+)?)\b|[+-]?\b(inf|nan)\b'
+      scope: constant.numeric.toml
+    - match: '\['
+      scope: punctuation.section.array.begin.toml
+      push:
+        - match: '\]'
+          scope: punctuation.section.array.end.toml
+          pop: true
+        - match: ','
+          scope: punctuation.separator.array.toml
+        - include: comments
+        - include: values
+    - match: '\{'
+      scope: punctuation.section.table.begin.toml
+      push:
+        - match: '\}'
+          scope: punctuation.section.table.end.toml
+          pop: true
+        - match: ','
+          scope: punctuation.separator.table.toml
+        - match: '(?=[A-Za-z0-9_"''-])'
+          push: inline_key
+
+  inline_key:
+    - match: '[A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|''[^'']*'''
+      scope: variable.other.key.toml
+    - match: '\.'
+      scope: punctuation.separator.key.toml
+    - match: '\s*(=)\s*'
+      captures:
+        1: keyword.operator.assignment.toml
+      set:
+        - match: '(?=[,}])'
+          pop: true
+        - include: values
