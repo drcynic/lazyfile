@@ -72,3 +72,7 @@ replaces the target panel.
 - While the divider slides across, the size and date columns fade: in on the list
   becoming wide, out on the one becoming narrow (drawn there only during the slide,
   while its rows have room). Not on opening: the sizes were already there.
+- `Ctrl+X` swaps the sides (2026-12-15, asked for): the active list keeps its folder,
+  cursor, selection and stays active; only `active_left` flips, with the slide across.
+  (Total Commander's `Ctrl+U` swaps the folders instead; here `Ctrl+U` clears the filter,
+  and keeping the active list's place loses nothing.)
