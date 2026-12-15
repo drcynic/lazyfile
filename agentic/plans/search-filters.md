@@ -22,8 +22,8 @@ results cluttered with build output, wanting a quick way to cut whole folders ou
 | Wildcard words | A word with `*` or `?` matches a whole name: `*` is any run of characters within one name (not `/`), `?` one character. `*.obj`: names ending in `.obj`; `pro*t`: starting with "pro" and ending in "t" | Total Commander's meaning, what the issue asks; plain words stay "contains" (the fast path) |
 | With `/` | A word with `/` matches the end of the path, name by name: `someFolder*/*.obj` is a `.obj` file directly in a folder starting with "someFolder", at any depth; `/src/*.obj` only right below the search folder; `**` crosses folders (`src/**/*.obj`, zero or more levels); `build/` matches folders only | Commander's `folder\*.ext`; gitignore's `/` and `**` |
 | Exclusions in the query | ` \| ` splits the query: words after it hide what they match. `*.obj \| build/ bin/`: a word ending in `/` hides folders of that name (and all below); other words hide matching names (`\| *.tmp`) | Total Commander's own syntax (`*.obj \| bin\ obj\`); typed or picked, one form; visible and editable in the query |
-| Hiding by picking | `X` on a hit hides its folder: appends `name/` (the hit's parent) after the `\|`. `X` again on the same hit walks one level up (replaces it with the grandparent's path, `a/b/` → `a/`), like uBlock's picker widening the selection | The issue's "walk up the path"; capitals are commands in the search already (`A`, `S`, `R`, `D`) |
-| A hidden folder's path | Picking writes a path from the search root when the name alone would hide too much: `Assets/build/` (anchored) if other `build/` folders hold hits not below this one; plain `build/` otherwise | `build/` alone is usually what's wanted (every build output); the anchored form when it would hide real hits |
+| Hiding by picking | `X` on a hit hides its folder **by name**, everywhere: appends `Release/` (the hit's parent's name) after the `\|`. `X` again right after replaces it with the next folder up (`obj/`), like uBlock's picker widening the selection; any other key ends the widening. A hit right in the searched folder hides itself (its name) | Changed while building (2026-12-15): anchored paths (`/proj1/obj/Release/`) would need one pick per project, and build clutter repeats across projects; by name matches how .gitignore lists build output. Too much hidden shows in the chip's count, and a click undoes it |
+| Names with spaces | A space in a picked name becomes `?` (a word can't hold a space; `?` matches it) | Simple, and it shows in the query as typed text would |
 | Showing what's hidden | One row pinned above the hits: `hidden: build/ (1 234) · bin/ (87)`; click a chip (or `Backspace` on the empty query, as for the facet filters) to bring it back | The issue's "pinned at the top"; counts show the clutter removed |
 | Collapse | Not now: hiding covers it with less machinery; a collapsed folder row ("build/ — 1 234 hits") is stage 4 if hiding turns out too blunt | Keep the list flat; the hidden row already gives counts |
 | Remembering | Hidden folders stay for this search session only; a config `search_hide = ["bin/", "obj/", "target/"]` (default empty) adds standing ones, shown in the hidden row like the others | Build folders differ per language; the user decides. `.gitignore` support is an open question |
@@ -34,8 +34,7 @@ results cluttered with build output, wanting a quick way to cut whole folders ou
       highlighting follow; README and tests.
 - [x] 2. Exclusions after ` | ` (names and `folder/`), the hidden row with counts and
       chips to bring a folder back.
-- [ ] 3. `X` picks a hit's folder to hide, `X` again widens by one level; the anchored
-      path when the bare name would hide other hits.
+- [x] 3. `X` picks a hit's folder to hide (by name), `X` again widens by one level.
 - [ ] 4. Maybe: `search_hide` in the config; collapsing instead of hiding.
 
 ## Open questions

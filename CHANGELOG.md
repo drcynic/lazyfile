@@ -4,6 +4,8 @@
 
 First version.
 
+- Search: `X` hides the focused hit's folder (by name, everywhere: `Release/`); `X`
+  again right after widens it to the folder above.
 - Search: words after `|` hide what they match (`*.obj | build/ bin/`), with a row
   above the hits showing how many each hides; click one to bring them back.
 - Search patterns work as in `.gitignore` and Total Commander: `*.obj` matches whole

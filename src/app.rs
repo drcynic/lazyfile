@@ -1006,6 +1006,10 @@ impl App {
             return;
         }
         let Mode::Search(s) = &mut self.mode else { return };
+        // X again widens only right after an X
+        if k.code != KeyCode::Char('X') {
+            s.pick = None;
+        }
         let page = self.hits.list.height.max(2) as usize - 1;
         match k.code {
             // → at the end of the query on a file: read it in a wide preview
@@ -1101,6 +1105,19 @@ impl App {
                 s.next_sort();
                 let label = s.sort_label();
                 self.info(format!("Sorted by {label}"));
+            }
+            // X: hide the hit's folder (by name, everywhere); X again widens it
+            KeyCode::Char('X') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                if s.regex {
+                    return self.info("Hiding works in text and fuzzy mode (in regex mode | means \"or\")");
+                }
+                match s.hide_pick() {
+                    Some((word, n, next)) => {
+                        let again = next.map(|w| format!(" · X again: {w}")).unwrap_or_default();
+                        self.info(format!("Hidden: {word} ({n} hits){again}"));
+                    }
+                    None => self.info("Nothing more to hide this way"),
+                }
             }
             // R renames and comes back to the search
             KeyCode::Char('R') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
@@ -5068,6 +5085,50 @@ pub mod tests {
         let Mode::Search(s) = &app.mode else { panic!() };
         assert_eq!(s.input.text(), "*.rs", "the word and the bar are gone");
         assert!(s.hidden.is_empty() && s.hits.iter().any(|&i| s.paths[i].0 == "build/gen.rs"), "shown again");
+    }
+
+    #[test]
+    fn x_hides_a_hits_folder_and_again_the_one_above() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        for f in ["proj1/obj/Release/a.obj", "proj2/obj/Release/b.obj", "proj2/obj/Debug/c.obj", "art/My Models/model.obj", "top.obj"] {
+            std::fs::create_dir_all(r.join(f).parent().unwrap()).unwrap();
+            std::fs::write(r.join(f), "").unwrap();
+        }
+        app.on_key(ch('/'));
+        type_text(&mut app, "*.obj");
+        wait_search(&mut app);
+        let focus = |app: &mut App, path: &str| {
+            let Mode::Search(s) = &mut app.mode else { panic!() };
+            s.cursor = s.hits.iter().position(|&i| s.paths[i].0 == path).unwrap();
+        };
+        let query = |app: &App| {
+            let Mode::Search(s) = &app.mode else { panic!() };
+            (s.input.text(), s.hits.iter().map(|&i| s.paths[i].0.clone()).collect::<Vec<_>>())
+        };
+        focus(&mut app, "proj1/obj/Release/a.obj");
+        app.on_key(ch('X'));
+        let (q, hits) = query(&app);
+        assert_eq!(q, "*.obj | Release/");
+        assert!(!hits.iter().any(|h| h.contains("Release")), "both Release folders: {hits:?}");
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("Hidden: Release/ (2 hits) · X again: obj/")));
+        // X again: the folder above, in its place
+        app.on_key(ch('X'));
+        let (q, hits) = query(&app);
+        assert_eq!(q, "*.obj | obj/");
+        assert_eq!(hits.len(), 2, "only art/ and top.obj left: {hits:?}");
+        // another key in between: X picks the focused hit anew; a space in a name is ?
+        app.on_key(key(KeyCode::Down));
+        focus(&mut app, "art/My Models/model.obj");
+        app.on_key(ch('X'));
+        assert_eq!(query(&app).0, "*.obj | obj/ My?Models/");
+        // right in the searched folder: the hit itself
+        app.on_key(key(KeyCode::Up));
+        focus(&mut app, "top.obj");
+        app.on_key(ch('X'));
+        let (q, hits) = query(&app);
+        assert_eq!(q, "*.obj | obj/ My?Models/ top.obj");
+        assert!(hits.is_empty());
     }
 
     #[test]

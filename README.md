@@ -501,7 +501,13 @@ anywhere below. Plain words beside a pattern still match anywhere (`*.obj tree`)
 patterns as above, and a plain word there is a name too (`| bin` hides anything named
 `bin`, and all inside it). A row above the hits shows each with how many hits it hides
 (`hidden  build/ 1234 ✕`); click one to show those again. In regex mode `|` means "or",
-so nothing is hidden there. The frame counts `12345 files` listed, or `123/12345 files` once you type or filter. `Space` adds hits
+so nothing is hidden there.
+
+`X` on a hit hides its folder, by name and everywhere: on `proj1/obj/Release/a.obj` it
+adds `Release/` after the `|` (and says how many hits went). `X` again right away
+widens it to the folder above (`obj/`), and so on up the path, like uBlock Origin's
+element picker. A hit right in the searched folder hides itself. Spaces in a name
+become `?` (a word can't hold a space). The frame counts `12345 files` listed, or `123/12345 files` once you type or filter. `Space` adds hits
 to the selection, so you can gather files from many folders and move them at once;
 While searching, the sidebar sums up the matches (everything listed, before you type):
 number of files and folders, total size, a bar of the file extensions (like GitHub's
