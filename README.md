@@ -47,6 +47,7 @@ commands, and undo for everything.
   - [Moving and copying with one panel](#moving-and-copying-with-one-panel)
   - [Spaces](#spaces)
   - [Drives](#drives)
+  - [Archives](#archives)
   - [Two panels](#two-panels)
   - [Zipping folders](#zipping-folders)
   - [Undo](#undo)
@@ -274,6 +275,20 @@ lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/med
 A drive mounted read-only says `read-only` instead of its free space, and lazyfile
 refuses to change anything on it right away, with a message (Linux mounts Mac drives
 formatted with journaled HFS+ read-only). Copying from it works as usual.
+
+### Archives
+
+`Enter` or `→` on a zip, tar or tar.gz goes into it like into a folder (also `.jar`,
+`.nupkg`, `.whl`, `.apk` and other zips; a `.docx` is a zip too but opens with its
+app). Inside, the list frame is orange and the title starts with an archive icon. Going
+up (`←`) at its top comes back out, onto the archive. The list, the quick filter, the
+sorting, the selection and the history work as in any folder; a folder's size is what
+its files take unpacked. The preview shows files inside (unpacked to a temporary file
+for that, up to 512 MB), and `Enter` opens one with its app the same way.
+
+For now nothing inside an archive can be changed or copied out (it says so), and the
+search (`/`) doesn't go into archives; both come next (see
+`agentic/plans/archives.md`).
 
 ### Two panels
 

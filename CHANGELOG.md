@@ -4,6 +4,9 @@
 
 First version.
 
+- Archives open like folders: `Enter`/`→` on a zip, tar or tar.gz goes in, with the
+  list, filter, sort, selection, history and the preview of files inside. Read-only
+  for now.
 - The session is kept between runs (`session.json`, written on quit): hidden files
   shown, the sort, line wrap, the history of visited folders and the two panels.
 - Two panels replace the target panel (#21): two real lists side by side, the active

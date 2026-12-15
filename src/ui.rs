@@ -1317,9 +1317,14 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     // reading a file: the focus is in the preview
     // muted while the focus is elsewhere: reading a file, picking a space
     let muted = app.reading || matches!(app.mode, Mode::Spaces { .. });
-    let border = if selecting { YELLOW } else if muted { SURFACE1 } else { LAVENDER };
+    // inside an archive: its own color (it isn't a real folder)
+    let base = if app.archive.is_some() { PEACH } else { LAVENDER };
+    let border = if selecting { YELLOW } else if muted { SURFACE1 } else { base };
     let ic = icons();
     let mut title = vec![Span::styled(" ", fg(border))];
+    if app.archive.is_some() {
+        title.push(Span::styled(format!("{} ", file_icon("a.zip", crate::theme::Kind::Archive)), fg(PEACH)));
+    }
     title.extend(path_title(app, area.width as usize * 3 / 4));
     title.push(Span::raw(" "));
     if !app.filter.is_empty() || app.filtering {
@@ -1386,7 +1391,7 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
 
     // sizes in bytes, shaded by size relative to the biggest item in this folder
     let size_of = |e: &crate::listing::Entry| -> Option<u64> {
-        if !e.is_dir {
+        if !e.is_dir || app.archive.is_some() {
             return Some(e.size);
         }
         match app.sizes.get(&e.path) {
@@ -1667,7 +1672,8 @@ fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> Line<'static> {
     let name_color = shade(if e.hidden && !selected { blend(name_base, BASE, 0.55) } else { name_base });
 
     let size_w = ctx.size_w;
-    let size = match if e.is_dir { app.sizes.get(&e.path) } else { crate::sizes::Size::Exact(e.size) } {
+    // inside an archive a folder's size comes from its index
+    let size = match if e.is_dir && app.archive.is_none() { app.sizes.get(&e.path) } else { crate::sizes::Size::Exact(e.size) } {
         crate::sizes::Size::Exact(b) => size_cell(&app.cfg, b, false, e.is_dir, size_w, shade),
         crate::sizes::Size::Estimate(b) => size_cell(&app.cfg, b, true, true, size_w, shade),
         crate::sizes::Size::Scanning => vec![Span::styled(format!("{:>size_w$}", "…"), fg(shade(blend(TEXT, BASE, 0.3))))],

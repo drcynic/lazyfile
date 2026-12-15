@@ -1,7 +1,12 @@
 //! Reading archives: zip (and everything built on it, like .jar, .nupkg, .docx),
-//! tar and gzip-compressed tar. Only listing for now; nothing is ever written.
+//! tar and gzip-compressed tar. Listing, browsing as virtual folders (a path that goes
+//! through the archive file: `pack.zip/docs/a.txt`), and unpacking one entry to a
+//! temporary file to preview or open it. Nothing is ever written into an archive here.
+use std::collections::HashMap;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -52,6 +57,7 @@ pub struct Entry {
     pub path: String,
     pub is_dir: bool,
     pub size: u64,
+    pub modified: Option<SystemTime>,
 }
 
 #[derive(Debug, Default)]
@@ -80,7 +86,8 @@ pub fn list(path: &Path, format: Format, max: usize) -> Result<Listing, String> 
                 let Ok(name) = e.name() else { continue };
                 let path = name.trim_end_matches('/').to_string();
                 out.encrypted += usize::from(e.encrypted());
-                out.entries.push(Entry { path, is_dir: e.is_dir(), size: e.size() });
+                let modified = e.last_modified().and_then(zip_time);
+                out.entries.push(Entry { path, is_dir: e.is_dir(), size: e.size(), modified });
             }
         }
         Format::Tar | Format::TarGz => {
@@ -98,10 +105,191 @@ pub fn list(path: &Path, format: Format, max: usize) -> Result<Listing, String> 
                     continue;
                 }
                 let kind = e.header().entry_type();
-                out.entries.push(Entry { path, is_dir: kind.is_dir(), size: if kind.is_file() { e.size() } else { 0 } });
+                let modified = e.header().mtime().ok().map(|s| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s));
+                out.entries.push(Entry { path, is_dir: kind.is_dir(), size: if kind.is_file() { e.size() } else { 0 }, modified });
             }
         }
     }
+    Ok(out)
+}
+
+/// A zip's date (local time, no zone: taken as UTC, close enough for a list).
+fn zip_time(t: zip::DateTime) -> Option<SystemTime> {
+    let (y, m, d) = (t.year() as i64, t.month() as i64, t.day() as i64);
+    if !(1..=12).contains(&m) || d < 1 {
+        return None;
+    }
+    // days since 1970-01-01 (civil calendar)
+    let (y2, m2) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * m2 + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let secs = days * 86_400 + t.hour() as i64 * 3600 + t.minute() as i64 * 60 + t.second() as i64;
+    (secs >= 0).then(|| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs as u64))
+}
+
+/// Entries kept for browsing an archive (more than the preview lists).
+const BROWSE_MAX_ENTRIES: usize = 2_000_000;
+
+/// Where `path` goes through an archive: the archive file and the path inside it (with
+/// `/`, empty for its top). None for real folders and files that aren't archives.
+pub fn split(path: &Path) -> Option<(PathBuf, String)> {
+    let mut cur = path;
+    loop {
+        if let Ok(m) = std::fs::metadata(cur) {
+            // the first part that exists: an archive file, or not inside one
+            if !m.is_file() || detect(cur).is_none() {
+                return None;
+            }
+            let inner = path.strip_prefix(cur).ok()?.iter().map(|c| c.to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+            return Some((cur.to_path_buf(), inner));
+        }
+        cur = cur.parent()?;
+    }
+}
+
+type Cache = HashMap<PathBuf, (u64, Option<SystemTime>, Arc<Listing>)>;
+static INDEX: Mutex<Option<Cache>> = Mutex::new(None);
+
+/// An archive's entries, read once and kept while its size and date stay the same.
+pub fn index(archive: &Path) -> Result<Arc<Listing>, String> {
+    let m = std::fs::metadata(archive).map_err(|e| e.to_string())?;
+    let (size, mtime) = (m.len(), m.modified().ok());
+    if let Some((s, t, l)) = INDEX.lock().ok().and_then(|c| c.as_ref().and_then(|c| c.get(archive).cloned()))
+        && s == size
+        && t == mtime
+    {
+        return Ok(l);
+    }
+    let format = detect(archive).ok_or("not an archive")?;
+    let l = Arc::new(list(archive, format, BROWSE_MAX_ENTRIES)?);
+    if let Ok(mut c) = INDEX.lock() {
+        c.get_or_insert_with(HashMap::new).insert(archive.to_path_buf(), (size, mtime, l.clone()));
+    }
+    Ok(l)
+}
+
+/// The items of the folder `inner` inside a listing: (name, is folder, bytes, newest
+/// date). Folders that exist only as part of a path count too; a folder's bytes are
+/// everything below it. None when there's no such folder.
+/// An item of a folder inside an archive: (name, is folder, bytes, newest date).
+pub type Child = (String, bool, u64, Option<SystemTime>);
+
+pub fn children(l: &Listing, inner: &str) -> Option<Vec<Child>> {
+    let prefix = if inner.is_empty() { String::new() } else { format!("{inner}/") };
+    let mut map: HashMap<String, (bool, u64, Option<SystemTime>)> = HashMap::new();
+    let mut found = inner.is_empty();
+    for e in &l.entries {
+        if e.path == inner {
+            if !e.is_dir {
+                return None; // a file, not a folder
+            }
+            found = true;
+            continue;
+        }
+        let Some(rest) = e.path.strip_prefix(&prefix) else { continue };
+        found = true;
+        let (first, deeper) = match rest.split_once('/') {
+            Some((a, _)) => (a, true),
+            None => (rest, false),
+        };
+        // unsafe names never show up as items (nor can they be entered)
+        if first.is_empty() || first == ".." || first == "." {
+            continue;
+        }
+        let slot = map.entry(first.to_string()).or_insert((false, 0, None));
+        slot.0 |= deeper || e.is_dir;
+        if !e.is_dir {
+            slot.1 += e.size;
+        }
+        slot.2 = slot.2.max(e.modified);
+    }
+    found.then(|| map.into_iter().map(|(n, (d, b, t))| (n, d, b, t)).collect())
+}
+
+/// The listing of a folder inside an archive, as the list's entries (paths through the
+/// archive file).
+pub fn read_dir(archive: &Path, inner: &str, dir: &Path) -> std::io::Result<Vec<crate::listing::Entry>> {
+    let l = index(archive).map_err(std::io::Error::other)?;
+    let items = children(&l, inner).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "not in the archive"))?;
+    Ok(items
+        .into_iter()
+        .map(|(name, is_dir, size, modified)| crate::listing::Entry {
+            hidden: name.starts_with('.'),
+            kind: crate::theme::kind_of(&name, is_dir),
+            path: dir.join(&name),
+            name,
+            is_dir,
+            is_symlink: false,
+            broken: false,
+            size,
+            modified,
+            empty: false,
+        })
+        .collect())
+}
+
+/// Unpack one entry (`inner`, a file) into a temporary file, to preview or open it: at
+/// most `max` bytes (bigger ones are refused). The same entry of the same archive is
+/// unpacked once.
+pub fn extract_temp(archive: &Path, inner: &str, max: u64) -> Result<PathBuf, String> {
+    let user = std::env::var("USER").unwrap_or_default();
+    extract_into(&std::env::temp_dir().join(format!("lazyfile-{user}")), archive, inner, max)
+}
+
+/// [`extract_temp`] below `base`.
+pub fn extract_into(base: &Path, archive: &Path, inner: &str, max: u64) -> Result<PathBuf, String> {
+    if inner.split('/').any(|c| c == ".." || c.is_empty()) {
+        return Err("not a safe name".into());
+    }
+    let m = std::fs::metadata(archive).map_err(|e| e.to_string())?;
+    let size = index(archive)?.entries.iter().find(|e| e.path == inner && !e.is_dir).map(|e| e.size).ok_or("not in the archive")?;
+    if size > max {
+        return Err(format!("too big to unpack for a look ({})", crate::listing::human_size(size)));
+    }
+    // one folder per archive version and entry, named by a hash
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (archive, m.len(), m.modified().ok(), inner).hash(&mut h);
+    let dir = base.join(format!("{:016x}", h.finish()));
+    let name = inner.rsplit('/').next().unwrap_or(inner);
+    let out = dir.join(name);
+    if std::fs::metadata(&out).is_ok_and(|m| m.len() == size) {
+        return Ok(out);
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let part = dir.join(format!("{name}.part"));
+    let mut w = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+    let f = std::fs::File::open(archive).map_err(|e| e.to_string())?;
+    // never more than the entry says it holds (+1 to notice a lie)
+    let written = match detect(archive).ok_or("not an archive")? {
+        Format::Zip => {
+            let mut z = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| e.to_string())?;
+            let e = z.by_name(inner).map_err(|e| e.to_string())?;
+            std::io::copy(&mut e.take(size + 1), &mut w).map_err(|e| e.to_string())?
+        }
+        format => {
+            let reader: Box<dyn Read> = if format == Format::TarGz { Box::new(flate2::read::GzDecoder::new(std::io::BufReader::new(f))) } else { Box::new(std::io::BufReader::new(f)) };
+            let mut t = tar::Archive::new(reader);
+            let mut n = None;
+            for e in t.entries().map_err(|e| e.to_string())? {
+                let e = e.map_err(|e| e.to_string())?;
+                let p = e.path().map(|p| p.to_string_lossy().trim_start_matches("./").trim_end_matches('/').to_string()).unwrap_or_default();
+                if p == inner {
+                    n = Some(std::io::copy(&mut e.take(size + 1), &mut w).map_err(|e| e.to_string())?);
+                    break;
+                }
+            }
+            n.ok_or("not in the archive")?
+        }
+    };
+    if written != size {
+        let _ = std::fs::remove_file(&part);
+        return Err("the entry isn't what the archive says it is".into());
+    }
+    std::fs::rename(&part, &out).map_err(|e| e.to_string())?;
     Ok(out)
 }
 
@@ -160,9 +348,29 @@ mod tests {
         t.into_inner().unwrap().finish().unwrap();
         assert_eq!(detect(&tp), Some(Format::TarGz));
         let l = list(&tp, Format::TarGz, 100).unwrap();
-        assert_eq!(l.entries, vec![Entry { path: "src/main.rs".into(), is_dir: false, size: 3 }]);
+        assert_eq!(l.entries.len(), 1);
+        assert_eq!((l.entries[0].path.as_str(), l.entries[0].is_dir, l.entries[0].size), ("src/main.rs", false, 3));
         // a limit stops early
         assert!(list(&zp, Format::Zip, 1).unwrap().truncated);
+        // browsing: a path through the archive, folders implied by their files
+        assert_eq!(split(&zp.join("docs/a.txt")), Some((zp.clone(), "docs/a.txt".to_string())));
+        assert_eq!(split(&zp), Some((zp.clone(), String::new())));
+        assert_eq!(split(d.path()), None, "a real folder");
+        let l = index(&zp).unwrap();
+        let mut top = children(&l, "").unwrap();
+        top.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(top.iter().map(|c| (c.0.as_str(), c.1, c.2)).collect::<Vec<_>>(), [("docs", true, 5), ("readme.md", false, 2)]);
+        assert!(children(&l, "readme.md").is_none() && children(&l, "nope").is_none());
+        let e = read_dir(&zp, "docs", &zp.join("docs")).unwrap();
+        assert_eq!((e[0].name.as_str(), e[0].path.clone()), ("a.txt", zp.join("docs/a.txt")));
+        // one entry unpacked for a look, into the given folder; too big refused
+        let tmp = d.path().join("peek");
+        let f = extract_into(&tmp, &zp, "docs/a.txt", 100).unwrap();
+        assert!(f.starts_with(&tmp));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "hello");
+        assert!(extract_into(&tmp, &zp, "docs/a.txt", 2).is_err());
+        assert!(extract_into(&tmp, &zp, "../x", 100).is_err());
+        assert_eq!(std::fs::read_to_string(extract_into(&tmp, &tp, "src/main.rs", 100).unwrap()).unwrap(), "abc");
         // not an archive
         let txt = d.path().join("a.txt");
         std::fs::write(&txt, "plain").unwrap();

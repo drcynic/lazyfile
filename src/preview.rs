@@ -154,8 +154,28 @@ fn worker(rx: Receiver<Job>, out: impl Fn(Arc<Preview>)) {
     }
 }
 
+/// Files inside an archive are unpacked for a look up to this size.
+const ARCHIVE_PEEK_MAX: u64 = 512 * 1024 * 1024;
+
 fn make(req: &Request) -> Preview {
     let mut p = Preview { path: req.path.clone(), png: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None };
+    // a file inside an archive: unpacked to a temporary file, previewed as any file
+    if !req.is_dir
+        && !req.path.exists()
+        && let Some((archive, inner)) = crate::archive::split(&req.path)
+    {
+        return match crate::archive::extract_temp(&archive, &inner, ARCHIVE_PEEK_MAX) {
+            Ok(tmp) => {
+                let mut q = make(&Request { path: tmp, ..req.clone() });
+                q.path = req.path.clone();
+                q
+            }
+            Err(e) => {
+                p.facts.push(("Inside".into(), e));
+                p
+            }
+        };
+    }
     if req.is_dir {
         folder(&req.path, &mut p);
         return p;
@@ -197,16 +217,12 @@ fn make(req: &Request) -> Preview {
 // ----- folders -----
 
 fn folder(path: &Path, p: &mut Preview) {
-    let Ok(rd) = std::fs::read_dir(path) else {
+    // (also a folder inside an archive)
+    let Ok(entries) = crate::listing::read_dir(path) else {
         p.facts.push(("Error".into(), "can't read this folder".into()));
         return;
     };
-    let mut names: Vec<(bool, String)> = Vec::new();
-    for e in rd.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let Ok(m) = e.metadata() else { continue };
-        names.push((m.is_dir(), name));
-    }
+    let mut names: Vec<(bool, String)> = entries.into_iter().map(|e| (e.is_dir, e.name)).collect();
     names.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| crate::listing::natural_cmp(&a.1, &b.1)));
     let lines = names
         .into_iter()

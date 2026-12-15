@@ -101,7 +101,17 @@ const EMPTY_CHECKS: usize = 2000;
 /// Which folders aren't checked for being empty: see [`empty_folders`].
 pub fn read_dir(dir: &Path) -> std::io::Result<Vec<Entry>> {
     let mut out = Vec::new();
-    for e in std::fs::read_dir(dir)? {
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        // not a folder on disk: maybe one inside an archive
+        Err(e) => {
+            return match crate::archive::split(dir) {
+                Some((archive, inner)) => crate::archive::read_dir(&archive, &inner, dir),
+                None => Err(e),
+            };
+        }
+    };
+    for e in rd {
         let Ok(e) = e else { continue };
         if let Some(entry) = Entry::from_path(&e.path()) {
             out.push(entry);

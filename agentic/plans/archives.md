@@ -27,9 +27,18 @@ Written 2026-12-13 from the user's request ("support for archives as virtual fol
       total, the top entries as a tree) and its extension stats, like a folder.
       Built: `src/archive.rs` (detect by magic bytes, list without unpacking zip
       entries); tar/tar.gz over 512 MB aren't listed in the preview (read-through cost).
-- [ ] 2. Browse zip/tar/tar.gz: enter, go up and out (`←`/`Backspace`), filter, sort,
+- [x] 2. Browse zip/tar/tar.gz: enter, go up and out (`←`/`Backspace`), filter, sort,
       selection, path title, the preview of text and images inside (read into memory
       up to `preview_max_bytes`). Keys that change things say "read-only" for now.
+      Built: a place inside is a path through the archive file (`pack.zip/docs`);
+      `listing::read_dir` falls back to the archive's index (`archive::split`,
+      `index` cached by size + mtime, `children`); folder sizes from the index, no
+      size scans or watcher inside. Files inside are unpacked to a temporary file
+      (`$TMPDIR/lazyfile-$USER/<hash>/name`, checked against the declared size) for
+      the preview (up to 512 MB) and for opening with their app (up to 2 GB), rather
+      than read into memory: every preview kind works that way. Entered: archive kinds
+      by name plus zip-based types (`.jar`, `.nupkg`, …), confirmed by content; a
+      `.docx` still opens with its app. `/` inside says it comes later.
 - [ ] 3. Copy out with `C`, `Ctrl+Shift+digit` and drag, also to the other of two panels:
       journal, undo, the safety checks above. Tests with crafted archives (`..`
       entries, a bomb). `:unzip`.

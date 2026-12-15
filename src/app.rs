@@ -271,6 +271,21 @@ pub fn history_parent(p: &Path) -> String {
 
 /// Folders kept in the history.
 const HISTORY: usize = 100;
+/// A folder to show: one on disk, an archive, or a folder inside one.
+fn listable(p: &Path) -> bool {
+    p.is_dir() || crate::archive::split(p).is_some_and(|(a, inner)| inner.is_empty() || crate::archive::index(&a).is_ok_and(|l| crate::archive::children(&l, &inner).is_some()))
+}
+
+/// Files inside an archive opened with their app are unpacked first, up to this size.
+const OPEN_UNPACK_MAX: u64 = 2 * 1024 * 1024 * 1024;
+
+/// A file to go into like a folder: named like an archive and one by its content (a
+/// `.docx` is a zip too, but opens with its app).
+fn is_archive(e: &Entry) -> bool {
+    const ZIPS: [&str; 8] = ["jar", "nupkg", "whl", "apk", "aar", "war", "vsix", "crx"];
+    let ext = e.name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
+    !e.is_dir && (e.kind == crate::theme::Kind::Archive || ZIPS.contains(&ext.as_str())) && crate::archive::detect(&e.path).is_some()
+}
 /// Staying this long in a folder makes it a visit, also when only passing through.
 const DWELL: Duration = Duration::from_millis(700);
 /// How long a new space's row pulses.
@@ -427,6 +442,8 @@ pub struct App {
     pub reading: bool,
     /// Two panels: the other list (the target), where M and C send things.
     pub panel: Option<Panel>,
+    /// The shown folder is inside this archive (a virtual folder).
+    pub archive: Option<PathBuf>,
     /// With two panels: the active list is the left one.
     pub active_left: bool,
     /// The layout sliding into place (since when, from what).
@@ -487,6 +504,7 @@ impl App {
             preview_scroll: None,
             reading: false,
             panel: None,
+            archive: None,
             active_left: true,
             slide: None,
             last_panel: None,
@@ -675,6 +693,7 @@ impl App {
             }
         }
         self.cwd = dir.to_path_buf();
+        self.archive = if dir.is_dir() { None } else { crate::archive::split(dir).map(|(a, _)| a) };
         if changed {
             self.follow = true;
             self.filter.clear();
@@ -685,7 +704,10 @@ impl App {
         }
         let focus = focus.map(|s| s.to_string()).or_else(|| self.remembered.get(dir).cloned());
         self.spaces.visit(dir);
-        if changed || self.watcher.is_none() {
+        if self.archive.is_some() {
+            // nothing to watch inside an archive
+            self.watcher = None;
+        } else if changed || self.watcher.is_none() {
             self.watch_dir();
         }
         // read in a worker; a quick answer is used at once, a slow one arrives later
@@ -743,7 +765,7 @@ impl App {
                 let left = self.listed.clone().filter(|_| !self.entries.is_empty());
                 let check: Vec<listing::Entry> = entries
                     .iter()
-                    .filter(|e| e.is_dir && Some(&e.path) != left.as_ref() && self.sizes.files(&e.path).is_none_or(|n| n == 0))
+                    .filter(|e| self.archive.is_none() && e.is_dir && Some(&e.path) != left.as_ref() && self.sizes.files(&e.path).is_none_or(|n| n == 0))
                     .cloned()
                     .collect();
                 let (tx, folder) = (self.tx.clone(), dir.to_path_buf());
@@ -807,9 +829,14 @@ impl App {
     pub fn rebuild(&mut self, focus: Option<&str>) {
         let focus = focus.map(|s| s.to_string()).or_else(|| self.focused().map(|e| e.name.clone()));
         let sizes = &self.sizes;
+        let in_archive = self.archive.is_some();
         listing::sort_entries(&mut self.entries, self.sort, &|e: &Entry| {
             if !e.is_dir {
                 return None;
+            }
+            // inside an archive: the sizes come from its index
+            if in_archive {
+                return Some(e.size);
             }
             match sizes.get(&e.path) {
                 crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => Some(b),
@@ -818,7 +845,9 @@ impl App {
         });
         self.view = (0..self.entries.len()).filter(|&i| self.show_hidden || !self.entries[i].hidden).collect();
         let dirs: Vec<PathBuf> = self.view.iter().map(|&i| &self.entries[i]).filter(|e| e.is_dir && !e.is_symlink).map(|e| e.path.clone()).collect();
-        self.sizes.want(dirs);
+        if self.archive.is_none() {
+            self.sizes.want(dirs);
+        }
         self.refilter();
         // the focused item gone (trashed, moved away): the cursor keeps its row, so the
         // next item takes its place (the one before, at the end)
@@ -867,16 +896,23 @@ impl App {
     /// (never opens a file).
     pub fn go_right(&mut self) {
         match self.focused() {
-            Some(e) if e.is_dir => self.open_focused(),
+            Some(e) if e.is_dir || is_archive(e) => self.open_focused(),
             Some(_) => self.reading = true,
             None => {}
         }
     }
 
+    /// Enter: into a folder or an archive; a file opens with its app (one inside an
+    /// archive unpacked to a temporary file first).
     pub fn open_focused(&mut self) {
         let Some(e) = self.focused().cloned() else { return };
-        if e.is_dir {
+        if e.is_dir || is_archive(&e) {
             self.load_dir(&e.path, None);
+        } else if let Some((archive, inner)) = self.archive.as_ref().and_then(|_| crate::archive::split(&e.path)) {
+            match crate::archive::extract_temp(&archive, &inner, OPEN_UNPACK_MAX) {
+                Ok(tmp) => self.open_external(&tmp),
+                Err(err) => self.fail(format!("Can't open {}: {err}", e.name)),
+            }
         } else {
             self.open_external(&e.path);
         }
@@ -899,7 +935,7 @@ impl App {
     pub fn go_to(&mut self, dir: &Path) {
         let dir = dir.to_path_buf();
         self.jumping = true;
-        if dir.is_dir() {
+        if listable(&dir) {
             self.load_dir(&dir, None);
         } else if let Some(parent) = dir.parent() {
             let name = dir.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -1080,6 +1116,9 @@ impl App {
     }
 
     pub fn start_search(&mut self) {
+        if self.archive.is_some() {
+            return self.info("Searching inside archives comes later: the quick filter works here");
+        }
         let tx = self.tx.clone();
         let max = self.cfg.search_max_entries.max(1);
         let seed = self.sizes.index_items(&self.cwd, self.show_hidden, max);
@@ -1474,7 +1513,7 @@ impl App {
         };
         // a folder's stats come from the size scanner, which collects them on request
         // (once per focus: a folder it skips, like a network mount, isn't asked again)
-        if e.is_dir && self.stats_asked.as_ref() != Some(&e.path) {
+        if e.is_dir && self.archive.is_none() && self.stats_asked.as_ref() != Some(&e.path) {
             self.sizes.want_stats(&e.path);
             self.stats_asked = Some(e.path.clone());
         }
@@ -1629,6 +1668,10 @@ impl App {
     // ----- operations -----
 
     fn send(&mut self, req: Request) {
+        // inside archives nothing is changed or copied yet: said at once
+        if Self::touches_archive(&req) {
+            return self.fail("Inside an archive, nothing can be changed or copied out yet");
+        }
         // nothing is tried on a read-only drive: said at once, not as a failure later
         if let Some(d) = self.read_only_drive(&req) {
             let hint = if d.fs == "hfsplus" { " (Linux mounts journaled Mac drives read-only)" } else { "" };
@@ -1653,6 +1696,11 @@ impl App {
         self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
         self.lane_main.push_back(touches);
         let _ = self.worker.tx.send(req);
+    }
+
+    /// Whether a request reads or changes something inside an archive.
+    fn touches_archive(req: &Request) -> bool {
+        req.touches().is_some_and(|ps| ps.iter().any(|p| !p.exists() && crate::archive::split(p).is_some()))
     }
 
     /// The read-only drive a request would change something on, if any.
@@ -2806,7 +2854,7 @@ impl App {
         let (from, to) = if back { (&mut self.back, &mut self.forward) } else { (&mut self.forward, &mut self.back) };
         // folders gone since are skipped
         while let Some(p) = from.pop() {
-            if p.is_dir() {
+            if listable(&p) {
                 to.push(self.cwd.clone());
                 self.look_at(&p);
                 return;
@@ -4560,6 +4608,53 @@ pub mod tests {
         std::fs::remove_dir(&out).unwrap();
         let cfg = Config { show_hidden: false, keys: "commander".into(), ..Config::default() };
         assert!(App::new(cfg, r.clone(), test_env(d.path())).panel.is_none());
+    }
+
+    #[test]
+    fn an_archive_is_entered_like_a_folder_and_nothing_changes_inside() {
+        use std::io::Write;
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let zp = r.join("pack.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&zp).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, body) in [("docs/a.txt", "hello"), ("docs/deep/b.txt", "bb"), ("readme.md", "hi")] {
+            z.start_file(name, opts).unwrap();
+            z.write_all(body.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        app.reload();
+        // Enter goes in
+        type_text(&mut app, "pack");
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.cwd, zp);
+        assert_eq!(app.archive.as_deref(), Some(zp.as_path()));
+        let names: Vec<&str> = app.view.iter().map(|&i| app.entries[i].name.as_str()).collect();
+        assert_eq!(names, ["docs", "readme.md"]);
+        let docs = app.entries.iter().find(|e| e.name == "docs").unwrap();
+        assert!(docs.is_dir && docs.size == 7, "a folder's size from the index");
+        // into a folder inside, and back up and out
+        app.on_key(key(KeyCode::Right));
+        assert_eq!(app.cwd, zp.join("docs"));
+        let names: Vec<&str> = app.view.iter().map(|&i| app.entries[i].name.as_str()).collect();
+        assert_eq!(names, ["deep", "a.txt"]);
+        // nothing changes inside (yet): said, the archive untouched
+        let before = std::fs::read(&zp).unwrap();
+        app.on_key(key(KeyCode::End));
+        app.on_key(key(KeyCode::Delete));
+        settle(&mut app);
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("Inside an archive")), "{:?}", app.message);
+        assert_eq!(std::fs::read(&zp).unwrap(), before);
+        app.on_key(key(KeyCode::Left));
+        assert_eq!(app.cwd, zp);
+        assert_eq!(app.focused().unwrap().name, "docs", "back on the folder it came from");
+        app.on_key(key(KeyCode::Left));
+        assert_eq!(app.cwd, r);
+        assert!(app.archive.is_none());
+        assert_eq!(app.focused().unwrap().name, "pack.zip");
+        // the history steps back into it
+        app.go_to(&zp.join("docs/deep"));
+        assert_eq!(app.cwd, zp.join("docs/deep"));
     }
 
     #[test]
