@@ -526,7 +526,12 @@ const OPEN_UNPACK_MAX: u64 = 2 * 1024 * 1024 * 1024;
 fn is_archive(e: &Entry) -> bool {
     const ZIPS: [&str; 8] = ["jar", "nupkg", "whl", "apk", "aar", "war", "vsix", "crx"];
     let ext = e.name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
-    !e.is_dir && (e.kind == crate::theme::Kind::Archive || ZIPS.contains(&ext.as_str())) && crate::archive::detect(&e.path).is_some()
+    if e.is_dir {
+        return false;
+    }
+    let format = crate::archive::detect(&e.path);
+    // a snapshot opens as the folder it describes, whatever its name
+    format == Some(crate::archive::Format::Snapshot) || ((e.kind == crate::theme::Kind::Archive || ZIPS.contains(&ext.as_str())) && format.is_some())
 }
 /// Staying this long in a folder makes it a visit, also when only passing through.
 const DWELL: Duration = Duration::from_millis(700);
@@ -2785,8 +2790,40 @@ impl App {
             crate::keymap::Target::Named("zip") => self.zip_targets(),
             crate::keymap::Target::Named("duplicate") => self.start_input(InputKind::Duplicate),
             crate::keymap::Target::Named("compare") => self.start_compare(),
+            crate::keymap::Target::Named("snapshot") => self.write_snapshot(),
             crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
         }
+    }
+
+    /// `:snapshot`: a snapshot of the focused folder (or, on a file, of the shown one),
+    /// written into the shown folder, in a worker. A new file: nothing is replaced.
+    fn write_snapshot(&mut self) {
+        if self.archive.is_some() {
+            return self.fail("Inside an archive: nothing to take a snapshot of");
+        }
+        let folder = self.focused().filter(|e| e.is_dir && !e.is_symlink).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
+        let name = crate::snapshot::file_name(&folder);
+        let mut out = self.cwd.join(&name);
+        let mut n = 2;
+        while out.exists() {
+            out = self.cwd.join(name.replace(".ncdu.json", &format!("-{n}.ncdu.json")));
+            n += 1;
+        }
+        self.info(format!("Taking a snapshot of {}…", folder.file_name().unwrap_or_default().to_string_lossy()));
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let msg = match crate::snapshot::write(&folder, &out, &mut |_| {}) {
+                Ok(s) => format!(
+                    "Snapshot written: {} ({} files, {}{})",
+                    out.file_name().unwrap_or_default().to_string_lossy(),
+                    s.files,
+                    crate::listing::human_size(s.bytes),
+                    if s.unreadable > 0 { format!(", {} unreadable", s.unreadable) } else { String::new() }
+                ),
+                Err(e) => format!("Snapshot failed: {e}"),
+            };
+            let _ = tx.send(Msg::Note(msg));
+        });
     }
 
     /// `:zip`: the selected folders (or the focused one) each into a zip beside it,
@@ -3953,6 +3990,10 @@ impl App {
             }
             return;
         }
+        // a side in a snapshot or an archive: comparing only, nothing to sync
+        if matches!(k.code, KeyCode::Char('>' | '<' | ' ' | 'a' | 'c' | 'C')) && (!c.left.is_dir() || !c.right.is_dir()) {
+            return self.info("A snapshot or archive side is read-only: compare only, no syncing");
+        }
         match k.code {
             KeyCode::Right | KeyCode::Enter | KeyCode::Char('l') => c.reading = true,
             KeyCode::Esc | KeyCode::Char('q') => {
@@ -4986,6 +5027,54 @@ pub mod tests {
         // the focused one and the next ones, before moving there
         let Mode::Compare(c) = &app.mode else { panic!() };
         assert!(["f0.txt", "f1.txt", "f2.txt", "f3.txt"].iter().all(|n| c.diffs.contains_key(*n)), "{:?}", c.diffs.keys());
+    }
+
+    #[test]
+    fn a_folder_compared_against_its_snapshot() {
+        use crate::compare::State;
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let live = r.join("install");
+        std::fs::create_dir_all(live.join("bin")).unwrap();
+        std::fs::write(live.join("bin/tool.dll"), "original").unwrap();
+        std::fs::write(live.join("gone.txt"), "x").unwrap();
+        std::fs::write(live.join("same.txt"), "same").unwrap();
+        let snap = r.join("install.ncdu.json");
+        crate::snapshot::write(&live, &snap, &mut |_| {}).unwrap();
+        // then: one file changed in place (same size, same date), one gone, one new
+        let when = std::fs::metadata(live.join("bin/tool.dll")).unwrap().modified().unwrap();
+        std::fs::write(live.join("bin/tool.dll"), "modified").unwrap();
+        std::fs::File::options().write(true).open(live.join("bin/tool.dll")).unwrap().set_modified(when).unwrap();
+        std::fs::remove_file(live.join("gone.txt")).unwrap();
+        std::fs::write(live.join("new.txt"), "n").unwrap();
+        // the snapshot opens like a folder
+        app.reload();
+        let row = app.view.iter().position(|&i| app.entries[i].name == "install.ncdu.json").unwrap();
+        app.cursor = row;
+        app.on_key(key(KeyCode::Right));
+        assert_eq!(app.cwd, snap, "inside the snapshot");
+        assert!(app.entries.iter().any(|e| e.name == "bin" && e.is_dir) && app.entries.iter().any(|e| e.name == "gone.txt"));
+        // compared: the live folder on the left, the snapshot on the right
+        app.go_to(&live);
+        app.open_panel(&snap);
+        app.slide = None;
+        app.start_compare();
+        let t0 = Instant::now();
+        while !matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()) && t0.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        let Mode::Compare(c) = &app.mode else { panic!("comparing") };
+        let rows: Vec<(String, State)> = c.outcome.as_ref().unwrap().rows.iter().map(|r| (r.rel.clone(), r.state)).collect();
+        assert!(rows.contains(&("bin/tool.dll".into(), State::Differs)), "changed in place: the checksum tells: {rows:?}");
+        assert!(rows.contains(&("same.txt".into(), State::Same)), "{rows:?}");
+        assert!(rows.contains(&("gone.txt".into(), State::Right)), "{rows:?}");
+        assert!(rows.contains(&("new.txt".into(), State::Left)), "{rows:?}");
+        // no syncing into or out of a snapshot
+        app.on_key(ch('c'));
+        assert!(matches!(&app.mode, Mode::Compare(c) if c.asking.is_none()));
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("read-only")));
     }
 
     #[test]

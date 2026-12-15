@@ -101,9 +101,14 @@ fn meta_of(m: &std::fs::Metadata) -> Meta {
     Meta { is_dir: m.is_dir(), size: if m.is_dir() { 0 } else { m.len() }, modified: m.modified().ok(), files: 0 }
 }
 
-/// The items of a folder by name (links are left out: never followed).
+/// The items of a folder by name (links are left out: never followed). A folder inside
+/// a snapshot or an archive is read from its index.
 fn read(dir: &Path) -> Option<BTreeMap<String, Meta>> {
-    let rd = std::fs::read_dir(dir).ok()?;
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        let (archive, inner) = crate::archive::split(dir)?;
+        let l = crate::archive::index(&archive).ok()?;
+        return Some(l.items(&inner)?.iter().map(|(n, d, b, t)| (n.clone(), Meta { is_dir: *d, size: if *d { 0 } else { *b }, modified: *t, files: 0 })).collect());
+    };
     let mut out = BTreeMap::new();
     for e in rd.flatten() {
         let Ok(m) = e.metadata() else { continue };
@@ -145,6 +150,8 @@ pub fn compare(left: &Path, right: &Path, opts: Options, skip: &[String], seen: 
     // whatever the dates say (a copy made later, a rebuild that wrote the same); other
     // bytes differ, and the dates only tell which way
     if !opts.quick {
+        // a side in a snapshot: its checksums stand in for the bytes
+        let (lv, rv) = (!left.is_dir(), !right.is_dir());
         for r in &mut out.rows {
             if stop() {
                 return None;
@@ -153,7 +160,16 @@ pub fn compare(left: &Path, right: &Path, opts: Options, skip: &[String], seen: 
             if l.is_dir || rt.is_dir || l.size != rt.size {
                 continue;
             }
-            match same_bytes(&path_of(left, &r.rel), &path_of(right, &r.rel), stop) {
+            let (lp, rp) = (path_of(left, &r.rel), path_of(right, &r.rel));
+            let same = match (lv.then(|| stored_sum(&lp)), rv.then(|| stored_sum(&rp))) {
+                (None, None) => same_bytes(&lp, &rp, stop),
+                (Some(Some(a)), None) => crate::snapshot::checksum(&rp).map(|b| a == b),
+                (None, Some(Some(b))) => crate::snapshot::checksum(&lp).map(|a| a == b),
+                (Some(Some(a)), Some(Some(b))) => Some(a == b),
+                // an archive (no checksums): by size and date only
+                _ => None,
+            };
+            match same {
                 Some(true) => {
                     r.same_content = r.state != State::Same;
                     r.state = State::Same;
@@ -165,6 +181,12 @@ pub fn compare(left: &Path, right: &Path, opts: Options, skip: &[String], seen: 
         }
     }
     Some(out)
+}
+
+/// The checksum a snapshot holds for a file in it (None: not in one, or none stored).
+fn stored_sum(path: &Path) -> Option<u64> {
+    let (archive, inner) = crate::archive::split(path)?;
+    crate::archive::index(&archive).ok()?.hash(&inner)
 }
 
 /// Whether two files hold the same bytes (None: unreadable or stopped).

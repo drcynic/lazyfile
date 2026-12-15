@@ -22,6 +22,7 @@ mod preview;
 mod rename;
 mod search;
 mod sizes;
+mod snapshot;
 mod phones;
 mod session;
 mod taken;
@@ -46,15 +47,62 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The terminal accepted the kitty keyboard protocol.
 pub static KITTY_KEYS: AtomicBool = AtomicBool::new(false);
 
+/// `lazyfile snapshot FOLDER [-o FILE]`: a snapshot of FOLDER written to FILE (by
+/// default `<folder>-<date>.ncdu.json` in the current folder), progress on stderr.
+fn snapshot_command(args: &[String]) -> Result<()> {
+    let mut folder = None;
+    let mut out = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-o" | "--output" => out = it.next().map(PathBuf::from),
+            "-h" | "--help" => {
+                println!("usage: lazyfile snapshot FOLDER [-o FILE]");
+                println!("Writes what FOLDER holds (names, sizes, dates and a checksum of each file;");
+                println!("none of the contents) to FILE, by default <folder>-<date>.ncdu.json here.");
+                println!("Open it in lazyfile like an archive, or compare a folder against it.");
+                return Ok(());
+            }
+            _ if folder.is_none() => folder = Some(PathBuf::from(a)),
+            _ => anyhow::bail!("one folder at a time ({a}?)"),
+        }
+    }
+    let folder = folder.ok_or_else(|| anyhow::anyhow!("usage: lazyfile snapshot FOLDER [-o FILE]"))?;
+    if !folder.is_dir() {
+        anyhow::bail!("{}: not a folder", folder.display());
+    }
+    let out = out.unwrap_or_else(|| PathBuf::from(snapshot::file_name(&std::fs::canonicalize(&folder).unwrap_or(folder.clone()))));
+    if out.exists() {
+        anyhow::bail!("{} is already there: nothing replaced (-o names another file)", out.display());
+    }
+    let started = std::time::Instant::now();
+    let stats = snapshot::write(&folder, &out, &mut |s| {
+        eprint!("\r{} files, {}   ", s.files, listing::human_size(s.bytes));
+    })
+    .map_err(|e| anyhow::anyhow!("{}: {e}", out.display()))?;
+    eprintln!("\r{} files in {} folders, {}, in {:.1}s", stats.files, stats.folders, listing::human_size(stats.bytes), started.elapsed().as_secs_f32());
+    if stats.unreadable > 0 {
+        eprintln!("{} files couldn't be read (listed without a checksum)", stats.unreadable);
+    }
+    println!("{}", out.display());
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "-V" || a == "--version") {
         println!("lazyfile {VERSION}");
         return Ok(());
     }
+    // lazyfile snapshot FOLDER [-o FILE]: no screen, one file written
+    if args.get(1).is_some_and(|a| a == "snapshot") && (args.len() > 2 || !std::path::Path::new("snapshot").is_dir()) {
+        return snapshot_command(&args[2..]);
+    }
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("lazyfile {VERSION}: a keyboard-driven file manager");
         println!("usage: lazyfile [--cwd-file FILE] [FOLDER]");
+        println!("       lazyfile snapshot FOLDER [-o FILE]   write a snapshot of FOLDER (names, sizes,");
+        println!("                                           dates, checksums; no contents) and quit");
         println!("  --cwd-file FILE  on quit, write the folder lazyfile was in to FILE");
         println!("                   (for a shell function that goes there; see the README)");
         println!("config: {}", config::path().display());

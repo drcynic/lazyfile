@@ -90,8 +90,8 @@ impl Default for Config {
             size_underline: true,
             size_bars: true,
             git: true,
-            // the tests press keys faster than anyone: off there
-            typing_guard_ms: if cfg!(test) { 0 } else { 250 },
+            // off: words hold h j k l g too, and d waiting is a cost (tried 2026-12-15)
+            typing_guard_ms: 0,
             size_format: "magnitude".into(),
             search_max_entries: 2_000_000,
             drive_roots: Vec::new(),

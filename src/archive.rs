@@ -13,6 +13,8 @@ pub enum Format {
     Zip,
     Tar,
     TarGz,
+    /// A snapshot (ncdu's JSON export): names, sizes, dates and checksums, no contents.
+    Snapshot,
 }
 
 impl Format {
@@ -21,6 +23,7 @@ impl Format {
             Format::Zip => "zip",
             Format::Tar => "tar",
             Format::TarGz => "tar.gz",
+            Format::Snapshot => "snapshot",
         }
     }
 }
@@ -48,6 +51,9 @@ pub fn detect(path: &Path) -> Option<Format> {
     if head.len() >= 262 && &head[257..262] == b"ustar" {
         return Some(Format::Tar);
     }
+    if crate::snapshot::looks_like(head) {
+        return Some(Format::Snapshot);
+    }
     None
 }
 
@@ -58,6 +64,8 @@ pub struct Entry {
     pub is_dir: bool,
     pub size: u64,
     pub modified: Option<SystemTime>,
+    /// A snapshot's checksum of the file (XXH3, 64 bits).
+    pub hash: Option<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -67,6 +75,55 @@ pub struct Listing {
     pub truncated: bool,
     /// Entries that need a password.
     pub encrypted: usize,
+    /// A snapshot: what it says about itself.
+    pub about: Option<crate::snapshot::About>,
+    /// Each folder's items, for browsing (filled by [`index`]).
+    folders: HashMap<String, Vec<Child>>,
+    /// The checksums by path (snapshots).
+    hashes: HashMap<String, u64>,
+}
+
+impl Listing {
+    /// Each folder's items in one pass (folders that only exist as part of a path too;
+    /// a folder's bytes are everything below it).
+    fn build(&mut self) {
+        type Items = HashMap<String, (bool, u64, Option<SystemTime>)>;
+        let mut folders: HashMap<String, Items> = HashMap::new();
+        folders.entry(String::new()).or_default();
+        for e in &self.entries {
+            let parts: Vec<&str> = e.path.split('/').collect();
+            if parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+                continue;
+            }
+            if let Some(h) = e.hash {
+                self.hashes.insert(e.path.clone(), h);
+            }
+            for depth in 0..parts.len() {
+                let dir = parts[..depth].join("/");
+                let deeper = depth + 1 < parts.len();
+                let slot = folders.entry(dir).or_default().entry(parts[depth].to_string()).or_insert((false, 0, None));
+                slot.0 |= deeper || e.is_dir;
+                if !e.is_dir {
+                    slot.1 += e.size;
+                }
+                slot.2 = slot.2.max(e.modified);
+            }
+            if e.is_dir {
+                folders.entry(e.path.clone()).or_default();
+            }
+        }
+        self.folders = folders.into_iter().map(|(d, m)| (d, m.into_iter().map(|(n, (dir, b, t))| (n, dir, b, t)).collect())).collect();
+    }
+
+    /// The items of a folder inside (None: no such folder).
+    pub fn items(&self, inner: &str) -> Option<&Vec<Child>> {
+        self.folders.get(inner)
+    }
+
+    /// A file's checksum, when the listing has one (snapshots).
+    pub fn hash(&self, inner: &str) -> Option<u64> {
+        self.hashes.get(inner).copied()
+    }
 }
 
 /// List an archive, at most `max` entries.
@@ -87,8 +144,16 @@ pub fn list(path: &Path, format: Format, max: usize) -> Result<Listing, String> 
                 let path = name.trim_end_matches('/').to_string();
                 out.encrypted += usize::from(e.encrypted());
                 let modified = e.last_modified().and_then(zip_time);
-                out.entries.push(Entry { path, is_dir: e.is_dir(), size: e.size(), modified });
+                out.entries.push(Entry { path, is_dir: e.is_dir(), size: e.size(), modified, hash: None });
             }
+        }
+        Format::Snapshot => {
+            drop(f);
+            let (mut entries, about) = crate::snapshot::read(path)?;
+            out.truncated = entries.len() > max;
+            entries.truncate(max);
+            out.entries = entries;
+            out.about = Some(about);
         }
         Format::Tar | Format::TarGz => {
             let reader: Box<dyn Read> = if format == Format::TarGz { Box::new(flate2::read::GzDecoder::new(std::io::BufReader::new(f))) } else { Box::new(std::io::BufReader::new(f)) };
@@ -106,7 +171,7 @@ pub fn list(path: &Path, format: Format, max: usize) -> Result<Listing, String> 
                 }
                 let kind = e.header().entry_type();
                 let modified = e.header().mtime().ok().map(|s| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s));
-                out.entries.push(Entry { path, is_dir: kind.is_dir(), size: if kind.is_file() { e.size() } else { 0 }, modified });
+                out.entries.push(Entry { path, is_dir: kind.is_dir(), size: if kind.is_file() { e.size() } else { 0 }, modified, hash: None });
             }
         }
     }
@@ -164,7 +229,9 @@ pub fn index(archive: &Path) -> Result<Arc<Listing>, String> {
         return Ok(l);
     }
     let format = detect(archive).ok_or("not an archive")?;
-    let l = Arc::new(list(archive, format, BROWSE_MAX_ENTRIES)?);
+    let mut l = list(archive, format, BROWSE_MAX_ENTRIES)?;
+    l.build();
+    let l = Arc::new(l);
     if let Ok(mut c) = INDEX.lock() {
         c.get_or_insert_with(HashMap::new).insert(archive.to_path_buf(), (size, mtime, l.clone()));
     }
@@ -213,7 +280,7 @@ pub fn children(l: &Listing, inner: &str) -> Option<Vec<Child>> {
 /// archive file).
 pub fn read_dir(archive: &Path, inner: &str, dir: &Path) -> std::io::Result<Vec<crate::listing::Entry>> {
     let l = index(archive).map_err(std::io::Error::other)?;
-    let items = children(&l, inner).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "not in the archive"))?;
+    let items = l.folders.get(inner).cloned().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "not in the archive"))?;
     Ok(items
         .into_iter()
         .map(|(name, is_dir, size, modified)| crate::listing::Entry {
@@ -245,6 +312,9 @@ pub fn extract_into(base: &Path, archive: &Path, inner: &str, max: u64) -> Resul
         return Err("not a safe name".into());
     }
     let m = std::fs::metadata(archive).map_err(|e| e.to_string())?;
+    if detect(archive) == Some(Format::Snapshot) {
+        return Err("a snapshot holds names, sizes and dates, not the files themselves".into());
+    }
     let size = index(archive)?.entries.iter().find(|e| e.path == inner && !e.is_dir).map(|e| e.size).ok_or("not in the archive")?;
     if size > max {
         return Err(format!("too big to unpack for a look ({})", crate::listing::human_size(size)));

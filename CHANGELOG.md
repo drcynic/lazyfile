@@ -4,9 +4,13 @@
 
 First version.
 
-- vim keys: a typing guard. Two different command letters in quick succession go into
-  the quick filter instead of running; `d` `u` `y` `m` `c` `o` `e` wait a quarter second
-  so they can be caught (`typing_guard_ms`).
+- Snapshots: `:snapshot` (or `lazyfile snapshot FOLDER [-o FILE]` without the screen)
+  writes a folder's names, sizes, dates and checksums (ncdu's JSON format); a snapshot
+  opens like an archive and compares against a live folder, checksums standing in for
+  the contents.
+- Windows builds work again (a stray line in `.cargo/config.toml` broke them).
+- vim keys: an optional typing guard (`typing_guard_ms`, off by default): two different
+  command letters in quick succession go into the quick filter instead of running.
 - Shortened names and paths (list, search, compare, the other panel): the characters
   before the `…` fade towards it, so the cut is easy to spot.
 - Git status in the list: marks for changed, staged, untracked and conflicting files,

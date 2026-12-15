@@ -154,10 +154,19 @@ In lazyfile:
       Changed from the plan: the search's own walk doesn't update the index (the size
       scanner does); could be added if searches turn out to be the usual full walk.
 - [ ] 3. Named commands (command-line stage 1b); `:snapshot`, `:compare`, `:verify` use them.
-- [ ] 4. Snapshots: "Write snapshot" (ncdu JSON) for a drive or folder; opening a snapshot
+- [x] 4. Snapshots: "Write snapshot" (ncdu JSON) for a drive or folder; opening a snapshot
       file (`Enter`) mounts it as a read-only virtual drive. Read ncdu/gdu exports too.
+      Built 2026-12-15, for the user's support case (someone sends a snapshot of an
+      installation; compare against it): `:snapshot` and `lazyfile snapshot FOLDER [-o
+      FILE]` (no screen, for instructions); a per-file `xxh3` field (XXH3-64, a fast
+      checksum: the user chose it over a cryptographic hash); opened like an archive
+      (`archive::Format::Snapshot`, recognized by content), not as a sidebar drive yet;
+      zstd exports not read. ncdu/gdu reading our files: not verified yet (neither
+      installed here).
 - [ ] 5. Compare and sync: two live folders (main list and target panel) first.
 - [ ] 6. Compare against snapshots ("what's new since …"); plain path lists too.
+      Partly built 2026-12-15: `:compare` with a panel inside a snapshot (or an archive)
+      works, read-only, content by checksum. Not yet: plain path lists, "moved?".
 - [ ] 7. Unplugged drives stay in the sidebar (dimmed) from their index.
 - [ ] 8. Verify: hashes (incremental), mtree export, "corrupted?" in comparisons.
 - [ ] 9. Planned copies to an unplugged drive: a queue, reviewed and run when the drive

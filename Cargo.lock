@@ -1087,6 +1087,7 @@ dependencies = [
  "toml",
  "trash",
  "unicode-width",
+ "xxhash-rust",
  "zip",
 ]
 

@@ -50,6 +50,7 @@ commands, and undo for everything.
   - [Archives](#archives)
   - [Two panels](#two-panels)
   - [Comparing folders](#comparing-folders)
+  - [Snapshots](#snapshots)
   - [Zipping folders](#zipping-folders)
   - [Undo](#undo)
   - [Folder sizes](#folder-sizes)
@@ -179,13 +180,12 @@ show the keys of the scheme in use.
 - Commands are single letters: `r` rename, `d` trash, `m` move, `c` copy, `n` new
   folder, `u` undo, … (`Shift` plus the letter works too). `.` shows hidden files; go to a
   path is `Ctrl+L`; `1`…`9` go to a space. In the spaces picker `j` `k` move too.
-- **Typing guard.** Typing a name out of habit would fire one command per letter. Two
-  different command letters within a quarter of a second are taken as typing instead:
-  they go into the quick filter ("Typed fast: …"), and nothing runs. The commands that
-  change things at once (`d` `u` `y` `m` `c` `o` `e`) wait that quarter second before
-  running, so they can still be caught; the rest run at once. Moving (`h` `j` `k` `l`
-  `g`) and the same letter twice (`u` `u`) are never typing. `typing_guard_ms` in the
-  config sets the time (0: off).
+- **Typing guard** (off by default, an experiment). Typing a name out of habit fires one
+  command per letter. With `typing_guard_ms = 250`, two different command letters within
+  that time are taken as typing: they go into the quick filter, and nothing runs; the
+  commands that change things at once (`d` `u` `y` `m` `c` `o` `e`) wait that long
+  first. Words often hold `h` `j` `k` `l` `g`, which still move, so it catches only
+  part of it; undo (`u`) is the reliable way back.
 
 **`commander`** (`keys = "commander"`), as in Total Commander: plain keys go into the
 quick filter at once, and **commands are Shift+letter** (the filter ignores case, so
@@ -423,6 +423,38 @@ for slow drives, phones and network folders.
 
 Nothing is changed yet: syncing (directions and copying) comes next, see
 `agentic/plans/compare-sync.md`.
+
+### Snapshots
+
+A snapshot records what a folder holds: every file's name, size, date and a checksum
+of its bytes. The file contents themselves aren't included. It's one file to keep or
+send, and later it opens like a folder and compares like one. For example: someone has
+a problem with an installed program; they take a snapshot of the installation and send
+it; you compare your own installation against it and see what's missing, extra or
+different, also files changed in place with the same size and date.
+
+- **Taking one:** `:snapshot` writes one of the focused folder (on a file: of the shown
+  folder) into the shown folder, named `<folder>-<date>-<time>.ncdu.json`. Without the
+  screen, for instructions to someone else:
+
+  ```sh
+  lazyfile snapshot "C:\Program Files\SomeApp"        # or: lazyfile snapshot ~/apps/some-app -o some-app.ncdu.json
+  ```
+
+  It prints the file it wrote. Links are listed, never followed; files that can't be
+  read are listed without a checksum. An existing file is never replaced.
+- **Opening one:** `→` (`l`) on a snapshot goes into it as into an archive, whatever
+  its name: a read-only folder with the sizes and dates as they were. Previews and file
+  operations have nothing to work on there.
+- **Comparing:** with two panels, one in a live folder and one in a snapshot (or two
+  snapshots), `:compare` compares them like two folders. By content (the default), a
+  file of the same size is checked by checksum: the snapshot's against one worked out
+  from the live file. Syncing is off: nothing can be copied into or out of a snapshot.
+- **The format** is ncdu's JSON export (with dates), so `ncdu -f` and `gdu -f` can browse
+  a snapshot too; each file adds an `xxh3` field, a 64-bit XXH3 checksum. That's a fast
+  checksum: it shows that a file changed, but it isn't made to resist deliberate
+  forgery. ncdu and gdu exports open in lazyfile too (without checksums: compared by
+  size and date).
 
 ### Zipping folders
 
@@ -804,6 +836,7 @@ a file (not in the dialogs, the search or quick edit).
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](#folder-sizes)) |
 | `duplicate` | | | A copy of the focused item beside it, under a name you type |
 | `compare` | | | Two panels: compare their folders ([Comparing folders](#comparing-folders)) |
+| `snapshot` | | | A snapshot of the focused folder, written beside it ([Snapshots](#snapshots)) |
 | `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
 
 ### Command line
@@ -998,7 +1031,7 @@ unbind = []               # built-in keys taken away, e.g. ["d"]
 size_underline = true     # bytes: underline the first digit of each group of three
 size_bars = true          # a bar beside each size, against the folder's biggest item
 git = true                # in a git repository: change marks, ignored dimmed, the branch
-typing_guard_ms = 250     # vim keys: two command letters this fast are typing (a filter); 0: off
+typing_guard_ms = 0       # vim keys: two command letters this fast (ms) are typing, a filter; 0: off
 
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
 ```

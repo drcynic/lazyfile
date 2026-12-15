@@ -59,6 +59,7 @@ pub const ACTIONS: &[Action] = &[
     a("rename", "R", "r", "Rename"),
     a("duplicate", "", "", "A copy beside it, under a name you give"),
     a("compare", "", "", "Compare the two panels' folders"),
+    a("snapshot", "", "", "A snapshot of the focused folder (names, sizes, dates, checksums), written beside it"),
     a("new_folder", "N", "n", "New folder"),
     a("new_file", "T", "t", "New file"),
     a("trash", "D", "d", "Move to the trash"),
