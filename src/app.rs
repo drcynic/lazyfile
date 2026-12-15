@@ -525,6 +525,14 @@ const OPEN_UNPACK_MAX: u64 = 2 * 1024 * 1024 * 1024;
 
 /// A file to go into like a folder: named like an archive and one by its content (a
 /// `.docx` is a zip too, but opens with its app).
+/// A program started and left to run: waited for in a thread, so it doesn't linger as a
+/// zombie when it ends.
+fn reap(mut child: std::process::Child) {
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+}
+
 /// Zips by another name, opened as archives.
 const ZIPS: [&str; 8] = ["jar", "nupkg", "whl", "apk", "aar", "war", "vsix", "crx"];
 
@@ -1401,7 +1409,10 @@ impl App {
             .stderr(std::process::Stdio::null())
             .spawn();
         match res {
-            Ok(_) => self.info(format!("Opened {}", path.file_name().unwrap_or_default().to_string_lossy())),
+            Ok(child) => {
+                reap(child);
+                self.info(format!("Opened {}", path.file_name().unwrap_or_default().to_string_lossy()))
+            }
             Err(e) => self.fail(format!("Can't open: {e}")),
         }
     }
@@ -2351,7 +2362,8 @@ impl App {
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .spawn();
-            if spawned.is_ok() {
+            if let Ok(child) = spawned {
+                reap(child);
                 self.info(format!("Drag the files from the {tool} window"));
                 return;
             }
