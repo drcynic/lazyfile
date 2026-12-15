@@ -4,16 +4,31 @@
 
 ## [0.1.0] - 2026-12-15
 
-First version.
+The first release. A keyboard-driven file manager for the terminal: one calm list with a
+sidebar and a preview. It's built so you can't lose files: everything is undoable (also
+after a restart), deleting goes to the trash, and slow drives never freeze the list.
+
+**Highlights**
+
+- **Undo for everything.** Moves, renames, copies and trash are journaled before they
+  run. Overwritten files go to the trash, and moves to another drive are copied and
+  checked first.
+- **Search below the folder as you type.** Plain text, fuzzy, regex or gitignore
+  patterns, up to millions of paths, also inside files.
+- **Renaming many files** with a live preview: by date taken (`$T`), by place taken
+  (`$P`, offline), numbers, regex, and presets.
+- **Previews** of images, video, PDF, documents and archives in the terminal's own
+  graphics, plus quick edit for text files.
+- **Two key schemes:** `vim` (the default) or `commander` (Total Commander's keys).
+
+**Everything in this version:**
 
 ### The list
 
-- One panel with a sidebar and a preview; two key schemes: `vim` (the default) and
-  `commander` (typing filters, commands on Shift, Total Commander's F-keys).
-- Vim keys: `ctrl-d` and `ctrl-u` move half a page down and up in the list, and scroll
-  half a page while reading a file.
-- Vim keys: `1`…`9` go to a space, `Shift+1`…`9` send the selection into it (`:!` for
-  a shell command where `!` is `Shift+1`).
+- One panel with a sidebar and a preview; two key schemes: `vim` (the default: `hjkl`,
+  `ctrl-d`/`ctrl-u` half pages, `1`…`9` go to a space, `Shift+1`…`9` send the selection
+  into it) and `commander` (typing filters, commands on Shift, Total Commander's
+  F-keys).
 - A calm list: names tinted by kind, extensions and dates shaded (dates by age within
   the folder), sizes coloured by magnitude with a faint bar, `(empty)` and `(no files)`
   folders, new and changed files flash. Hidden files shown by default.
@@ -89,4 +104,4 @@ First version.
 - Security: no shell between file names and programs, lazyfile's temporary files in a
   private folder, repositories from elsewhere can't run programs through git, previews
   read local files only and outside tools are stopped after 10 s.
-- Packages: a Nix flake, AUR recipes; CI on Linux, macOS and Windows.
+- Packages: a Nix flake, AUR recipes.
