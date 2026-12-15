@@ -1034,7 +1034,12 @@ impl App {
     /// Show `dir`, with the cursor on `focus` (a name) if given.
     pub fn load_dir(&mut self, dir: &Path, focus: Option<&str>) {
         if let Some(e) = self.focused() {
-            self.remembered.insert(self.cwd.clone(), e.name.clone());
+            let name = e.name.clone();
+            // (a cursor per folder visited: a long session's worth, then started over)
+            if self.remembered.len() > 20_000 {
+                self.remembered.clear();
+            }
+            self.remembered.insert(self.cwd.clone(), name);
         }
         let changed = dir != self.cwd;
         if changed {

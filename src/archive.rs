@@ -215,25 +215,36 @@ pub fn split(path: &Path) -> Option<(PathBuf, String)> {
     }
 }
 
-type Cache = HashMap<PathBuf, (u64, Option<SystemTime>, Arc<Listing>)>;
+/// Archives listed: size and date (to see a change), the listing, when it was last used.
+type Cache = HashMap<PathBuf, (u64, Option<SystemTime>, Arc<Listing>, std::time::Instant)>;
 static INDEX: Mutex<Option<Cache>> = Mutex::new(None);
+
+/// Listings kept at most (one can hold millions of entries): the least recently used go.
+const INDEX_KEPT: usize = 4;
 
 /// An archive's entries, read once and kept while its size and date stay the same.
 pub fn index(archive: &Path) -> Result<Arc<Listing>, String> {
     let m = std::fs::metadata(archive).map_err(|e| e.to_string())?;
     let (size, mtime) = (m.len(), m.modified().ok());
-    if let Some((s, t, l)) = INDEX.lock().ok().and_then(|c| c.as_ref().and_then(|c| c.get(archive).cloned()))
-        && s == size
-        && t == mtime
+    if let Ok(mut c) = INDEX.lock()
+        && let Some((s, t, l, used)) = c.as_mut().and_then(|c| c.get_mut(archive))
+        && *s == size
+        && *t == mtime
     {
-        return Ok(l);
+        *used = std::time::Instant::now();
+        return Ok(l.clone());
     }
     let format = detect(archive).ok_or("not an archive")?;
     let mut l = list(archive, format, BROWSE_MAX_ENTRIES)?;
     l.build();
     let l = Arc::new(l);
     if let Ok(mut c) = INDEX.lock() {
-        c.get_or_insert_with(HashMap::new).insert(archive.to_path_buf(), (size, mtime, l.clone()));
+        let c = c.get_or_insert_with(HashMap::new);
+        c.insert(archive.to_path_buf(), (size, mtime, l.clone(), std::time::Instant::now()));
+        while c.len() > INDEX_KEPT {
+            let Some(oldest) = c.iter().min_by_key(|(_, v)| v.3).map(|(k, _)| k.clone()) else { break };
+            c.remove(&oldest);
+        }
     }
     Ok(l)
 }
@@ -390,6 +401,24 @@ pub fn top_level(entries: &[Entry]) -> Vec<(String, bool, usize, u64)> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn only_a_few_listings_kept() {
+        let d = tempfile::tempdir().unwrap();
+        for i in 0..(INDEX_KEPT + 3) {
+            let zp = d.path().join(format!("p{i}.zip"));
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&zp).unwrap());
+            z.start_file("a.txt", zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(b"x").unwrap();
+            z.finish().unwrap();
+            index(&zp).unwrap();
+            let kept = INDEX.lock().unwrap().as_ref().map_or(0, |c| c.len());
+            assert!(kept <= INDEX_KEPT, "{kept} listings kept");
+        }
+        // the one used last is among them
+        let last = d.path().join(format!("p{}.zip", INDEX_KEPT + 2));
+        assert!(INDEX.lock().unwrap().as_ref().unwrap().contains_key(&last));
+    }
 
     #[test]
     fn zip_and_tar_gz() {
