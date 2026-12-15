@@ -180,6 +180,14 @@ fn make(req: &Request) -> Preview {
         folder(&req.path, &mut p);
         return p;
     }
+    // documents (HTML, Word, OpenDocument, PowerPoint, Excel, EPUB, RTF): read as
+    // Markdown, shown as Markdown is
+    if let Some(doc) = crate::docs::read(&req.path, req.max_bytes) {
+        p.facts.extend(doc.facts);
+        let (lines, _) = crate::markdown::render(&doc.markdown, 5000);
+        p.body = Body::Text(lines);
+        return p;
+    }
     // archives by content (.nupkg, .docx, … are zips too)
     if !matches!(req.kind, Kind::Image | Kind::Video | Kind::Audio | Kind::Pdf)
         && let Some(format) = crate::archive::detect(&req.path)
@@ -722,6 +730,18 @@ mod tests {
     fn req(path: &Path, is_dir: bool) -> Request {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), png: true, page: 0 }
+    }
+
+    #[test]
+    fn html_reads_like_a_page() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("index.html");
+        std::fs::write(&f, "<html><head><title>Home</title></head><body><h1>Welcome</h1><p>Hello <b>there</b>.</p></body></html>").unwrap();
+        let p = make(&req(&f, false));
+        let Body::Text(lines) = p.body else { panic!() };
+        let text: Vec<String> = lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect()).collect();
+        assert_eq!(text.iter().filter(|l| !l.is_empty()).cloned().collect::<Vec<_>>(), ["Welcome", "Hello there."], "no tags, no marks");
+        assert!(p.facts.contains(&("Title".into(), "Home".into())), "{:?}", p.facts);
     }
 
     #[test]

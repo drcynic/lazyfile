@@ -4,6 +4,9 @@
 
 First version.
 
+- Previews of documents, read like Markdown: HTML, Word (`.docx`), OpenDocument
+  (`.odt`, `.ods`, `.odp`), PowerPoint (`.pptx`), Excel (`.xlsx`), EPUB and RTF:
+  headings, lists, tables, links, bold and italic, with a word count (#13).
 - vim keys: `w` wraps long lines (as `Alt+Z`), `W` makes a space or pins it (as in the
   commander keys). The compare view: reading a file on one side only, the arrows and
   `PgUp`/`PgDn` scroll its preview.

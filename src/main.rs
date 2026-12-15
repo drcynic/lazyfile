@@ -4,6 +4,7 @@ mod compare;
 mod archive;
 mod config;
 mod dates;
+mod docs;
 mod drives;
 mod editor;
 mod markdown;

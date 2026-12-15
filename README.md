@@ -837,7 +837,7 @@ the row.
 
 ## Preview
 
-- **Archives** (zip and what's built on it, like `.jar`, `.nupkg`, `.docx`, recognized by
+- **Archives** (zip and what's built on it, like `.jar`, `.nupkg`, recognized by
   content; tar; `.tar.gz`): format, file count, unpacked size and how much it's packed,
   the extensions and sizes inside (like a folder), and its first level. A tar bigger
   than 512 MB isn't listed (it would have to be read through). Browsing into archives
@@ -846,6 +846,12 @@ the row.
   (the top ones underlined), links as underlined text, bullets, task boxes, quotes,
   code blocks highlighted by their language, rules across the width. Images show as
   their alt text. Quick edit (`→` `→`) shows the source, on the line you were reading.
+- **Documents** read like Markdown does: HTML (without its scripts and styles; the
+  title as a fact), Word (`.docx`), OpenDocument text, spreadsheets and slides (`.odt`,
+  `.ods`, `.odp`), PowerPoint (`.pptx`, a heading per slide), Excel (`.xlsx`, the first
+  sheet as a table), EPUB (the chapters in order) and RTF. Headings, lists, quotes,
+  tables, links, bold and italic stay; with a word count. No external tools needed.
+  Old binary formats (`.doc`, `.xls`, `.ppt`) aren't read.
 - **Text and code** with syntax highlighting (the first 5000 lines, up to
   `preview_max_bytes`); the mouse wheel over it scrolls it. Binary files as a short hex dump.
 - **Images** in the terminal's own graphics (kitty, sixel, iTerm2; in Konsole kitty
