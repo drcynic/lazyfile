@@ -6,6 +6,7 @@ First version.
 
 - Compare view: a line changed on both sides shows its changed words marked, both
   versions starting at the first change when it's past the edge; `w` wraps long lines.
+  A braille line shows where in a file the changes are.
   The mouse wheel moves through the pairs (or scrolls the differences); a click focuses one.
 - `:`: a click on a listed command runs it; `↑` goes back through the lines run, also
   past ones that name a command, and the history is kept between runs.

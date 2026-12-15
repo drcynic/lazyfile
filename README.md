@@ -370,7 +370,9 @@ for slow drives, phones and network folders.
   on both sides shows the left version over the right one with the changed words
   marked; when they lie past the edge, both start shortly before them (`…`). `w` (or
   `Alt+Z`) wraps long lines. Other files byte
-  by byte: how many bytes differ, and the rows that do as a hex dump with the two sides
+  by byte: how many bytes differ, and the rows that do. Under the count, one line shows
+  where in the file the changes are: dots along the bottom for its length, a peach
+  column wherever something changed (also for text, by line) as a hex dump with the two sides
   stacked (the address once, the left bytes and their text, the right ones under them),
   the differing bytes bright. `→` (`Enter`) widens it to read: `↑↓` `PgUp` `PgDn` scroll, `Shift+↑↓` the
   next pair, `←` `Esc` back.

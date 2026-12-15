@@ -371,12 +371,27 @@ pub struct HexRow {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Diff {
     /// Line by line, with a few same lines around each change.
-    Text { lines: Vec<DLine>, left_only: usize, right_only: usize },
+    Text { lines: Vec<DLine>, left_only: usize, right_only: usize, spots: Vec<bool> },
     /// Byte by byte: the first rows that differ, and how many bytes differ in all (in the
     /// part both have).
-    Binary { rows: Vec<HexRow>, differing: u64, compared: u64, left_len: u64, right_len: u64 },
+    Binary { rows: Vec<HexRow>, differing: u64, compared: u64, left_len: u64, right_len: u64, spots: Vec<bool> },
     /// Can't be shown (too big, unreadable): why.
     None(String),
+}
+
+/// Where in a file the changes are: this many equal parts, each changed or not.
+pub const SPOTS: usize = 512;
+
+/// The part of [`SPOTS`] that `at` (of `total`) falls in.
+fn spot(at: u64, total: u64) -> usize {
+    ((at as u128 * SPOTS as u128 / total.max(1) as u128) as usize).min(SPOTS - 1)
+}
+
+/// Mark the parts that `from..to` (of `total`) covers: at least one.
+fn mark(spots: &mut [bool], from: u64, to: u64, total: u64) {
+    let a = spot(from, total);
+    let b = ((to as u128 * SPOTS as u128).div_ceil(total.max(1) as u128) as usize).clamp(a + 1, SPOTS);
+    spots[a..b].iter_mut().for_each(|s| *s = true);
 }
 
 /// Text files up to this size are diffed line by line.
@@ -443,6 +458,12 @@ pub fn text_diff(a: &str, b: &str) -> Diff {
         all.extend(bm.iter().map(|l| DLine::Right(l.to_string())));
     }
     all.extend(a[a.len() - suf..].iter().map(|l| DLine::Same(l.to_string())));
+    let mut spots = vec![false; SPOTS];
+    for (i, l) in all.iter().enumerate() {
+        if !matches!(l, DLine::Same(_)) {
+            mark(&mut spots, i as u64, i as u64 + 1, all.len() as u64);
+        }
+    }
     let left_only = all.iter().filter(|l| matches!(l, DLine::Left(_))).count();
     let right_only = all.iter().filter(|l| matches!(l, DLine::Right(_))).count();
     // same lines far from any change are left out
@@ -465,7 +486,7 @@ pub fn text_diff(a: &str, b: &str) -> Diff {
     if skipped > 0 {
         lines.push(DLine::Skipped(skipped));
     }
-    Diff::Text { lines, left_only, right_only }
+    Diff::Text { lines, left_only, right_only, spots }
 }
 
 /// A line in pieces, each with whether it changed.
@@ -528,6 +549,12 @@ fn binary_diff(left: &Path, right: &Path, left_len: u64, right_len: u64) -> Diff
     let both = left_len.min(right_len).min(BINARY_MAX);
     let (mut ba, mut bb) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
     let (mut rows, mut differing, mut at) = (Vec::new(), 0u64, 0u64);
+    let total = left_len.max(right_len);
+    let mut spots = vec![false; SPOTS];
+    // what only the longer one has differs
+    if both < total {
+        spots[spot(both, total)..].iter_mut().for_each(|s| *s = true);
+    }
     while at < both {
         let want = ((both - at) as usize).min(ba.len());
         if a.read_exact(&mut ba[..want]).is_err() || b.read_exact(&mut bb[..want]).is_err() {
@@ -538,6 +565,8 @@ fn binary_diff(left: &Path, right: &Path, left_len: u64, right_len: u64) -> Diff
                 let d = ca.iter().zip(cb).filter(|(x, y)| x != y).count() as u64;
                 if d > 0 {
                     differing += d;
+                    let from = at + k as u64 * 16;
+                    mark(&mut spots, from, from + 16, total);
                     if rows.len() < HEX_ROWS {
                         rows.push(HexRow { offset: at + k as u64 * 16, left: ca.to_vec(), right: cb.to_vec() });
                     }
@@ -546,7 +575,7 @@ fn binary_diff(left: &Path, right: &Path, left_len: u64, right_len: u64) -> Diff
         }
         at += want as u64;
     }
-    Diff::Binary { rows, differing, compared: both, left_len, right_len }
+    Diff::Binary { rows, differing, compared: both, left_len, right_len, spots }
 }
 
 #[cfg(test)]
@@ -557,12 +586,14 @@ mod diff_tests {
     fn text_lines_by_side() {
         let a = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n";
         let b = "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\nnine\nten\neleven\n";
-        let Diff::Text { lines, left_only, right_only } = text_diff(a, b) else { panic!() };
+        let Diff::Text { lines, left_only, right_only, spots } = text_diff(a, b) else { panic!() };
         assert_eq!((left_only, right_only), (1, 2));
         assert!(lines.contains(&DLine::Left("seven".into())) && lines.contains(&DLine::Right("SEVEN".into())) && lines.contains(&DLine::Right("eleven".into())));
         // far from the changes: left out, counted
         assert_eq!(lines[0], DLine::Skipped(3));
         assert!(lines.contains(&DLine::Same("four".into())), "context around the change");
+        // where: the change near line 7 of 12, and the end; not the start
+        assert!(spots[spot(6, 12)] && spots[SPOTS - 1] && !spots[0]);
     }
 
     #[test]
@@ -590,8 +621,10 @@ mod diff_tests {
         a.push(9);
         std::fs::write(&l, &a).unwrap();
         std::fs::write(&r, &b).unwrap();
-        let Diff::Binary { rows, differing, compared, left_len, right_len } = diff(&l, &r) else { panic!() };
+        let Diff::Binary { rows, differing, compared, left_len, right_len, spots } = diff(&l, &r) else { panic!() };
         assert_eq!((differing, compared, left_len, right_len), (2, 100, 101, 100));
+        // where: around byte 40 of 101, and the last byte (only the left has it)
+        assert!(spots[spot(32, 101)] && spots[SPOTS - 1] && !spots[spot(70, 101)]);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].offset, 32);
         // text with a NUL byte counts as binary; plain text is diffed by lines
