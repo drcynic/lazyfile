@@ -346,7 +346,7 @@ fn diff_lines(d: &crate::compare::Diff, width: usize, wrap: bool) -> Vec<Line<'s
                 Span::styled(format!("{right_only} line{}", if *right_only == 1 { "" } else { "s" }), fg(BLUE)),
                 Span::styled(" only right", dim),
             ])];
-            out.push(spots_line(spots, width));
+            out.extend(spots_lines(spots, width));
             out.push(Line::raw(""));
             // a run of left lines followed by a run of right ones: the k-th of each are
             // two versions of a line, compared by words
@@ -429,9 +429,9 @@ fn diff_lines(d: &crate::compare::Diff, width: usize, wrap: bool) -> Vec<Line<'s
         Diff::Binary { rows, differing, left_len, right_len, spots, .. } => {
             let mut out = vec![
                 Line::from(vec![Span::styled(format!("{differing} byte{}", if *differing == 1 { "" } else { "s" }), fg(PEACH)), Span::styled(" differ", dim)]),
-                spots_line(spots, width),
-                Line::raw(""),
             ];
+            out.extend(spots_lines(spots, width));
+            out.push(Line::raw(""));
             // a hex dump, the two sides stacked: the address once, the left bytes and
             // their text, then under them the right ones; the bytes that differ bright.
             // 16 bytes a row when there's room, else 8
@@ -524,31 +524,23 @@ fn changed_pair(label: &str, l: &str, r: &str) -> Vec<Line<'static>> {
     vec![line(label, &lc), line(&" ".repeat(label.chars().count()), &rc)]
 }
 
-/// Where in a file the changes are, as one line of braille: the file's length as dots
-/// along the bottom (dim), a full column (peach) wherever something changed; two columns
-/// a character.
-fn spots_line(spots: &[bool], width: usize) -> Line<'static> {
+/// Where in a file the changes are, as two lines of braille: a dot (peach) above each
+/// spot that changed, over the file's length as dots (dim); two columns a character.
+fn spots_lines(spots: &[bool], width: usize) -> [Line<'static>; 2] {
     let cols = width.max(1) * 2;
     let n = spots.len().max(1);
     let changed = |c: usize| {
         let (a, b) = (c * n / cols, ((c + 1) * n / cols).max(c * n / cols + 1).min(n));
         spots[a..b].iter().any(|&s| s)
     };
-    // braille bits: the left column, the right column, their bottom dots
-    const LEFT: u32 = 0x01 | 0x02 | 0x04 | 0x40;
-    const RIGHT: u32 = 0x08 | 0x10 | 0x20 | 0x80;
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    for i in 0..width {
-        let (l, r) = (changed(2 * i), changed(2 * i + 1));
-        let bits = (if l { LEFT } else { 0x40 }) | (if r { RIGHT } else { 0x80 });
-        let ch = char::from_u32(0x2800 + bits).unwrap_or(' ');
-        let st = if l || r { fg(PEACH) } else { fg(OVERLAY0) };
-        match spans.last_mut() {
-            Some(last) if last.style == st => last.content.to_mut().push(ch),
-            _ => spans.push(Span::styled(ch.to_string(), st)),
-        }
-    }
-    Line::from(spans)
+    // the bottom dots of the left and the right column
+    let marks: String = (0..width)
+        .map(|i| {
+            let bits = (if changed(2 * i) { 0x40 } else { 0 }) | (if changed(2 * i + 1) { 0x80 } else { 0 });
+            if bits == 0 { ' ' } else { char::from_u32(0x2800 + bits).unwrap_or(' ') }
+        })
+        .collect();
+    [Line::styled(marks.trim_end().to_string(), fg(PEACH)), Line::styled("⣀".repeat(width), fg(OVERLAY0))]
 }
 
 /// The color of a compare state.
