@@ -363,11 +363,18 @@ fn diff_lines(d: &crate::compare::Diff, width: usize) -> Vec<Line<'static>> {
             let digits = format!("{:x}", (*left_len).max(*right_len).max(1)).len().max(4);
             let k = if width >= digits + 1 + 16 * 3 + 16 { 16 } else { 8 };
             let text_of = |x: u8| if x.is_ascii_graphic() || x == b' ' { x as char } else { '.' };
+            // a gap in the addresses: an empty line
+            let mut next: Option<u64> = None;
             for row in rows {
                 for (part, (a, b)) in row.left.chunks(k).zip(row.right.chunks(k)).enumerate() {
                     if a == b {
                         continue;
                     }
+                    let at = row.offset + (part * k) as u64;
+                    if next.is_some_and(|n| n != at) {
+                        out.push(Line::raw(""));
+                    }
+                    next = Some(at + k as u64);
                     for (first, side, other, c) in [(true, a, b, GREEN), (false, b, a, BLUE)] {
                         let lead = if first { format!("{:0digits$x} ", row.offset + (part * k) as u64) } else { " ".repeat(digits + 1) };
                         let mut spans = vec![Span::styled(lead, dim)];
