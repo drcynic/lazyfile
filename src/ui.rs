@@ -504,7 +504,8 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     } else if c.cursor >= c.offset + h {
         c.offset = c.cursor + 1 - h;
     }
-    scrollbar(f, list_area, c.view.len(), h, c.offset, border);
+    // on the border beside the rows only, so the rounded corners stay
+    scrollbar(f, Rect { y: list.y, height: list.height, ..list_area }, c.view.len(), h, c.offset, border);
     // two equal halves (name, size, date) and the state between them; the dates go
     // when a half gets narrow
     const MID: usize = 4;
