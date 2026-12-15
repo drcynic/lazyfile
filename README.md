@@ -752,7 +752,7 @@ a file (not in the dialogs, the search or quick edit).
 | `help` | `?` | `?` | Help |
 | `spaces` | `tab` | `tab` | The spaces picker |
 | `space_1` … `space_9` | | `1` … `9` | Go to space 1 … 9 |
-| `pin` | `W` | `w` | Make this folder a space; on a space: pin / unpin |
+| `pin` | `W` | `W` | Make this folder a space; on a space: pin / unpin |
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
 | `move` | `M` | `m` | Move the selection here (or to the other of two panels) |
@@ -774,7 +774,7 @@ a file (not in the dialogs, the search or quick edit).
 | `sort` | `S` | `s` | Sort by name / date / size / type |
 | `invert` | `I` | `i` | Invert the sort |
 | `reload` | `ctrl-r` | `ctrl-r` | Reload |
-| `wrap` | `alt-z` | `alt-z` | Long lines wrap in the preview |
+| `wrap` | `alt-z` | `w` | Long lines wrap in the preview |
 | `panel` | `ctrl-left` | `ctrl-left` | Two panels: the other list on the left / move the file there |
 | `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels: the other list on the right / move the file there (`Tab` switches lists) |
 | `swap_sides` | `ctrl-x` | `ctrl-x` | Two panels: swap their sides (the active list keeps its folder) |
@@ -878,7 +878,7 @@ names, the file gets the rest.
 | Key | Action |
 |---|---|
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll the file |
-| `Alt+Z` | Wrap long lines or not (also in the list and in quick edit) |
+| `Alt+Z` (vim keys: `w`) | Wrap long lines or not (also in the list and in quick edit) |
 | `Shift+↑` `Shift+↓` | The previous / next file, still reading |
 | `→` | Edit it ([quick edit](#quick-edit)) |
 | `←` `Esc` | Back to the list |

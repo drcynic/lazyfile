@@ -51,7 +51,7 @@ pub const ACTIONS: &[Action] = &[
     a("space_7", "", "7", "Go to space 7"),
     a("space_8", "", "8", "Go to space 8"),
     a("space_9", "", "9", "Go to space 9"),
-    a("pin", "W", "w", "Make this folder a space; on a space: pin / unpin"),
+    a("pin", "W", "W", "Make this folder a space; on a space: pin / unpin"),
     a("select", "space", "", "Toggle select and move down"),
     a("select_all", "A", "a", "Select all matches (again: none)"),
     a("move", "M", "m", "Move the selection here (or to the other of two panels)"),
@@ -75,7 +75,7 @@ pub const ACTIONS: &[Action] = &[
     a("sort", "S", "s", "Sort by name / date / size / type"),
     a("invert", "I", "i", "Invert the sort"),
     a("reload", "ctrl-r", "", "Reload"),
-    a("wrap", "alt-z", "", "Long lines wrap in the preview"),
+    a("wrap", "alt-z", "w", "Long lines wrap in the preview"),
     a("panel", "ctrl-left", "", "Two panels: the other list on the left / move the file there"),
     // (named when it swapped the lists; kept so configs keep working)
     a("swap_panel", "ctrl-right", "", "Two panels: the other list on the right / move the file there"),

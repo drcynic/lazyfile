@@ -4,6 +4,9 @@
 
 First version.
 
+- vim keys: `w` wraps long lines (as `Alt+Z`), `W` makes a space or pins it (as in the
+  commander keys). The compare view: reading a file on one side only, the arrows and
+  `PgUp`/`PgDn` scroll its preview.
 - Compare view: a line changed on both sides shows its changed words marked, both
   versions starting at the first change when it's past the edge; `w` wraps long lines.
   A braille line shows where in a file the changes are.

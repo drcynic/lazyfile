@@ -2959,6 +2959,8 @@ impl App {
                 self.cmd.input.set("!");
                 return None;
             }
+            // w: long lines wrap or not (as Alt+Z; W pins, as in the commander scheme)
+            KeyCode::Char('w') => KeyEvent::new(KeyCode::Char('z'), KeyModifiers::ALT),
             // the Shift commands without Shift
             KeyCode::Char('.') => KeyEvent::new(KeyCode::Char('H'), KeyModifiers::SHIFT),
             KeyCode::Char(c) if c.is_ascii_lowercase() => KeyEvent::new(KeyCode::Char(c.to_ascii_uppercase()), KeyModifiers::SHIFT),
@@ -3825,6 +3827,20 @@ impl App {
             return self.request_quit();
         }
         let page = (self.hits.list.height as isize - 1).max(1);
+        // reading a file on one side only: the arrows scroll its preview
+        if matches!(&self.mode, Mode::Compare(c) if c.reading) && !k.modifiers.contains(KeyModifiers::SHIFT) && self.preview_entry().is_some() {
+            let by = match k.code {
+                KeyCode::Up | KeyCode::Char('k') => Some(-1),
+                KeyCode::Down | KeyCode::Char('j') => Some(1),
+                KeyCode::PageUp => Some(-(self.hits.preview.height as isize - 1).max(1)),
+                KeyCode::PageDown => Some((self.hits.preview.height as isize - 1).max(1)),
+                KeyCode::Home => Some(-(1 << 30)),
+                _ => None,
+            };
+            if let Some(by) = by {
+                return self.scroll_preview_by(by);
+            }
+        }
         let Mode::Compare(c) = &mut self.mode else { return };
         let n = c.view.len();
         let step = |c: &mut CompareView, d: isize| {
@@ -5264,6 +5280,16 @@ pub mod tests {
         let (d, _) = fixture();
         let app = App::new(Config { show_hidden: false, ..cfg }, root(&d), test_env(d.path()));
         (d, app)
+    }
+
+    #[test]
+    fn vim_w_wraps_and_shift_w_pins() {
+        let (_d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
+        let was = app.wrap;
+        app.on_key(ch('w'));
+        assert_eq!(app.wrap, !was, "w: wrap");
+        app.on_key(ch('W'));
+        assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("Space 1")), "W: a space: {:?}", app.message);
     }
 
     #[test]
