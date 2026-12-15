@@ -93,6 +93,16 @@ fn now_secs() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
+/// One item of a sync: copied from one side to its place on the other, both as they
+/// were when compared (`to_was` None: nothing there).
+#[derive(Clone, Debug)]
+pub struct SyncCopy {
+    pub from: PathBuf,
+    pub to: PathBuf,
+    pub from_was: Stamp,
+    pub to_was: Option<Stamp>,
+}
+
 /// What to do when a target name exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Conflict {
@@ -118,6 +128,9 @@ pub enum Request {
     Write { path: PathBuf, content: Vec<u8>, expect: Stamp },
     /// Each folder into a zip beside it, checked, then the folder to the trash.
     Zip { folders: Vec<PathBuf> },
+    /// Two folders synchronized: each item copied to its place on the other side, what's
+    /// there first to the trash. Each as compared: anything changed since, and it stops.
+    Sync { copies: Vec<SyncCopy> },
     Undo(Batch),
     Redo(Batch),
 }
@@ -138,6 +151,7 @@ impl Request {
             Request::Rename { pairs } => pairs.iter().flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path.clone()],
             Request::Duplicate { source, target } => vec![source.clone(), target.clone()],
+            Request::Sync { copies } => copies.iter().flat_map(|c| [c.from.clone(), c.to.clone()]).collect(),
             Request::Zip { folders } => folders.iter().flat_map(|f| [f.clone(), f.with_file_name(format!("{}.zip", f.file_name().unwrap_or_default().to_string_lossy()))]).collect(),
             Request::Undo(_) | Request::Redo(_) => return None,
         })
@@ -168,6 +182,7 @@ impl Request {
             Request::Write { path, .. } => format!("Save {}", path.file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders } if folders.len() == 1 => format!("Zip {}", folders[0].file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders } => format!("Zip {}", n(folders.len())),
+            Request::Sync { copies } => format!("Sync {}", n(copies.len())),
             Request::Undo(b) => format!("Undo: {}", b.label),
             Request::Redo(b) => format!("Redo: {}", b.label),
         }
@@ -337,6 +352,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
             res
         }
         Request::Zip { folders } => zip_all(&folders, &mut batch, ctx),
+        Request::Sync { copies } => sync_all(&copies, &mut batch, ctx),
         Request::Undo(b) | Request::Redo(b) => {
             batch.label = b.label.clone();
             invert(&b, &mut batch, ctx)
@@ -539,6 +555,51 @@ fn duplicate(source: &Path, target: &Path, batch: &mut Batch, ctx: &mut Ctx) -> 
     PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: Some(dest.to_path_buf()) });
     start_item(ctx, &target.file_name().unwrap_or_default().to_string_lossy());
     do_step(Planned::Copy(source.to_path_buf(), target.to_path_buf()), batch, ctx)
+}
+
+/// An item to copy, as `walk_items` lists it: name, size, folder.
+type Item = (String, u64, bool);
+
+/// A sync: each item checked to be as compared, what's in its place to the trash, then
+/// copied there (the date kept). It must fit on each side first. Stops at the first error.
+fn sync_all(copies: &[SyncCopy], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    // what goes to each folder must fit there
+    let mut by_dest: Vec<(PathBuf, Vec<Item>)> = Vec::new();
+    for c in copies {
+        let dest = c.to.parent().context("no folder to put it in")?.to_path_buf();
+        let at = match by_dest.iter().position(|(d, _)| crate::drives::same_fs(d, &dest)) {
+            Some(i) => i,
+            None => {
+                by_dest.push((dest, Vec::new()));
+                by_dest.len() - 1
+            }
+        };
+        walk_items(&c.from, &mut by_dest[at].1);
+    }
+    for (dest, items) in &by_dest {
+        if let Some(problem) = crate::drives::check_fit(items, &crate::drives::fs_type(dest).unwrap_or_default(), crate::drives::space(dest).map(|(free, _)| free), &dest.display().to_string()) {
+            bail!("{problem}");
+        }
+    }
+    let total: u64 = by_dest.iter().flat_map(|(_, i)| i).filter(|i| !i.2).map(|i| i.1).sum();
+    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: None });
+    for c in copies {
+        if Stamp::of(&c.from) != Some(c.from_was) {
+            bail!("{} changed since it was compared: compare again", c.from.display());
+        }
+        if Stamp::of(&c.to) != c.to_was {
+            bail!("{} changed since it was compared: compare again", c.to.display());
+        }
+        if !c.to.parent().is_some_and(Path::is_dir) {
+            bail!("{} is gone", c.to.parent().unwrap_or(&c.to).display());
+        }
+        if c.to_was.is_some() {
+            do_step(Planned::Trash(c.to.clone()), batch, ctx)?;
+        }
+        start_item(ctx, &c.from.file_name().unwrap_or_default().to_string_lossy());
+        do_step(Planned::Copy(c.from.clone(), c.to.clone()), batch, ctx)?;
+    }
+    Ok(())
 }
 
 /// Zip each folder beside itself (checked), then trash it. Stops at the first error.
@@ -979,6 +1040,33 @@ mod tests {
         // redo: undo the inverse
         t.ok(Request::Redo(inv));
         assert_eq!(t.read("b/a/one.txt"), "1");
+    }
+
+    #[test]
+    fn sync_copies_both_ways_and_undoes_as_one() {
+        let t = setup();
+        t.write("l/new.txt", "new");
+        t.write("l/doc.txt", "newer");
+        t.write("r/doc.txt", "old");
+        t.write("r/sub/only.txt", "o");
+        fs::create_dir_all(t.p("l/sub")).unwrap();
+        let s = |rel: &str| Stamp::of(&t.p(rel)).unwrap();
+        let copies = vec![
+            SyncCopy { from: t.p("l/new.txt"), to: t.p("r/new.txt"), from_was: s("l/new.txt"), to_was: None },
+            SyncCopy { from: t.p("l/doc.txt"), to: t.p("r/doc.txt"), from_was: s("l/doc.txt"), to_was: Some(s("r/doc.txt")) },
+            SyncCopy { from: t.p("r/sub/only.txt"), to: t.p("l/sub/only.txt"), from_was: s("r/sub/only.txt"), to_was: None },
+        ];
+        let b = t.ok(Request::Sync { copies: copies.clone() });
+        assert_eq!((t.read("r/new.txt"), t.read("r/doc.txt"), t.read("l/sub/only.txt")), ("new".into(), "newer".into(), "o".into()));
+        // one undo: the copies gone, the overwritten one back
+        t.ok(Request::Undo(b));
+        assert!(!t.p("r/new.txt").exists() && !t.p("l/sub/only.txt").exists());
+        assert_eq!(t.read("r/doc.txt"), "old");
+        // changed since compared: nothing is overwritten
+        t.write("r/doc.txt", "edited meanwhile");
+        let (_, e) = t.run(Request::Sync { copies: vec![copies[1].clone()] });
+        assert!(e.is_some_and(|e| e.contains("changed since")));
+        assert_eq!(t.read("r/doc.txt"), "edited meanwhile");
     }
 
     #[test]

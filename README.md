@@ -383,6 +383,19 @@ for slow drives, phones and network folders.
   new` on the right. The bottom rule
   has the options (`b`, `f`) on the left and the same files counted on the right
   (and those that differ with neither newer, if any).
+- **Syncing.** Each row has a direction: proposed, the newer file or the one only on
+  one side goes across; files that differ with neither newer stay. `>` sends the focused
+  row to the right, `<` to the left, `Space` leaves it as it is (again: as proposed);
+  then the cursor moves on. A direction set by hand has a mauve arrow; a row left as it
+  is shows `≠`, or `·` when it's on one side only. The bottom rule sums it up
+  (`sync ▶ 29 · 1.2M · ◀ 55 · 3.4M`). `c` asks once with the totals and then copies
+  every listed row its way as one batch: what's replaced goes to the trash first, dates
+  are kept, and a file changed since the comparison stops it before anything is
+  overwritten (compare again with `F5`). It must fit on each side first. Afterwards the
+  two folders are compared again; `u` undoes the whole sync (and compares again).
+  Nothing is ever deleted to make two folders match, and a file never replaces a folder
+  of the same name. Only the rows listed are synced: with `f` on "changed", new files
+  stay where they are.
 - The mouse: the wheel moves through the pairs, or over the differences scrolls them; a
   click focuses a pair.
 - `f` (filter) cycles what's listed: changed and new (files on one side only; the start),

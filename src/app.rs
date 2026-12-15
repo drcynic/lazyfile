@@ -145,6 +145,12 @@ pub struct CompareView {
     diff_gen: u64,
     /// The pair the differences were last shown for (a new one scrolls to the top).
     diff_for: Option<String>,
+    /// Directions set by hand (by relative path); the rest as proposed.
+    pub dirs: HashMap<String, crate::compare::Dir>,
+    /// `c`: the sync asked about (the footer asks; y or Enter runs it).
+    pub asking: Option<String>,
+    /// A sync sent: once it's done, compared again.
+    pub syncing: bool,
     /// `→`: the differences wide, scrolled this far.
     pub reading: bool,
     pub diff_scroll: usize,
@@ -171,6 +177,7 @@ impl CompareView {
     pub fn swap(&mut self) {
         use crate::compare::State;
         std::mem::swap(&mut self.left, &mut self.right);
+        self.dirs.values_mut().for_each(|d| *d = d.mirrored());
         for r in self.outcome.iter_mut().flat_map(|o| o.rows.iter_mut()) {
             std::mem::swap(&mut r.left, &mut r.right);
             r.state = match r.state {
@@ -181,6 +188,52 @@ impl CompareView {
         }
         self.forget_diffs();
         self.diff_scroll = 0;
+    }
+
+    /// Which way a row goes: as set by hand, else as proposed.
+    pub fn dir(&self, r: &crate::compare::Row) -> crate::compare::Dir {
+        self.dirs.get(&r.rel).copied().filter(|d| r.allows(*d)).unwrap_or_else(|| r.proposed())
+    }
+
+    /// What a sync would do, over the rows listed: (to the right: items, bytes, of which
+    /// replacing), (to the left: the same).
+    pub fn plan(&self) -> [(usize, u64, usize); 2] {
+        use crate::compare::Dir;
+        let mut out = [(0, 0, 0); 2];
+        for r in self.view.iter().filter_map(|&i| self.outcome.as_ref().map(|o| &o.rows[i])) {
+            let (k, from, to) = match self.dir(r) {
+                Dir::ToRight => (0, &r.left, &r.right),
+                Dir::ToLeft => (1, &r.right, &r.left),
+                Dir::Skip => continue,
+            };
+            out[k].0 += 1;
+            out[k].1 += from.as_ref().map_or(0, |m| m.size);
+            out[k].2 += usize::from(to.is_some());
+        }
+        out
+    }
+
+    /// The sync as copies, each with both sides as compared.
+    pub fn copies(&self) -> Vec<ops::SyncCopy> {
+        use crate::compare::{Dir, Meta, path_of};
+        let stamp = |m: &Meta| {
+            if m.is_dir {
+                ops::Stamp { size: u64::MAX, mtime_ms: 0 }
+            } else {
+                ops::Stamp { size: m.size, mtime_ms: m.modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64) }
+            }
+        };
+        let mut out = Vec::new();
+        for r in self.view.iter().filter_map(|&i| self.outcome.as_ref().map(|o| &o.rows[i])) {
+            let (from_root, to_root, from, to) = match self.dir(r) {
+                Dir::ToRight => (&self.left, &self.right, &r.left, &r.right),
+                Dir::ToLeft => (&self.right, &self.left, &r.right, &r.left),
+                Dir::Skip => continue,
+            };
+            let Some(from) = from else { continue };
+            out.push(ops::SyncCopy { from: path_of(from_root, &r.rel), to: path_of(to_root, &r.rel), from_was: stamp(from), to_was: to.as_ref().map(stamp) });
+        }
+        out
     }
 
     /// The differences worked out so far no longer hold (sides swapped, compared again).
@@ -1962,6 +2015,7 @@ impl App {
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
             Request::Duplicate { target, .. } => vec![target],
             Request::Zip { folders } => folders.iter().map(PathBuf::as_path).collect(),
+            Request::Sync { copies } => copies.iter().map(|c| c.to.as_path()).collect(),
             Request::Undo(_) | Request::Redo(_) => vec![],
         };
         self.drives.iter().find(|d| d.read_only && paths.iter().any(|p| p.starts_with(&d.root)))
@@ -2212,6 +2266,13 @@ impl App {
 
     fn op_done(&mut self, batch: Batch, error: Option<String>, kind: DoneKind) {
         self.pending = self.pending.saturating_sub(1);
+        // a sync (or an undo) done or stopped: compared again, so the list shows what's left
+        if let Mode::Compare(c) = &mut self.mode
+            && c.syncing
+        {
+            c.syncing = false;
+            self.run_compare();
+        }
         // a new folder: likely where things go next
         if kind != DoneKind::Undo {
             for s in &batch.steps {
@@ -3624,6 +3685,9 @@ impl App {
             diffs_asked: Default::default(),
             diff_gen: 0,
             diff_for: None,
+            dirs: HashMap::new(),
+            asking: None,
+            syncing: false,
             reading: false,
             diff_scroll: 0,
         }));
@@ -3643,6 +3707,7 @@ impl App {
         c.stop = Arc::default();
         c.started = Instant::now();
         c.forget_diffs();
+        c.dirs.clear();
         let (l, r, opts, g, seen, stop) = (c.left.clone(), c.right.clone(), c.opts, c.generation, c.seen.clone(), c.stop.clone());
         std::thread::spawn(move || {
             if let Some(o) = crate::compare::compare(&l, &r, opts, &skip, &seen, &|| stop.load(std::sync::atomic::Ordering::Relaxed)) {
@@ -3692,6 +3757,20 @@ impl App {
     }
 
     fn compare_key(&mut self, k: KeyEvent) {
+        // the sync asked about: y or Enter runs it, any other key doesn't
+        if let Mode::Compare(c) = &mut self.mode
+            && c.asking.take().is_some()
+        {
+            if matches!(k.code, KeyCode::Char('y') | KeyCode::Enter) {
+                let copies = c.copies();
+                if copies.is_empty() {
+                    return;
+                }
+                c.syncing = true;
+                self.send(Request::Sync { copies });
+            }
+            return;
+        }
         // long lines of the differences wrap or not (Alt+Z, as in the preview; w too)
         if (k.code == KeyCode::Char('z') && k.modifiers.contains(KeyModifiers::ALT)) || (k.code == KeyCode::Char('w') && k.modifiers.is_empty()) {
             self.wrap = !self.wrap;
@@ -3758,6 +3837,52 @@ impl App {
             }
             // F5 only: r renames in the list
             KeyCode::F(5) => self.run_compare(),
+            // which way the focused row goes: > to the right, < to the left, space leaves
+            // it (again: as proposed); then on to the next row
+            KeyCode::Char(ch @ ('>' | '<' | ' ')) => {
+                use crate::compare::Dir;
+                let Some(r) = c.focused().cloned() else { return };
+                let want = match ch {
+                    '>' => Dir::ToRight,
+                    '<' => Dir::ToLeft,
+                    _ if c.dir(&r) == Dir::Skip => r.proposed(),
+                    _ => Dir::Skip,
+                };
+                if !r.allows(want) {
+                    let why = if r.left.as_ref().zip(r.right.as_ref()).is_some_and(|(a, b)| a.is_dir || b.is_dir) { "a file and a folder of the same name: nothing is replaced" } else { "nothing on that side to copy" };
+                    return self.info(format!("Can't: {why}"));
+                }
+                if want == r.proposed() {
+                    c.dirs.remove(&r.rel);
+                } else {
+                    c.dirs.insert(r.rel.clone(), want);
+                }
+                step(c, 1);
+            }
+            // undo (the last sync, or whatever was last), then compared again
+            KeyCode::Char('u' | 'U') => {
+                c.syncing = !self.undo.is_empty();
+                self.undo_last();
+            }
+            // sync: asked once, with the totals
+            KeyCode::Char('c' | 'C') => {
+                let [(rn, rb, rr), (ln, lb, lr)] = c.plan();
+                if rn + ln == 0 {
+                    return self.info("Nothing to sync: every row listed is left as it is");
+                }
+                let side = |n: usize, b: u64, rep: usize, arrow: &str| {
+                    let replacing = if rep > 0 { format!(", {rep} replacing") } else { String::new() };
+                    format!("{arrow} {n} item{} {}{replacing}", if n == 1 { "" } else { "s" }, crate::listing::human_size(b))
+                };
+                let mut parts = Vec::new();
+                if rn > 0 {
+                    parts.push(side(rn, rb, rr, "▶"));
+                }
+                if ln > 0 {
+                    parts.push(side(ln, lb, lr, "◀"));
+                }
+                c.asking = Some(format!("Sync {}? (what's replaced goes to the trash)", parts.join(" · ")));
+            }
             // the sides swap: here and in the two panels behind
             KeyCode::Char('x') if ctrl => {
                 c.swap();
@@ -4685,6 +4810,60 @@ pub mod tests {
         // the focused one and the next ones, before moving there
         let Mode::Compare(c) = &app.mode else { panic!() };
         assert!(["f0.txt", "f1.txt", "f2.txt", "f3.txt"].iter().all(|n| c.diffs.contains_key(*n)), "{:?}", c.diffs.keys());
+    }
+
+    #[test]
+    fn a_sync_copies_as_proposed_or_set_and_compares_again() {
+        use crate::compare::{Dir, State};
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let (a, b) = (r.join("a"), r.join("b"));
+        std::fs::create_dir_all(a.join("sub")).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("only-left.txt"), "l").unwrap();
+        std::fs::write(a.join("sub/deep.txt"), "deep").unwrap();
+        std::fs::write(b.join("only-right.txt"), "r").unwrap();
+        std::fs::write(b.join("keep-mine.txt"), "mine").unwrap();
+        app.go_to(&a);
+        app.open_panel(&b);
+        app.slide = None;
+        app.start_compare();
+        let pump = |app: &mut App, until: &dyn Fn(&App) -> bool| {
+            let t0 = Instant::now();
+            while !until(app) && t0.elapsed() < Duration::from_secs(5) {
+                if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                    app.on_msg(m);
+                }
+            }
+        };
+        pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()));
+        // proposed: what's on one side goes across, both ways
+        let Mode::Compare(c) = &mut app.mode else { panic!() };
+        assert_eq!(c.plan(), [(2, 5, 0), (2, 5, 0)]);
+        // keep-mine.txt stays on the right only: space leaves it
+        c.cursor = c.view.iter().position(|&i| c.outcome.as_ref().unwrap().rows[i].rel == "keep-mine.txt").unwrap();
+        app.on_key(ch(' '));
+        let Mode::Compare(c) = &app.mode else { panic!() };
+        let row = c.outcome.as_ref().unwrap().rows.iter().find(|r| r.rel == "keep-mine.txt").unwrap();
+        assert_eq!(c.dir(row), Dir::Skip);
+        app.on_key(ch('c'));
+        assert!(matches!(&app.mode, Mode::Compare(c) if c.asking.as_ref().is_some_and(|q| q.contains("▶ 2") && q.contains("◀ 1"))));
+        app.on_key(ch('y'));
+        pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if !c.syncing && c.outcome.is_some()) && app.pending == 0);
+        assert_eq!(std::fs::read_to_string(b.join("sub/deep.txt")).unwrap(), "deep");
+        assert!(b.join("only-left.txt").exists() && a.join("only-right.txt").exists());
+        assert!(!a.join("keep-mine.txt").exists(), "left as it is");
+        // compared again: only what was left
+        let Mode::Compare(c) = &app.mode else { panic!() };
+        let left: Vec<(String, State)> = c.view.iter().map(|&i| &c.outcome.as_ref().unwrap().rows[i]).map(|r| (r.rel.clone(), r.state)).collect();
+        assert_eq!(left, vec![("keep-mine.txt".to_string(), State::Right)]);
+        // one undo takes the whole sync back
+        assert_eq!(app.undo.last().map(|b| b.label.as_str()), Some("Sync 3 items"));
+        app.on_key(ch('u'));
+        pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if !c.syncing && c.outcome.is_some()) && app.pending == 0);
+        assert!(!b.join("sub").exists() && !b.join("only-left.txt").exists() && !a.join("only-right.txt").exists());
+        let Mode::Compare(c) = &app.mode else { panic!() };
+        assert_eq!(c.view.len(), 4, "all as before, compared again");
     }
 
     #[test]

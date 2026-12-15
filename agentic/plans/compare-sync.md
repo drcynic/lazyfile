@@ -34,9 +34,15 @@ existed; snapshots as a side stay there and come in a later stage here.
       Tests with two temp trees. Built (`src/compare.rs`, `Mode::Compare`): the outcome
       arrives whole, with a count of items looked at meanwhile (not row by row yet);
       rows show the folder part of the path dimmed instead of folder headings.
-- [ ] 2. Directions and syncing: proposed directions, keys to change them (also on the
-      selection), totals, the question, the batch through the ops worker, undo as one,
-      the re-check after.
+- [x] 2. Directions and syncing: proposed directions, keys to change them, totals, the
+      question, the batch through the ops worker, undo as one, the re-check after.
+      Built 2026-12-15: `Request::Sync` (each copy carries both sides' stamps as
+      compared: anything changed since stops it; replaced files to the trash first; fit
+      checked per destination file system). Keys: `>` `<` `Space` on the focused row
+      (then down), `c` asks in the footer, `u` undoes and compares again. Proposed:
+      newer / one-sided goes across, `≠` with neither newer stays; ≠ peach, arrows by
+      side, mauve when set by hand. Only listed rows sync (`f` decides). Not yet: setting
+      directions on a selection or a whole folder at once, trashing on one side.
 - [ ] 3. Content comparison (bytes, for pairs equal by size), case-insensitive names,
       the pair preview with both sides' facts. Partly built (2026-12-15): same size,
       other dates → the contents are read, the same bytes count as the same (the user:
@@ -53,6 +59,9 @@ existed; snapshots as a side stay there and come in a later stage here.
 - [ ] 5. Snapshots as a side (snapshots.md), "moved?" guesses, the mirror preset.
 
 ## Open questions
+
+- The side pane could show both images, one above the other, for image pairs (the
+  user, 2026-12-15).
 
 - A folder only on one side is one row; opening it to see (and pick among) its files
   waits for stage 2, where directions make it useful.

@@ -616,6 +616,16 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             bottom.insert(0, (format!("≠ {} differ, neither newer", t.differ - t.newer_left - t.newer_right), state_color(State::Differs)));
         }
         bottom.insert(0, (format!("= {} same", t.same), OVERLAY0));
+        // what a sync would copy each way (c)
+        let [(rn, rb, _), (ln, lb, _)] = c.plan();
+        if ln > 0 {
+            bottom.insert(0, (format!("◀ {ln} · {}", human_size(lb)), BLUE));
+        }
+        if rn > 0 {
+            bottom.insert(0, (format!("sync ▶ {rn} · {}", human_size(rb)), GREEN));
+        } else if ln > 0 {
+            bottom[0].0.insert_str(0, "sync ");
+        }
     }
     // the options in the bottom rule, on the left
     let rule = fg(blend(border, BASE, 0.6));
@@ -751,27 +761,46 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         let both = r.left.is_some() && r.right.is_some();
         // the same: faded; differing: in full
         let tone = if r.state == State::Same { 0.45 } else { 1.0 };
-        // the newer name bright, the one it would replace clearly dimmer
+        // which way it goes (as proposed, or set by hand: then peach)
+        let go = c.dir(r);
+        let by_hand = go != r.proposed();
+        use crate::compare::Dir;
+        // the name that goes across bright, the one it would replace clearly dimmer
         let older = blend(SUBTEXT, BASE, 0.55);
-        let (lc, rc) = match r.state {
-            State::Left => (TEXT, older),
-            State::Right => (older, TEXT),
-            _ => (TEXT, TEXT),
+        let (lc, rc) = match go {
+            Dir::ToRight => (TEXT, older),
+            Dir::ToLeft => (older, TEXT),
+            Dir::Skip => (TEXT, TEXT),
         };
-        // state and direction in one: ≠▶ left newer, ◀≠ right newer, ▶ only left
-        let mid = match (r.state, both) {
-            (State::Same, _) => " = ",
-            (State::Left, true) => " ≠▶",
-            (State::Right, true) => "◀≠ ",
-            (State::Left, false) => "  ▶",
-            (State::Right, false) => "◀  ",
-            (State::Differs, _) => " ≠ ",
+        // state and direction in one: ≠▶ different, to the right; ▶ only left, to the
+        // right; a row left as it is: ≠, or · when it's on one side only
+        let mid = match (go, r.state, both) {
+            (_, State::Same, _) => " = ",
+            (Dir::ToRight, _, true) => " ≠▶",
+            (Dir::ToLeft, _, true) => "◀≠ ",
+            (Dir::ToRight, _, false) => "  ▶",
+            (Dir::ToLeft, _, false) => "◀  ",
+            (Dir::Skip, _, true) => " ≠ ",
+            (Dir::Skip, _, false) => " · ",
+        };
+        // ≠ always peach; the arrow in its side's color, mauve when set by hand
+        let arrow_c = match go {
+            _ if by_hand => MAUVE,
+            Dir::ToLeft => state_color(State::Right),
+            _ => state_color(State::Left),
         };
         let mut spans = vec![Span::styled(if cursor { "▌" } else { " " }, fg(LAVENDER))];
-        spans.extend(side(&r.rel, dir, r.left.as_ref(), r.state == State::Right && r.left.is_none(), tone, lc));
-        spans.push(Span::styled(mid, fg(blend(state_color(r.state), BASE, tone)).bold()));
+        spans.extend(side(&r.rel, dir, r.left.as_ref(), go == Dir::ToLeft && r.left.is_none(), tone, lc));
+        for ch in mid.chars() {
+            let c = match ch {
+                '≠' => PEACH,
+                '▶' | '◀' => arrow_c,
+                _ => state_color(State::Same),
+            };
+            spans.push(Span::styled(ch.to_string(), fg(blend(c, BASE, tone)).bold()));
+        }
         spans.push(Span::raw(" "));
-        spans.extend(side(&r.rel, dir, r.right.as_ref(), r.state == State::Left && r.right.is_none(), tone, rc));
+        spans.extend(side(&r.rel, dir, r.right.as_ref(), go == Dir::ToRight && r.right.is_none(), tone, rc));
         let mut line = Line::from(spans);
         if cursor {
             line = line.style(Style::default().bg(SURFACE0));
@@ -2895,6 +2924,20 @@ pub fn group_digits(n: u64) -> String {
 
 fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Block::default().style(Style::default().bg(MANTLE)), area);
+    // the compare view asking about a sync
+    if let Mode::Compare(c) = &app.mode
+        && let Some(q) = &c.asking
+    {
+        let line = Line::from(vec![
+            Span::styled(format!(" {} {q} ", icons().warn), fg(BASE).bg(PEACH).bold()),
+            Span::styled("  y/enter", fg(LAVENDER).bold()),
+            Span::styled(" yes   ", fg(OVERLAY0)),
+            Span::styled("any other key", fg(LAVENDER).bold()),
+            Span::styled(" cancel", fg(OVERLAY0)),
+        ]);
+        f.render_widget(Paragraph::new(line), area);
+        return;
+    }
     if let Mode::Confirm { question, request, dont_ask } = &app.mode {
         let color = if matches!(request, crate::ops::Request::Delete { .. }) { RED } else { PEACH };
         let mut spans = vec![Span::styled(format!(" {} {question} ", icons().warn), fg(BASE).bg(color).bold()), Span::styled("  y/enter", fg(LAVENDER).bold()), Span::styled(" yes   ", fg(OVERLAY0))];
@@ -2954,7 +2997,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
             Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("w", "wrap"), ("← esc", "back to the list")],
-            _ => &[("↑↓", "move"), ("→", "differences"), ("f", "filter"), ("b", "content / quick"), ("F5", "compare again"), ("w", "wrap"), ("ctrl-x", "swap sides"), ("esc", "back"), ("Q", "quit")],
+            _ => &[("↑↓", "move"), ("→", "differences"), ("< > space", "direction"), ("c", "sync"), ("f", "filter"), ("b", "content / quick"), ("F5", "again"), ("w", "wrap"), ("ctrl-x", "swap"), ("esc", "back")],
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]

@@ -238,6 +238,54 @@ fn walk(left: &Path, right: &Path, rel: &str, skip: &[String], seen: &AtomicU64,
     Some(())
 }
 
+/// Which way a row would be synchronized.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dir {
+    /// Copied from the left to the right.
+    ToRight,
+    /// Copied from the right to the left.
+    ToLeft,
+    /// Left as it is.
+    Skip,
+}
+
+impl Dir {
+    /// The other way round (the sides swapped).
+    pub fn mirrored(self) -> Dir {
+        match self {
+            Dir::ToRight => Dir::ToLeft,
+            Dir::ToLeft => Dir::ToRight,
+            Dir::Skip => Dir::Skip,
+        }
+    }
+}
+
+impl Row {
+    /// What a sync proposes: the newer one, or the one only there, goes across; the rest
+    /// (the same, or different with neither newer) stays.
+    pub fn proposed(&self) -> Dir {
+        match self.state {
+            State::Left => Dir::ToRight,
+            State::Right => Dir::ToLeft,
+            _ => Dir::Skip,
+        }
+    }
+
+    /// Whether `d` can be done: something to copy, and not a file over a folder or the
+    /// other way (nothing is ever deleted to make room).
+    pub fn allows(&self, d: Dir) -> bool {
+        let kinds_match = match (&self.left, &self.right) {
+            (Some(a), Some(b)) => a.is_dir == b.is_dir && !a.is_dir,
+            _ => true,
+        };
+        match d {
+            Dir::Skip => true,
+            Dir::ToRight => self.left.is_some() && kinds_match,
+            Dir::ToLeft => self.right.is_some() && kinds_match,
+        }
+    }
+}
+
 /// The folder part of a relative path ("" at the top).
 pub fn folder_of(rel: &str) -> &str {
     rel.rsplit_once('/').map_or("", |(d, _)| d)
