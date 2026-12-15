@@ -1142,8 +1142,8 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         .skip(offset)
         .take(h)
         .map(|(i, e)| {
-            // indented as the active list's rows (room for its cursor mark)
-            let w = w.saturating_sub(2);
+            // one column in from the frame
+            let w = w.saturating_sub(1);
             let name = trunc(&if e.is_dir { format!("{}/", e.name) } else { e.name.clone() }, w);
             let color = if e.is_dir { SUBTEXT } else { name_tint(e.kind) };
             let color = if e.hidden { blend(color, BASE, 0.55) } else { color };
@@ -1160,7 +1160,7 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 let k = 1.0 - t.elapsed().as_secs_f32() / FLASH.as_secs_f32();
                 style = style.bg(blend(GREEN, BASE, 0.45 * k.max(0.0)));
             }
-            let mut row = vec![Span::raw("  "), Span::styled(format!("{name:<w$}"), style)];
+            let mut row = vec![Span::raw(" "), Span::styled(format!("{name:<w$}"), style)];
             // two panels switching: this list was the wide one; its size and date fade
             // out while there's room for them
             if let Some(k) = fade_out.filter(|_| w >= 9 + 2 + 16 + 12) {
@@ -1171,7 +1171,7 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 right.push(Span::styled(format!("{:>16}", e.modified.map(|t| dates::list(t, now)).unwrap_or_default()), fg(blend(TEXT, BASE, 0.5))));
                 fade_spans(&mut right, BASE, 1.0 - k);
                 let room = w - 9 - 2 - 16;
-                row = vec![Span::raw("  "), Span::styled(format!("{name:<room$}"), style)];
+                row = vec![Span::raw(" "), Span::styled(format!("{name:<room$}"), style)];
                 row.extend(right);
             }
             Line::from(row)
