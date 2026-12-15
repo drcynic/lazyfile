@@ -1,5 +1,8 @@
 # Target panel (experimental)
 
+> **Superseded** (2026-12-15) by [two-panels.md](two-panels.md) (issue #21): too
+> cumbersome in use, since you can't work in the panel. Kept for the decisions' history.
+
 Issue #2. A thin second column showing another space: where files go. Classic two-panel
 sorting without giving up the single-panel layout. Experimental: if it doesn't earn its
 place after some days of use, it goes again.
