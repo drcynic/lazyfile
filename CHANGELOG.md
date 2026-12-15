@@ -8,6 +8,8 @@ The first release. A keyboard-driven file manager for the terminal: one calm lis
 sidebar and a preview. It's built so you can't lose files: everything is undoable (also
 after a restart), deleting goes to the trash, and slow drives never freeze the list.
 
+The manual, with every key and setting, is the [README](https://github.com/pixtur/lazyfile#readme).
+
 **Highlights**
 
 - **Undo for everything.** Moves, renames, copies and trash are journaled before they
