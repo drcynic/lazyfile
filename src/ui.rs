@@ -556,16 +556,14 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                 Span::styled(" newer ", fg(OVERLAY0)),
             ]
         };
-        let head = |tail: Vec<Span<'static>>| -> Vec<Span<'static>> {
-            let tw: usize = tail.iter().map(|s| s.content.width()).sum();
-            let mut v = vec![Span::raw(" ".repeat(half.saturating_sub(tw)))];
-            v.extend(tail);
-            v
-        };
+        // both against the middle: the left ones end there, the right ones start there
         let mut line = vec![Span::raw(" ")];
-        line.extend(head(counts(t.only_left, t.newer_left, true)));
+        let left = counts(t.only_left, t.newer_left, true);
+        let lw: usize = left.iter().map(|s| s.content.width()).sum();
+        line.push(Span::raw(" ".repeat(half.saturating_sub(lw))));
+        line.extend(left);
         line.push(Span::raw("    "));
-        line.extend(head(counts(t.only_right, t.newer_right, false)));
+        line.extend(counts(t.only_right, t.newer_right, false));
         f.render_widget(Paragraph::new(Line::from(line)), Rect { height: 1, ..inner });
     }
     let list = Rect { y: inner.y + 1, height: inner.height - 1, ..inner };
