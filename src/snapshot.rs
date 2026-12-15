@@ -215,7 +215,9 @@ mod tests {
         let root = d.path().join("project");
         std::fs::create_dir_all(root.join("docs/deep")).unwrap();
         std::fs::write(root.join("photo-001.jpg"), "jpeg bytes").unwrap();
-        std::fs::write(root.join("docs/a \"quoted\" name.txt"), "text").unwrap();
+        // a name JSON has to escape (Windows allows no " in names)
+        let quoted = if cfg!(windows) { "docs/a 'quoted' name.txt" } else { "docs/a \"quoted\" name.txt" };
+        std::fs::write(root.join(quoted), "text").unwrap();
         std::fs::write(root.join("docs/deep/x.bin"), vec![7u8; 3000]).unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(root.join("photo-001.jpg"), root.join("link")).unwrap();
@@ -236,7 +238,7 @@ mod tests {
         assert!(get("docs").is_dir && get("docs/deep").is_dir);
         assert_eq!(get("docs/deep/x.bin").size, 3000);
         assert_eq!(get("photo-001.jpg").hash, checksum(&root.join("photo-001.jpg")));
-        assert_eq!(get("docs/a \"quoted\" name.txt").size, 4);
+        assert_eq!(get(quoted).size, 4);
         assert!(get("photo-001.jpg").modified.is_some());
         #[cfg(unix)]
         assert!(get("link").hash.is_none() && !get("link").is_dir, "a link: listed, not followed");

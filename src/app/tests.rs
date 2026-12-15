@@ -794,7 +794,18 @@ fn config_opens_made_with_the_defaults_and_resets_with_undo() {
             app.on_msg(m);
         }
     }
-    assert!(matches!(&app.mode, Mode::Edit(ed) if ed.path == p), "editing the config");
+    assert!(
+        // (the file itself, the temporary folder's links followed: /private/var on macOS)
+        matches!(&app.mode, Mode::Edit(ed) if ed.path == p.canonicalize().unwrap()),
+        "editing the config: cwd {:?}, focused {:?}, message {:?}, editing {:?}",
+        app.cwd,
+        app.focused().map(|e| &e.path),
+        app.message.as_ref().map(|m| &m.0),
+        match &app.mode {
+            Mode::Edit(ed) => Some(&ed.path),
+            _ => None,
+        }
+    );
     assert_eq!(app.cwd, d.path().join("side"));
     app.mode = Mode::Normal;
     // :config_reset: what was changed goes, the defaults come back; u undoes that

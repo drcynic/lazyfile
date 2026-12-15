@@ -128,14 +128,15 @@ pub fn segs(parts: &[(String, Color)], border: Color) -> Line<'static> {
     Line::from(spans).right_aligned()
 }
 
-/// `~/…` for paths in the home folder.
+/// `~/…` for paths in the home folder; parted by `/` on every system (Windows takes
+/// `C:/Users` as well as `C:\Users`, and one separator keeps titles and paths alike).
 pub fn tilde(p: &Path) -> String {
-    if let Some(h) = dirs::home_dir()
-        && let Ok(rest) = p.strip_prefix(&h)
-    {
-        return if rest.as_os_str().is_empty() { "~".into() } else { format!("~/{}", rest.display()) };
-    }
-    p.display().to_string()
+    let t = match dirs::home_dir().and_then(|h| p.strip_prefix(&h).ok().map(|r| r.display().to_string())) {
+        Some(rest) if rest.is_empty() => "~".into(),
+        Some(rest) => format!("~/{rest}"),
+        None => p.display().to_string(),
+    };
+    if cfg!(windows) { t.replace('\\', "/") } else { t }
 }
 
 pub fn centered(area: Rect, w: u16, h: u16) -> Rect {

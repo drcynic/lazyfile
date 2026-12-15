@@ -225,7 +225,23 @@ pub fn space(p: &Path) -> Option<(u64, u64)> {
     Some((st.f_bavail as u64 * frag, st.f_blocks as u64 * frag))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn space(p: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+    }
+    let wide: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
+    let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
+    // SAFETY: a NUL-terminated wide string and three u64s for the call to fill
+    if unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) } == 0 {
+        return None;
+    }
+    Some((avail, total))
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn space(_p: &Path) -> Option<(u64, u64)> {
     None
 }
@@ -330,7 +346,7 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
     #[test]
     fn free_space_of_a_folder() {
         let d = tempfile::tempdir().unwrap();
-        let (free, total) = space(d.path()).expect("statvfs");
+        let (free, total) = space(d.path()).expect("free space");
         assert!(total > 0 && free <= total);
     }
 }

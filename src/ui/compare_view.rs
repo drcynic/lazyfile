@@ -173,7 +173,7 @@ pub(super) fn telling_apart(a: &Path, b: &Path) -> ((String, String), (String, S
         let mut parent = String::new();
         if parent_at > 0 {
             parent.push_str("…/");
-        } else if p.first().is_some_and(|f| f != "~") {
+        } else if p.first().is_some_and(|f| f != "~" && !f.ends_with(':')) {
             parent.push('/');
         }
         for x in &p[parent_at..own_at] {

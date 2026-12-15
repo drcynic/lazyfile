@@ -212,7 +212,8 @@ fn path_title_parts() {
     std::fs::create_dir_all(r.join("src/deep")).unwrap();
     app.go_to(&r.join("src/deep"));
     let t = text(path_title(&app, 500));
-    assert!(t.ends_with("/root/src/deep/") && t.starts_with('/'), "{t}");
+    // (C:/… on Windows)
+    assert!(t.ends_with("/root/src/deep/") && (t.starts_with('/') || cfg!(windows)), "{t}");
     assert_eq!(text(path_title(&app, 13)), "…/src/deep/");
     app.spaces.touch(&r.join("src"));
     // a space: its name as a tab (dark on its color, a pointed end), no number

@@ -910,7 +910,22 @@ fn same_device(a: &Path, b: &Path) -> bool {
     matches!((dev(a), dev(b)), (Some(x), Some(y)) if x == y)
 }
 
-#[cfg(not(unix))]
+/// Windows: the same drive letter (or share); a volume mounted in a folder counts as
+/// the same, and its move just isn't quick.
+#[cfg(windows)]
+fn same_device(a: &Path, b: &Path) -> bool {
+    let drive = |p: &Path| {
+        std::fs::symlink_metadata(p).ok()?;
+        let p = std::path::absolute(p).ok()?;
+        match p.components().next() {
+            Some(std::path::Component::Prefix(x)) => Some(x.as_os_str().to_string_lossy().to_lowercase()),
+            _ => None,
+        }
+    };
+    matches!((drive(a), drive(b)), (Some(x), Some(y)) if x == y)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn same_device(_a: &Path, _b: &Path) -> bool {
     false
 }

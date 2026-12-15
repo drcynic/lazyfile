@@ -10,6 +10,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+/// A path below the search's folder as text, parted by `/` on every system (patterns
+/// and folder names typed in the search use `/`; Windows takes it as a separator too).
+pub fn slashed(rel: &Path) -> String {
+    let parts: Vec<_> = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect();
+    parts.join("/")
+}
+
 /// A path below the root, whether it is a folder, and its size (files only).
 pub type Item = (String, bool, u64);
 
@@ -406,7 +413,7 @@ impl Search {
                 && let Ok(rest) = full.strip_prefix(a)
                 && let Ok(rel) = b.join(rest).strip_prefix(&self.root)
             {
-                item.0 = rel.to_string_lossy().into_owned();
+                item.0 = slashed(rel);
             }
         }
         self.positions.clear();
@@ -819,7 +826,7 @@ pub fn standing_pattern(w: &str, root: &Path, home: Option<&Path>) -> Option<Str
     if rel.as_os_str().is_empty() {
         return None;
     }
-    Some(format!("/{}{}", rel.to_string_lossy(), if w.ends_with('/') { "/" } else { "" }))
+    Some(format!("/{}{}", slashed(rel), if w.ends_with('/') { "/" } else { "" }))
 }
 
 /// What a word after `|` hides, as a regex on [`subject`]: a gitignore pattern (here a
@@ -991,7 +998,7 @@ fn walk(root: &Path, show_hidden: bool, max: usize, skip: &[String], skipped: &s
             }
             // sizes of files (symlinks: the link itself)
             let size = if ft.is_file() { e.metadata().map(|m| m.len()).unwrap_or(0) } else { 0 };
-            batch.push((child.to_string_lossy().into_owned(), is_dir, size));
+            batch.push((slashed(&child), is_dir, size));
             count += 1;
             if count >= max {
                 out(generation, std::mem::take(&mut batch), true);

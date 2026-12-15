@@ -415,8 +415,10 @@ impl App {
     /// cursor was.
     pub(super) fn leave_edit(&mut self) {
         let Mode::Edit(ed) = &self.mode else { return };
-        let (path, top) = (ed.path.clone(), ed.top);
+        let (real, top) = (ed.path.clone(), ed.top);
         self.wrap = ed.wrap;
+        // the editor has the file a link leads to; the preview knows it by its name here
+        let path = self.preview_entry().map(|e| e.path).filter(|p| std::fs::canonicalize(p).is_ok_and(|c| c == real)).unwrap_or(real);
         self.mode = Mode::Normal;
         self.unpark_search();
         self.reading = true;
