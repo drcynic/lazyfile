@@ -4,6 +4,7 @@
 
 First version.
 
+- The history list (`Alt+↓`) open: the list's frame is muted, as while picking a space.
 - The folder history keeps 300 folders, and several lazyfiles quitting merge theirs
   instead of the last one replacing the others'.
 - Archives and snapshots that open as folders have a `/` after their name (mauve), and

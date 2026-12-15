@@ -1993,8 +1993,8 @@ fn row_mark(selected: bool, cursor: bool) -> Span<'static> {
 fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
     // reading a file: the focus is in the preview
-    // muted while the focus is elsewhere: reading a file, picking a space
-    let muted = app.reading || matches!(app.mode, Mode::Spaces { .. });
+    // muted while the focus is elsewhere: reading a file, picking a space, in the history
+    let muted = app.reading || matches!(app.mode, Mode::Spaces { .. } | Mode::History(_));
     // inside an archive: its own color (it isn't a real folder)
     let base = if app.archive.is_some() { PEACH } else { LAVENDER };
     let border = if selecting { YELLOW } else if muted { SURFACE1 } else { base };
