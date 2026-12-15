@@ -620,6 +620,11 @@ impl App {
                 if let (Some(name), Some(dest)) = (finished, p.dest.clone()) {
                     self.arrived_in(&dest, &name);
                 }
+                // a new batch (or one counting again): its clock starts now
+                let key = (p.label.clone(), p.total);
+                if self.progress_clock.as_ref().is_none_or(|(k, _)| *k != key) || self.progress.as_ref().is_some_and(|o| p.done < o.done) {
+                    self.progress_clock = Some((key, Instant::now()));
+                }
                 self.progress = Some(p);
             }
             Msg::Preview(p) => {

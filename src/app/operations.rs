@@ -328,6 +328,7 @@ impl App {
         }
         if self.pending == 0 {
             self.progress = None;
+            self.progress_clock = None;
             if let Some(root) = self.eject_after.take() {
                 self.start_eject(&root);
             }

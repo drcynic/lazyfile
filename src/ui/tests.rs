@@ -12,6 +12,19 @@ fn two_folders_told_apart() {
 
 
 #[test]
+fn time_left_by_the_rate_so_far() {
+    use std::time::Duration;
+    let s = Duration::from_secs;
+    assert_eq!(time_left(0, 100, s(60)), None, "nothing done yet");
+    assert_eq!(time_left(10, 100, s(2)), None, "too early to tell");
+    assert_eq!(time_left(50, 100, s(600)).as_deref(), Some("~10 min left"));
+    assert_eq!(time_left(90, 100, s(9)).as_deref(), Some("a few s left"));
+    assert_eq!(time_left(50, 100, s(42)).as_deref(), Some("~45 s left"));
+    assert_eq!(time_left(10, 100, s(1000)).as_deref(), Some("~2 h 30 min left"));
+    assert_eq!(time_left(100, 100, s(60)), None, "done");
+}
+
+#[test]
 fn extensions_shaded_also_in_cut_names() {
     assert_eq!(ext_in("photo-001.jpg", "photo-001.jpg"), Some(9));
     assert_eq!(ext_in("photo-001.jpg", "ph…01.jpg"), Some(5));

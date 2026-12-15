@@ -694,6 +694,8 @@ pub struct App {
     /// Requests sent to the worker and not finished yet.
     pub pending: usize,
     pub progress: Option<ops::Progress>,
+    /// When the running batch started (its label and total): for the time left.
+    pub progress_clock: Option<((String, u64), Instant)>,
     /// Paths that appeared or changed, and since when (they flash).
     pub flash: HashMap<PathBuf, Instant>,
     /// Files flying into spaces.
@@ -848,6 +850,7 @@ impl App {
             undo_path: env.undo.clone(),
             pending: 0,
             progress: None,
+            progress_clock: None,
             flash: HashMap::new(),
             flights: Vec::new(),
             list_shot: Vec::new(),

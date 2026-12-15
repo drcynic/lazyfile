@@ -38,7 +38,11 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
             spans.push(Span::styled(braille_bar(p.done as f64 / p.total as f64, 10), fg(YELLOW)));
             spans.push(Span::styled(format!(" {}%", (p.done * 100 / p.total).min(100)), fg(YELLOW)));
         }
-        if !p.current.is_empty() {
+        // the time left, once there's a rate to go by; until then the item now
+        let since = app.progress_clock.as_ref().filter(|((l, t), _)| *l == p.label && *t == p.total).map(|(_, at)| at.elapsed());
+        if let Some(left) = since.and_then(|s| time_left(p.done, p.total, s)) {
+            spans.push(Span::styled(format!(" · {left}"), fg(SUBTEXT)));
+        } else if !p.current.is_empty() {
             spans.push(Span::styled(format!(" · {}", trunc(&p.current, 24)), fg(OVERLAY0)));
         }
         stop_at = Some(spans.iter().map(|s| s.width() as u16).sum::<u16>() + 2);
@@ -159,6 +163,21 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
 }
 
 /// A progress bar of braille dots: two steps per cell, the rest as a faint track.
+/// How long a running operation still takes, at its rate so far: `~20 min`; None
+/// in its first seconds (no rate yet) or without a total.
+pub fn time_left(done: u64, total: u64, elapsed: std::time::Duration) -> Option<String> {
+    if done == 0 || total <= done || elapsed < std::time::Duration::from_secs(3) {
+        return None;
+    }
+    let secs = elapsed.as_secs_f64() * (total - done) as f64 / done as f64;
+    Some(match secs as u64 {
+        0..10 => "a few s left".to_string(),
+        s @ 10..60 => format!("~{} s left", s.div_ceil(5) * 5),
+        s @ 60..3600 => format!("~{} min left", s.div_ceil(60)),
+        s => format!("~{} h {} min left", s / 3600, (s % 3600).div_ceil(60).min(59)),
+    })
+}
+
 pub fn braille_bar(share: f64, cells: usize) -> String {
     let steps = (share.clamp(0.0, 1.0) * (cells * 2) as f64).round() as usize;
     (0..cells)

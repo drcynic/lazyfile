@@ -2342,6 +2342,12 @@ fn the_footer_shows_progress_and_how_to_stop_and_the_panel_closes_with_a_click()
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("Copy 3 items ⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀ 50% · photos  ctrl-c stop"), "progress with a bar and the way to stop");
+    // running a while: the time left instead of the item (half done in 10 min: 10 more)
+    app.progress_clock = Some((("Copy 3 items".into(), 100), Instant::now() - Duration::from_secs(600)));
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("50% · ~10 min left  ctrl-c stop"), "the time left");
+    app.progress_clock = None;
     let at = |r: ratatui::layout::Rect| MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE };
     let stop = app.hits.stop;
     app.on_mouse(at(stop));

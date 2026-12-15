@@ -4,6 +4,8 @@
 
 First version.
 
+- Long file operations show the time left (`~20 min left`) in the footer instead of the
+  item being copied, once there's a rate to go by.
 - Tab with a snapshot or archive in the other list no longer says it "is gone".
 - A phone plugged in again after it was unplugged while lazyfile wasn't running shows up
   again: the dead mount left behind is unmounted and the phone mounted anew.
