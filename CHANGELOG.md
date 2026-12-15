@@ -4,6 +4,8 @@
 
 First version.
 
+- Search: words after `|` hide what they match (`*.obj | build/ bin/`), with a row
+  above the hits showing how many each hides; click one to bring them back.
 - Search patterns work as in `.gitignore` and Total Commander: `*.obj` matches whole
   names (before: anywhere in the path, `*` crossing folders), `assets*/*.obj` a file in
   a folder, `**` any number of folders, a leading `/` anchors, a trailing `/` means

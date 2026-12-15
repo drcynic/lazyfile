@@ -32,7 +32,7 @@ results cluttered with build output, wanting a quick way to cut whole folders ou
 
 - [x] 1. Commander wildcards: whole-name matching, `/` path patterns, `**`; ranking and
       highlighting follow; README and tests.
-- [ ] 2. Exclusions after ` | ` (names and `folder/`), the hidden row with counts and
+- [x] 2. Exclusions after ` | ` (names and `folder/`), the hidden row with counts and
       chips to bring a folder back.
 - [ ] 3. `X` picks a hit's folder to hide, `X` again widens by one level; the anchored
       path when the bare name would hide other hits.
@@ -54,3 +54,10 @@ results cluttered with build output, wanting a quick way to cut whole folders ou
 - Ranking uses `find` and steps over the anchoring `/` (`match_start`); the named group
   `m` is only used for highlighting the rows shown. Over 2 million paths: 160 ms for
   `*.txt` (all hit), ~40 ms for narrow patterns; plain text is ~130 ms.
+
+## Notes from building stage 2
+
+- The hidden row uses the empty line between the query and the hits: nothing moves.
+- Regex mode doesn't split at `|` (it means "or" there); nothing is hidden in it.
+- Counts are among the hits of the query before hiding (a path hidden by two words
+  counts for the first).

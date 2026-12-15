@@ -146,6 +146,8 @@ pub struct Hits {
     pub panel: Rect,
     /// The ✕ in the panel's title.
     pub panel_close: Rect,
+    /// The search's hidden-row chips: (where, which word after `|`).
+    pub hidden_chips: Vec<(Rect, usize)>,
     /// "ctrl-c stop" beside the progress in the footer.
     pub stop: Rect,
     /// The width of the screen at the last frame (0 before the first).
@@ -3195,6 +3197,13 @@ impl App {
             return;
         }
         if let Mode::Search(s) = &mut self.mode {
+            // a hidden-row chip: show that again
+            if matches!(m.kind, MouseEventKind::Down(MouseButton::Left))
+                && let Some(&(_, k)) = self.hits.hidden_chips.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y)
+            {
+                s.unhide(k);
+                return;
+            }
             match m.kind {
                 // the wheel scrolls; the focused hit stays
                 MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if {
@@ -5035,6 +5044,30 @@ pub mod tests {
         app.undo_last();
         settle(&mut app);
         assert!(!app.history_items(true).contains(&r.join("sorted")));
+    }
+
+    #[test]
+    fn words_after_the_bar_hide_hits_and_a_click_brings_them_back() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        std::fs::create_dir_all(r.join("build")).unwrap();
+        std::fs::write(r.join("build").join("gen.rs"), "").unwrap();
+        app.on_key(ch('/'));
+        type_text(&mut app, "*.rs | build/");
+        wait_search(&mut app);
+        let Mode::Search(s) = &app.mode else { panic!() };
+        let hits: Vec<String> = s.hits.iter().map(|&i| s.paths[i].0.clone()).collect();
+        assert!(!hits.is_empty() && hits.iter().all(|h| h.ends_with(".rs") && !h.starts_with("build/")), "{hits:?}");
+        assert_eq!(s.hidden, vec![("build/".to_string(), 1)]);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("hidden  build/ 1 ✕"), "the hidden row");
+        let chip = app.hits.hidden_chips[0].0;
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: chip.x + 1, row: chip.y, modifiers: KeyModifiers::NONE });
+        let Mode::Search(s) = &app.mode else { panic!() };
+        assert_eq!(s.input.text(), "*.rs", "the word and the bar are gone");
+        assert!(s.hidden.is_empty() && s.hits.iter().any(|&i| s.paths[i].0 == "build/gen.rs"), "shown again");
     }
 
     #[test]

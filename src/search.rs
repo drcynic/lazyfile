@@ -146,6 +146,8 @@ pub struct Search {
     pub regex: bool,
     /// The regex doesn't compile (shown in the title).
     pub bad_regex: bool,
+    /// The words after `|` in the query and how many hits each hides.
+    pub hidden: Vec<(String, usize)>,
     matched_query: Option<(String, usize, bool, bool)>,
     matched_at: Instant,
     /// Text to look for inside the files (Tab switches to it).
@@ -213,6 +215,7 @@ impl Search {
             fuzzy: false,
             regex: false,
             bad_regex: false,
+            hidden: Vec::new(),
             matched_query: None,
             matched_at: Instant::now(),
             grep: Default::default(),
@@ -365,6 +368,9 @@ impl Search {
         self.matched_at = Instant::now();
         self.positions.clear();
         self.bad_regex = false;
+        // after `|`: what to hide (not in regex mode, where `|` means "or")
+        let (q, hide) = if self.regex { (q.as_str(), Vec::new()) } else { split_query(&q) };
+        let q = q.to_string();
         self.ranked = if self.fuzzy {
             rank(&self.paths, &q)
         } else {
@@ -377,6 +383,24 @@ impl Search {
                 None => rank_text(&self.paths, &q),
             }
         };
+        self.hidden.clear();
+        if !hide.is_empty() {
+            let res: Vec<regex::Regex> = hide.iter().filter_map(|w| regex::RegexBuilder::new(&exclude_regex(w)).case_insensitive(true).build().ok()).collect();
+            let mut counts = vec![0usize; res.len()];
+            let paths = &self.paths;
+            self.ranked.retain(|&i| {
+                let (p, d, _) = &paths[i];
+                let s = subject(p, *d);
+                match res.iter().position(|r| r.is_match(&s)) {
+                    Some(k) => {
+                        counts[k] += 1;
+                        false
+                    }
+                    None => true,
+                }
+            });
+            self.hidden = hide.iter().map(|w| w.to_string()).zip(counts).collect();
+        }
         self.apply_filters();
         if !same_query {
             self.cursor = 0;
@@ -463,6 +487,17 @@ impl Search {
         self.offset = 0;
     }
 
+    /// Shows again what the `k`-th word after `|` hid: the word leaves the query (and
+    /// the `|` with the last one).
+    pub fn unhide(&mut self, k: usize) {
+        let text = self.input.text();
+        let (inc, hide) = split_query(&text);
+        let rest: Vec<&str> = hide.iter().enumerate().filter(|(i, _)| *i != k).map(|(_, w)| *w).collect();
+        let q = if rest.is_empty() { inc.trim_end().to_string() } else { format!("{} | {}", inc.trim_end(), rest.join(" ")).trim_start().to_string() };
+        self.input.set(&q);
+        self.refresh();
+    }
+
     pub fn focused(&self) -> Option<PathBuf> {
         self.hits.get(self.cursor).map(|i| self.root.join(&self.paths[*i].0))
     }
@@ -472,6 +507,7 @@ impl Search {
         let q = self.input.text();
         let (fuzzy, regex) = (self.fuzzy, self.regex);
         let (path, is_dir) = (&self.paths[i].0, self.paths[i].1);
+        let q = if regex { q } else { split_query(&q).0.to_string() };
         self.positions.entry(i).or_insert_with(|| {
             if fuzzy {
                 return fuzzy_positions(path, &q);
@@ -567,14 +603,27 @@ pub fn subject(path: &str, is_dir: bool) -> std::borrow::Cow<'_, str> {
     if is_dir { format!("{path}/").into() } else { path.into() }
 }
 
-/// A gitignore-style pattern as a regex (the part to mark in the group `m`):
-/// - no `/`: a whole name at any depth (`*.obj`, `pro*t`);
-/// - a trailing `/`: folders only (`build/`);
-/// - a leading `/`: right below the search folder (`/src/*.rs`);
-/// - a `/` inside: the end of the path, name by name, at any depth (`assets*/*.obj`;
-///   gitignore would anchor it at the top, a search looks anywhere below);
-/// - `*`: any characters within a name, `?`: one, `**`: any number of folders.
-pub fn glob_regex(w: &str) -> String {
+/// The query, and the words after its first `|`: what to hide (Total Commander's
+/// `*.obj | bin/ obj/`).
+pub fn split_query(q: &str) -> (&str, Vec<&str>) {
+    match q.split_once('|') {
+        Some((inc, hide)) => (inc.trim_end(), hide.split_whitespace().collect()),
+        None => (q, Vec::new()),
+    }
+}
+
+/// What a word after `|` hides, as a regex on [`subject`]: a gitignore pattern (here a
+/// plain word is one too: `build` is anything named build) matching the path or a folder
+/// it is in, so a hidden folder takes everything below it.
+pub fn exclude_regex(w: &str) -> String {
+    let (start, body) = glob_body(w);
+    // `build/` ends at a folder already; otherwise the name ends there
+    let end = if w.ends_with('/') { "" } else { "(?:/|$)" };
+    format!("{start}(?:{body}){end}")
+}
+
+/// A pattern's start anchor and its body as regex (see [`glob_regex`]).
+fn glob_body(w: &str) -> (&'static str, String) {
     let (anchored, body) = match w.strip_prefix('/') {
         Some(rest) => (true, rest),
         None => (false, w),
@@ -598,7 +647,19 @@ pub fn glob_regex(w: &str) -> String {
             rest = &rest[c.len_utf8()..];
         }
     }
-    format!("{}(?P<m>{p})$", if anchored { "^" } else { "(?:^|/)" })
+    (if anchored { "^" } else { "(?:^|/)" }, p)
+}
+
+/// A gitignore-style pattern as a regex (the part to mark in the group `m`):
+/// - no `/`: a whole name at any depth (`*.obj`, `pro*t`);
+/// - a trailing `/`: folders only (`build/`);
+/// - a leading `/`: right below the search folder (`/src/*.rs`);
+/// - a `/` inside: the end of the path, name by name, at any depth (`assets*/*.obj`;
+///   gitignore would anchor it at the top, a search looks anywhere below);
+/// - `*`: any characters within a name, `?`: one, `**`: any number of folders.
+pub fn glob_regex(w: &str) -> String {
+    let (start, body) = glob_body(w);
+    format!("{start}(?P<m>{body})$")
 }
 
 /// The query as regular expressions, when it needs them: in regex mode the whole query
@@ -839,6 +900,22 @@ mod tests {
         assert_eq!(names(super::rank_patterns(&paths, &res)).len(), 2);
         assert!(super::patterns("(", true).unwrap().is_err());
         assert_eq!(super::pattern_positions("Editor/Project.cs", &super::patterns("pro*.cs", false).unwrap().unwrap()), (7..17).collect::<Vec<u32>>());
+    }
+
+    #[test]
+    fn what_words_after_the_bar_hide() {
+        assert_eq!(super::split_query("*.obj | build/ bin"), ("*.obj", vec!["build/", "bin"]));
+        assert_eq!(super::split_query("no bar"), ("no bar", vec![]));
+        let hides = |w: &str, p: &str, d: bool| regex::RegexBuilder::new(&super::exclude_regex(w)).case_insensitive(true).build().unwrap().is_match(&super::subject(p, d));
+        // a folder and all below it
+        assert!(hides("build/", "src/build", true) && hides("build/", "src/build/x/out.obj", false));
+        assert!(!hides("build/", "src/build", false), "build/ is folders only");
+        assert!(!hides("build/", "src/builder/x.obj", false));
+        // a plain word is a name, as in gitignore: files and folders called so
+        assert!(hides("bin", "a/bin", false) && hides("bin", "a/bin/x.dll", false) && !hides("bin", "a/binary.txt", false));
+        // anchored, and wildcards
+        assert!(hides("/out/", "out/x", false) && !hides("/out/", "src/out/x", false));
+        assert!(hides("*.tmp", "a/b/c.TMP", false));
     }
 
     #[test]

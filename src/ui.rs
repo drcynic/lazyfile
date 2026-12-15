@@ -1675,6 +1675,27 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         Line::from(vec![Span::styled("tab", fg(blend(LAVENDER, BASE, 0.6)).bold()), Span::styled(" search inside files", fg(blend(OVERLAY0, BASE, 0.7)))]).right_aligned()
     };
     f.render_widget(Paragraph::new(content), Rect { x: inner.x + left_w as u16, width: right_w.saturating_sub(1) as u16, height: 1, ..inner });
+    // what the words after `|` hide, one chip each; a click shows it again
+    app.hits.hidden_chips.clear();
+    if !s.hidden.is_empty() {
+        let mut spans = vec![Span::styled(" hidden ", fg(OVERLAY0))];
+        let mut x = inner.x + 8;
+        for (k, (word, n)) in s.hidden.iter().enumerate() {
+            if k > 0 {
+                spans.push(Span::styled(" · ", fg(SURFACE1)));
+                x += 3;
+            }
+            let chip = vec![Span::styled(format!(" {word} "), fg(PEACH).bg(blend(PEACH, BASE, 0.15))), Span::styled(format!("{n} ✕ "), fg(OVERLAY0).bg(blend(PEACH, BASE, 0.15)))];
+            let cw: u16 = chip.iter().map(|c| c.width() as u16).sum();
+            if x + cw > inner.x + inner.width {
+                break;
+            }
+            app.hits.hidden_chips.push((Rect { x, y: inner.y + 1, width: cw, height: 1 }, k));
+            x += cw;
+            spans.extend(chip);
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), Rect { y: inner.y + 1, height: 1, ..inner });
+    }
     let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
     let h = list.height as usize;
     let size_w = if app.cfg.magnitude_sizes() { 9 } else { 13 };
