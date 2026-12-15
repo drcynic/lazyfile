@@ -31,6 +31,8 @@ First version.
 - Move, copy, rename, new folder and file, duplicate, trash, delete, zip; to the other
   list, a space, a drive or a typed path (with completion).
 - Selection first: actions apply to the selection, which may span folders.
+- `m`/`c` with the selection here and the cursor on a folder offer that folder first
+  (`m` `Enter` moves the selection into it).
 - Everything is journaled before it runs and undoable, also after a restart; overwritten
   files go to the trash; moves to another drive are copied, checked, then trashed.
 - Copies run in the background with a progress bar, the time left and marks on the

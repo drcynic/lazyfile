@@ -116,6 +116,17 @@ impl App {
         self.history_shown().get(h.cursor).cloned()
     }
 
+    /// M/C with the selection here and the cursor on a folder not selected: that folder,
+    /// offered first among where to send it (Enter confirms: nothing moves unseen).
+    pub fn offered_folder(&self) -> Option<PathBuf> {
+        if self.selection.is_empty() || !self.selection_dirs().iter().all(|d| *d == self.cwd) {
+            return None;
+        }
+        let e = self.focused().filter(|e| e.is_dir && e.name != ".." && !self.selection.contains(&e.path))?;
+        // not into something it's in (a selected folder above it)
+        (!self.selection.iter().any(|s| e.path.starts_with(s))).then(|| e.path.clone())
+    }
+
     /// Alt+↓ (`send`: None), or M/C picking a target (Some(moving)). The list starts with
     /// where you are; moving through it shows each folder in the list right away.
     pub(super) fn open_history(&mut self, send: Option<bool>) {
@@ -125,6 +136,11 @@ impl App {
             return self.info(if send.is_some() { "Nowhere to send it yet: the folders you visit and your spaces show up here" } else { "No history yet: the folders you visit gather here" });
         }
         let sources = if send.is_some() { self.targets() } else { Vec::new() };
+        // the folder under the cursor first, then the history and the spaces
+        if let Some(f) = send.and(self.offered_folder()) {
+            items.retain(|p| *p != f);
+            items.insert(0, f);
+        }
         items.insert(0, self.cwd.clone());
         self.reading = false;
         // picking a target starts on the first one

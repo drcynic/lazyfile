@@ -115,6 +115,20 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
     let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
+    // the cursor on a folder: M and C offer it first
+    if matches!(app.mode, Mode::Normal)
+        && app.filter.is_empty()
+        && let Some(f) = app.offered_folder()
+    {
+        let name = format!("{}/", f.file_name().unwrap_or_default().to_string_lossy());
+        for (k, d) in hints.iter_mut() {
+            match k.as_str() {
+                "M" => *d = format!("move → {name}"),
+                "C" => *d = format!("copy → {name}"),
+                _ => {}
+            }
+        }
+    }
     // keys = "vim": / filters, h and l move, commands without Shift
     if app.cfg.vim_keys() && matches!(app.mode, Mode::Normal) && !app.filtering {
         for (k, _) in hints.iter_mut() {

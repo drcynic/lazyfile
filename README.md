@@ -551,6 +551,10 @@ where to move it, and there you can also type where it goes. Text that starts wi
 Other text filters the list as before. `C` (`c`) copies the same way, and `Alt+↓` goes
 to a typed path.
 
+With items selected here and the cursor on a folder that isn't selected, that folder
+comes first in the list, already focused (the footer says `move → photos/`): select,
+put the cursor on the folder, `m` `Enter`. Nothing moves before you've seen where.
+
 ### Folder sizes
 
 Folder sizes are counted in the background, the visible folders first, and cached.

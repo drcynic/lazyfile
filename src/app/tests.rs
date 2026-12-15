@@ -3412,3 +3412,35 @@ fn vim_keys_half_page() {
     app.on_key(ctrl('u'));
     assert!(app.filter.is_empty());
 }
+
+#[test]
+fn m_with_the_cursor_on_a_folder_offers_it_first() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let out = d.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    app.go_to(&out);
+    app.go_to(&r);
+    // two files selected here, the cursor on src/
+    app.selection.insert(r.join("alpha.txt"));
+    app.selection.insert(r.join("beta.rs"));
+    app.go_to_item(&r.join("src"));
+    assert_eq!(app.offered_folder(), Some(r.join("src")));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("move → src/"), "the footer says where");
+    // M: the picker, src/ first and focused (the history after it); Enter moves there
+    app.on_key(ch('M'));
+    let Mode::History(h) = &app.mode else { panic!("the picker") };
+    assert_eq!((h.cursor, h.items.get(1)), (1, Some(&r.join("src"))));
+    assert!(h.items.contains(&out), "the history still there");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(r.join("src/alpha.txt").exists() && r.join("src/beta.rs").exists());
+    // a selected folder isn't offered as its own target
+    app.selection.clear();
+    app.selection.insert(r.join("src"));
+    app.go_to_item(&r.join("src"));
+    assert_eq!(app.offered_folder(), None);
+}
