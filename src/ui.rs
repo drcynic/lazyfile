@@ -2138,7 +2138,8 @@ fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
 /// is.
 fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, fixed_w: &[usize], t: f32, deeper: bool) {
     const COLS: f32 = 8.0;
-    let k = 1.0 - (1.0 - t).powi(3); // ease out
+    let k = 1.0 - (1.0 - t).powi(3); // where they are: ease out
+    let a = t; // how visible: evenly over the whole time
     let old: Vec<Line<'static>> = app
         .turn
         .as_ref()
@@ -2147,9 +2148,9 @@ fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, fi
                 .iter()
                 .cloned()
                 .map(|mut l| {
-                    fade_spans(&mut l.spans, BASE, 1.0 - k);
+                    fade_spans(&mut l.spans, BASE, 1.0 - a);
                     if let Some(bg) = l.style.bg {
-                        l.style = l.style.bg(blend(bg, BASE, 1.0 - k));
+                        l.style = l.style.bg(blend(bg, BASE, 1.0 - a));
                     }
                     l
                 })
@@ -2165,7 +2166,11 @@ fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, fi
         if let Color::Rgb(..) = c.fg {
             c.fg = blend(c.fg, BASE, by);
         }
+        if let Color::Rgb(..) = c.bg {
+            c.bg = blend(c.bg, BASE, by);
+        }
     };
+    // (a cell with a ground of its own, the cursor's, counts: its ground fades in too)
     let blank = |c: &ratatui::buffer::Cell| c.symbol() == " " && matches!(c.bg, Color::Reset | BASE);
     let out = f.buffer_mut();
     let right = list.x + list.width;
@@ -2178,7 +2183,7 @@ fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, fi
             if tx < list.x as i32 || tx >= fixed as i32 || blank(&c) {
                 continue;
             }
-            fade_in(&mut c, 0.4 + 0.6 * k);
+            fade_in(&mut c, a);
             out[(tx as u16, y)] = c;
         }
         // the fixed columns: the same character stays, another one fades in
@@ -2189,7 +2194,7 @@ fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'static>>, fi
                 continue; // the old one fading out shows
             }
             if !same {
-                fade_in(&mut c, k);
+                fade_in(&mut c, a);
             }
             out[(x, y)] = c;
         }
