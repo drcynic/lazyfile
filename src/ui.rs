@@ -36,7 +36,7 @@ pub fn trunc(s: &str, max: usize) -> String {
 }
 
 
-/// A path too long for `max` columns, folded in the middle: about a third for where it
+/// A path too long for `max` columns, folded in the middle: about a quarter for where it
 /// starts, the rest for where it ends (the name always), cut at `/` where that loses
 /// little. The characters to show by index into `path`; None is the "…".
 pub fn fold_path(path: &str, max: usize) -> Vec<Option<usize>> {
@@ -47,7 +47,7 @@ pub fn fold_path(path: &str, max: usize) -> Vec<Option<usize>> {
     }
     let name_start = chars.iter().rposition(|&c| c == '/').map_or(0, |i| i + 1);
     // the name alone fills it: its end, as before ("…name")
-    let head_room = max / 3;
+    let head_room = max / 4;
     if max < 12 || w(&chars[name_start..]) + 1 >= max - head_room.min(8) {
         let mut start = chars.len();
         while start > 0 && w(&chars[start - 1..]) < max {
