@@ -37,6 +37,8 @@ pub struct Row {
     pub left: Option<Meta>,
     pub right: Option<Meta>,
     pub state: State,
+    /// Dates differ, but the contents were read and are the same: counted as the same.
+    pub same_content: bool,
 }
 
 impl Row {
@@ -140,7 +142,43 @@ fn total(dir: &Path, skip: &[String], seen: &AtomicU64) -> (u64, u64) {
 pub fn compare(left: &Path, right: &Path, opts: Options, skip: &[String], seen: &AtomicU64, stop: &dyn Fn() -> bool) -> Option<Outcome> {
     let mut out = Outcome::default();
     walk(left, right, "", opts, skip, seen, stop, &mut out)?;
+    // only the dates differ (same size): the contents decide; the same bytes are the
+    // same file (a copy made later, a rebuild that wrote the same)
+    if !opts.ignore_dates {
+        for r in &mut out.rows {
+            if stop() {
+                return None;
+            }
+            let (Some(l), Some(rt)) = (&r.left, &r.right) else { continue };
+            if !l.is_dir && !rt.is_dir && l.size == rt.size && matches!(r.state, State::Left | State::Right) && same_bytes(&path_of(left, &r.rel), &path_of(right, &r.rel), stop) == Some(true) {
+                r.state = State::Same;
+                r.same_content = true;
+            }
+            seen.fetch_add(1, Ordering::Relaxed);
+        }
+    }
     Some(out)
+}
+
+/// Whether two files hold the same bytes (None: unreadable or stopped).
+pub fn same_bytes(a: &Path, b: &Path, stop: &dyn Fn() -> bool) -> Option<bool> {
+    use std::io::Read;
+    let (mut fa, mut fb) = (std::fs::File::open(a).ok()?, std::fs::File::open(b).ok()?);
+    let (mut ba, mut bb) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
+    loop {
+        if stop() {
+            return None;
+        }
+        let n = fa.read(&mut ba).ok()?;
+        if n == 0 {
+            // the other one ends too
+            return Some(fb.read(&mut bb[..1]).ok()? == 0);
+        }
+        fb.read_exact(&mut bb[..n]).ok()?;
+        if ba[..n] != bb[..n] {
+            return Some(false);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -168,20 +206,20 @@ fn walk(left: &Path, right: &Path, rel: &str, opts: Options, skip: &[String], se
         seen.fetch_add(1, Ordering::Relaxed);
         match (lm, rm) {
             (Some(a), Some(b)) if a.is_dir && b.is_dir => folders.push(n.clone()),
-            (Some(a), Some(b)) => out.rows.push(Row { rel: join(n), left: Some(a.clone()), right: Some(b.clone()), state: state_of(a, b, opts) }),
+            (Some(a), Some(b)) => out.rows.push(Row { rel: join(n), left: Some(a.clone()), right: Some(b.clone()), state: state_of(a, b, opts), same_content: false }),
             (Some(a), None) => {
                 let mut a = a.clone();
                 if a.is_dir {
                     (a.files, a.size) = total(&left.join(n), skip, seen);
                 }
-                out.rows.push(Row { rel: join(n), left: Some(a), right: None, state: State::Left });
+                out.rows.push(Row { rel: join(n), left: Some(a), right: None, state: State::Left, same_content: false });
             }
             (None, Some(b)) => {
                 let mut b = b.clone();
                 if b.is_dir {
                     (b.files, b.size) = total(&right.join(n), skip, seen);
                 }
-                out.rows.push(Row { rel: join(n), left: None, right: Some(b), state: State::Right });
+                out.rows.push(Row { rel: join(n), left: None, right: Some(b), state: State::Right, same_content: false });
             }
             (None, None) => {}
         }
@@ -240,6 +278,11 @@ mod tests {
         std::fs::write(r.join("odd.bin"), "22").unwrap();
         set_time(&l.join("odd.bin"), base);
         set_time(&r.join("odd.bin"), base);
+        // newer on the right, but the same bytes: the same
+        std::fs::write(l.join("rebuilt.dll"), "bytes").unwrap();
+        std::fs::write(r.join("rebuilt.dll"), "bytes").unwrap();
+        set_time(&l.join("rebuilt.dll"), base);
+        set_time(&r.join("rebuilt.dll"), base + 400_000);
         // only on the right; a folder only on the left, counted as one row
         std::fs::write(r.join("extra.txt"), "x").unwrap();
         std::fs::create_dir_all(l.join("photos/2026")).unwrap();
@@ -257,6 +300,8 @@ mod tests {
         assert_eq!(st("photo-001.jpg"), Some(State::Same), "whole hours apart, same size");
         assert_eq!(st("odd.bin"), Some(State::Differs));
         assert_eq!(st("extra.txt"), Some(State::Right));
+        assert_eq!(st("rebuilt.dll"), Some(State::Same), "only the date differs");
+        assert!(o.rows.iter().find(|x| x.rel == "rebuilt.dll").unwrap().same_content);
         let photos = o.rows.iter().find(|x| x.rel == "photos").unwrap();
         assert_eq!((photos.state, photos.left.as_ref().map(|m| (m.files, m.size))), (State::Left, Some((2, 8))));
         assert!(o.rows.iter().all(|x| !x.rel.starts_with("photos/")), "one row for the folder");

@@ -38,7 +38,11 @@ existed; snapshots as a side stay there and come in a later stage here.
       selection), totals, the question, the batch through the ops worker, undo as one,
       the re-check after.
 - [ ] 3. Content comparison (bytes, for pairs equal by size), case-insensitive names,
-      the pair preview with both sides' facts.
+      the pair preview with both sides' facts. Partly built (2026-12-15): same size,
+      other dates → the contents are read, the same bytes count as the same (the user:
+      "if only the date changes, we treat it as equal"); the facts show size and date
+      once, or left over right with the changed characters bright. Still open: a full
+      content comparison of pairs whose dates are the same, case-insensitive names.
 - [x] 4. A text diff in the preview for a differing pair. Built early (2026-12-15, the
       user's feedback on stage 1), with a hex comparison for other files: own small diff
       (common start/end trimmed, LCS for the middle up to 4M cells, else replaced whole),

@@ -357,24 +357,25 @@ fn diff_lines(d: &crate::compare::Diff, width: usize) -> Vec<Line<'static>> {
                 Span::styled(format!("{differing} bytes"), fg(PEACH)),
                 Span::styled(format!(" differ in {}", human_size(*compared)), dim),
             ])];
-            if left_len != right_len {
-                out.push(Line::styled(format!("sizes {} / {}", human_size(*left_len), human_size(*right_len)), dim));
-            }
-            // bytes per row as fit: offset, then both sides' hex
-            let k = (width.saturating_sub(11) / 6).clamp(4, 16);
-            let k = [16, 8, 4].into_iter().find(|&n| n <= k).unwrap_or(4);
+            // a row: the address once, then 8 bytes of each side (4 when narrow), written
+            // in groups of four without spaces; the bytes that differ bright
+            let digits = format!("{:x}", (*left_len).max(*right_len).max(1)).len().max(4);
+            let k = if width >= digits + 1 + 2 * 17 + 2 { 8 } else { 4 };
             for row in rows {
                 for (part, (a, b)) in row.left.chunks(k).zip(row.right.chunks(k)).enumerate() {
                     if a == b {
                         continue;
                     }
-                    let mut spans = vec![Span::styled(format!("{:08x} ", row.offset + (part * k) as u64), dim)];
+                    let mut spans = vec![Span::styled(format!("{:0digits$x} ", row.offset + (part * k) as u64), dim)];
                     for (side, other, c) in [(a, b, GREEN), (b, a, BLUE)] {
                         for (i, x) in side.iter().enumerate() {
+                            if i == 4 {
+                                spans.push(Span::raw(" "));
+                            }
                             let differs = other.get(i) != Some(x);
-                            spans.push(Span::styled(format!("{x:02x} "), if differs { fg(c).bold() } else { fg(OVERLAY0) }));
+                            spans.push(Span::styled(format!("{x:02x}"), if differs { fg(c).bold() } else { fg(OVERLAY0) }));
                         }
-                        spans.push(Span::raw(" "));
+                        spans.push(Span::raw("  "));
                     }
                     out.push(Line::from(spans));
                 }
@@ -382,6 +383,34 @@ fn diff_lines(d: &crate::compare::Diff, width: usize) -> Vec<Line<'static>> {
             out
         }
     }
+}
+
+/// Bytes with a space between thousands: `1 834 567`.
+fn grouped(n: u64) -> String {
+    let d = n.to_string();
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i).is_multiple_of(3) {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A value that differs: the left one (green) over the right one (blue), the characters
+/// that change bright, the rest dim.
+fn changed_pair(label: &str, l: &str, r: &str) -> Vec<Line<'static>> {
+    let (lc, rc): (Vec<char>, Vec<char>) = (l.chars().collect(), r.chars().collect());
+    let line = |lead: &str, mine: &[char], other: &[char], c: Color| -> Line<'static> {
+        let mut spans = vec![Span::styled(lead.to_string(), fg(OVERLAY0))];
+        for (i, ch) in mine.iter().enumerate() {
+            let differs = other.get(i) != Some(ch);
+            spans.push(Span::styled(ch.to_string(), if differs { fg(c).bold() } else { fg(blend(c, BASE, 0.55)) }));
+        }
+        Line::from(spans)
+    };
+    vec![line(label, &lc, &rc, GREEN), line(&" ".repeat(label.chars().count()), &rc, &lc, BLUE)]
 }
 
 /// The color of a compare state.
@@ -430,8 +459,10 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     top.push(Span::styled(" (=)", fg(OVERLAY0)));
     if c.outcome.is_some() {
         top.push(Span::styled("    ", fg(OVERLAY0)));
-        for (s, mark) in [(State::Left, "▶"), (State::Right, "◀"), (State::Differs, "≠"), (State::Same, "=")] {
-            top.push(Span::styled(format!("{mark} {}  ", c.count(s)), fg(state_color(s))));
+        // how many of each, with what they mean ("newer" includes only on that side)
+        for (s, mark, what) in [(State::Left, "▶", "newer left"), (State::Right, "◀", "newer right"), (State::Differs, "≠", "differ"), (State::Same, "=", "same")] {
+            top.push(Span::styled(format!("{mark} {} ", c.count(s)), fg(state_color(s))));
+            top.push(Span::styled(format!("{what}   "), fg(OVERLAY0)));
         }
     }
     f.render_widget(Paragraph::new(Line::from(top)), Rect { height: 1, ..inner });
@@ -535,22 +566,35 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             let dim = fg(OVERLAY0);
             fl.push(Line::from(Span::styled(r.rel.rsplit('/').next().unwrap_or(&r.rel).to_string(), fg(LAVENDER).bold())));
             fl.push(Line::raw(""));
-            for (label, root, m, col) in [("Left", &c.left, &r.left, GREEN), ("Right", &c.right, &r.right, BLUE)] {
-                fl.push(Line::from(Span::styled(label, fg(col).bold())));
-                fl.push(Line::from(Span::styled(trunc_middle(&tilde(&crate::compare::path_of(root, &r.rel)), facts_w as usize - 3), dim)));
-                match m {
-                    Some(m) => {
-                        let what = if m.is_dir && m.files > 0 { format!("{} in {} files", human_size(m.size), m.files) } else { human_size(m.size) };
-                        fl.push(Line::from(vec![Span::styled("Size      ", dim), Span::styled(what, fg(TEXT))]));
-                        if let Some(t) = m.modified {
-                            fl.push(Line::from(vec![Span::styled("Modified  ", dim), Span::styled(crate::dates::long(t), fg(TEXT))]));
-                        }
+            // size and date: once when the same; else left over right, the characters
+            // that change bright
+            let exact = |m: &crate::compare::Meta| if m.is_dir && m.files > 0 { format!("{} files", m.files) } else { grouped(m.size) };
+            let when = |m: &crate::compare::Meta| m.modified.map(crate::dates::long).unwrap_or_default();
+            let short = |m: &crate::compare::Meta| human_size(m.size);
+            match (&r.left, &r.right) {
+                (Some(l), Some(rt)) => {
+                    if l.size == rt.size {
+                        fl.push(Line::from(vec![Span::styled("Size      ", dim), Span::styled(short(l), fg(TEXT)), Span::styled(format!("  ({})", exact(l)), dim)]));
+                    } else {
+                        fl.extend(changed_pair("Size      ", &format!("{:>9}  ({})", short(l), exact(l)), &format!("{:>9}  ({})", short(rt), exact(rt))));
                     }
-                    None => fl.push(Line::styled("not there", fg(OVERLAY0).italic())),
+                    let (wl, wr) = (when(l), when(rt));
+                    if wl == wr {
+                        fl.push(Line::from(vec![Span::styled("Modified  ", dim), Span::styled(wl, fg(TEXT))]));
+                    } else {
+                        fl.extend(changed_pair("Modified  ", &wl, &wr));
+                    }
                 }
-                fl.push(Line::raw(""));
+                (Some(m), None) | (None, Some(m)) => {
+                    let c = if r.left.is_some() { GREEN } else { BLUE };
+                    fl.push(Line::from(vec![Span::styled("Size      ", dim), Span::styled(short(m), fg(c)), Span::styled(format!("  ({})", exact(m)), dim)]));
+                    fl.push(Line::from(vec![Span::styled("Modified  ", dim), Span::styled(when(m), fg(c))]));
+                }
+                (None, None) => {}
             }
+            fl.push(Line::raw(""));
             let verdict = match (r.state, &r.left, &r.right) {
+                (State::Same, ..) if r.same_content => "the same contents, only the date differs".to_string(),
                 (State::Same, ..) => "the same".to_string(),
                 (State::Left, Some(_), None) => "only on the left".into(),
                 (State::Right, None, Some(_)) => "only on the right".into(),

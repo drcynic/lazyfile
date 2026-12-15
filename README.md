@@ -347,7 +347,10 @@ and date on its side, and between them its state and direction: `▶` only on th
 right, `≠▶` different and newer on the left, `◀≠` newer on the right, `≠` different but
 neither is newer, `=` the same (faded). A folder that is only on one side is one row,
 with its files counted. The newer date is bright. On the right: the focused pair's
-sizes and dates, and which is newer by how much.
+size and date (once when the same; else left over right, the characters that change
+bright; the exact bytes in brackets), and which is newer by how much. Two files of the
+same size whose dates differ are read: the same bytes count as the same (`=`, "only
+the date differs").
 
 - Dates within 2 s count as the same (FAT keeps 2 s steps), and so do dates apart by
   whole hours when the size is the same (time zones on FAT/exFAT drives).
