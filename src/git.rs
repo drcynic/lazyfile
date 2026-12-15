@@ -69,15 +69,63 @@ pub fn repo_root(dir: &Path) -> Option<PathBuf> {
     dir.ancestors().find(|a| a.join(".git").exists()).map(Path::to_path_buf)
 }
 
+/// A git command in the repository at `root`, made safe to run in a repository from
+/// anywhere (a download, a stick): nothing the repository's own config names is run.
+/// `git status` would otherwise run its `core.fsmonitor` command and the clean filters
+/// its config defines (for files that look changed); those are switched off. Hooks,
+/// pagers, diff and textconv programs aren't run by status; trace settings are read
+/// from the user's own config only.
+fn git(root: &Path) -> Command {
+    let mut c = Command::new("git");
+    c.arg("--no-pager").arg("-C").arg(root);
+    c.env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0");
+    c.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    c
+}
+
+/// The filters the repository's own config defines (local, worktree, and files those
+/// include): the user's own (global, system: Git LFS) are left alone.
+fn repo_filters(root: &Path) -> Vec<String> {
+    // reading config runs nothing
+    let Ok(out) = git(root).args(["config", "--includes", "--show-scope", "-z", "--get-regexp", r"^filter\."]).output() else { return Vec::new() };
+    filters_in(&out.stdout)
+}
+
+/// The filter names in `git config --show-scope -z` output (scope, then key and value)
+/// set in the repository's own scopes.
+fn filters_in(out: &[u8]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut it = out.split(|&b| b == 0);
+    while let (Some(scope), Some(kv)) = (it.next(), it.next()) {
+        if !matches!(scope, b"local" | b"worktree") {
+            continue;
+        }
+        let key = String::from_utf8_lossy(kv.split(|&b| b == b'\n').next().unwrap_or_default()).into_owned();
+        // filter.<name>.<what>; the name may hold dots
+        if let Some(name) = key.strip_prefix("filter.").and_then(|k| k.rsplit_once('.')).map(|(n, _)| n.to_string())
+            && !names.contains(&name)
+        {
+            names.push(name);
+        }
+    }
+    names
+}
+
 /// `git status` of the repository at `root`; None without git or on an error.
 pub fn status(root: &Path) -> Option<Status> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        // a background look: never take git's lock or rewrite its index
-        .args(["--no-optional-locks", "status", "--porcelain=v1", "-z", "--branch", "--ignored"])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+    let mut cmd = git(root);
+    // nothing the repository names runs: no fsmonitor, its filters emptied
+    cmd.args(["-c", "core.fsmonitor=false"]);
+    for f in repo_filters(root) {
+        for what in ["clean", "smudge", "process"] {
+            cmd.arg("-c").arg(format!("filter.{f}.{what}="));
+        }
+        cmd.arg("-c").arg(format!("filter.{f}.required=false"));
+    }
+    let out = cmd
+        // a background look: never take git's lock or rewrite its index; submodules not
+        // entered (each has a config of its own)
+        .args(["--no-optional-locks", "status", "--porcelain=v1", "-z", "--branch", "--ignored", "--ignore-submodules=all"])
         .output()
         .ok()?;
     if !out.status.success() {
@@ -166,6 +214,41 @@ mod tests {
         assert_eq!(branch("No commits yet on main"), (Some("main".into()), 0, 0));
         assert_eq!(branch("HEAD (no branch)"), (Some("detached".into()), 0, 0));
         assert_eq!(branch("dev...origin/dev [behind 3]"), (Some("dev".into()), 0, 3));
+    }
+
+    #[test]
+    fn the_repositorys_own_filters_found() {
+        let out = b"global\0filter.lfs.clean\ngit-lfs clean -- %f\0local\0filter.evil.clean\nsh -c x\0local\0filter.evil.required\ntrue\0worktree\0filter.a.b.process\ny\0";
+        assert_eq!(filters_in(out), ["evil", "a.b"]);
+    }
+
+    #[test]
+    fn a_hostile_repository_runs_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("repo");
+        std::fs::create_dir(&r).unwrap();
+        let g = |args: &[&str]| Command::new("git").arg("-C").arg(&r).args(args).output().is_ok_and(|o| o.status.success());
+        if !g(&["init", "-q"]) {
+            return; // no git here
+        }
+        std::fs::write(r.join("f.txt"), "a").unwrap();
+        g(&["add", "f.txt"]);
+        g(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]);
+        // its config names programs: fsmonitor, a clean filter, a process filter
+        let mark = |n: &str| d.path().join(n);
+        let touch = |n: &str| format!("touch '{}'", mark(n).display());
+        g(&["config", "core.fsmonitor", &touch("fsmonitor")]);
+        g(&["config", "filter.evil.clean", &format!("sh -c \"{}; cat\"", touch("clean"))]);
+        g(&["config", "filter.evil.required", "true"]);
+        g(&["config", "filter.ev.il.process", &touch("process")]);
+        std::fs::write(r.join(".gitattributes"), "*.txt filter=evil\n*.md filter=ev.il\n").unwrap();
+        std::fs::write(r.join("f.txt"), "changed").unwrap();
+        std::fs::write(r.join("n.md"), "new").unwrap();
+        let s = status(&r).expect("status still works");
+        assert!(s.mark(&r.join("f.txt"), false).is_some(), "the change is seen");
+        for n in ["fsmonitor", "clean", "process"] {
+            assert!(!mark(n).exists(), "{n} ran");
+        }
     }
 
     #[test]

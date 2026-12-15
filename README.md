@@ -564,7 +564,11 @@ it gets a `•` in the color of what matters most there. Ignored files and folde
 say `(ignored)` behind the name (files inside an ignored folder don't: the title
 does), and where the ignoring starts they're dimmed too (less than hidden ones, the
 icon too). Inside an ignored folder nothing is dimmed (it
-would be everything); the title says `· ignored`. The list's title shows the branch, how far it is ahead or
+would be everything); the title says `· ignored`.
+
+Safe in a repository from anywhere (a download, a stick): lazyfile runs `git status`
+so that nothing the repository's own config names is run (its `core.fsmonitor`
+command, its filters). Submodules aren't looked into. The list's title shows the branch, how far it is ahead or
 behind its upstream, and how many files changed (`⎇ main ↑1 · 3 changed`). It's one
 `git status` per repository, run in the background each time the folder is read
 (`Ctrl+R` reads it again); git never takes a lock for it. Without git, or with

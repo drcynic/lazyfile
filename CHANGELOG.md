@@ -4,6 +4,8 @@
 
 First version.
 
+- Security: in a repository from elsewhere, the git status no longer runs programs its
+  config names (`core.fsmonitor`, clean and process filters); submodules aren't entered.
 - The history list (`Alt+↓`) open: the list's frame is muted, as while picking a space.
 - The folder history keeps 300 folders, and several lazyfiles quitting merge theirs
   (and their command-line histories) instead of the last one replacing the others'.
