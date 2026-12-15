@@ -365,6 +365,8 @@ list, over both sides together (the newest brightest). On the right: the focused
 size and date (once when the same; else left over right, the characters that change
 bright; the exact bytes in brackets), and which is newer by how much.
 
+![Comparing two builds: new, newer and different files on each side, the bytes that differ in the preview](docs/screenshots/compare.png)
+
 **By content** (the start): whether two files differ is decided by what's in them.
 Another size: different. The same size: both are read, and the bytes decide; the same
 bytes are the same file whatever the dates say (`=`, "only the date differs"). The date
