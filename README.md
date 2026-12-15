@@ -11,7 +11,7 @@ commands, and undo for everything.
 
 **Status: early.** It works day to day on Linux; macOS and Windows build but are untested.
 
-![Folder sizes, a selection and two panels](docs/screenshots/folders.png)
+![Every folder's total size, with file types and a size histogram for the focused one](docs/screenshots/folders.png)
 
 ## Highlights
 
@@ -32,6 +32,10 @@ commands, and undo for everything.
 ![Searching for text in Markdown files below a folder, with the hit in the preview](docs/screenshots/search-text.png)
 
 ![Editing a search hit in place](docs/screenshots/search-edit.png)
+
+![Searching for file names below a folder, with matches counted by type and size](docs/screenshots/search-names.png)
+
+![Two panels, the other list on the left, with an image preview](docs/screenshots/panels.png)
 
 ---
 
