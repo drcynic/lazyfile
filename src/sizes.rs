@@ -38,8 +38,8 @@ pub struct Stats {
     pub exts: HashMap<String, (u64, u64)>,
     /// Files per size bucket (see `search::size_bucket`).
     pub sizes: [u64; crate::search::SIZE_BUCKETS],
-    /// The same in three steps per bucket (see `search::size_fine`).
-    pub fine: [u64; crate::search::SIZE_FINE],
+    /// The same in four steps per bucket (see `search::size_fine`).
+    pub fine: Vec<u64>,
 }
 
 impl Stats {
@@ -55,6 +55,7 @@ impl Stats {
             }
         }
         self.sizes[crate::search::size_bucket(bytes)] += 1;
+        self.fine.resize(crate::search::SIZE_FINE, 0);
         self.fine[crate::search::size_fine(bytes)] += 1;
     }
 
@@ -67,7 +68,8 @@ impl Stats {
         for (a, b) in self.sizes.iter_mut().zip(o.sizes) {
             *a += b;
         }
-        for (a, b) in self.fine.iter_mut().zip(o.fine) {
+        self.fine.resize(crate::search::SIZE_FINE, 0);
+        for (a, b) in self.fine.iter_mut().zip(&o.fine) {
             *a += b;
         }
     }

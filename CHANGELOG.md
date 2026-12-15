@@ -9,8 +9,9 @@ First version.
 - Stepping through pictures no longer flickers in terminals with directly placed kitty
   graphics (Konsole): the next picture is placed before the old one is removed, and the
   old one stays while the next preview is on its way.
-- The size histogram (folder preview, search) has three times the resolution: each row
-  (a factor of ten) holds three thin braille bars, for ×1, ×2 and ×5 of its size.
+- The size histogram (folder preview, search) has four times the resolution: each row
+  (a factor of ten) holds four thin braille bars, one per dot row, for quarter steps
+  (×1, ×1.8, ×3.2, ×5.6).
 - A label whose state just changed lights up, the same way everywhere (orange, fading
   back): the order (`S`, `I`, `:sort`), hidden files shown (`H`/`.`, with the count),
   the search's text/fuzzy/regex, quick edit's wrap, the undo hint after an operation.
