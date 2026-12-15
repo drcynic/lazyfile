@@ -507,7 +507,20 @@ so nothing is hidden there.
 adds `Release/` after the `|` (and says how many hits went). `X` again right away
 widens it to the folder above (`obj/`), and so on up the path, like uBlock Origin's
 element picker. A hit right in the searched folder hides itself. Spaces in a name
-become `?` (a word can't hold a space). The frame counts `12345 files` listed, or `123/12345 files` once you type or filter. `Space` adds hits
+become `?` (a word can't hold a space).
+
+Folders that are always noise go into the config:
+
+```toml
+search_hide = ["~/.claude/", "obj/", "bin/"]
+```
+
+Names (`obj/`) are hidden everywhere; a place on disk (`~/…` or `/…`) only there, and
+not when you search inside it (that's on purpose). They're never hidden in silence:
+they lead the hidden row in their own color (mauve; what you typed or picked is
+orange), each with its count, and the bottom border says how many are hidden in all
+(`123/45678 files · 1321 hidden`). Click one to show those for this search; the config
+stays. The frame counts `12345 files` listed, or `123/12345 files` once you type or filter. `Space` adds hits
 to the selection, so you can gather files from many folders and move them at once;
 While searching, the sidebar sums up the matches (everything listed, before you type):
 number of files and folders, total size, a bar of the file extensions (like GitHub's
@@ -768,6 +781,7 @@ search_max_entries = 2000000   # paths the search lists at most
 drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /media, /mnt
 drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
 index = []                # drives that get an index (names or mount points, * for anything)
+search_hide = []          # hidden in every search, counted: "obj/" (everywhere), "~/.claude/" (that place)
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
 wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
 keys = "vim"              # or "commander": typing filters, commands on Shift

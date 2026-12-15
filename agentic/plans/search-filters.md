@@ -35,7 +35,10 @@ results cluttered with build output, wanting a quick way to cut whole folders ou
 - [x] 2. Exclusions after ` | ` (names and `folder/`), the hidden row with counts and
       chips to bring a folder back.
 - [x] 3. `X` picks a hit's folder to hide (by name), `X` again widens by one level.
-- [ ] 4. Maybe: `search_hide` in the config; collapsing instead of hiding.
+- [x] 4a. `search_hide` in the config: names everywhere, places (`~/…`, `/…`) there and
+      not when searching inside them; mauve chips first in the hidden row, the total in
+      the bottom border; a click shows them for this search.
+- [ ] 4b. Maybe: collapsing instead of hiding.
 
 ## Open questions
 
@@ -60,3 +63,12 @@ results cluttered with build output, wanting a quick way to cut whole folders ou
 - Regex mode doesn't split at `|` (it means "or" there); nothing is hidden in it.
 - Counts are among the hits of the query before hiding (a path hidden by two words
   counts for the first).
+
+## Notes from building stage 4a
+
+- Hidden, not skipped: those folders are still walked, so counts are exact and showing
+  them again is instant. `.git` and `node_modules` stay skipped (never walked, no
+  counts); a configurable skip list only if walking something turns out too slow.
+- A leading `/` means a place on disk in the config, but "anchored at the search
+  folder" in the query: the config is about places, the query about the search.
+- Regex mode hides nothing, the config's entries included.

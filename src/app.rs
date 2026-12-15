@@ -957,6 +957,7 @@ impl App {
         let mut s = crate::search::Search::start(self.cwd.clone(), self.show_hidden, max, seed, move |g, b, done| {
             let _ = tx.send(Msg::Found(g, b, done));
         });
+        s.set_standing(&self.cfg.search_hide, dirs::home_dir().as_deref());
         // what was typed in the quick filter carries over
         s.input.set(&self.filter);
         self.set_filter(String::new());
@@ -983,6 +984,8 @@ impl App {
         s.size_filter = old.size_filter;
         s.sort = old.sort;
         s.all_exts = old.all_exts;
+        // the config's hidden entries as they were (some may have been shown again)
+        s.standing = std::mem::take(&mut old.standing);
         self.mode = Mode::Search(Box::new(s));
     }
 
@@ -5075,7 +5078,7 @@ pub mod tests {
         let Mode::Search(s) = &app.mode else { panic!() };
         let hits: Vec<String> = s.hits.iter().map(|&i| s.paths[i].0.clone()).collect();
         assert!(!hits.is_empty() && hits.iter().all(|h| h.ends_with(".rs") && !h.starts_with("build/")), "{hits:?}");
-        assert_eq!(s.hidden, vec![("build/".to_string(), 1)]);
+        assert_eq!(s.hidden, vec![("build/".to_string(), 1, false)]);
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
@@ -5085,6 +5088,44 @@ pub mod tests {
         let Mode::Search(s) = &app.mode else { panic!() };
         assert_eq!(s.input.text(), "*.rs", "the word and the bar are gone");
         assert!(s.hidden.is_empty() && s.hits.iter().any(|&i| s.paths[i].0 == "build/gen.rs"), "shown again");
+    }
+
+    #[test]
+    fn folders_hidden_in_the_config_are_counted_and_can_be_shown() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        for f in ["junk/a.log", "junk/b.log", "deep/notes/c.log", "keep.log"] {
+            std::fs::create_dir_all(r.join(f).parent().unwrap()).unwrap();
+            std::fs::write(r.join(f), "").unwrap();
+        }
+        // a name everywhere, and a place on disk
+        app.cfg.search_hide = vec!["junk/".into(), format!("{}/deep/", r.display())];
+        app.on_key(ch('/'));
+        type_text(&mut app, "*.log");
+        wait_search(&mut app);
+        let Mode::Search(s) = &app.mode else { panic!() };
+        let hits: Vec<String> = s.hits.iter().map(|&i| s.paths[i].0.clone()).collect();
+        assert_eq!(hits, ["keep.log"]);
+        assert_eq!(s.hidden, vec![("junk/".to_string(), 2, true), (format!("{}/deep/", r.display()), 1, true)]);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("hidden  junk/ 2 ✕") && screen.contains("· 3 hidden"), "chips and the total at the bottom");
+        // a click shows them for this search; the query and the config stay
+        let chip = app.hits.hidden_chips[0].0;
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: chip.x + 1, row: chip.y, modifiers: KeyModifiers::NONE });
+        let Mode::Search(s) = &app.mode else { panic!() };
+        assert_eq!(s.input.text(), "*.log");
+        assert_eq!(s.hits.len(), 3, "junk shown again");
+        assert_eq!(app.cfg.search_hide.len(), 2);
+        // searching inside a hidden place: on purpose, nothing hidden
+        app.on_key(key(KeyCode::Esc));
+        app.go_to(&r.join("deep"));
+        app.on_key(ch('/'));
+        type_text(&mut app, "*.log");
+        wait_search(&mut app);
+        let Mode::Search(s) = &app.mode else { panic!() };
+        assert_eq!(s.hits.len(), 1);
     }
 
     #[test]

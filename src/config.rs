@@ -38,6 +38,9 @@ pub struct Config {
     /// Drives that get an index (folder sizes and stats at once on slow drives): patterns
     /// with `/` match where a drive is mounted, others its name; `*` is anything.
     pub index: Vec<String>,
+    /// Hidden in every search, shown in its hidden row with counts: gitignore patterns
+    /// (`obj/` everywhere) or places (`~/.claude/`).
+    pub search_hide: Vec<String>,
     /// Quick edit opens text files up to this size.
     pub edit_max_bytes: u64,
     /// Long lines wrap in the preview and in quick edit (Alt+Z toggles).
@@ -73,6 +76,7 @@ impl Default for Config {
             drive_roots: Vec::new(),
             drive_low_free: 0.15,
             index: Vec::new(),
+            search_hide: Vec::new(),
             edit_max_bytes: 1024 * 1024,
             wrap: true,
             keys: "vim".into(),

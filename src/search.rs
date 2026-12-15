@@ -146,8 +146,11 @@ pub struct Search {
     pub regex: bool,
     /// The regex doesn't compile (shown in the title).
     pub bad_regex: bool,
-    /// The words after `|` in the query and how many hits each hides.
-    pub hidden: Vec<(String, usize)>,
+    /// What hides hits, and how many each hides: (as shown, count, from the config).
+    /// The config's `search_hide` first, then the words after `|` in the query.
+    pub hidden: Vec<(String, usize, bool)>,
+    /// The config's `search_hide` for this search: (as written, as a pattern here).
+    pub standing: Vec<(String, String)>,
     /// The last `X`: the hit (path), how many folders up, and the word it added; `X`
     /// again right after widens it.
     pub pick: Option<(String, usize, String)>,
@@ -219,6 +222,7 @@ impl Search {
             regex: false,
             bad_regex: false,
             hidden: Vec::new(),
+            standing: Vec::new(),
             pick: None,
             matched_query: None,
             matched_at: Instant::now(),
@@ -388,8 +392,11 @@ impl Search {
             }
         };
         self.hidden.clear();
-        if !hide.is_empty() {
-            let res: Vec<regex::Regex> = hide.iter().filter_map(|w| regex::RegexBuilder::new(&exclude_regex(w)).case_insensitive(true).build().ok()).collect();
+        // the config's first (not in regex mode either: its hits stay as typed)
+        let mut entries: Vec<(String, String, bool)> = if self.regex { Vec::new() } else { self.standing.iter().map(|(w, p)| (w.clone(), p.clone(), true)).collect() };
+        entries.extend(hide.iter().map(|w| (w.to_string(), w.to_string(), false)));
+        if !entries.is_empty() {
+            let res: Vec<regex::Regex> = entries.iter().map(|e| regex::RegexBuilder::new(&exclude_regex(&e.1)).case_insensitive(true).build().expect("escaped")).collect();
             let mut counts = vec![0usize; res.len()];
             let paths = &self.paths;
             self.ranked.retain(|&i| {
@@ -403,7 +410,7 @@ impl Search {
                     None => true,
                 }
             });
-            self.hidden = hide.iter().map(|w| w.to_string()).zip(counts).collect();
+            self.hidden = entries.into_iter().zip(counts).map(|((w, _, standing), n)| (w, n, standing)).collect();
         }
         self.apply_filters();
         if !same_query {
@@ -491,6 +498,18 @@ impl Search {
         self.offset = 0;
     }
 
+    /// The config's `search_hide` for this search (see [`standing_pattern`]).
+    pub fn set_standing(&mut self, list: &[String], home: Option<&Path>) {
+        self.standing = list.iter().filter_map(|w| standing_pattern(w, &self.root, home).map(|p| (w.clone(), p))).collect();
+        self.matched_query = None;
+        self.refresh();
+    }
+
+    /// How many hits are hidden in all.
+    pub fn hidden_total(&self) -> usize {
+        self.hidden.iter().map(|h| h.1).sum()
+    }
+
     /// `X`: hide the focused hit's folder by name (everywhere), or, right after an `X`,
     /// widen that to the folder above. Some((word, hits it hides, the word `X` again
     /// would give)); None: nothing to hide or widen.
@@ -528,7 +547,7 @@ impl Search {
         let q = format!("{} | {}", inc.trim_end(), words.join(" "));
         self.input.set(q.trim_start());
         self.refresh();
-        let n = self.hidden.iter().find(|(w, _)| *w == word).map_or(0, |h| h.1);
+        let n = self.hidden.iter().find(|(w, _, standing)| *w == word && !standing).map_or(0, |h| h.1);
         self.pick = Some((hit, level, word.clone()));
         Some((word, n, next))
     }
@@ -536,6 +555,14 @@ impl Search {
     /// Shows again what the `k`-th word after `|` hid: the word leaves the query (and
     /// the `|` with the last one).
     pub fn unhide(&mut self, k: usize) {
+        // one of the config's: shown for this search only
+        if k < self.standing.len() {
+            self.standing.remove(k);
+            self.matched_query = None;
+            self.refresh();
+            return;
+        }
+        let k = k - self.standing.len();
         let text = self.input.text();
         let (inc, hide) = split_query(&text);
         let rest: Vec<&str> = hide.iter().enumerate().filter(|(i, _)| *i != k).map(|(_, w)| *w).collect();
@@ -656,6 +683,25 @@ pub fn split_query(q: &str) -> (&str, Vec<&str>) {
         Some((inc, hide)) => (inc.trim_end(), hide.split_whitespace().collect()),
         None => (q, Vec::new()),
     }
+}
+
+/// An entry of the config's `search_hide` as a pattern for a search below `root`: a
+/// name pattern (`obj/`) as it is; a place on disk (`~/.claude/`, `/mnt/x/`) as a path
+/// from `root`, anchored. None when the place isn't below `root` (nothing to hide), or is
+/// `root` itself or holds it (searching in there is on purpose).
+pub fn standing_pattern(w: &str, root: &Path, home: Option<&Path>) -> Option<String> {
+    let abs = if let Some(rest) = w.strip_prefix("~/") {
+        home?.join(rest)
+    } else if w.starts_with('/') {
+        PathBuf::from(w)
+    } else {
+        return Some(w.to_string());
+    };
+    let rel = abs.strip_prefix(root).ok()?;
+    if rel.as_os_str().is_empty() {
+        return None;
+    }
+    Some(format!("/{}{}", rel.to_string_lossy(), if w.ends_with('/') { "/" } else { "" }))
 }
 
 /// What a word after `|` hides, as a regex on [`subject`]: a gitignore pattern (here a
@@ -946,6 +992,18 @@ mod tests {
         assert_eq!(names(super::rank_patterns(&paths, &res)).len(), 2);
         assert!(super::patterns("(", true).unwrap().is_err());
         assert_eq!(super::pattern_positions("Editor/Project.cs", &super::patterns("pro*.cs", false).unwrap().unwrap()), (7..17).collect::<Vec<u32>>());
+    }
+
+    #[test]
+    fn config_entries_for_a_search() {
+        use std::path::Path;
+        let home = Path::new("/home/me");
+        let root = Path::new("/home/me");
+        assert_eq!(super::standing_pattern("obj/", root, Some(home)).as_deref(), Some("obj/"));
+        assert_eq!(super::standing_pattern("~/.claude/", root, Some(home)).as_deref(), Some("/.claude/"));
+        assert_eq!(super::standing_pattern("~/.claude/", Path::new("/home/me/Documents"), Some(home)), None, "not below the search");
+        assert_eq!(super::standing_pattern("~/.claude/", Path::new("/home/me/.claude/projects"), Some(home)), None, "searching in there");
+        assert_eq!(super::standing_pattern("/mnt/data/cache/", Path::new("/mnt"), Some(home)).as_deref(), Some("/data/cache/"));
     }
 
     #[test]

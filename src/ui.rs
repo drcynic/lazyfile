@@ -1620,7 +1620,11 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let filters: Vec<String> = s.ext_filter.iter().map(|e| if e.is_empty() { "no extension".to_string() } else { format!(".{e}") }).chain(s.size_filter.map(|b| format!("{}–{}", crate::search::SIZE_LABELS[b], crate::search::SIZE_LABELS.get(b + 1).unwrap_or(&"")))).collect();
     // "12345 files" before narrowing, "123/12345 files" after
     let narrowed = !s.input.text().trim().is_empty() || !filters.is_empty() || s.grepping();
-    let count = if narrowed { format!("{}/{} files", s.hits.len(), s.paths.len()) } else { format!("{} files", s.paths.len()) };
+    let mut count = if narrowed { format!("{}/{} files", s.hits.len(), s.paths.len()) } else { format!("{} files", s.paths.len()) };
+    // never hidden in silence: how many in all, beside the count
+    if s.hidden_total() > 0 {
+        count.push_str(&format!(" · {} hidden", s.hidden_total()));
+    }
     let mut bottom = if s.checking() {
         vec![(format!("{count} · from the index, checking…"), OVERLAY0)]
     } else if !s.done {
@@ -1680,12 +1684,14 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     if !s.hidden.is_empty() {
         let mut spans = vec![Span::styled(" hidden ", fg(OVERLAY0))];
         let mut x = inner.x + 8;
-        for (k, (word, n)) in s.hidden.iter().enumerate() {
+        for (k, (word, n, standing)) in s.hidden.iter().enumerate() {
             if k > 0 {
                 spans.push(Span::styled(" · ", fg(SURFACE1)));
                 x += 3;
             }
-            let chip = vec![Span::styled(format!(" {word} "), fg(PEACH).bg(blend(PEACH, BASE, 0.15))), Span::styled(format!("{n} ✕ "), fg(OVERLAY0).bg(blend(PEACH, BASE, 0.15)))];
+            // from the config (search_hide): mauve; typed or picked with X: peach
+            let c = if *standing { MAUVE } else { PEACH };
+            let chip = vec![Span::styled(format!(" {word} "), fg(c).bg(blend(c, BASE, 0.15))), Span::styled(format!("{n} ✕ "), fg(OVERLAY0).bg(blend(c, BASE, 0.15)))];
             let cw: u16 = chip.iter().map(|c| c.width() as u16).sum();
             if x + cw > inner.x + inner.width {
                 break;

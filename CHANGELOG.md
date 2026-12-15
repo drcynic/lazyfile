@@ -4,6 +4,9 @@
 
 First version.
 
+- Search: `search_hide` in the config hides folders in every search (`obj/`
+  everywhere, `~/.claude/` there), shown in the hidden row with counts and as a total
+  in the bottom border; a click shows them for that search.
 - Search: `X` hides the focused hit's folder (by name, everywhere: `Release/`); `X`
   again right after widens it to the folder above.
 - Search: words after `|` hide what they match (`*.obj | build/ bin/`), with a row
