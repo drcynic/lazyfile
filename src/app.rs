@@ -3262,8 +3262,9 @@ impl App {
                                 self.cmd.remember(text.trim());
                                 self.cmd.input.set("");
                                 self.cmd.pick = 0;
-                                // as in vim: the row goes once a command ran
-                                if !self.cmd.running() && matches!(self.mode, Mode::Normal) {
+                                // as in vim: the row goes once a command ran (also when it
+                                // opened a view of its own, like :compare)
+                                if !self.cmd.running() && !matches!(self.mode, Mode::Command) {
                                     self.cmd_shown = false;
                                 }
                             }
@@ -4488,6 +4489,12 @@ pub mod tests {
         app.slide = None;
         app.active_left = false;
         app.on_msg(Msg::Note(String::new()));
+        // from the command line: the row goes once the view is open
+        app.on_key(ch(':'));
+        app.cmd.input.set("compare");
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(app.mode, Mode::Compare(_)) && !app.cmd_shown, "{:?}", app.message);
+        app.on_key(key(KeyCode::Esc));
         app.start_compare();
         assert!(app.active_left);
         let Mode::Compare(c) = &app.mode else { panic!("{:?}", app.message) };
