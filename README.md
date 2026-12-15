@@ -371,7 +371,7 @@ the date differs").
   dates is decided by reading both. The date only says which way a different file
   would go.
 - `d`: compare by size only (dates ignored), `=`: list the same files too, `r` compare
-  again, `Esc` back to the two panels.
+  again, `Ctrl+X` swaps the sides (the two panels too), `Esc` back to the two panels.
 - `search_skip` (`.git`, `node_modules`) is left out on both sides and counted in the
   bottom border.
 

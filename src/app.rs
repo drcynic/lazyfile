@@ -162,6 +162,23 @@ impl CompareView {
         self.view.get(self.cursor).map(|&i| &o.rows[i])
     }
 
+    /// The two sides swapped: folders, rows mirrored, the differences worked out again.
+    pub fn swap(&mut self) {
+        use crate::compare::State;
+        std::mem::swap(&mut self.left, &mut self.right);
+        for r in self.outcome.iter_mut().flat_map(|o| o.rows.iter_mut()) {
+            std::mem::swap(&mut r.left, &mut r.right);
+            r.state = match r.state {
+                State::Left => State::Right,
+                State::Right => State::Left,
+                s => s,
+            };
+        }
+        self.diff = None;
+        self.diff_asked = None;
+        self.diff_scroll = 0;
+    }
+
     /// The counts as the top line shows them: only left, only right, on both sides but
     /// different (and of those: newer left, newer right), the same. Being different comes
     /// first; the date only says which way a different file would go.
@@ -3596,6 +3613,11 @@ impl App {
                 self.run_compare();
             }
             KeyCode::Char('r') | KeyCode::F(5) => self.run_compare(),
+            // the sides swap: here and in the two panels behind
+            KeyCode::Char('x') if ctrl => {
+                c.swap();
+                self.active_left = !self.active_left;
+            }
             KeyCode::Char('?') => self.help = true,
             _ => {}
         }
@@ -4367,6 +4389,11 @@ pub mod tests {
         assert_eq!(at(&app), "photo-005.jpg", "browsing down: the one below");
     }
 
+    fn c_sides(app: &App) -> (PathBuf, PathBuf) {
+        let Mode::Compare(c) = &app.mode else { panic!() };
+        (c.left.clone(), c.right.clone())
+    }
+
     #[test]
     fn compare_shows_how_the_two_panels_differ() {
         let (d, mut app) = fixture();
@@ -4446,6 +4473,11 @@ pub mod tests {
         assert!(screen.contains("left words") && screen.contains("right words") && screen.contains("1 line only left"), "{screen}");
         app.on_key(key(KeyCode::Left));
         assert!(matches!(&app.mode, Mode::Compare(c) if !c.reading));
+        // Ctrl+X swaps the sides, here and behind
+        let before = (app.active_left, c_sides(&app));
+        app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+        assert_eq!((app.active_left, c_sides(&app)), (!before.0, (before.1.1.clone(), before.1.0.clone())));
+        assert!(matches!(&app.mode, Mode::Compare(c) if c.tally().only_left == 1 && c.tally().only_right == 1));
         // Shift+Q quits from here too
         app.on_key(ch('Q'));
         assert!(app.quit);

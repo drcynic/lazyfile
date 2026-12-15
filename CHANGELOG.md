@@ -12,7 +12,7 @@ First version.
   both sides (faintly where a copy would go), state and direction in one mark (`≠▶`).
   What differs inside two files: text line by line, other files byte by byte in hex.
   Files of the same size whose dates differ are read: the same bytes count as the same.
-  `Shift+Q` quits from it, as from the list. Read-only for now.
+  `Shift+Q` quits from it, as from the list; `Ctrl+X` swaps the sides. Read-only for now.
 - After trashing or moving away the focused item, the focus goes on in the direction
   you were browsing: the item above after moving up, below after moving down.
 - The list's bottom left shows the free space of the drive the folder is on, also the
