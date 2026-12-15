@@ -44,6 +44,8 @@ pub enum Msg {
     Listed(PathBuf),
     /// The empty folders of a listed folder (checked in a worker).
     Empty(PathBuf, Vec<PathBuf>),
+    /// The files of a folder that open as folders (archives, snapshots).
+    Enterable(PathBuf, HashSet<PathBuf>),
     /// The git status of a repository (its root), when there is one.
     Git(PathBuf, Option<crate::git::Status>),
 }
@@ -523,8 +525,17 @@ const OPEN_UNPACK_MAX: u64 = 2 * 1024 * 1024 * 1024;
 
 /// A file to go into like a folder: named like an archive and one by its content (a
 /// `.docx` is a zip too, but opens with its app).
+/// Zips by another name, opened as archives.
+const ZIPS: [&str; 8] = ["jar", "nupkg", "whl", "apk", "aar", "war", "vsix", "crx"];
+
+/// A file that may open as a folder, by its name: an archive, a zip by another name, or
+/// JSON (a snapshot). Whether it does needs its first bytes ([`is_archive`]).
+fn might_open(e: &Entry) -> bool {
+    let ext = e.name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
+    e.kind == crate::theme::Kind::Archive || ZIPS.contains(&ext.as_str()) || ext == "json"
+}
+
 fn is_archive(e: &Entry) -> bool {
-    const ZIPS: [&str; 8] = ["jar", "nupkg", "whl", "apk", "aar", "war", "vsix", "crx"];
     let ext = e.name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
     if e.is_dir {
         return false;
@@ -677,6 +688,8 @@ pub struct App {
     config_path: Option<PathBuf>,
     /// A file to open in quick edit once its folder is listed (`:config`).
     edit_when_listed: Option<PathBuf>,
+    /// The files in the list that open as folders (archives, snapshots): drawn with a `/`.
+    pub enterable: HashSet<PathBuf>,
     /// Where the session is kept.
     session_path: Option<PathBuf>,
     /// The search's list of what's hidden was opened (stays so for the next searches).
@@ -828,6 +841,7 @@ impl App {
             watch: env.watch,
             config_path: env.config.clone(),
             edit_when_listed: None,
+            enterable: HashSet::new(),
             session_path: env.session.clone(),
             search_hidden_open: false,
             reload_due: None,
@@ -1102,6 +1116,18 @@ impl App {
                 std::thread::spawn(move || {
                     let _ = tx.send(Msg::Empty(folder, listing::empty_folders(&check)));
                 });
+                // which files open as folders (archives, snapshots): read from their
+                // first bytes, in a worker; drawn with a `/`
+                if self.archive.is_none() {
+                    let maybe: Vec<Entry> = entries.iter().filter(|e| !e.is_dir && might_open(e)).cloned().collect();
+                    let (tx, folder) = (self.tx.clone(), dir.to_path_buf());
+                    if !maybe.is_empty() {
+                        std::thread::spawn(move || {
+                            let found = maybe.iter().filter(|e| is_archive(e)).map(|e| e.path.clone()).collect();
+                            let _ = tx.send(Msg::Enterable(folder, found));
+                        });
+                    }
+                }
                 // new or changed entries flash; not on the first look at a folder
                 if self.listed.as_deref() == Some(dir) {
                     let old: HashMap<&Path, Option<std::time::SystemTime>> = self.entries.iter().map(|e| (e.path.as_path(), e.modified)).collect();
@@ -1111,6 +1137,9 @@ impl App {
                             self.flash.insert(e.path.clone(), now);
                         }
                     }
+                }
+                if self.listed.as_deref() != Some(dir) {
+                    self.enterable.clear();
                 }
                 self.entries = entries;
                 self.listed = Some(dir.to_path_buf());
@@ -1972,6 +2001,11 @@ impl App {
                 }
                 if std::mem::take(&mut self.git_again) {
                     self.ask_git();
+                }
+            }
+            Msg::Enterable(dir, found) => {
+                if self.listed.as_ref() == Some(&dir) {
+                    self.enterable = found;
                 }
             }
             Msg::Empty(dir, found) => {
@@ -3800,7 +3834,7 @@ impl App {
     /// they were last (or here), or put the other list on that side.
     fn panel_key(&mut self, left: bool) {
         let on_side = self.panel.is_some() && self.active_left != left;
-        if let Some(d) = self.focused().filter(|e| e.is_dir).map(|e| e.path.clone()) {
+        if let Some(d) = self.focused().filter(|e| e.is_dir || (self.archive.is_none() && is_archive(e))).map(|e| e.path.clone()) {
             self.open_panel(&d);
         } else if self.panel_shown() && on_side {
             // a file toward the other list: no move (too easy to press by accident)
@@ -5622,6 +5656,33 @@ pub mod tests {
         app.undo_last();
         settle(&mut app);
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "wrap = false\n");
+    }
+
+    #[test]
+    fn a_snapshot_shows_a_slash_and_opens_in_the_other_list() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        crate::snapshot::write(&r.join("src"), &r.join("src.ncdu.json"), &mut |_| {}).unwrap();
+        app.reload();
+        let t = Instant::now();
+        while !app.enterable.contains(&r.join("src.ncdu.json")) && t.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        assert!(app.enterable.contains(&r.join("src.ncdu.json")), "found to open as a folder");
+        assert!(!app.enterable.contains(&r.join("Cargo.toml")));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 12)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let text: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("src.ncdu.json/"), "drawn with a slash");
+        // Ctrl+→ on it: it's the other list
+        type_text(&mut app, "ncdu");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::CONTROL));
+        let p = app.panel.as_ref().expect("two panels");
+        assert_eq!(p.dir, r.join("src.ncdu.json"));
+        assert!(p.entries.iter().any(|e| e.name == "main.rs"), "{:?}", p.entries.iter().map(|e| &e.name).collect::<Vec<_>>());
     }
 
     #[test]

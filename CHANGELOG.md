@@ -4,6 +4,8 @@
 
 First version.
 
+- Archives and snapshots that open as folders have a `/` after their name (mauve);
+  `Ctrl+←`/`Ctrl+→` on one opens it as the other list.
 - Git-ignored folders say `(ignored)`, also inside ignored folders (files only where
   the ignoring starts); dimmed only there (inside, the title says `· ignored`).
 - Two panels: the other list drawn like the list (icons, folder and file colors,
