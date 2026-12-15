@@ -29,17 +29,6 @@ pub enum State {
     Differs,
 }
 
-impl State {
-    pub fn symbol(self) -> &'static str {
-        match self {
-            State::Same => "=",
-            State::Left => "→",
-            State::Right => "←",
-            State::Differs => "≠",
-        }
-    }
-}
-
 /// A relative path and its two sides (None: not there).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {

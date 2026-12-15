@@ -341,11 +341,13 @@ See `agentic/plans/two-panels.md`.
 
 `:compare` (two panels only) compares the two lists' folders, all the way down: the
 active list is the left side (with the right one active, the left one becomes active
-first). The view takes the screen: one row per file that differs, with its size and
-date on each side and a state between them: `→` only on the left or newer there, `←`
-only on the right or newer there, `≠` they differ but neither is newer, `=` the same. A
-folder that is only on one side is one row, with its files counted. The newer date is
-bright. On the right: the focused pair's sizes and dates, and which is newer by how much.
+first). The view takes the screen: two equal halves, each with the file's name, size
+and date on its side, and between them its state and direction: `▶` only on the left
+(its name shows very faintly on the right, where a copy would go), `◀` only on the
+right, `≠▶` different and newer on the left, `◀≠` newer on the right, `≠` different but
+neither is newer, `=` the same (faded). A folder that is only on one side is one row,
+with its files counted. The newer date is bright. On the right: the focused pair's
+sizes and dates, and which is newer by how much.
 
 - Dates within 2 s count as the same (FAT keeps 2 s steps), and so do dates apart by
   whole hours when the size is the same (time zones on FAT/exFAT drives).

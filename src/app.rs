@@ -4313,7 +4313,7 @@ pub mod tests {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 20)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
-        assert!(screen.contains("Compare") && screen.contains("only-left.txt") && screen.contains("→") && screen.contains("only on"), "{screen}");
+        assert!(screen.contains("Compare") && screen.contains("only-left.txt") && screen.contains("▶") && screen.contains("only on"), "{screen}");
         // Esc: back to the two panels
         app.on_key(key(KeyCode::Esc));
         assert!(matches!(app.mode, Mode::Normal) && app.panel.is_some());

@@ -347,13 +347,7 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let list_area = Rect { width: area.width - facts_w, ..area };
     let facts_area = Rect { x: area.x + list_area.width, width: facts_w, ..area };
     let border = LAVENDER;
-    let title = Line::from(vec![
-        Span::styled(" ⇄ Compare ", fg(PEACH).bold()),
-        Span::styled(trunc(&tilde(&c.left), 40), fg(GREEN)),
-        Span::styled("  →←  ", fg(OVERLAY0)),
-        Span::styled(trunc(&tilde(&c.right), 40), fg(BLUE)),
-        Span::raw(" "),
-    ]);
+    let title = Line::from(vec![Span::styled(" ⇄ Compare ", fg(PEACH).bold())]);
     let mut bottom: Vec<(String, Color)> = Vec::new();
     if let Some(o) = &c.outcome {
         if !o.skipped.is_empty() {
@@ -377,11 +371,18 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     top.push(Span::styled(" (=)", fg(OVERLAY0)));
     if c.outcome.is_some() {
         top.push(Span::styled("    ", fg(OVERLAY0)));
-        for s in [State::Left, State::Right, State::Differs, State::Same] {
-            top.push(Span::styled(format!("{} {}  ", s.symbol(), c.count(s)), fg(state_color(s))));
+        for (s, mark) in [(State::Left, "▶"), (State::Right, "◀"), (State::Differs, "≠"), (State::Same, "=")] {
+            top.push(Span::styled(format!("{mark} {}  ", c.count(s)), fg(state_color(s))));
         }
     }
     f.render_widget(Paragraph::new(Line::from(top)), Rect { height: 1, ..inner });
+    // the two folders over their halves
+    {
+        let half = (inner.width as usize).saturating_sub(5) / 2;
+        let head = |p: &Path, c: Color| Span::styled(format!("{:<half$}", trunc_middle(&tilde(p), half.saturating_sub(1))), fg(c).bold());
+        let line = Line::from(vec![Span::raw(" "), head(&c.left, GREEN), Span::raw("    "), head(&c.right, BLUE)]);
+        f.render_widget(Paragraph::new(line), Rect { y: inner.y + 1, height: 1, ..inner });
+    }
     let list = Rect { y: inner.y + 2, height: inner.height - 2, ..inner };
     app.hits.list = list;
     let Some(o) = &c.outcome else {
@@ -396,23 +397,41 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     } else if c.cursor >= c.offset + h {
         c.offset = c.cursor + 1 - h;
     }
+    scrollbar(f, list_area, c.view.len(), h, c.offset, border);
+    // two equal halves (name, size, date) and the state between them; the dates go
+    // when a half gets narrow
+    const MID: usize = 4;
     let w = list.width as usize;
-    // columns: name | size date | state | size date (dates left out when narrow)
-    let dated = w >= 100;
-    let side_w = if dated { 8 + 17 } else { 8 };
-    let name_w = w.saturating_sub(2 * side_w + 5);
+    let half = w.saturating_sub(MID + 1) / 2;
+    let dated = half >= 48;
+    let cols_w = if dated { 8 + 17 } else { 8 };
+    let name_w = half.saturating_sub(cols_w + 1);
     let now = SystemTime::now();
-    let side = |m: Option<&crate::compare::Meta>, newer: bool| -> Vec<Span<'static>> {
-        let Some(m) = m else { return vec![Span::raw(" ".repeat(side_w))] };
-        let size = format!("{:>7} ", human_size(m.size));
-        let date = if m.is_dir && m.files > 0 {
-            format!("{} files", m.files)
-        } else {
-            m.modified.map(|t| crate::dates::list(t, now)).unwrap_or_default()
+    // one half: the name (folder part dimmed), size, date. `ghost`: not there, but would
+    // be copied there: the name very faint. `tone`: how strong (faded when the same).
+    let side = |rel: &str, dir: bool, m: Option<&crate::compare::Meta>, ghost: bool, newer: bool, tone: f32, accent: Color| -> Vec<Span<'static>> {
+        let name = if dir { format!("{rel}/") } else { rel.to_string() };
+        let shown = trunc_middle(&name, name_w);
+        let cut = crate::compare::folder_of(rel).len();
+        let (head, tail) = if shown == name && cut > 0 { shown.split_at(cut + 1) } else { ("", shown.as_str()) };
+        let pad = " ".repeat(name_w.saturating_sub(shown.width()) + 1);
+        let Some(m) = m else {
+            if !ghost {
+                return vec![Span::raw(" ".repeat(half))];
+            }
+            let faint = fg(blend(TEXT, BASE, 0.12));
+            return vec![Span::styled(format!("{head}{tail}"), faint), Span::raw(pad), Span::raw(" ".repeat(cols_w))];
         };
-        let mut v = vec![Span::styled(size, fg(SUBTEXT))];
+        let name_c = if dir { BLUE } else { accent };
+        let mut v = vec![
+            Span::styled(head.to_string(), fg(blend(OVERLAY0, BASE, tone))),
+            Span::styled(tail.to_string(), { let st = fg(blend(name_c, BASE, tone)); if dir { st.bold() } else { st } }),
+            Span::raw(pad),
+            Span::styled(format!("{:>7} ", human_size(m.size)), fg(blend(SUBTEXT, BASE, tone))),
+        ];
         if dated {
-            v.push(Span::styled(format!("{date:<16} "), if newer { fg(TEXT).bold() } else { fg(OVERLAY0) }));
+            let date = if m.is_dir && m.files > 0 { format!("{} files", m.files) } else { m.modified.map(|t| crate::dates::list(t, now)).unwrap_or_default() };
+            v.push(Span::styled(format!("{date:<16} "), if newer { fg(TEXT).bold() } else { fg(blend(OVERLAY0, BASE, tone)) }));
         }
         v
     };
@@ -421,19 +440,28 @@ fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         let r = &o.rows[i];
         let cursor = row == c.cursor;
         let dir = r.is_dir();
-        let name = if dir { format!("{}/", r.rel) } else { r.rel.clone() };
-        let shown = trunc_middle(&name, name_w);
-        let cut = crate::compare::folder_of(&r.rel).len();
-        let (head, tail) = if shown == name && cut > 0 { shown.split_at(cut + 1) } else { ("", shown.as_str()) };
-        let mut spans = vec![
-            Span::styled(if cursor { "▌" } else { " " }, fg(LAVENDER)),
-            Span::styled(head.to_string(), fg(OVERLAY0)),
-            Span::styled(tail.to_string(), if dir { fg(BLUE).bold() } else { fg(TEXT) }),
-            Span::raw(" ".repeat(name_w.saturating_sub(shown.width()) + 1)),
-        ];
-        spans.extend(side(r.left.as_ref(), r.state == State::Left && r.right.is_some()));
-        spans.push(Span::styled(format!(" {} ", r.state.symbol()), fg(state_color(r.state)).bold()));
-        spans.extend(side(r.right.as_ref(), r.state == State::Right && r.left.is_some()));
+        let both = r.left.is_some() && r.right.is_some();
+        // the same: faded; differing: in full
+        let tone = if r.state == State::Same { 0.45 } else { 1.0 };
+        let (lc, rc) = match r.state {
+            State::Left => (TEXT, SUBTEXT),
+            State::Right => (SUBTEXT, TEXT),
+            _ => (TEXT, TEXT),
+        };
+        // state and direction in one: ≠▶ left newer, ◀≠ right newer, ▶ only left
+        let mid = match (r.state, both) {
+            (State::Same, _) => " = ",
+            (State::Left, true) => "≠▶ ",
+            (State::Right, true) => " ◀≠",
+            (State::Left, false) => " ▶ ",
+            (State::Right, false) => " ◀ ",
+            (State::Differs, _) => " ≠ ",
+        };
+        let mut spans = vec![Span::styled(if cursor { "▌" } else { " " }, fg(LAVENDER))];
+        spans.extend(side(&r.rel, dir, r.left.as_ref(), r.state == State::Right && r.left.is_none(), r.state == State::Left && both, tone, lc));
+        spans.push(Span::styled(mid, fg(blend(state_color(r.state), BASE, tone)).bold()));
+        spans.push(Span::raw(" "));
+        spans.extend(side(&r.rel, dir, r.right.as_ref(), r.state == State::Left && r.right.is_none(), r.state == State::Right && both, tone, rc));
         let mut line = Line::from(spans);
         if cursor {
             line = line.style(Style::default().bg(SURFACE0));
