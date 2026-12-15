@@ -652,23 +652,29 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         name.push('/');
     }
     // an empty folder says so; one with only (empty) folders below, once counted, too
-    let hint = if e.empty {
-        Some("  (empty)")
+    let what = if e.empty {
+        Some("empty")
     } else if e.is_dir && matches!(app.sizes.get(&e.path), crate::sizes::Size::Exact(_)) && app.sizes.files(&e.path) == Some(0) {
-        Some("  (no files)")
+        Some("no files")
     } else if let Some(Some(what)) = app.enterable.get(&e.path) {
         Some(match *what {
-            "snapshot" => "  (snapshot)",
-            _ => "  (zip)",
+            "snapshot" => "snapshot",
+            _ => "zip",
         })
     } else if ignored_here || (ignored && e.is_dir) {
         // (files inside an ignored folder: the title says it, not every row)
-        Some("  (ignored)")
+        Some("ignored")
     } else {
         None
     };
+    // then what's unusual about its permissions; the ones worth a second look in peach
+    let mut words: Vec<(&str, bool)> = what.map(|w| (w, false)).into_iter().collect();
+    if app.cfg.permission_marks {
+        words.extend(e.perm.words());
+    }
+    let hint_w = if words.is_empty() { 0 } else { 4 + words.iter().map(|(w, _)| w.width()).sum::<usize>() + 2 * (words.len() - 1) };
     let busy = app.busy(&e.path);
-    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint.map_or(0, |h| h.width()) + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 });
+    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint_w + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 });
     let shown = trunc_middle(&name, name_room);
     let mut style = fg(name_color);
     if e.is_dir {
@@ -706,9 +712,17 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     if e.is_symlink {
         spans.push(Span::styled(format!(" {}", icons().link), fg(shade(OVERLAY0))));
     }
-    if let Some(h) = hint {
+    if !words.is_empty() {
         // over the row's own background (the cursor's, a selection's), so it reads on any
-        spans.push(Span::styled(h, fg(shade(blend(TEXT, bg, 0.4))).italic()));
+        let dim = fg(shade(blend(TEXT, bg, 0.4))).italic();
+        spans.push(Span::styled("  (", dim));
+        for (i, (w, warn)) in words.iter().enumerate() {
+            if i > 0 {
+                spans.push(Span::styled(", ", dim));
+            }
+            spans.push(Span::styled(*w, if *warn { fg(shade(blend(PEACH, bg, 0.85))).italic() } else { dim }));
+        }
+        spans.push(Span::styled(")", dim));
     }
     if e.is_dir && app.has_selection_below(&e.path) {
         spans.push(Span::styled(" ●", fg(YELLOW)));

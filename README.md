@@ -601,6 +601,13 @@ dim, kilobytes gray, megabytes bright, gigabytes and terabytes warm. Folder size
 in parentheses, `(12.3G)`; the parentheses don't shift the numbers. Empty folders say so: `old/  (empty)`; folders with only
 folders below, no files, too (`shell/  (no files)`, once their size is counted).
 
+Unusual **permissions** are said the same way, for you: `(read-only)`, `(no access)`,
+`(executable)`, and in peach `(set-uid)`, `(set-gid)`, `(writable by all)`; joined with
+the rest (`photos/  (empty, read-only)`). A file you can read and write says nothing.
+On FAT, exFAT and NTFS drives, where every file looks executable, only read-only and no
+access are said. The preview shows the whole mode (`Mode  rwxr-xr-x (755)`, with the
+owner when it isn't you). `permission_marks = false` turns the words off.
+
 A faint **bar** right of each size shows it against the biggest item in the folder (five
 columns, in eighths of a column; folders blue), so where the space goes shows at a glance; folders
 get theirs once counted. It needs room: a narrow list leaves it out. `size_bars = false`
@@ -1038,6 +1045,7 @@ unbind = []               # built-in keys taken away, e.g. ["d"]
 size_underline = true     # bytes: underline the first digit of each group of three
 size_bars = true          # a bar beside each size, against the folder's biggest item
 git = true                # in a git repository: change marks, ignored dimmed, the branch
+permission_marks = true   # after a name: (read-only), (no access), (executable), (set-uid), …
 keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
 transitions = true        # into and out of folders: the new list slides in, the old one fades
 transition_ms = 100       # how long that takes

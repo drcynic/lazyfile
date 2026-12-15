@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- The list says what's unusual about permissions, for you: `(read-only)`, `(no access)`,
+  `(executable)`, and in peach `(set-uid)`, `(set-gid)`, `(writable by all)`. The
+  preview shows the whole mode and the owner when it isn't you. `permission_marks =
+  false` turns the words off.
+
 ## [0.1.0] - 2026-12-15
 
 The first release. A keyboard-driven file manager for the terminal: one calm list with a

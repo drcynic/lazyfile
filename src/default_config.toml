@@ -27,6 +27,7 @@ unbind = []               # built-in keys taken away, e.g. ["d"]
 size_underline = true     # bytes: underline the first digit of each group of three
 size_bars = true          # a bar beside each size, against the folder's biggest item
 git = true                # in a git repository: change marks, ignored dimmed, the branch
+permission_marks = true   # after a name: (read-only), (no access), (executable), (set-uid), …
 keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
 transitions = true        # into and out of folders: the new list slides in, the old one fades
 transition_ms = 100       # how long that takes

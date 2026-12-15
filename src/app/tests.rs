@@ -3481,3 +3481,34 @@ fn vim_shift_digit_sends_into_the_space_and_the_digit_goes_there() {
     app.on_key(ch('1'));
     assert_eq!(app.cwd, r.join("src"));
 }
+
+#[cfg(unix)]
+#[test]
+fn the_list_says_what_is_unusual_about_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let screen = |app: &mut App| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content().iter().map(|c| c.symbol()).collect::<String>()
+    };
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::write(r.join("deploy.sh"), "#!/bin/sh").unwrap();
+    std::fs::set_permissions(r.join("deploy.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir(r.join("empty")).unwrap();
+    std::fs::set_permissions(r.join("empty"), std::fs::Permissions::from_mode(0o555)).unwrap();
+    app.go_to_item(&r.join("deploy.sh"));
+    settle(&mut app);
+    let s = screen(&mut app);
+    assert!(s.contains("deploy.sh  (executable)"), "{s}");
+    assert!(s.contains("Mode      rwxr-xr-x (755)"), "the preview has the whole mode");
+    assert!(!s.contains("alpha.txt  ("), "a normal file: nothing");
+    // after "empty" or "no files", whichever was found first (not as root)
+    let root_user = unsafe { libc::geteuid() } == 0;
+    assert!(s.contains("empty, read-only)") || s.contains("no files, read-only)") || root_user, "{s}");
+    // permission_marks = false: none
+    app.cfg.permission_marks = false;
+    let s = screen(&mut app);
+    assert!(!s.contains("(executable)") && !s.contains("read-only"));
+    std::fs::set_permissions(r.join("empty"), std::fs::Permissions::from_mode(0o755)).unwrap();
+}

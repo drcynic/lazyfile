@@ -305,6 +305,9 @@ pub fn read_dir(archive: &Path, inner: &str, dir: &Path) -> std::io::Result<Vec<
             size,
             modified,
             empty: false,
+            perm: Default::default(),
+            mode: None,
+            uid: 0,
         })
         .collect())
 }

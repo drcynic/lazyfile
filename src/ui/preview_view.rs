@@ -116,6 +116,14 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         }
         lines.push(l);
     }
+    // permissions (Unix): the whole mode, and the owner when it isn't you
+    if let Some(mode) = e.mode {
+        let mut l = kv("Mode", crate::listing::mode_text(mode));
+        if let Some(o) = crate::listing::other_owner(e.uid) {
+            l.spans.push(Span::styled(format!(" · {o}"), fg(OVERLAY0)));
+        }
+        lines.push(l);
+    }
     if e.is_symlink {
         let target = std::fs::read_link(&e.path).map(|t| t.display().to_string()).unwrap_or_default();
         lines.push(kv(if e.broken { "Broken" } else { "Link to" }, target));

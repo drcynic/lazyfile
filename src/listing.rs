@@ -17,10 +17,239 @@ pub struct Entry {
     pub kind: Kind,
     /// A folder known to have nothing in it (checked when listing).
     pub empty: bool,
+    /// What is unusual about its permissions, for the current user.
+    pub perm: Perm,
+    /// The permission bits and the owner (Unix; none elsewhere and inside archives).
+    pub mode: Option<u32>,
+    pub uid: u32,
+}
+
+/// What is unusual about an item's permissions (only exceptions: a file you can read and
+/// write has none). Shown in the list as `(read-only)`, `(executable)`, ….
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Perm(pub u8);
+
+impl Perm {
+    /// You can't write it.
+    pub const READ_ONLY: u8 = 1;
+    /// You can't read the file or enter (and list) the folder.
+    pub const NO_ACCESS: u8 = 2;
+    /// A file you can run.
+    pub const EXEC: u8 = 4;
+    pub const SETUID: u8 = 8;
+    pub const SETGID: u8 = 16;
+    /// Anyone can write it (not a folder with the sticky bit, such as /tmp).
+    pub const ALL_WRITE: u8 = 32;
+
+    pub fn has(self, f: u8) -> bool {
+        self.0 & f != 0
+    }
+
+    /// The words for the list, and whether each deserves a second look (peach).
+    pub fn words(self) -> Vec<(&'static str, bool)> {
+        let mut v = Vec::new();
+        if self.has(Self::NO_ACCESS) {
+            v.push(("no access", false));
+        } else if self.has(Self::READ_ONLY) {
+            v.push(("read-only", false));
+        }
+        if self.has(Self::EXEC) {
+            v.push(("executable", false));
+        }
+        if self.has(Self::SETUID) {
+            v.push(("set-uid", true));
+        }
+        if self.has(Self::SETGID) {
+            v.push(("set-gid", true));
+        }
+        if self.has(Self::ALL_WRITE) {
+            v.push(("writable by all", true));
+        }
+        v
+    }
+
+    /// From an item's metadata (a link's: its target's). `modes`: the file system keeps
+    /// real permissions (not FAT, exFAT, NTFS through FUSE, a phone: there everything
+    /// reads as executable and writable by all, so those two aren't said).
+    #[cfg(unix)]
+    pub fn of(meta: &std::fs::Metadata, modes: bool) -> Perm {
+        use std::os::unix::fs::MetadataExt;
+        let (mode, is_dir) = (meta.mode(), meta.is_dir());
+        let (euid, groups) = (me().0, &me().1);
+        let mut f = 0;
+        if euid != 0 {
+            // the owner's, the group's or everyone else's bits: whichever apply to you
+            let bits = if meta.uid() == euid {
+                mode >> 6
+            } else if groups.contains(&meta.gid()) {
+                mode >> 3
+            } else {
+                mode
+            } & 7;
+            if bits & 4 == 0 || (is_dir && bits & 1 == 0) {
+                f |= Self::NO_ACCESS;
+            } else if bits & 2 == 0 {
+                f |= Self::READ_ONLY;
+            }
+            if modes && !is_dir && bits & 1 != 0 {
+                f |= Self::EXEC;
+            }
+        } else if modes && !is_dir && mode & 0o111 != 0 {
+            f |= Self::EXEC;
+        }
+        if !is_dir && mode & 0o4000 != 0 {
+            f |= Self::SETUID;
+        }
+        // (set-gid folders are how shared folders work: not unusual)
+        if !is_dir && mode & 0o2000 != 0 {
+            f |= Self::SETGID;
+        }
+        if modes && mode & 0o002 != 0 && !(is_dir && mode & 0o1000 != 0) {
+            f |= Self::ALL_WRITE;
+        }
+        Perm(f)
+    }
+
+    #[cfg(not(unix))]
+    pub fn of(meta: &std::fs::Metadata, _modes: bool) -> Perm {
+        Perm(if meta.permissions().readonly() { Self::READ_ONLY } else { 0 })
+    }
+}
+
+#[cfg(unix)]
+fn mode_of(meta: &std::fs::Metadata) -> Option<(u32, u32)> {
+    use std::os::unix::fs::MetadataExt;
+    Some((meta.mode() & 0o7777, meta.uid()))
+}
+
+#[cfg(not(unix))]
+fn mode_of(_meta: &std::fs::Metadata) -> Option<(u32, u32)> {
+    None
+}
+
+/// `rwxr-xr-x (755)`, as `ls -l` writes it (`s`, `t` for the special bits).
+pub fn mode_text(mode: u32) -> String {
+    let mut t = String::new();
+    for (shift, special, mark) in [(6, 0o4000, 's'), (3, 0o2000, 's'), (0, 0o1000, 't')] {
+        let b = (mode >> shift) & 7;
+        t.push(if b & 4 != 0 { 'r' } else { '-' });
+        t.push(if b & 2 != 0 { 'w' } else { '-' });
+        t.push(match (b & 1 != 0, mode & special != 0) {
+            (true, true) => mark,
+            (false, true) => mark.to_ascii_uppercase(),
+            (true, false) => 'x',
+            (false, false) => '-',
+        });
+    }
+    if mode & 0o7000 != 0 { format!("{t} ({:04o})", mode & 0o7777) } else { format!("{t} ({:03o})", mode & 0o777) }
+}
+
+/// The owner's name when it isn't you (`root`), or its number when it has none.
+#[cfg(unix)]
+pub fn other_owner(uid: u32) -> Option<String> {
+    if uid == me().0 {
+        return None;
+    }
+    static NAMES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u32, String>>> = std::sync::OnceLock::new();
+    let mut names = NAMES.get_or_init(Default::default).lock().unwrap();
+    Some(
+        names
+            .entry(uid)
+            .or_insert_with(|| {
+                let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+                let mut buf = vec![0 as libc::c_char; 4096];
+                let mut found: *mut libc::passwd = std::ptr::null_mut();
+                // SAFETY: getpwuid_r writes into our struct and buffer, `found` points at
+                // `pw` or is null
+                let r = unsafe { libc::getpwuid_r(uid, &mut pw, buf.as_mut_ptr(), buf.len(), &mut found) };
+                if r == 0 && !found.is_null() && !pw.pw_name.is_null() {
+                    unsafe { std::ffi::CStr::from_ptr(pw.pw_name) }.to_string_lossy().into_owned()
+                } else {
+                    uid.to_string()
+                }
+            })
+            .clone(),
+    )
+}
+
+#[cfg(not(unix))]
+pub fn other_owner(_uid: u32) -> Option<String> {
+    None
+}
+
+/// Who you are: the effective user, and the groups you're in.
+#[cfg(unix)]
+fn me() -> &'static (u32, Vec<u32>) {
+    static ME: std::sync::OnceLock<(u32, Vec<u32>)> = std::sync::OnceLock::new();
+    ME.get_or_init(|| {
+        // SAFETY: plain calls; getgroups fills at most `n` entries of the buffer
+        unsafe {
+            let n = libc::getgroups(0, std::ptr::null_mut());
+            let mut g = vec![0 as libc::gid_t; n.max(0) as usize];
+            let got = libc::getgroups(n, g.as_mut_ptr());
+            g.truncate(got.max(0) as usize);
+            g.push(libc::getegid());
+            (libc::geteuid(), g)
+        }
+    })
+}
+
+/// Whether the file system holding `dir` keeps real permissions (see [`Perm::of`]).
+#[cfg(target_os = "linux")]
+pub fn real_modes(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return true };
+    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a valid C string and a zeroed struct for the call to fill
+    if unsafe { libc::statfs(c.as_ptr(), &mut st) } != 0 {
+        return true;
+    }
+    // FAT, exFAT, NTFS (kernel), anything through FUSE (ntfs-3g, phones, …)
+    !matches!(st.f_type as i64, 0x4d44 | 0x2011_bab0 | 0x5346_544e | 0x7366_746e | 0x6573_5546)
+}
+
+#[cfg(target_os = "macos")]
+pub fn real_modes(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return true };
+    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a valid C string and a zeroed struct for the call to fill
+    if unsafe { libc::statfs(c.as_ptr(), &mut st) } != 0 {
+        return true;
+    }
+    let name: String = st.f_fstypename.iter().take_while(|&&b| b != 0).map(|&b| b as u8 as char).collect();
+    !matches!(name.as_str(), "msdos" | "exfat" | "ntfs" | "ufsd_NTFS")
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn real_modes(_dir: &Path) -> bool {
+    true
 }
 
 impl Entry {
     pub fn from_path(path: &Path) -> Option<Entry> {
+        // (asked one by one, often in the same folder: the last folder's answer kept)
+        static LAST: std::sync::Mutex<Option<(PathBuf, bool)>> = std::sync::Mutex::new(None);
+        let modes = match path.parent() {
+            None => true,
+            Some(dir) => {
+                let mut last = LAST.lock().unwrap();
+                match &*last {
+                    Some((d, m)) if d == dir => *m,
+                    _ => {
+                        let m = real_modes(dir);
+                        *last = Some((dir.to_path_buf(), m));
+                        m
+                    }
+                }
+            }
+        };
+        Self::from_path_in(path, modes)
+    }
+
+    /// As [`from_path`](Self::from_path), knowing whether its file system keeps real
+    /// permissions (asked once per folder).
+    pub fn from_path_in(path: &Path, modes: bool) -> Option<Entry> {
         let name = path.file_name()?.to_string_lossy().into_owned();
         let lmeta = std::fs::symlink_metadata(path).ok()?;
         let is_symlink = lmeta.file_type().is_symlink();
@@ -44,6 +273,9 @@ impl Entry {
             size: if is_dir { 0 } else { meta.len() },
             modified: meta.modified().ok(),
             empty: false,
+            perm: if broken { Perm::default() } else { Perm::of(&meta, modes) },
+            mode: mode_of(&meta).map(|m| m.0),
+            uid: mode_of(&meta).map_or(0, |m| m.1),
         })
     }
 }
@@ -111,9 +343,10 @@ pub fn read_dir(dir: &Path) -> std::io::Result<Vec<Entry>> {
             };
         }
     };
+    let modes = real_modes(dir);
     for e in rd {
         let Ok(e) = e else { continue };
-        if let Some(entry) = Entry::from_path(&e.path()) {
+        if let Some(entry) = Entry::from_path_in(&e.path(), modes) {
             out.push(entry);
         }
     }
@@ -261,6 +494,51 @@ pub fn free_name(dir: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modes_read_as_ls_writes_them() {
+        assert_eq!(mode_text(0o755), "rwxr-xr-x (755)");
+        assert_eq!(mode_text(0o600), "rw------- (600)");
+        assert_eq!(mode_text(0o4755), "rwsr-xr-x (4755)");
+        assert_eq!(mode_text(0o1777), "rwxrwxrwt (1777)");
+        assert_eq!(mode_text(0o2644), "rw-r-Sr-- (2644)");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_what_is_unusual_about_permissions_is_said() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let set = |name: &str, mode: u32, dir: bool| {
+            let p = d.path().join(name);
+            if dir { std::fs::create_dir(&p).unwrap() } else { std::fs::write(&p, "x").unwrap() }
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+            p
+        };
+        let words = |p: &Path, modes: bool| Entry::from_path_in(p, modes).unwrap().perm.words().into_iter().map(|(w, _)| w).collect::<Vec<_>>();
+        let plain = set("plain.txt", 0o644, false);
+        let script = set("run.sh", 0o755, false);
+        let locked = set("key", 0o400, false);
+        let open = set("open.txt", 0o666, false);
+        let suid = set("helper", 0o4755, false);
+        let shared = set("tmp", 0o1777, true);
+        let closed = set("closed", 0o000, true);
+        let as_root = me().0 == 0;
+        assert!(words(&plain, true).is_empty(), "a normal file says nothing");
+        assert_eq!(words(&script, true), ["executable"]);
+        assert_eq!(words(&script, false), Vec::<&str>::new(), "FAT and friends: not said");
+        assert_eq!(words(&open, true), ["writable by all"]);
+        assert_eq!(words(&suid, true), ["executable", "set-uid"]);
+        assert!(Entry::from_path_in(&suid, true).unwrap().perm.words()[1].1, "worth a second look");
+        assert!(words(&shared, true).is_empty(), "the sticky bit: writable by all on purpose");
+        if !as_root {
+            assert_eq!(words(&locked, true), ["read-only"]);
+            assert_eq!(words(&closed, true), ["no access"]);
+        }
+        assert_eq!(Entry::from_path(&locked).unwrap().mode, Some(0o400));
+        assert_eq!(other_owner(me().0), None, "yours: no owner shown");
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
 
     #[test]
     fn rough_sizes_for_free_space() {

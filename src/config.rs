@@ -29,6 +29,8 @@ pub struct Config {
     pub size_bars: bool,
     /// In a git repository: marks for changed files, ignored ones dimmed, the branch.
     pub git: bool,
+    /// After a name: what's unusual about its permissions (`read-only`, `executable`, …).
+    pub permission_marks: bool,
     /// Two different weighty commands (trash, move, copy, undo, redo) this close (ms):
     /// the second is held back. 0 turns that off.
     pub keyboard_guard_ms: u64,
@@ -96,6 +98,7 @@ impl Default for Config {
             size_underline: true,
             size_bars: true,
             git: true,
+            permission_marks: true,
             // the tests press keys faster than anyone: off there (on where tested)
             keyboard_guard_ms: if cfg!(test) { 0 } else { 500 },
             // the tests draw right after a change of folder: off there (on where tested)
