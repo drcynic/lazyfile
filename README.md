@@ -357,8 +357,9 @@ the date differs").
 - Below the facts: what differs inside the two files. Text files (up to 2 MB) line by
   line: lines only on the left with a green bar, only on the right with a blue one, a
   few same lines around each change (`⋯ 120 same lines` for the rest). Other files byte
-  by byte: how many bytes differ, and the rows that do in hex, the differing bytes
-  bright. `→` (`Enter`) widens it to read: `↑↓` `PgUp` `PgDn` scroll, `Shift+↑↓` the
+  by byte: how many bytes differ, and the rows that do as a hex dump with the two sides
+  stacked (the address once, the left bytes and their text, the right ones under them),
+  the differing bytes bright. `→` (`Enter`) widens it to read: `↑↓` `PgUp` `PgDn` scroll, `Shift+↑↓` the
   next pair, `←` `Esc` back.
 - The top line counts: only left, only right, different (and of those, which side is
   newer), the same. Whether two files differ comes first: the same size and date count

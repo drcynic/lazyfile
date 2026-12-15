@@ -357,27 +357,30 @@ fn diff_lines(d: &crate::compare::Diff, width: usize) -> Vec<Line<'static>> {
                 Span::styled(format!("{differing} bytes"), fg(PEACH)),
                 Span::styled(format!(" differ in {}", human_size(*compared)), dim),
             ])];
-            // a row: the address once, then 8 bytes of each side (4 when narrow), written
-            // in groups of four without spaces; the bytes that differ bright
+            // a hex dump, the two sides stacked: the address once, the left bytes and
+            // their text, then under them the right ones; the bytes that differ bright.
+            // 16 bytes a row when there's room, else 8
             let digits = format!("{:x}", (*left_len).max(*right_len).max(1)).len().max(4);
-            let k = if width >= digits + 1 + 2 * 17 + 2 { 8 } else { 4 };
+            let k = if width >= digits + 1 + 16 * 3 + 16 { 16 } else { 8 };
+            let text_of = |x: u8| if x.is_ascii_graphic() || x == b' ' { x as char } else { '.' };
             for row in rows {
                 for (part, (a, b)) in row.left.chunks(k).zip(row.right.chunks(k)).enumerate() {
                     if a == b {
                         continue;
                     }
-                    let mut spans = vec![Span::styled(format!("{:0digits$x} ", row.offset + (part * k) as u64), dim)];
-                    for (side, other, c) in [(a, b, GREEN), (b, a, BLUE)] {
+                    for (first, side, other, c) in [(true, a, b, GREEN), (false, b, a, BLUE)] {
+                        let lead = if first { format!("{:0digits$x} ", row.offset + (part * k) as u64) } else { " ".repeat(digits + 1) };
+                        let mut spans = vec![Span::styled(lead, dim)];
+                        let style = |i: usize, x: &u8| if other.get(i) != Some(x) { fg(c).bold() } else { fg(OVERLAY0) };
                         for (i, x) in side.iter().enumerate() {
-                            if i == 4 {
-                                spans.push(Span::raw(" "));
-                            }
-                            let differs = other.get(i) != Some(x);
-                            spans.push(Span::styled(format!("{x:02x}"), if differs { fg(c).bold() } else { fg(OVERLAY0) }));
+                            spans.push(Span::styled(format!("{x:02x} "), style(i, x)));
                         }
-                        spans.push(Span::raw("  "));
+                        spans.push(Span::raw(" ".repeat((k - side.len()) * 3)));
+                        for (i, x) in side.iter().enumerate() {
+                            spans.push(Span::styled(text_of(*x).to_string(), style(i, x)));
+                        }
+                        out.push(Line::from(spans));
                     }
-                    out.push(Line::from(spans));
                 }
             }
             out
