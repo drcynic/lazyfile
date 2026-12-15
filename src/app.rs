@@ -144,7 +144,7 @@ pub struct Hits {
     pub list_offset: usize,
     /// The target panel's rows (a click swaps, the wheel scrolls it).
     pub panel: Rect,
-    /// The ✕ in the panel's title.
+    /// The × in the panel's title.
     pub panel_close: Rect,
     /// The search's hidden-row chips: (where, which word after `|`).
     pub hidden_chips: Vec<(Rect, usize)>,
@@ -4965,7 +4965,7 @@ pub mod tests {
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(screen.contains("Copy 3 items ⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀ 50% · photos  ctrl-c stop"), "progress with a bar and the way to stop");
-        assert!(screen.contains("✕"));
+        assert!(screen.contains("×"));
         let at = |r: ratatui::layout::Rect| MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE };
         let stop = app.hits.stop;
         app.on_mouse(at(stop));
@@ -4973,7 +4973,7 @@ pub mod tests {
         app.worker.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
         let close = app.hits.panel_close;
         app.on_mouse(at(close));
-        assert!(app.panel.is_none(), "the ✕ closes the panel");
+        assert!(app.panel.is_none(), "the × closes the panel");
         app.pending = 0;
     }
 
@@ -5082,7 +5082,7 @@ pub mod tests {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-        assert!(screen.contains("hidden  build/ 1 ✕"), "the hidden row");
+        assert!(screen.contains("hidden  build/ 1 ×"), "the hidden row");
         let chip = app.hits.hidden_chips[0].0;
         app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: chip.x + 1, row: chip.y, modifiers: KeyModifiers::NONE });
         let Mode::Search(s) = &app.mode else { panic!() };
@@ -5110,7 +5110,7 @@ pub mod tests {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-        assert!(screen.contains("hidden  junk/ 2 ✕") && screen.contains("· 3 hidden"), "chips and the total at the bottom");
+        assert!(screen.contains("hidden  junk/ 2 ×") && screen.contains("· 3 hidden"), "chips and the total at the bottom");
         // a click shows them for this search; the query and the config stay
         let chip = app.hits.hidden_chips[0].0;
         app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: chip.x + 1, row: chip.y, modifiers: KeyModifiers::NONE });

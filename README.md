@@ -290,7 +290,7 @@ doesn't make its folder a space. The footer
 says where (`M move → exports`). The panel has no cursor of its own: `Ctrl+→`, or a click
 on it, swaps the two (the selection stays), so you can work over there and send things
 back. `Esc` closes it, after clearing the filter and the selection first, as does a click
-on the `✕` in its title (neither stops a running copy). It steps aside while reading a file or searching, and the
+on the `×` in its title (neither stops a running copy). It steps aside while reading a file or searching, and the
 preview gives way to it on narrow screens.
 
 This is an experiment: see `agentic/plans/target-panel.md`.
@@ -500,7 +500,7 @@ anywhere below. Plain words beside a pattern still match anywhere (`*.obj tree`)
 `*.obj | build/ bin/` lists `.obj` files, but none in `build` or `bin` folders. They are
 patterns as above, and a plain word there is a name too (`| bin` hides anything named
 `bin`, and all inside it). A row above the hits shows each with how many hits it hides
-(`hidden  build/ 1234 ✕`); click one to show those again. In regex mode `|` means "or",
+(`hidden  build/ 1234 ×`); click one to show those again. In regex mode `|` means "or",
 so nothing is hidden there.
 
 `X` on a hit hides its folder, by name and everywhere: on `proj1/obj/Release/a.obj` it

@@ -383,9 +383,9 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let inner = Rect { x: lx + 2, y: area.y, width: area.width.saturating_sub(3), height: area.height };
     let w = inner.width as usize;
     f.render_widget(Paragraph::new(Line::styled(trunc(&name, w.saturating_sub(3)), fg(PEACH).bold())), Rect { height: 1, ..inner });
-    // ✕ closes the panel (as Esc)
+    // × closes the panel (as Esc)
     let close = Rect { x: inner.x + inner.width.saturating_sub(2), y: inner.y, width: 2, height: 1 };
-    f.render_widget(Paragraph::new(Line::styled(" ✕", fg(blend(PEACH, BASE, 0.8)))), close);
+    f.render_widget(Paragraph::new(Line::styled(" ×", fg(blend(PEACH, BASE, 0.8)))), close);
     app.hits.panel_close = close;
     // a rule under the name
     f.render_widget(Paragraph::new(Line::styled("─".repeat(w), fg(blend(PEACH, BASE, 0.35)))), Rect { y: inner.y + 1, height: 1, ..inner });
@@ -1691,7 +1691,7 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
             }
             // from the config (search_hide): mauve; typed or picked with X: peach
             let c = if *standing { MAUVE } else { PEACH };
-            let chip = vec![Span::styled(format!(" {word} "), fg(c).bg(blend(c, BASE, 0.15))), Span::styled(format!("{n} ✕ "), fg(OVERLAY0).bg(blend(c, BASE, 0.15)))];
+            let chip = vec![Span::styled(format!(" {word} "), fg(c).bg(blend(c, BASE, 0.15))), Span::styled(format!("{n} × "), fg(OVERLAY0).bg(blend(c, BASE, 0.15)))];
             let cw: u16 = chip.iter().map(|c| c.width() as u16).sum();
             if x + cw > inner.x + inner.width {
                 break;

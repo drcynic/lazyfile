@@ -27,7 +27,7 @@ First version.
 - Quitting while a copy (or anything else) runs opens a popup: wait until it's done and
   then quit, stop it and quit, or keep working. Before, it stopped the copy at once.
 - The progress of a running copy shows as a bar of braille dots, with `ctrl-c stop`
-  beside it (clickable). The target panel has a `✕` to close it.
+  beside it (clickable). The target panel has a `×` to close it.
 - New folders and files, renames, and moves on the same drive happen at once, even while
   a long copy runs, unless they touch what the copy touches (they waited behind it, so
   pressing `n` again made a second request that failed with "exists").

@@ -34,7 +34,7 @@ faster), resuming a copy after lazyfile was closed (see open questions).
 |---|---|---|
 | Form | A view in place of the preview, widened like the command output (`cmd_output_shown`): the list stays visible and usable beside it | No modal popup: copying takes hours, working on meanwhile is the point. The command output already set this pattern |
 | Opening | A click on the progress in the footer (the part left of `ctrl-c stop`); the named command `:jobs` (alias `:progress`); no default key | The user's request; keys are scarce, and a command keeps it findable in the palette. A key can be bound in the keymap |
-| Closing | `Esc` (when the view has focus) or a click on its `✕`; closing never stops anything | The same lesson as the target panel: Esc must not be ambiguous |
+| Closing | `Esc` (when the view has focus) or a click on its `×`; closing never stops anything | The same lesson as the target panel: Esc must not be ambiguous |
 | Running job | Label; a wide braille bar; bytes done of total; files done of total; speed (moving average over ~5 s) and time left; the current item and, for a file over ~64 MiB, its own bar | Speed and time left are what one wants for hours-long copies; the per-file bar shows a 40 GB video isn't stuck |
 | Phases | Shown by name where a batch has them: zip "packing" then "checking"; a move to another drive "copying" then "moving the originals to the trash" | These phases have very different speeds; one bar alone misleads |
 | Queue | The waiting requests in order, each with its label, lane, and why it waits ("touches the running copy") | Since the quick lane, the order isn't obvious any more |
@@ -49,7 +49,7 @@ faster), resuming a copy after lazyfile was closed (see open questions).
 ## Sketch
 
 ```
- Jobs ─────────────────────────────────────────────── ✕
+ Jobs ─────────────────────────────────────────────── ×
  ⟳ Copy 462 items → _music                  paused? no
    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀  39%
    8.7 G of 22.6 G · 180 of 462 items · 41 MB/s · 6 min left
@@ -71,7 +71,7 @@ faster), resuming a copy after lazyfile was closed (see open questions).
 - [ ] 1. Reporting: ids, `Queued`/`Started`/`Done(id)` events, files and per-item
       counts, phases; speed in the app. Tests on the event order and numbers.
 - [ ] 2. The view: running job, waiting, done; opened by a click on the footer progress
-      and `:jobs`; closes with Esc/✕. Footer `✗ n` for unseen errors. README.
+      and `:jobs`; closes with Esc/×. Footer `✗ n` for unseen errors. README.
 - [ ] 3. Acting: take a waiting job out, pause and go on.
 - [ ] 4. Maybe: a desktop notification when a long job (> 1 min) ends while the
       terminal isn't focused (`notify-send` if present, optional like the other tools).
