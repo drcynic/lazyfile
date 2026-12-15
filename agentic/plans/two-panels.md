@@ -55,3 +55,12 @@ replaces the target panel.
   narrow list switches, as it swapped before.
 - First sizes on 160 columns: sidebar 22, lists 65/35 of the rest, preview 38. The
   preview goes when the lists would get under 70 columns, the sidebar under 60.
+
+## Changes after trying stage 1 (2026-12-15)
+
+- `Ctrl+←`/`Ctrl+→` put the other list on that side and never change which list is
+  active (`Ctrl+→` swapped before). On a file they move it into the other list when
+  it's on that side. The `swap_panel` action keeps its name (configs) for `Ctrl+→`.
+- The narrow list is framed like the active one, in quiet colors (SURFACE1), its space
+  as a tab in the title; the orange line, the rule and the `×` are gone.
+- The line from a space in the sidebar joins whichever list is beside the sidebar.

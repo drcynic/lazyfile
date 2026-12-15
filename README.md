@@ -278,8 +278,13 @@ formatted with journaled HFS+ read-only). Copying from it works as usual.
 ### Two panels
 
 Sorting into one place is easier when you can see it, and work in it. `Ctrl+←` on a
-folder opens two panels: the list you're in, wide, and that folder beside it, narrow (on
-a file: two panels where they were last, or here). In the spaces picker, `→` on a space
+folder opens two panels: that folder on the left, narrow, and the list you're in, wide,
+still the active one (`Ctrl+→`: the folder on the right). On a file they open where they
+were last (or here); with two panels open, `Ctrl+←`/`Ctrl+→` on a file move it into the
+other list when it's on that side, else put the other list on that side. Neither ever
+changes which list is active. The narrow list is framed like the active one, in quiet
+colors, with its space as a tab in the title; the line from a space in the sidebar
+joins whichever list is beside it. In the spaces picker, `→` on a space
 or drive opens it as the other list. The sidebar and the preview narrow to 70% of their
 width; on a narrow screen the preview gives way first, then the sidebar.
 
@@ -289,13 +294,13 @@ width; on a narrow screen the preview gives way first, then the sidebar.
   digits jump the active list to a space.
 - **`M` and `C` go to the other list:** the selection, or else the focused item, moves
   or copies into its folder, and what arrives glows there. The footer says where
-  (`M move → exports`). `Ctrl+←` on a file moves too: the selection, or the focused
-  file, after which the next one is focused, so pressing it again sends one file after
-  another. The selection stays when you switch, so you can select on one side and send
+  (`M move → exports`). `Ctrl+←`/`Ctrl+→` toward the other list moves too: the
+  selection, or the focused file, after which the next one is focused, so pressing it
+  again sends one file after another. The selection stays when you switch, so you can select on one side and send
   from the other.
 - A click on the narrow list switches too; the wheel scrolls it.
-- `Esc` goes back to one panel, after clearing the filter and the selection first, as
-  does a click on the `×` in the narrow list's title (neither stops a running copy).
+- `Esc` goes back to one panel, after clearing the filter and the selection first (it
+  doesn't stop a running copy).
   The two panels step aside while reading a file or searching.
 
 See `agentic/plans/two-panels.md`.
@@ -430,9 +435,8 @@ they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden fi
 | `Esc` | Clear the filter, then the selection, then back to one panel |
 | `M` `F6` | Move the selection here (with [two panels](#two-panels): to the other list). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces (the list shows each; folders you just made come first), `Enter` sends it and brings you back. Or type a path there: `..` (up one), `../archive`, `~/Pictures`, `sub/dir`; `Tab` completes folder names, and a new last folder is made ([Typed destinations](#typed-destinations)) |
 | `C` `F5` | Copy, the same way |
-| `Ctrl+←` | On a folder: two panels, that folder the other list. On a file: with two panels, move the selection (or the file) to the other list; else open two panels |
+| `Ctrl+←` `Ctrl+→` | On a folder: two panels, that folder the other list on that side. On a file: move the selection (or the file) to the other list when it's on that side; else open two panels, or put the other list on that side. The active list stays active |
 | `Tab` (two panels) | Switch lists (`Shift+Tab`: the spaces picker) |
-| `Ctrl+→` | Switch lists, as `Tab` |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
 | `Ctrl+Shift+1…9` `Alt+Shift+1…9` | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another |
 | `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
@@ -658,8 +662,8 @@ a file (not in the dialogs, the search or quick edit).
 | `invert` | `I` | `i` | Invert the sort |
 | `reload` | `ctrl-r` | `ctrl-r` | Reload |
 | `wrap` | `alt-z` | `alt-z` | Long lines wrap in the preview |
-| `panel` | `ctrl-left` | `ctrl-left` | Two panels: open them / move the file to the other list |
-| `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels: switch lists |
+| `panel` | `ctrl-left` | `ctrl-left` | Two panels: the other list on the left / move the file there |
+| `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels: the other list on the right / move the file there (`Tab` switches lists) |
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](#folder-sizes)) |
 | `duplicate` | | | A copy of the focused item beside it, under a name you type |

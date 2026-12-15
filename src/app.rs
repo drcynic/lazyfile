@@ -2394,8 +2394,8 @@ impl App {
         }
         if k.modifiers.contains(KeyModifiers::CONTROL) && !k.modifiers.contains(KeyModifiers::SHIFT) {
             match k.code {
-                KeyCode::Left => return self.panel_key(),
-                KeyCode::Right if self.panel.is_some() => return self.swap_panel(),
+                KeyCode::Left => return self.panel_key(true),
+                KeyCode::Right => return self.panel_key(false),
                 _ => {}
             }
         }
@@ -3091,18 +3091,23 @@ impl App {
         self.panel.as_ref().map_or_else(|| self.cwd.clone(), |p| p.dir.clone())
     }
 
-    /// Ctrl+←: on a folder, two panels with that folder as the other list. On a file:
-    /// with two panels, move the selection (or the file) to the other list; else open
-    /// two panels where they were last (or here).
-    fn panel_key(&mut self) {
+    /// Ctrl+← / Ctrl+→ (`left`): the other list on that side; the active list stays
+    /// active. On a folder: that folder is the other list. On a file: with the other list
+    /// on that side, move the selection (or the file) there; else open two panels where
+    /// they were last (or here), or put the other list on that side.
+    fn panel_key(&mut self, left: bool) {
+        let on_side = self.panel.is_some() && self.active_left != left;
         if let Some(d) = self.focused().filter(|e| e.is_dir).map(|e| e.path.clone()) {
             self.open_panel(&d);
-        } else if self.panel_shown() {
+        } else if self.panel_shown() && on_side {
             let dest = self.target_dir();
-            self.transfer(dest, true);
-        } else {
+            return self.transfer(dest, true);
+        } else if self.panel.is_none() {
             let dir = self.last_panel.clone().filter(|p| p.is_dir()).unwrap_or_else(|| self.cwd.clone());
             self.open_panel(&dir);
+        }
+        if self.panel.is_some() {
+            self.active_left = !left;
         }
     }
 
@@ -5308,15 +5313,14 @@ pub mod tests {
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(screen.contains("Copy 3 items ⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀ 50% · photos  ctrl-c stop"), "progress with a bar and the way to stop");
-        assert!(screen.contains("×"));
         let at = |r: ratatui::layout::Rect| MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE };
         let stop = app.hits.stop;
         app.on_mouse(at(stop));
         assert!(app.worker.cancel.load(std::sync::atomic::Ordering::Relaxed), "a click on stop cancels");
         app.worker.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
-        let close = app.hits.panel_close;
-        app.on_mouse(at(close));
-        assert!(app.panel.is_none(), "the × closes the panel");
+        // Esc leaves two panels; the copy goes on
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.panel.is_none() && !app.worker.cancel.load(std::sync::atomic::Ordering::Relaxed));
         app.pending = 0;
     }
 
@@ -5603,6 +5607,36 @@ pub mod tests {
     }
 
     #[test]
+    fn the_space_line_joins_the_list_beside_the_sidebar() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        // both folders are spaces
+        app.on_key(ch('W'));
+        app.go_to(&out);
+        app.on_key(ch('W'));
+        app.go_to(&r);
+        let joined = |app: &mut App| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+            term.draw(|f| crate::ui::draw(f, app)).unwrap();
+            let b = term.backend().buffer().clone();
+            // the column beside the sidebar: its frame's left edge
+            let x = if app.active_left { app.hits.list.x - 1 } else { app.hits.panel.x };
+            (0..30).any(|y| b[(x, y)].symbol() == "┤")
+        };
+        // the active list on the left: joined to its space
+        app.open_panel(&out);
+        assert!(app.active_left && joined(&mut app), "active list beside the sidebar");
+        // Ctrl+← on a file: the other list on the left, joined to its space; still active here
+        type_text(&mut app, "alpha");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL));
+        assert!(!app.active_left && app.cwd == r);
+        assert!(joined(&mut app), "the other list beside the sidebar");
+    }
+
+    #[test]
     fn target_panel_takes_moves_and_swaps() {
         let (d, mut app) = fixture();
         let r = root(&d);
@@ -5639,9 +5673,9 @@ pub mod tests {
         let p = app.panel.as_ref().unwrap();
         assert!(p.entries.iter().any(|e| e.name == "alpha.txt"), "the panel shows it");
         assert!(app.flash.contains_key(&out.join("alpha.txt")), "and it glows");
-        // Ctrl+→ swaps: the list shows the panel's folder, the panel the old one
+        // Tab switches: the list shows the other folder, the other list the old one
         app.selection.insert(r.join("beta.rs"));
-        app.on_key(ctrl(KeyCode::Right));
+        app.on_key(key(KeyCode::Tab));
         assert_eq!(app.cwd, out);
         assert_eq!(app.panel.as_ref().unwrap().dir, r);
         assert_eq!(app.selection.len(), 1, "the selection stays");
@@ -5658,13 +5692,21 @@ pub mod tests {
         assert!(app.panel.is_none());
         // without the panel, M is "here" again
         assert_eq!(app.target_dir(), r);
-        // with it, Ctrl+← moves the focused item there, like M
+        // with it on the right, Ctrl+→ moves the focused item there, like M
         app.open_panel(&out);
+        assert!(app.active_left);
         type_text(&mut app, "beta");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ctrl(KeyCode::Right));
+        settle(&mut app);
+        assert!(out.join("beta.rs").exists() && !r.join("beta.rs").exists());
+        // Ctrl+← on a file: the other list goes to the left, nothing moves, the active
+        // list stays active
+        type_text(&mut app, "cargo");
         app.on_key(key(KeyCode::Esc));
         app.on_key(ctrl(KeyCode::Left));
         settle(&mut app);
-        assert!(out.join("beta.rs").exists() && !r.join("beta.rs").exists());
+        assert!(r.join("Cargo.toml").exists() && !app.active_left && app.cwd == r);
         assert!(app.spaces.slot_of(&out).is_none(), "moving into the panel makes no space");
         // on a folder with the panel open: the folder goes there instead (nothing moves)
         app.on_key(key(KeyCode::Home));

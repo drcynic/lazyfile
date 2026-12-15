@@ -7,7 +7,8 @@ First version.
 - Two panels replace the target panel (#21): two real lists side by side, the active
   one wide. `Tab` switches (each list keeps its own folder, cursor, filter and
   history), `M`/`C` go to the other list, `Shift+Tab` opens the spaces picker, `Esc`
-  goes back to one panel. The sidebar and the preview narrow to 70%.
+  goes back to one panel. The sidebar and the preview narrow to 70%. `Ctrl+←`/`Ctrl+→`
+  put the other list on that side without changing the active one.
 - `:duplicate` copies the focused item beside it under a name you type (undoable;
   never overwrites).
 - Search: after `S` the order in the bottom border ("by size") lights up and fades.

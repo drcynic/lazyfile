@@ -232,8 +232,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else {
         draw_list(f, cols[1], app);
     }
-    // the active space's (or drive's) row is joined to the list by a line
-    if !panel && app.search().is_none() && cols[1].width > 0 {
+    // the active space's (or drive's) row is joined to the list by a line (with two
+    // panels: when the active list is the one beside the sidebar)
+    if (!panel || (two && app.active_left && !history)) && app.search().is_none() && cols[1].width > 0 && cols[0].width > 0 {
         let here = app.spaces.containing(&app.cwd);
         let row = match here {
             Some(s) => app.hits.spaces.iter().find(|(_, n)| *n == s).map(|(r, _)| *r),
@@ -435,47 +436,39 @@ fn draw_command_output(f: &mut Frame, area: Rect, app: &mut App) {
 /// The other list of two panels (narrow): the folder M and C send to, names only. No frame: a
 /// line on its left, joined to its space's row in the sidebar.
 fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
-    let name = app.panel_name();
     let slot = app.panel_slot();
     let Some(p) = &app.panel else { return };
     let ic = icons();
-    let line_c = blend(PEACH, BASE, 0.55);
-    let lx = area.x;
-    let buf = f.buffer_mut();
-    for y in area.y..area.y + area.height {
-        if let Some(c) = buf.cell_mut((lx, y)) {
-            c.set_symbol("│").set_fg(line_c);
-        }
-    }
-    // the connection: from the space's (or drive's) number to the line (when it's the
-    // column beside the sidebar)
+    // framed like the active list, in quiet colors; its space as a tab in the title
+    let line_c = SURFACE1;
+    let mut title = vec![Span::raw(" ")];
+    title.extend(path_title_of(app, &p.dir, area.width as usize * 3 / 4, true));
+    title.push(Span::raw(" "));
+    let block = panel_block(line_c).title(Line::from(title));
+    let rows = block.inner(area);
+    f.render_widget(block, area);
+    app.hits.panel_close = Rect::default();
+    // the connection: from the space's (or drive's) number to the frame, when it's the
+    // column beside the sidebar
     let row = slot.filter(|_| !app.active_left).and_then(|s| {
         app.hits.spaces.iter().find(|(_, n)| *n == s).map(|(r, _)| *r).or_else(|| {
             let d = app.drives.iter().position(|d| d.slot == Some(s))?;
             app.hits.drives.iter().find(|(_, i)| *i == d).map(|(r, _)| *r)
         })
     });
-    if let Some(r) = row.filter(|r| r.y >= area.y && r.y < area.y + area.height) {
-        for x in r.x + r.width..lx {
+    if let Some(r) = row.filter(|r| r.y > area.y && r.y + 1 < area.y + area.height) {
+        let buf = f.buffer_mut();
+        for x in r.x + r.width..area.x {
             if let Some(c) = buf.cell_mut((x, r.y)) {
                 c.set_symbol("─").set_fg(line_c);
             }
         }
-        if let Some(c) = buf.cell_mut((lx, r.y)) {
+        if let Some(c) = buf.cell_mut((area.x, r.y)) {
             c.set_symbol("┤").set_fg(line_c);
         }
     }
-    let inner = Rect { x: lx + 2, y: area.y, width: area.width.saturating_sub(3), height: area.height };
-    let w = inner.width as usize;
-    f.render_widget(Paragraph::new(Line::styled(trunc(&name, w.saturating_sub(3)), fg(PEACH).bold())), Rect { height: 1, ..inner });
-    // × closes the panel (as Esc)
-    let close = Rect { x: inner.x + inner.width.saturating_sub(2), y: inner.y, width: 2, height: 1 };
-    f.render_widget(Paragraph::new(Line::styled(" ×", fg(blend(PEACH, BASE, 0.8)))), close);
-    app.hits.panel_close = close;
-    // a rule under the name
-    f.render_widget(Paragraph::new(Line::styled("─".repeat(w), fg(blend(PEACH, BASE, 0.35)))), Rect { y: inner.y + 1, height: 1, ..inner });
-    let rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
-    app.hits.panel = Rect { x: lx, width: area.width, ..area };
+    let w = rows.width as usize;
+    app.hits.panel = area;
     if let Some(e) = &p.error {
         f.render_widget(Paragraph::new(Line::styled(format!("{} {e}", ic.warn), fg(RED))), rows);
         return;
@@ -503,6 +496,8 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         .skip(offset)
         .take(h)
         .map(|(i, e)| {
+            // indented as the active list's rows (room for its cursor mark)
+            let w = w.saturating_sub(2);
             let name = trunc(&if e.is_dir { format!("{}/", e.name) } else { e.name.clone() }, w);
             let color = if e.is_dir { SUBTEXT } else { name_tint(e.kind) };
             let color = if e.hidden { blend(color, BASE, 0.55) } else { color };
@@ -519,11 +514,11 @@ fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 let k = 1.0 - t.elapsed().as_secs_f32() / FLASH.as_secs_f32();
                 style = style.bg(blend(GREEN, BASE, 0.45 * k.max(0.0)));
             }
-            Line::styled(format!("{name:<w$}"), style)
+            Line::from(vec![Span::raw("  "), Span::styled(format!("{name:<w$}"), style)])
         })
         .collect();
     f.render_widget(Paragraph::new(lines), rows);
-    scrollbar(f, Rect { x: area.x, width: area.width, y: rows.y, height: rows.height }, shown.len(), h, offset, line_c);
+    scrollbar(f, Rect { y: rows.y, height: rows.height, ..area }, shown.len(), h, offset, line_c);
 }
 
 /// Alt+↓: the folders visited, newest first, in the other panel's column, one row
@@ -1415,21 +1410,28 @@ struct RowCtx {
 /// inside it (`3 photos ▸ 2024/raw`); elsewhere the path from `~` or `/`. Folders at
 /// 80 %, separators at 50 %, the shown folder bold.
 fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
+    let muted = app.reading || matches!(app.mode, Mode::Spaces { .. });
+    path_title_of(app, &app.cwd, max, muted)
+}
+
+/// The title for a list of `dir`: its space (or drive) as a tab, then the path in it;
+/// `muted`: in quiet colors (the other of two panels, or while reading).
+fn path_title_of(app: &App, dir: &Path, max: usize, muted: bool) -> Vec<Span<'static>> {
     let dim = |a: f32| blend(TEXT, BASE, a);
     let mut head: Vec<Span<'static>> = Vec::new();
     // the space or drive the folder is in (the deeper one, when a space is on a drive)
-    let space = app.spaces.containing(&app.cwd).and_then(|i| app.spaces.get(i)).map(|s| (s.root.clone(), s.name()));
-    let drive = app.drives.iter().filter(|d| app.cwd.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len()).map(|d| (d.root.clone(), d.label.clone()));
+    let space = app.spaces.containing(dir).and_then(|i| app.spaces.get(i)).map(|s| (s.root.clone(), s.name()));
+    let drive = app.drives.iter().filter(|d| dir.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len()).map(|d| (d.root.clone(), d.label.clone()));
     let place = match (space, drive) {
         (Some(s), Some(d)) => Some(if d.0.as_os_str().len() > s.0.as_os_str().len() { d } else { s }),
         (s, d) => s.or(d),
     };
     let (parts, last_is_head): (Vec<String>, bool) = match place {
         Some((root, name)) => {
-            let rel: Vec<String> = app.cwd.strip_prefix(&root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
+            let rel: Vec<String> = dir.strip_prefix(&root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
             // the space's name as a tab: dark on its color, with a pointed end (its
             // number is in the sidebar, joined to this panel by a line)
-            let tab = if app.reading || matches!(app.mode, Mode::Spaces { .. }) { SURFACE1 } else { blend(LAVENDER, BASE, 0.75) };
+            let tab = if muted { SURFACE1 } else { blend(LAVENDER, BASE, 0.75) };
             head.push(Span::styled(format!(" {name} "), Style::default().fg(BASE).bg(tab).bold()));
             head.push(Span::styled(icons().point, fg(tab)));
             if !rel.is_empty() {
@@ -1439,7 +1441,7 @@ fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
             (rel, empty)
         }
         None => {
-            let t = tilde(&app.cwd);
+            let t = tilde(dir);
             let mut parts: Vec<String> = t.split('/').map(|p| p.to_string()).collect();
             if t.starts_with('/') {
                 // "/" itself, or the root before the first folder
