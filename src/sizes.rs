@@ -595,7 +595,8 @@ impl Mounts {
     fn is_remote(&self, p: &Path) -> bool {
         let Some((_, ty)) = self.0.iter().find(|(mp, _)| p.starts_with(mp)) else { return false };
         const SKIP: [&str; 14] = ["nfs", "nfs4", "cifs", "smb3", "smbfs", "sshfs", "fuse.sshfs", "fuse.rclone", "9p", "proc", "sysfs", "devtmpfs", "afs", "davfs"];
-        SKIP.contains(&ty.as_str()) || ty.starts_with("fuse.") && ty != "fuse.portal"
+        // phones over USB (ifuse) are local, like a stick: counted
+        SKIP.contains(&ty.as_str()) || ty.starts_with("fuse.") && ty != "fuse.portal" && ty != crate::phones::FS
     }
 }
 
@@ -612,6 +613,13 @@ pub fn label(s: Size) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phones_are_counted_network_mounts_not() {
+        let m = Mounts(vec![(PathBuf::from("/run/user/1000/lazyfile/phones/Phone"), "fuse.ifuse".to_string()), (PathBuf::from("/mnt/share"), "cifs".to_string()), (PathBuf::from("/mnt/cloud"), "fuse.rclone".to_string())]);
+        assert!(!m.is_remote(Path::new("/run/user/1000/lazyfile/phones/Phone/DCIM")));
+        assert!(m.is_remote(Path::new("/mnt/share/x")) && m.is_remote(Path::new("/mnt/cloud")));
+    }
 
     fn wait(s: &Sizes, p: &Path) -> Size {
         let t = Instant::now();

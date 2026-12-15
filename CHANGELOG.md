@@ -15,7 +15,8 @@ First version.
   commands without a key. It takes as many columns as the screen needs, and the vim
   scheme's keys are shown without Shift in every row (some rows kept their capitals).
 - iPhones and iPads plugged in over USB show up as drives: mounted with `ifuse` when
-  trusted, unmounted when unplugged or ejected (`mount_phones`).
+  trusted, unmounted when unplugged or ejected (`mount_phones`). Their folders are
+  counted like a stick's (sizes, `(no files)`).
 - Archives open like folders: `Enter`/`→` on a zip, tar or tar.gz goes in, with the
   list, filter, sort, selection, history and the preview of files inside. Read-only
   for now.

@@ -279,7 +279,8 @@ drive under its name, with the folders a desktop file manager shows (`DCIM` for 
 `$XDG_RUNTIME_DIR/lazyfile/phones`, and unmounts it when it's unplugged. Eject unmounts it
 until it's plugged in again. A phone that isn't trusted yet says so: unlock it, tap
 "Trust", and it comes up a few seconds later. Phones mounted with `ifuse` by hand are
-listed too. `mount_phones = false` turns this off; without the tools nothing happens.
+listed too. Its folders get sizes like a stick's (counting goes slower over the phone's
+link). `mount_phones = false` turns this off; without the tools nothing happens.
 
 A drive mounted read-only says `read-only` instead of its free space, and lazyfile
 refuses to change anything on it right away, with a message (Linux mounts Mac drives
