@@ -22,6 +22,7 @@ mod preview;
 mod rename;
 mod search;
 mod sizes;
+mod private;
 mod snapshot;
 mod phones;
 mod session;
@@ -320,7 +321,7 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
                 app.reload();
             }
         if let Some(items) = app.rename_in_editor.take() {
-            let tmp = std::env::temp_dir().join(format!("lazyfile-rename-{}.txt", std::process::id()));
+            let tmp = crate::private::dir("rename").unwrap_or_else(|_| std::env::temp_dir()).join(format!("lazyfile-rename-{}.txt", std::process::id()));
             let text: String = items.iter().map(|p| format!("{}\n", p.file_name().unwrap_or_default().to_string_lossy())).collect();
             if std::fs::write(&tmp, text).is_ok() && run_editor(terminal, app, &tmp) {
                 let edited = std::fs::read_to_string(&tmp).unwrap_or_default();
@@ -353,8 +354,16 @@ fn run_editor(terminal: &mut DefaultTerminal, app: &mut App, path: &std::path::P
     restore_terminal();
     #[cfg(not(windows))]
     let status = std::process::Command::new("sh").arg("-c").arg(format!("{editor} \"$1\"")).arg("sh").arg(path).status();
+    // the editor run itself, the file one argument: not through cmd.exe, which reads
+    // & | ^ in a file name as commands
     #[cfg(windows)]
-    let status = std::process::Command::new("cmd").arg("/C").arg(&editor).arg(path).status();
+    let status = {
+        let words = command::split_words(&editor);
+        match words.split_first() {
+            Some((prog, args)) => std::process::Command::new(prog).args(args).arg(path).status(),
+            None => Err(std::io::Error::other("no editor")),
+        }
+    };
     *terminal = init_terminal();
     let _ = terminal.clear();
     match status {

@@ -187,6 +187,37 @@ pub fn shell() -> (String, &'static str) {
     }
 }
 
+/// A command's words, split at spaces, with "…" keeping spaces in one word (the editor
+/// command on Windows, run without a shell).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn split_words(s: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let (mut quoted, mut any) = (false, false);
+    for c in s.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    words.push(std::mem::take(&mut word));
+                    any = false;
+                }
+            }
+            c => {
+                word.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        words.push(word);
+    }
+    words
+}
+
 impl CmdLine {
     pub fn running(&self) -> bool {
         self.run.as_ref().is_some_and(|r| r.status == Status::Running)
@@ -360,6 +391,13 @@ pub fn clean(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_split_with_quotes() {
+        assert_eq!(split_words(r#""C:\Program Files\Notepad++\notepad++.exe" -multiInst"#), [r"C:\Program Files\Notepad++\notepad++.exe", "-multiInst"]);
+        assert_eq!(split_words("  code  --wait "), ["code", "--wait"]);
+        assert_eq!(split_words(r#"a "" b"#), ["a", "", "b"]);
+    }
 
     #[test]
     fn lines_are_parsed_into_commands_and_shell_commands() {

@@ -302,34 +302,9 @@ pub fn read_dir(archive: &Path, inner: &str, dir: &Path) -> std::io::Result<Vec<
 /// most `max` bytes (bigger ones are refused). The same entry of the same archive is
 /// unpacked once.
 pub fn extract_temp(archive: &Path, inner: &str, max: u64) -> Result<PathBuf, String> {
-    extract_into(&private_dir()?, archive, inner, max)
+    extract_into(&crate::private::dir("peek")?, archive, inner, max)
 }
 
-/// Where entries are unpacked for a look: a folder only this user can get at (not a
-/// shared /tmp, where another user could put a file there first): the runtime folder,
-/// else lazyfile's cache folder. Refused when it's a link or someone else's.
-fn private_dir() -> Result<PathBuf, String> {
-    // (tests: never in the user's folders)
-    let base = if cfg!(test) { Some(std::env::temp_dir().join(format!("lazyfile-test-{}", std::process::id()))) } else { dirs::runtime_dir().or_else(dirs::cache_dir) };
-    let base = base.ok_or("no private folder to unpack into")?;
-    let dir = base.join("lazyfile").join("peek");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        for d in [dir.parent().unwrap_or(&dir), dir.as_path()] {
-            let m = std::fs::symlink_metadata(d).map_err(|e| e.to_string())?;
-            // SAFETY: getuid has no preconditions
-            if m.file_type().is_symlink() || !m.is_dir() || m.uid() != unsafe { libc::getuid() } {
-                return Err(format!("{} isn't a private folder", d.display()));
-            }
-            if m.mode() & 0o077 != 0 {
-                std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
-            }
-        }
-    }
-    Ok(dir)
-}
 
 /// [`extract_temp`] below `base`.
 pub fn extract_into(base: &Path, archive: &Path, inner: &str, max: u64) -> Result<PathBuf, String> {

@@ -1376,7 +1376,8 @@ impl App {
         #[cfg(target_os = "macos")]
         let cmd = ("open", vec![path.as_os_str().to_owned()]);
         #[cfg(windows)]
-        let cmd = ("cmd", vec!["/C".into(), "start".into(), "".into(), path.as_os_str().to_owned()]);
+        // (explorer, not `cmd /C start`: cmd reads & | ^ in a file name as commands)
+        let cmd = ("explorer", vec![path.as_os_str().to_owned()]);
         #[cfg(all(unix, not(target_os = "macos")))]
         let cmd = ("xdg-open", vec![path.as_os_str().to_owned()]);
         let res = std::process::Command::new(cmd.0)

@@ -4,9 +4,14 @@
 
 First version.
 
-- Security: files unpacked from an archive for a look go into a private folder (not
-  a shared /tmp another user could put files into first); entry names with `\` or `:`
-  are refused (they'd leave the folder on Windows).
+- Security: lazyfile's own temporary files (archive entries unpacked for a look,
+  video frames, PDF pages, HEIF images, the list for renaming in an editor) go into a
+  private folder, not a shared /tmp another user could put files or links into first;
+  archive entry names with `\` or `:` are refused (they'd leave the folder on Windows).
+- Security, Windows: opening a file and the external editor no longer go through
+  `cmd.exe`, which ran commands hidden in a file name (`a&calc.txt`).
+- Security: the video preview reads local files only (ffmpeg doesn't fetch what a
+  playlist names).
 - Security: in a repository from elsewhere, the git status no longer runs programs its
   config names (`core.fsmonitor`, clean and process filters); submodules aren't entered.
 - The history list (`Alt+↓`) open: the list's frame is muted, as while picking a space.

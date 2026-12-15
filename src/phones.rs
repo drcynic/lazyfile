@@ -13,7 +13,7 @@ pub const FS: &str = "fuse.ifuse";
 /// Where lazyfile mounts phones: a folder of its own in the runtime dir.
 pub fn base() -> PathBuf {
     let user = std::env::var("USER").unwrap_or_default();
-    std::env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join("lazyfile")).unwrap_or_else(|| std::env::temp_dir().join(format!("lazyfile-{user}"))).join("phones")
+    crate::private::dir("phones").unwrap_or_else(|_| std::env::temp_dir().join(format!("lazyfile-{user}")).join("phones"))
 }
 
 fn have(tool: &str) -> bool {

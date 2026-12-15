@@ -470,9 +470,7 @@ fn heif(path: &Path) -> Result<DynamicImage, String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (path, meta.len(), meta.modified().ok()).hash(&mut h);
-    let user = std::env::var("USER").unwrap_or_default();
-    let dir = std::env::temp_dir().join(format!("lazyfile-{user}")).join("heif");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = crate::private::dir("heif")?;
     let out = dir.join(format!("{:016x}.jpg", h.finish()));
     if !out.is_file() {
         // written under another name first: a decode cut off never passes for a picture
@@ -542,7 +540,8 @@ fn have(tool: &str) -> bool {
 }
 
 fn tmp_png(tag: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("lazyfile-{}-{tag}.png", std::process::id()))
+    let dir = crate::private::dir("frames").unwrap_or_else(|_| std::env::temp_dir());
+    dir.join(format!("{}-{tag}.png", std::process::id()))
 }
 
 fn load_png(path: &Path) -> Option<DynamicImage> {
@@ -590,7 +589,8 @@ fn media_facts(path: &Path, p: &mut Preview) -> Option<f64> {
     if !have("ffprobe") {
         return None;
     }
-    let Ok(o) = Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height,r_frame_rate", "-of", "json"]).arg(path).output() else {
+    // local files only: a "video" that is a playlist doesn't make it fetch anything
+    let Ok(o) = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height,r_frame_rate", "-of", "json"]).arg(path).output() else {
         return None;
     };
     let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout) else { return None };
@@ -656,7 +656,7 @@ fn video(path: &Path, step: u32, p: &mut Preview) {
     // the frame there; fall back to the first
     for at in &times {
         let ok = Command::new("ffmpeg")
-            .args(["-v", "error", "-y", "-ss", at.as_str(), "-i"])
+            .args(["-v", "error", "-y", "-protocol_whitelist", "file,pipe", "-ss", at.as_str(), "-i"])
             .arg(path)
             .args(["-frames:v", "1", "-vf", "scale='min(1200,iw)':-2"])
             .arg(&out)
