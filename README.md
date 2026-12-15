@@ -721,6 +721,8 @@ Files without a position get no place, marked "no place" in the preview, and the
 space or dash around `$P` goes with it. Without a city near, `city` says the region
 (`Kansas`), and nothing is said twice (`city, region` in the country: `Brandenburg`).
 
+![Renaming 127 photos by when and where they were taken](docs/screenshots/rename-by-date.png)
+
 `Ctrl+E` instead opens all the names in `$EDITOR`, one per line: change the lines, save
 and quit, and lazyfile renames each item to its line (lines can't be added or removed).
 Numbers follow the list order. The whole rename is one undo step.
