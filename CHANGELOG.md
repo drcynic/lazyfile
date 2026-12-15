@@ -4,6 +4,11 @@
 
 First version.
 
+- Two panels: `Ctrl+X` swaps their sides (`swap_sides`); the active list keeps its
+  folder, cursor and selection.
+- The help (`?`) shows every key: two panels, reading a file, eject, typed paths, the
+  commands without a key. It takes as many columns as the screen needs, and the vim
+  scheme's keys are shown without Shift in every row (some rows kept their capitals).
 - iPhones and iPads plugged in over USB show up as drives: mounted with `ifuse` when
   trusted, unmounted when unplugged or ejected (`mount_phones`).
 - Archives open like folders: `Enter`/`→` on a zip, tar or tar.gz goes in, with the

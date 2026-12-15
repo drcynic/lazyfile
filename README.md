@@ -323,6 +323,9 @@ width; on a narrow screen the preview gives way first, then the sidebar.
   selection, or the focused file, after which the next one is focused, so pressing it
   again sends one file after another. The selection stays when you switch, so you can select on one side and send
   from the other.
+- **`Ctrl+X` swaps the sides:** the active list moves to the other side and the other
+  list comes over, each with its folder; the active one stays active, with its cursor
+  and selection (the divider slides across).
 - A click on the narrow list switches too; the wheel scrolls it.
 - `Esc` goes back to one panel, after clearing the filter and the selection first (it
   doesn't stop a running copy).
@@ -462,6 +465,7 @@ they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden fi
 | `C` `F5` | Copy, the same way |
 | `Ctrl+←` `Ctrl+→` | On a folder: two panels, that folder the other list on that side. On a file: move the selection (or the file) to the other list when it's on that side; else open two panels, or put the other list on that side. The active list stays active |
 | `Tab` (two panels) | Switch lists (`Shift+Tab`: the spaces picker) |
+| `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
 | `Ctrl+Shift+1…9` `Alt+Shift+1…9` | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another |
 | `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
@@ -689,6 +693,7 @@ a file (not in the dialogs, the search or quick edit).
 | `wrap` | `alt-z` | `alt-z` | Long lines wrap in the preview |
 | `panel` | `ctrl-left` | `ctrl-left` | Two panels: the other list on the left / move the file there |
 | `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels: the other list on the right / move the file there (`Tab` switches lists) |
+| `swap_sides` | `ctrl-x` | `ctrl-x` | Two panels: swap their sides (the active list keeps its folder) |
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](#folder-sizes)) |
 | `duplicate` | | | A copy of the focused item beside it, under a name you type |

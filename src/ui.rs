@@ -2387,7 +2387,7 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
         let to = app.panel_name();
         hints.retain(|(k, _)| k != "M" && k != "C" && k != "tab");
-        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("tab".into(), "switch".into()), ("⇧tab".into(), "spaces".into()), ("esc".into(), "one panel".into())]);
+        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("tab".into(), "switch".into()), ("^x".into(), "swap sides".into()), ("⇧tab".into(), "spaces".into()), ("esc".into(), "one panel".into())]);
         if !app.selection.is_empty() {
             // Esc clears the selection first
             hints.retain(|(k, d)| !(k == "esc" && d == "one panel"));
@@ -2890,57 +2890,77 @@ pub fn wrap_words(s: &str, width: usize) -> Vec<String> {
 
 pub const HELP: &[(&str, &str)] = &[
     ("", "Moving"),
-    ("type", "Quick filter: other rows fade (* joins parts, ^ anchors)"),
+    ("type", "Quick filter (* joins parts, ^ anchors)"),
     ("↑↓ PgUp PgDn", "Move (with a filter: between matches)"),
     ("Home End", "First / last"),
-    ("enter", "Open folder / open file with its app"),
+    ("enter", "Open folder or archive / file with its app"),
     ("backspace", "Parent folder (with a filter: filter first)"),
-    ("← →", "Parent folder / into the folder, or read the file"),
+    ("← →", "Parent / into folder or archive, read a file"),
     ("~", "Home folder"),
     ("alt-← →", "Back / forward through the folders visited"),
-    ("alt-↓", "The folders visited: pick one (typing filters)"),
-    ("/  ctrl-f", "Search below this folder (ctrl-f inside: text / fuzzy)"),
-    (":", "Command line: lazyfile commands (:sort size), :!cmd in the shell"),
-    ("esc", "Clear filter, then selection"),
-    ("keys = …", "Config: \"vim\" (default) or \"commander\" (typing filters, Shift commands)"),
+    ("alt-↓", "The folders visited: pick one, or type a path"),
+    ("/  ctrl-f", "Search below this folder (ctrl-f: text/fuzzy)"),
+    ("G  ctrl-l", "Go to a path (tab completes)"),
+    (":", "Command line (:sort size), :!cmd in the shell"),
+    ("esc", "Clear filter, selection, then one panel"),
+    ("?", "These keys"),
+    ("keys = …", "Config: \"vim\" (default) or \"commander\""),
     ("", "Selection (kept across folders)"),
     ("space ins", "Toggle select and move down"),
     ("shift-↑↓", "Extend selection"),
     ("A", "Select all matches (again: none)"),
     ("", "Files (selection, else the focused item)"),
-    ("M  F6", "Move the selection into this folder"),
-    ("C  F5", "Copy the selection into this folder (same folder: duplicate)"),
-    ("R  F2", "Rename (several: rename dialog with numbering, $EDITOR)"),
+    ("M  F6", "Move the selection here (two panels: across)"),
+    ("C  F5", "Copy the selection here (same folder: a copy)"),
+    ("M  C", "… nothing to bring: pick or type a path (..)"),
+    ("R  F2", "Rename (several: the rename dialog)"),
     ("N  F7", "New folder (a/b/c makes nested folders)"),
     ("T", "New file"),
     ("D  del  F8", "Move to the trash"),
     ("shift-del", "Delete for good (asks)"),
     ("U  ctrl-z", "Undo (also after a restart)"),
     ("Y  ctrl-y", "Redo"),
-    ("E", "Edit in $EDITOR (editor_command in the config)"),
-    ("P", "Copy the paths to the clipboard"),
-    ("ctrl-c", "Copy the files to the clipboard (paste into any app)"),
-    ("ctrl-v", "Paste files from the clipboard here (copy)"),
-    ("ctrl-g", "Drag the files into other apps (needs ripdrag or dragon-drop)"),
-    ("ctrl-c", "… while copying: cancel"),
-    ("", "Spaces (folders you work in, 1–9)"),
-    ("tab  1…9", "Go to space 1…9 (back to where you were in it)"),
-    ("tab  m/c 1…9", "Move / copy the selection into space 1…9"),
-    ("tab  p  x  u", "Pin / remove the space under the cursor / undo"),
-    ("tab  ⇧↑↓ J K", "Move the space up / down (renumbers it)"),
-    ("shift-1…9", "Go to space 1…9 (again: its root)"),
-    ("ctrl/alt-shift-1…9", "Send the selection into space 1…9 (other disk: copy)"),
-    ("W", "Make this folder a space; on a space: pin / unpin"),
-    ("", "View"),
-    ("G  ctrl-l", "Go to a path (tab completes)"),
-    ("S  I", "Sort by name / date / size / type, invert"),
-    ("~1.2G", "Folder size from an earlier run, being recounted"),
-    ("H", "Show / hide hidden files"),
+    ("E", "Edit in $EDITOR"),
     ("O", "Open with default app"),
+    ("P", "Copy the paths to the clipboard"),
+    ("ctrl-c", "Copy the files to the clipboard (any app)"),
+    ("ctrl-v", "Paste files from the clipboard here"),
+    ("ctrl-g", "Drag the files into other apps (ripdrag)"),
+    ("ctrl-c", "… while copying: cancel"),
+    (":duplicate", "A copy beside it, under a new name"),
+    (":zip", "Each folder into a zip beside it (checked)"),
+    ("", "Two panels"),
+    ("ctrl-← →", "On a folder: the other list, on that side"),
+    ("ctrl-← →", "On a file: send it to the list on that side"),
+    ("tab", "Switch lists (the other one becomes active)"),
+    ("ctrl-x", "Swap sides (the active list stays active)"),
+    ("shift-tab", "The spaces picker"),
+    ("esc", "Back to one panel"),
+    ("", "Spaces (folders you work in, 1–9) and drives"),
+    ("tab  1…9", "Go to space 1…9 (where you were in it)"),
+    ("tab  m/c 1…9", "Move / copy the selection into space 1…9"),
+    ("tab  →", "Open the space or drive as the other list"),
+    ("tab  p  x  u", "Pin / remove the space / undo"),
+    ("tab  ⇧↑↓ J K", "Move the space up / down"),
+    ("tab  e", "Eject the drive under the cursor"),
+    ("shift-1…9", "Go to space 1…9 (again: its root)"),
+    ("ctrl/alt-shift-1…9", "Send the selection into space 1…9"),
+    ("W", "This folder a space; on one: pin / unpin"),
+    (":index_drive", "Count this drive in full, keep an index"),
+    ("", "View"),
+    ("S  I", "Sort by name / date / size / type, invert"),
+    ("~1.2G", "Folder size from earlier, being recounted"),
+    ("H", "Show / hide hidden files"),
+    ("alt-z", "Wrap long lines in the preview"),
     ("ctrl-r", "Reload"),
     ("Q  ctrl-q  F10", "Quit"),
+    ("", "Reading a file (→ on a file)"),
+    ("↑↓ PgUp PgDn", "Scroll"),
+    ("⇧↑↓", "Previous / next file, still reading"),
+    ("→", "Quick edit (ctrl-s saves, esc done)"),
+    ("← esc", "Back to the list"),
     ("", "Mouse"),
-    ("click", "Focus (double: open); path panel: jump"),
+    ("click", "Focus (double: open); narrow list: switch"),
     ("ctrl-click", "Toggle selection (also right click)"),
     ("shift-click", "Select range"),
 ];
@@ -2957,15 +2977,18 @@ fn draw_help(f: &mut Frame, area: Rect, vim: bool, bound: &[(String, &'static st
             }))
             .collect()
     };
-    let rows: Vec<(&str, &str)> = HELP.iter().copied().chain(extra.iter().map(|(k, d)| (k.as_str(), d.as_str()))).collect();
+    // the built-in rows relabelled for the vim keys (by a flag: comparing the strings'
+    // addresses failed, a const's literals may exist twice); the config's bindings as written
+    let rows: Vec<(String, &str)> = HELP
+        .iter()
+        .map(|&(k, d)| (if vim && !k.is_empty() { vim_label(k) } else { k.to_string() }, d))
+        .chain(extra.iter().map(|(k, d)| (k.clone(), d.as_str())))
+        .collect();
+    let rows: Vec<(&str, &str)> = rows.iter().map(|(k, d)| (k.as_str(), *d)).collect();
     let rows = rows.as_slice();
-    // the built-in rows relabelled for the vim keys; the config's bindings as written
-    let builtin = |k: &str| HELP.iter().any(|(h, _)| std::ptr::eq(h.as_ptr(), k.as_ptr()));
-    let label = |k: &str| if vim && !k.is_empty() && builtin(k) { vim_label(k) } else { k.to_string() };
     // the key column as wide as its longest key (per column)
-    let key_w = |rows: &[(&str, &str)]| rows.iter().map(|(k, _)| label(k).width()).max().unwrap_or(0) + 2;
+    let key_w = |rows: &[(&str, &str)]| rows.iter().map(|(k, _)| k.width()).max().unwrap_or(0) + 2;
     let line = |k: &str, d: &str, kw: usize| -> Line<'static> {
-        let k = label(k);
         if k.is_empty() {
             Line::styled(format!(" {d}"), fg(BLUE).bold())
         } else {
@@ -2974,21 +2997,27 @@ fn draw_help(f: &mut Frame, area: Rect, vim: bool, bound: &[(String, &'static st
         }
     };
     let width_of = |k: &str, d: &str, kw: usize| if k.is_empty() { d.width() + 1 } else { 3 + kw + d.width() };
-    // two columns when one would be too tall: split at the section nearest the middle
+    // as many columns as the height needs, split where a section starts
     let total = rows.len();
-    let two = total + 2 > area.height as usize;
-    let split = if two {
-        let starts: Vec<usize> = rows.iter().enumerate().filter(|(_, (k, _))| k.is_empty()).map(|(i, _)| i).collect();
-        starts.into_iter().min_by_key(|&i| (i as isize - total as isize / 2).abs()).unwrap_or(total)
-    } else {
-        total
-    };
-    let (c1, c2) = rows.split_at(split);
-    let (k1, k2) = (key_w(c1), key_w(c2));
-    let w1 = c1.iter().map(|(k, d)| width_of(k, d, k1)).max().unwrap_or(0) + 2;
-    let w2 = c2.iter().map(|(k, d)| width_of(k, d, k2)).max().unwrap_or(0) + 2;
-    let h = c1.len().max(c2.len()) as u16 + 2;
-    let r = centered(area, (w1 + w2 + 2) as u16, h);
+    let room = (area.height as usize).saturating_sub(2).max(1);
+    let n = total.div_ceil(room).max(1);
+    let starts: Vec<usize> = rows.iter().enumerate().filter(|(_, (k, _))| k.is_empty()).map(|(i, _)| i).collect();
+    let mut cuts = vec![0];
+    for c in 1..n {
+        let want = total * c / n;
+        let last = *cuts.last().unwrap_or(&0);
+        // the section start nearest the even split, else the split itself
+        let at = starts.iter().copied().filter(|&i| i > last).min_by_key(|&i| (i as isize - want as isize).abs()).unwrap_or(want);
+        // a section start too far off would leave a column too tall
+        let at = if at.abs_diff(want) * 4 > total / n { want.max(last + 1) } else { at };
+        cuts.push(at.min(total));
+    }
+    cuts.push(total);
+    let cols: Vec<&[(&str, &str)]> = cuts.windows(2).map(|w| &rows[w[0]..w[1].max(w[0])]).filter(|c| !c.is_empty()).collect();
+    let kws: Vec<usize> = cols.iter().map(|c| key_w(c)).collect();
+    let ws: Vec<usize> = cols.iter().zip(&kws).map(|(c, &kw)| c.iter().map(|(k, d)| width_of(k, d, kw)).max().unwrap_or(0) + 2).collect();
+    let h = cols.iter().map(|c| c.len()).max().unwrap_or(0) as u16 + 2;
+    let r = centered(area, (ws.iter().sum::<usize>() + 2) as u16, h);
     f.render_widget(Clear, r);
     let block = panel_block(LAVENDER)
         .style(Style::default().bg(BASE))
@@ -2996,11 +3025,15 @@ fn draw_help(f: &mut Frame, area: Rect, vim: bool, bound: &[(String, &'static st
         .title_bottom(segs(&[("any key to close".into(), OVERLAY0)], LAVENDER));
     let inner = block.inner(r);
     f.render_widget(block, r);
-    let l1: Vec<Line> = c1.iter().map(|(k, d)| line(k, d, k1)).collect();
-    let l2: Vec<Line> = c2.iter().map(|(k, d)| line(k, d, k2)).collect();
-    f.render_widget(Paragraph::new(l1), Rect { width: (w1 as u16).min(inner.width), ..inner });
-    if !c2.is_empty() && inner.width > w1 as u16 {
-        f.render_widget(Paragraph::new(l2), Rect { x: inner.x + w1 as u16, width: inner.width - w1 as u16, ..inner });
+    let mut x = inner.x;
+    for ((c, &kw), &w) in cols.iter().zip(&kws).zip(&ws) {
+        if x >= inner.x + inner.width {
+            break;
+        }
+        let lines: Vec<Line> = c.iter().map(|(k, d)| line(k, d, kw)).collect();
+        let width = (w as u16).min(inner.x + inner.width - x);
+        f.render_widget(Paragraph::new(lines), Rect { x, width, ..inner });
+        x += w as u16;
     }
 }
 
@@ -3011,6 +3044,25 @@ mod tests {
     fn folded(path: &str, max: usize) -> String {
         let chars: Vec<char> = path.chars().collect();
         super::fold_path(path, max).into_iter().map(|a| a.map_or('…', |i| chars[i])).collect()
+    }
+
+    #[test]
+    fn every_key_shows_in_the_help_whatever_the_height() {
+        for (w, h) in [(220u16, 30u16), (150, 45), (100, 90)] {
+            for vim in [false, true] {
+                let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+                t.draw(|f| draw_help(f, f.area(), vim, &[])).unwrap();
+                let buf = t.backend().buffer();
+                let text: String = (0..h).map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n").collect();
+                for (k, d) in HELP {
+                    assert!(text.contains(d), "{w}x{h} vim {vim}: {k} {d} missing\n{text}");
+                }
+                assert!(text.contains("ctrl-x") && text.contains("Swap sides"));
+                // the vim keys without Shift, every row
+                assert_eq!(text.contains("m  F6"), vim, "{text}");
+                assert_eq!(text.contains("M  F6"), !vim, "{text}");
+            }
+        }
     }
 
     #[test]

@@ -2680,6 +2680,7 @@ impl App {
             KeyCode::Tab if self.panel_shown() => self.swap_panel(),
             KeyCode::BackTab if self.panel_shown() => self.open_spaces(),
             KeyCode::Tab => self.open_spaces(),
+            KeyCode::Char('x') if ctrl => self.swap_sides(),
             KeyCode::Char('y') if ctrl => self.redo_last(),
             KeyCode::Char('z') if ctrl => self.undo_last(),
             KeyCode::Char('l') if ctrl => self.start_input(InputKind::GoTo),
@@ -3265,6 +3266,16 @@ impl App {
 
     /// Tab with two panels: the other list becomes the active one, with its folder,
     /// cursor, filter and history; this one becomes the target. The selection stays.
+    /// Ctrl+X: the two lists change sides; the active one keeps its folder, cursor and
+    /// selection, and stays active.
+    pub fn swap_sides(&mut self) {
+        if self.panel.is_none() {
+            return self.info("One list: ctrl-← or ctrl-→ opens a second");
+        }
+        self.active_left = !self.active_left;
+        self.slide = Some((Instant::now(), Slide::Across));
+    }
+
     pub fn swap_panel(&mut self) {
         let Some(p) = self.panel.take() else { return };
         if !p.dir.is_dir() {
@@ -5763,6 +5774,26 @@ pub mod tests {
         let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(screen.contains("project/build/") && screen.contains("…/") && screen.contains("licenses/EULA.pdf"), "start, …, end");
         assert!(screen.contains("Folder"), "the whole folder in the preview");
+    }
+
+    #[test]
+    fn ctrl_x_swaps_the_sides_of_two_panels() {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        // one list: says how to get two
+        app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+        assert!(app.panel.is_none() && app.message.as_ref().is_some_and(|m| m.0.contains("ctrl-←")));
+        app.open_panel(&r.join("src"));
+        app.slide = None;
+        assert!(app.active_left);
+        let (cwd, focus) = (app.cwd.clone(), app.focused().map(|e| e.name.clone()));
+        app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+        // the same list, still active, now on the right; the other one on the left
+        assert!(!app.active_left);
+        assert_eq!((app.cwd.clone(), app.focused().map(|e| e.name.clone())), (cwd, focus));
+        assert_eq!(app.panel.as_ref().unwrap().dir, r.join("src"));
+        app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+        assert!(app.active_left);
     }
 
     #[test]
