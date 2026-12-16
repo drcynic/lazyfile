@@ -506,7 +506,7 @@ impl Snapshot {
                         Some("contains /".to_string())
                     } else if !seen.insert(target.clone()) {
                         Some("same name twice".to_string())
-                    } else if target != *p && exists(&target) && !sources.contains(&target) {
+                    } else if target != *p && exists(&target) && !sources.contains(&target) && !crate::ops::same_file(p, &target) {
                         Some("exists".to_string())
                     } else {
                         None
@@ -870,6 +870,20 @@ mod tests {
         r.keep_ext = true;
         r.to = "$& 2".into();
         assert_eq!(r.apply(".env", 0, 1).unwrap(), ".env 2");
+    }
+
+    #[test]
+    fn changing_only_the_case_is_no_clash() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("xyz.png"), "").unwrap();
+        // two files where case counts (Linux), one where it doesn't (Windows, macOS)
+        let two = std::fs::write(d.path().join("Xyz.png"), "x").is_ok() && std::fs::read_dir(d.path()).unwrap().count() == 2;
+        let mut dlg = Dialog::new(vec![d.path().join("xyz.png")]);
+        dlg.find.set("x");
+        dlg.to.set("X");
+        assert_eq!(dlg.preview()[0].1, "Xyz.png");
+        assert_eq!(dlg.preview()[0].2.as_deref(), if two { Some("exists") } else { None });
+        assert_eq!(crate::ops::same_file(&d.path().join("xyz.png"), &d.path().join("Xyz.png")), !two);
     }
 
     #[test]

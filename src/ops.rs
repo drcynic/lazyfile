@@ -696,13 +696,13 @@ fn rename_all(pairs: &[(PathBuf, PathBuf)], batch: &mut Batch, ctx: &mut Ctx) ->
     let pairs: Vec<&(PathBuf, PathBuf)> = pairs.iter().filter(|(a, b)| a != b).collect();
     let sources: std::collections::HashSet<&PathBuf> = pairs.iter().map(|(a, _)| a).collect();
     let mut targets = std::collections::HashSet::new();
-    for (_, b) in &pairs {
+    for (a, b) in &pairs {
         if !targets.insert(b) {
             bail!("two items would be named {}", b.display());
         }
         // a target that exists and isn't itself being renamed away
         // (a case-only rename on a case-insensitive file system is fine)
-        if exists(b) && !sources.contains(b) && !pairs.iter().any(|(a, _)| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()) {
+        if exists(b) && !sources.contains(b) && !same_file(a, b) {
             bail!("{} exists", b.display());
         }
     }
@@ -972,7 +972,7 @@ fn make_symlink(target: &Path, at: &Path) -> Result<()> {
 
 /// Rename; across file systems: copy, then trash the source.
 fn move_any(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
-    if exists(to) && !same_file_ignoring_case(from, to) {
+    if exists(to) && !same_file(from, to) {
         bail!("{} exists", to.display());
     }
     match std::fs::rename(from, to) {
@@ -1025,8 +1025,26 @@ pub fn overlap(a: &Option<Vec<PathBuf>>, b: &Option<Vec<PathBuf>>) -> bool {
     }
 }
 
-fn same_file_ignoring_case(a: &Path, b: &Path) -> bool {
-    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+/// `a` and `b` are the same file: `b` is `a` in other letter case on a file system that
+/// ignores case (Windows, macOS), so renaming `a` to `b` overwrites nothing. On Linux
+/// `x.png` and `X.png` are two files.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        matches!((std::fs::symlink_metadata(a), std::fs::symlink_metadata(b)), (Ok(x), Ok(y)) if x.dev() == y.dev() && x.ino() == y.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        // the parents resolved (the names themselves may be links), then the names
+        let resolve = |p: &Path| p.parent().and_then(|d| std::fs::canonicalize(d).ok()).zip(p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+        a.file_name().map(|n| n.to_string_lossy().to_lowercase()) == b.file_name().map(|n| n.to_string_lossy().to_lowercase())
+            && resolve(a).is_some_and(|x| Some(x) == resolve(b))
+            && exists(a)
+    }
 }
 
 /// The worker thread: runs requests strictly in order.

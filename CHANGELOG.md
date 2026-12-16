@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Fixed: the rename dialog said "exists" when a new name only changed the letter case
+  (Windows, macOS). Where case counts (Linux), a file of that name is another file, and
+  renaming over it is now refused there too, not just warned about.
+
 - Fixed (Windows): pasting into quick edit gave each line the indentation of the one
   before, so the text stepped to the right. The terminal types a paste in as keys there;
   lazyfile now takes such a run as one paste, which also keeps a paste in the list from
