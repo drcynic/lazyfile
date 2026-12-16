@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `Shift+1…9` (commander: `Ctrl+Shift+1…9`) asks before sending files into a space:
+  `y`/`Enter` sends, `a` sends and stops asking until lazyfile quits.
 - **The vim keys put what changes files on Shift**: `D` trash, `M` move, `C` copy,
   `R` rename, `N` new folder, `T` new file (as in the commander keys). A plain `d` slipped
   in too easily; alone it now only says that it needs Shift. Moving, selecting, sorting,

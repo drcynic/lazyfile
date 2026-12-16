@@ -251,7 +251,9 @@ space's folder, as a tab (`project▶ car/`), and a line joins the space's row t
 - `1…9` (commander: `Shift+1…9`) goes to space 1…9, back to where you were in it;
   pressed again (already in that space) it goes to the space's own folder.
 - `Shift+1…9` (commander: `Ctrl+Shift+1…9`) sends the selection (or, without one, the
-  focused item) into space 1…9; it flies there. On the same disk it is moved; on another
+  focused item) into space 1…9, after a question ("Move 3 items to Photos?": y or
+  `Enter` yes, `a` yes and no more questions until lazyfile quits, any other key cancels);
+  it flies there. On the same disk it is moved; on another
   disk (a space on an external drive, a USB stick) it is copied, the label flies in teal
   with a `+`, and the message says so. `Alt+Shift+1…9` does the same in both schemes
   (many terminals send nothing different for Ctrl+Shift+digit). `keyboard_layout` in the
@@ -697,7 +699,7 @@ they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden fi
 | `Tab` (two panels) | Switch lists (`Shift+Tab`: the spaces picker) |
 | `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
-| `Ctrl+Shift+1…9` `Alt+Shift+1…9` (vim: `Shift+1…9`) | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another |
+| `Ctrl+Shift+1…9` `Alt+Shift+1…9` (vim: `Shift+1…9`) | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another (asks first; `a`: not again this session) |
 | `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
 | `W` | Make this folder a space; on a space: pin / unpin |
 | `R` `F2` | Rename (several items: the rename dialog) |

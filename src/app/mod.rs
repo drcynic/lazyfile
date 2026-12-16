@@ -109,6 +109,9 @@ pub enum Mode {
     /// A question before an operation; `dont_ask`: `a` answers yes and stops asking for
     /// folders (the trash).
     Confirm { question: String, request: Request, dont_ask: bool },
+    /// Shift+digit asks before sending the selection into space `slot` (`moving` as
+    /// `send_to_space` takes it); `a` answers yes and stops asking until lazyfile quits.
+    ConfirmSend { question: String, slot: usize, moving: Option<bool> },
     /// Quit asked while operations run: wait for them, stop them, or keep working.
     QuitBusy,
     /// Names exist in the target folder: skip, overwrite or keep both.
@@ -672,6 +675,9 @@ pub struct App {
     /// Whether the terminal window has the focus (as the terminal reports it; one that
     /// doesn't report it always counts as focused). Without it everything is drawn dimmed.
     pub focused: bool,
+    /// Whether Shift+digit asks before sending into a space ("don't ask again": off until
+    /// lazyfile quits).
+    pub ask_send: bool,
     /// Quit once the running operation has stopped.
     quit_when_idle: bool,
     /// ... and stop what runs (else let it finish).
@@ -970,6 +976,7 @@ impl App {
             help: false,
             quit: false,
             focused: true,
+            ask_send: true,
             quit_when_idle: false,
             quit_cancels: false,
             made: Vec::new(),

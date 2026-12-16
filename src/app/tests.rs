@@ -1998,6 +1998,7 @@ fn drives_borrow_space_numbers() {
     // Ctrl+Shift+2 sends the focused file; same disk here, so it moves
     type_text(&mut app, "alpha");
     app.on_key(KeyEvent::new(KeyCode::Char('('), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
+    app.on_key(ch('y'));
     settle(&mut app);
     assert!(stick.join("alpha.txt").exists() && !r.join("alpha.txt").exists(), "moved");
     assert_eq!(app.spaces.used(), vec![0], "a drive never becomes a space");
@@ -3201,6 +3202,7 @@ fn sending_to_another_disk_copies() {
     app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
     type_text(&mut app, "alpha");
     app.on_key(KeyEvent::new(KeyCode::Char('('), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
+    app.on_key(ch('y'));
     settle(&mut app);
     assert!(stick.join("alpha.txt").exists() && r.join("alpha.txt").exists(), "copied, the original stays");
 }
@@ -3243,6 +3245,7 @@ fn spaces_quick_move_and_tab() {
     let mut k = ch('!');
     k.modifiers = KeyModifiers::ALT | KeyModifiers::SHIFT;
     app.on_key(k);
+    app.on_key(ch('y'));
     settle(&mut app);
     assert!(r.join("src/beta.rs").exists());
     // Shift+1: back where we were in the space; again: its root
@@ -3298,6 +3301,10 @@ fn shift_digit_moves_the_focused_file_and_flies() {
     let mut k = ch('!');
     k.modifiers = KeyModifiers::CONTROL | KeyModifiers::SHIFT;
     app.on_key(k);
+    // it asks first
+    assert!(matches!(&app.mode, Mode::ConfirmSend { question, .. } if question == "Move alpha.txt to src?"), "{:?}", app.message);
+    assert!(app.flights.is_empty());
+    app.on_key(ch('y'));
     assert_eq!(app.flights.len(), 1);
     assert_eq!(app.flights[0].label, "alpha.txt");
     settle(&mut app);
@@ -3543,6 +3550,7 @@ fn vim_shift_digit_sends_into_the_space_and_the_digit_goes_there() {
     app.go_to_item(&r.join("alpha.txt"));
     app.on_key(ch(' '));
     app.on_key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::SHIFT));
+    app.on_key(key(KeyCode::Enter));
     assert_eq!(app.flights.len(), 1);
     settle(&mut app);
     assert!(r.join("src/alpha.txt").exists() && !r.join("alpha.txt").exists());
@@ -3551,6 +3559,7 @@ fn vim_shift_digit_sends_into_the_space_and_the_digit_goes_there() {
     // with Shift reported on the digit (kitty keyboard protocol): the same
     app.go_to_item(&r.join("beta.rs"));
     app.on_key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::SHIFT));
+    app.on_key(ch('y'));
     settle(&mut app);
     assert!(r.join("src/beta.rs").exists());
     // the digit alone goes there
@@ -3637,4 +3646,28 @@ fn chmod_from_the_command_line_asks_when_it_should_and_undoes() {
     // from a key: the command line, waiting for the mode
     app.do_target(crate::keymap::Target::Named("chmod"));
     assert!(matches!(app.mode, Mode::Command) && app.cmd.input.text() == "chmod ");
+}
+
+#[test]
+fn sending_into_a_space_asks_and_can_stop_asking_until_quit() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.spaces.touch(&r.join("src"));
+    let send = |app: &mut App| app.on_key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
+    app.go_to_item(&r.join("alpha.txt"));
+    send(&mut app);
+    assert!(matches!(app.mode, Mode::ConfirmSend { .. }));
+    // any other key: nothing moves
+    app.on_key(ch('x'));
+    settle(&mut app);
+    assert!(matches!(app.mode, Mode::Normal) && r.join("alpha.txt").exists(), "cancelled");
+    // a: yes, and no more questions
+    send(&mut app);
+    app.on_key(ch('a'));
+    settle(&mut app);
+    assert!(r.join("src/alpha.txt").exists() && !app.ask_send);
+    app.go_to_item(&r.join("beta.rs"));
+    send(&mut app);
+    settle(&mut app);
+    assert!(matches!(app.mode, Mode::Normal) && r.join("src/beta.rs").exists(), "sent at once");
 }

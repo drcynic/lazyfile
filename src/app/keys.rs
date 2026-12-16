@@ -651,6 +651,11 @@ impl App {
     /// Move (`Some(true)`), copy (`Some(false)`) or send (`None`: move on the same disk,
     /// copy to another one) the selection or the focused item into space or drive `slot`.
     pub(super) fn send_to_space(&mut self, slot: usize, moving: Option<bool>) {
+        self.send_to_space_asking(slot, moving, true);
+    }
+
+    /// `ask`: Shift+digit (`moving` None) first asks, unless that was turned off.
+    pub(super) fn send_to_space_asking(&mut self, slot: usize, moving: Option<bool>, ask: bool) {
         let Some(dest) = self.slot_root(slot) else {
             self.fail(format!("Space {} is empty", slot + 1));
             return;
@@ -661,6 +666,17 @@ impl App {
         }
         // the selection, or else the focused item
         let sources = self.targets();
+        if ask && moving.is_none() && self.ask_send && !sources.is_empty() {
+            let copying = !sources.iter().all(|s| crate::drives::same_fs(s, &dest));
+            let what = match sources.as_slice() {
+                [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                many => format!("{} items", many.len()),
+            };
+            let (verb, note) = if copying { ("Copy", " (another disk)") } else { ("Move", "") };
+            let question = format!("{verb} {what} to {}{note}?", self.slot_name(slot));
+            self.mode = Mode::ConfirmSend { question, slot, moving };
+            return;
+        }
         let auto = moving.is_none();
         let moving = moving.unwrap_or_else(|| sources.iter().all(|s| crate::drives::same_fs(s, &dest)));
         let label = match sources.as_slice() {

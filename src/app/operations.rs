@@ -741,6 +741,19 @@ impl App {
                     self.info("Cancelled");
                 }
             },
+            Mode::ConfirmSend { slot, moving, .. } => {
+                let (slot, moving) = (*slot, *moving);
+                self.mode = Mode::Normal;
+                match k.code {
+                    KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => self.send_to_space_asking(slot, moving, false),
+                    KeyCode::Char('a') | KeyCode::Char('A') => {
+                        self.ask_send = false;
+                        self.send_to_space_asking(slot, moving, false);
+                        self.info("Won't ask again before sending into a space, until lazyfile quits");
+                    }
+                    _ => self.info("Cancelled"),
+                }
+            }
             Mode::QuitBusy => self.on_quit_busy_key(k),
             Mode::Conflict { .. } => match k.code {
                 KeyCode::Char('s') | KeyCode::Char('S') => self.resolve_conflict(Conflict::Skip),

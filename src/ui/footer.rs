@@ -17,12 +17,19 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         f.render_widget(Paragraph::new(line), area);
         return;
     }
-    if let Mode::Confirm { question, request, dont_ask } = &app.mode {
-        let color = if matches!(request, crate::ops::Request::Delete { .. }) { RED } else { PEACH };
+    let confirm = match &app.mode {
+        Mode::Confirm { question, request, dont_ask } => {
+            Some((question, matches!(request, crate::ops::Request::Delete { .. }), dont_ask.then_some(" yes, don't ask again for folders   ")))
+        }
+        Mode::ConfirmSend { question, .. } => Some((question, false, Some(" yes, don't ask again this session   "))),
+        _ => None,
+    };
+    if let Some((question, red, dont_ask)) = confirm {
+        let color = if red { RED } else { PEACH };
         let mut spans = vec![Span::styled(format!(" {} {question} ", icons().warn), fg(BASE).bg(color).bold()), Span::styled("  y/enter", fg(LAVENDER).bold()), Span::styled(" yes   ", fg(OVERLAY0))];
-        if *dont_ask {
+        if let Some(label) = dont_ask {
             spans.push(Span::styled("a", fg(LAVENDER).bold()));
-            spans.push(Span::styled(" yes, don't ask again for folders   ", fg(OVERLAY0)));
+            spans.push(Span::styled(label, fg(OVERLAY0)));
         }
         spans.push(Span::styled("any other key", fg(LAVENDER).bold()));
         spans.push(Span::styled(" cancel", fg(OVERLAY0)));
