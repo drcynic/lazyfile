@@ -151,6 +151,37 @@ pub fn centered(area: Rect, w: u16, h: u16) -> Rect {
 }
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    draw_all(f, app);
+    // the window without the focus: all of it dimmed, like an inactive window, so the
+    // eye sees at once that keys don't go here; and said in the footer
+    if !app.focused {
+        for cell in f.buffer_mut().content.iter_mut() {
+            cell.fg = unfocused(cell.fg, 0.55);
+            cell.bg = unfocused(cell.bg, 0.5);
+        }
+        let area = f.area();
+        let label = " ○ not focused ";
+        let r = Rect { x: area.x, y: area.bottom().saturating_sub(1), width: (label.width() as u16).min(area.width), height: 1.min(area.height) };
+        f.render_widget(Paragraph::new(Span::styled(label, fg(unfocused(TEXT, 0.85)).bg(SURFACE0))), r);
+        // not half a key hint after it: blank up to the next gap ("  ")
+        let buf = f.buffer_mut();
+        let mut x = r.right();
+        while x + 1 < area.right() && !(buf[(x, r.y)].symbol() == " " && buf[(x + 1, r.y)].symbol() == " ") {
+            buf[(x, r.y)].set_symbol(" ");
+            x += 1;
+        }
+    }
+}
+
+/// A color as the window without the focus shows it: mostly gray, and `keep` of the way
+/// from the background to it.
+pub fn unfocused(c: Color, keep: f32) -> Color {
+    let Color::Rgb(r, g, b) = c else { return c };
+    let l = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32).round() as u8;
+    blend(blend(c, Color::Rgb(l, l, l), 0.25), BASE, keep)
+}
+
+fn draw_all(f: &mut Frame, app: &mut App) {
     let area = f.area();
     app.image_slot = None;
     f.render_widget(Block::default().style(Style::default().bg(BASE).fg(TEXT)), area);

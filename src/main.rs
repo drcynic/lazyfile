@@ -37,7 +37,7 @@ mod ui;
 use anyhow::Result;
 use app::App;
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, KeyEventKind};
+use ratatui::crossterm::event::{self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture, Event, KeyEventKind};
 use ratatui::crossterm::event::{KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
 use ratatui::crossterm::execute;
 use std::path::PathBuf;
@@ -304,6 +304,8 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
                     Event::Key(k) if k.kind != KeyEventKind::Release => app.on_key(k),
                     Event::Mouse(m) => app.on_mouse(m),
                     Event::Paste(t) => app.on_paste(&t),
+                    Event::FocusGained => app.focused = true,
+                    Event::FocusLost => app.focused = false,
                     _ => {}
                 }
                 if !event::poll(Duration::ZERO)? {
@@ -381,6 +383,8 @@ fn init_terminal() -> DefaultTerminal {
     let t = ratatui::init();
     let _ = execute!(std::io::stdout(), EnableMouseCapture);
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
+    // the terminal says when its window gains or loses the focus (dimmed without it)
+    let _ = execute!(std::io::stdout(), EnableFocusChange);
     let kitty = ratatui::crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false);
     if kitty {
         let _ = execute!(std::io::stdout(), PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES));
@@ -395,6 +399,7 @@ pub fn restore_terminal() {
     }
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     let _ = execute!(std::io::stdout(), DisableBracketedPaste);
+    let _ = execute!(std::io::stdout(), DisableFocusChange);
     ratatui::restore();
 }
 

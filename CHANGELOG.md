@@ -6,6 +6,9 @@
   from a small window, made with the PowerShell every Windows has: nothing to install.
   It opens under the mouse, in lazyfile's colors, and lists the files with their icons.
   It takes many files at once, where pasting into a browser often takes only the first.
+- Without the focus, lazyfile dims (gray borders, a faint cursor row) and the footer
+  says `not focused`, so it shows at a glance whether keys go to it. Needs a terminal
+  that reports focus (Windows Terminal, WezTerm, kitty, …); others always look focused.
 - In the search, `Ctrl+G` (drag), `Ctrl+C` (copy the files) and `P` (copy the paths)
   take the selected hits, from any folders, or else the focused one, and the search
   stays open. `P` used to close the search and copy only the focused hit.

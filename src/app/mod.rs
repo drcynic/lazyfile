@@ -669,6 +669,9 @@ pub struct App {
     pub message: Option<(String, bool, Instant)>,
     pub help: bool,
     pub quit: bool,
+    /// Whether the terminal window has the focus (as the terminal reports it; one that
+    /// doesn't report it always counts as focused). Without it everything is drawn dimmed.
+    pub focused: bool,
     /// Quit once the running operation has stopped.
     quit_when_idle: bool,
     /// ... and stop what runs (else let it finish).
@@ -966,6 +969,7 @@ impl App {
             message: None,
             help: false,
             quit: false,
+            focused: true,
             quit_when_idle: false,
             quit_cancels: false,
             made: Vec::new(),

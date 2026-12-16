@@ -145,6 +145,48 @@ fn long_paths_fold_in_the_middle() {
 }
 
 #[test]
+fn without_the_focus_everything_is_dimmed_and_says_so() {
+    let (_d, mut app) = crate::app::tests::fixture();
+    let shot = |app: &mut App| {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        t.draw(|f| draw(f, app)).unwrap();
+        t.backend().buffer().clone()
+    };
+    let text = |b: &ratatui::buffer::Buffer| b.content().iter().map(|c| c.symbol()).collect::<String>();
+    // how colorful: the spread between the channels
+    let chroma = |c: Color| match c {
+        Color::Rgb(r, g, b) => r.max(g).max(b) - r.min(g).min(b),
+        _ => 0,
+    };
+    // what comes in on its own (the free space) first: until two draws are alike
+    let mut on = shot(&mut app);
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let again = shot(&mut app);
+        if text(&again) == text(&on) {
+            break;
+        }
+        on = again;
+    }
+    assert!(!text(&on).contains("not focused"));
+    assert!(on.content().iter().any(|c| chroma(c.fg) > 60), "colored borders and names");
+    app.focused = false;
+    let off = shot(&mut app);
+    assert!(text(&off).contains("not focused"));
+    // everything muted: no strong color left, the same text where it was
+    assert!(off.content().iter().all(|c| chroma(c.fg) <= 30 && chroma(c.bg) <= 30), "all muted");
+    // the same text everywhere but the footer; there the label, and no half hint after it
+    let n = on.content().len();
+    for (i, (a, b)) in on.content().iter().zip(off.content()).enumerate().take(n - 120) {
+        assert_eq!(a.symbol(), b.symbol(), "cell {i}");
+    }
+    let footer: String = off.content()[n - 120..].iter().map(|c| c.symbol()).collect();
+    assert!(footer.starts_with(" ○ not focused ") && !footer.contains("pc select"), "{footer}");
+    app.focused = true;
+    assert_eq!(text(&shot(&mut app)), text(&on), "back as it was");
+}
+
+#[test]
 fn paths_fold_between_whole_folders() {
     let p = "project/build/output/linux-x64/release/package/share/doc/licenses/EULA.pdf";
     assert_eq!(folded(p, 38), "project/build/…/doc/licenses/EULA.pdf");
