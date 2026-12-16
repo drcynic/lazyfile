@@ -13,6 +13,8 @@
 - In the search, `Ctrl+G` (drag), `Ctrl+C` (copy the files) and `P` (copy the paths)
   take the selected hits, from any folders, or else the focused one, and the search
   stays open. `P` used to close the search and copy only the focused hit.
+- Fixed: an HTML file with text like Japanese right after a tag stopped every preview
+  after it. A preview that fails now says so in its facts, and the next ones still come.
 - Long paths in the search results are shortened between whole folders
   (`project/build/…/licenses/EULA.pdf`), never in the middle of a folder name.
 - The list says what's unusual about permissions, for you: `(read-only)`, `(no access)`,

@@ -136,7 +136,7 @@ fn worker(rx: Receiver<Job>, out: impl Fn(Arc<Preview>)) {
         let p = match cache.get(&job.main) {
             Some(p) => p,
             None => {
-                let p = Arc::new(make(&job.main));
+                let p = Arc::new(make_safe(&job.main));
                 cache.put(&job.main, p.clone());
                 p
             }
@@ -149,11 +149,21 @@ fn worker(rx: Receiver<Job>, out: impl Fn(Arc<Preview>)) {
                 break;
             }
             if cache.get(r).is_none() {
-                let p = Arc::new(make(r));
+                let p = Arc::new(make_safe(r));
                 cache.put(r, p);
             }
         }
     }
+}
+
+/// [`make`], but a bug that panics on one file says so in that file's facts, instead of
+/// taking the worker down with it (and every preview after it).
+fn make_safe(req: &Request) -> Preview {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(req))).unwrap_or_else(|e| {
+        let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+        let facts = vec![("Preview".into(), format!("failed, a bug in lazyfile: {why}"))];
+        Preview { path: req.path.clone(), png: None, modified: req.modified, facts, body: Body::None, stats: None, page: req.page, pages: None, line_map: None }
+    })
 }
 
 /// Files inside an archive are unpacked for a look up to this size.

@@ -85,7 +85,8 @@ fn tokens(s: &str) -> Vec<Tok<'_>> {
     let mut i = 0;
     while i < b.len() {
         if b[i] != b'<' {
-            let e = s[i + 1..].find('<').map_or(s.len(), |e| i + 1 + e);
+            // (from i itself, not i + 1: that may be inside a character, like か)
+            let e = s[i..].find('<').map_or(s.len(), |e| i + e);
             out.push(Tok::Text(&s[i..e]));
             i = e;
             continue;
@@ -1175,6 +1176,14 @@ mod tests {
             z.write_all(body.as_bytes()).unwrap();
         }
         z.finish().unwrap();
+    }
+
+    #[test]
+    fn text_starting_with_a_wide_character_is_not_cut_inside_it() {
+        // it panicked on the "か" right after a tag (and took every preview after it)
+        let t = tokens("<p>かな</p>漢字 and <b>x</b>え");
+        let texts: Vec<&str> = t.iter().filter_map(|t| if let Tok::Text(s) = t { Some(*s) } else { None }).collect();
+        assert_eq!(texts, ["かな", "漢字 and ", "x", "え"]);
     }
 
     #[test]
