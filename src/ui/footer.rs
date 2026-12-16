@@ -119,7 +119,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if !app.selection.is_empty() {
         &[("M", "move here"), ("C", "copy here"), ("P", "copy paths"), ("^⇧1-9", "move to space"), ("D", "trash"), ("esc", "clear selection"), ("?", "help")]
     } else {
-        &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "spaces"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
+        &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "two panels"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
     let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
     // the cursor on a folder: M and C offer it first

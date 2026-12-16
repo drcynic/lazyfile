@@ -252,7 +252,7 @@ There is no second panel. Instead:
 Or, without walking there: `Shift+1…9` (vim scheme; `Ctrl+Shift+1…9` in the commander
 scheme) sends the selection into a [space](#spaces)
 or [drive](#drives): moved when it's on the same disk, copied to another one (a USB
-stick); `Tab`, `m`/`c`, digit moves or copies it there explicitly. Copying into the folder the files are in makes
+stick); `Shift+Tab`, `m`/`c`, digit moves or copies it there explicitly. Copying into the folder the files are in makes
 duplicates (`name (2).ext`); `:duplicate` makes one under a name you type (it starts
 from the item's own name, as rename does; bind it to a key in `[bindings]` if you use it
 often). When names exist already a dialog asks: keep both,
@@ -282,7 +282,7 @@ space's folder, as a tab (`project▶ car/`), and a line joins the space's row t
   with a `+`, and the message says so. `Alt+Shift+1…9` does the same in both schemes
   (many terminals send nothing different for Ctrl+Shift+digit). `keyboard_layout` in the
   config says which characters Shift+digit makes on your keyboard.
-- `Tab` opens the spaces picker:
+- `Shift+Tab` opens the spaces picker:
   - `1…9` goes to that space, back to where you were in it;
   - `m` or `c` then a digit moves or copies the selection into that space;
   - `e` then a digit ejects that [drive](#drives) (with the cursor on a drive, `e`
@@ -304,7 +304,7 @@ left and red below 5 % (`drive_low_free`). Click a drive to go there.
 
 While plugged in, a drive borrows a free space number, counting down from 9 (spaces
 count up from 1, so a stick is usually 9): `Shift+digit` goes
-there, `Ctrl+Shift+digit` copies the selection onto it, `Tab` `m`/`c` digit moves or
+there, `Ctrl+Shift+digit` copies the selection onto it, `Shift+Tab` `m`/`c` digit moves or
 copies explicitly. A drive never becomes a space, and plugged in again it gets the
 same number back (while lazyfile runs, if that number is still free).
 
@@ -317,7 +317,7 @@ Before copying onto another disk, lazyfile checks, and refuses before writing an
 The message names the first files in the way; deselect them, rename them (`R`) or
 pack them, and send again.
 
-**Eject:** `Tab`, `e`, the drive's number (or `e` with the picker's cursor on it). lazyfile waits until running copies are
+**Eject:** `Shift+Tab`, `e`, the drive's number (or `e` with the picker's cursor on it). lazyfile waits until running copies are
 done, leaves the drive if you're on it, unmounts it (which writes out what's still
 cached) and powers the stick off, through `udisksctl` when installed (else `gio` or
 `umount`). The message tells you when it's safe to pull out.
@@ -355,7 +355,9 @@ search (`/`) doesn't go into archives; both come next (see
 
 ### Two panels
 
-Sorting into one place is easier when you can see it, and work in it. `Ctrl+←` on a
+Sorting into one place is easier when you can see it, and work in it. `Tab` opens two
+panels: a second list beside this one, where it was last (or this folder), on the left;
+this list moves to the right and stays the active one. `Ctrl+←` on a
 folder opens two panels: that folder on the left, narrow, and the list you're in, wide,
 still the active one (`Ctrl+→`: the folder on the right). On a file they open where they
 were last (or here); with two panels open, `Ctrl+←`/`Ctrl+→` on a file put the other
@@ -369,7 +371,7 @@ width; on a narrow screen the preview gives way first, then the sidebar.
 - **`Tab` switches:** the other list becomes the active one, wide, with its own folder,
   cursor, filter and history; this one becomes the narrow one. Each list keeps its
   place in its column; the divider slides across (as it slides open when two panels
-  open), and the sizes and dates fade over to the list becoming wide. `Shift+Tab` opens the spaces picker (`Tab` does elsewhere), and
+  open), and the sizes and dates fade over to the list becoming wide. `Shift+Tab` opens the spaces picker, and
   digits jump the active list to a space.
 - **`M` and `C` go to the other list:** the selection, or else the focused item, moves
   or copies into its folder, and what arrives glows there. The footer says where
@@ -722,11 +724,11 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 | `M` `F6` | Move the selection here (with [two panels](#two-panels): to the other list). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces (the list shows each; folders you just made come first), `Enter` sends it and brings you back. Or type a path there: `..` (up one), `../archive`, `~/Pictures`, `sub/dir`; `Tab` completes folder names, and a new last folder is made ([Typed destinations](#typed-destinations)) |
 | `C` `F5` | Copy, the same way |
 | `Ctrl+←` `Ctrl+→` | On a folder: two panels, that folder the other list on that side. On a file: open two panels, or put the other list on that side. The active list stays active |
-| `Tab` (two panels) | Switch lists (`Shift+Tab`: the spaces picker) |
+| `Tab` | [Two panels](#two-panels): a second list on the left, this one on the right; with two: switch lists |
 | `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
 | `Ctrl+Shift+1…9` `Alt+Shift+1…9` (vim: `Shift+1…9`) | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another (asks first; `a`: not again this session) |
-| `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
+| `Shift+Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
 | `W` | Make the focused folder (on a file: this folder) a space; on a space: pin / unpin |
 | `R` `F2` | Rename (several items: the rename dialog) |
 | `N` `F7` | New folder (`a/b/c` makes nested folders) |
@@ -830,7 +832,7 @@ space_1 = "alt-1"
 ```
 
 Keys are written `x`, `X` (Shift+x), `ctrl-x`, `alt-x`, `shift-x`, `F1`…`F12`, `enter`,
-`esc`, `tab`, `space`, `backspace`, `del`, `ins`, `left`, `right`, `up`, `down`, `home`,
+`esc`, `tab`, `shift-tab`, `space`, `backspace`, `del`, `ins`, `left`, `right`, `up`, `down`, `home`,
 `end`, `pgup`, `pgdn`. A key you bind wins over what it did before. Mistakes (an unknown
 action or key, a key bound twice, a key that had another action) are shown at start;
 the help (`?`) lists your bindings at the end. They work in the list and while reading
@@ -858,7 +860,7 @@ a file (not in the dialogs, the search or quick edit).
 | `goto` | `G` | `ctrl-l` | Go to a path |
 | `command_line` | `:` | `:` | Command line |
 | `help` | `?` | `?` | Help |
-| `spaces` | `tab` | `tab` | The spaces picker |
+| `spaces` | `shift-tab` | `shift-tab` | The spaces picker |
 | `space_1` … `space_9` | | `1` … `9` | Go to space 1 … 9 |
 | `pin` | `W` | `W` | Make the focused folder (on a file: this folder) a space; on a space: pin / unpin |
 | `select` | `space` | `space` | Toggle select and move down |
@@ -883,6 +885,7 @@ a file (not in the dialogs, the search or quick edit).
 | `invert` | `I` | `i` | Invert the sort |
 | `reload` | `ctrl-r` | `ctrl-r` | Reload |
 | `wrap` | `alt-z` | `w` | Long lines wrap in the preview |
+| `two_panels` | `tab` | `tab` | Two panels (this list on the right); with two: switch lists |
 | `panel` | `ctrl-left` | `ctrl-left` | Two panels: the other list on the left |
 | `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels: the other list on the right (`Tab` switches lists) |
 | `swap_sides` | `ctrl-x` | `ctrl-x` | Two panels: swap their sides (the active list keeps its folder) |

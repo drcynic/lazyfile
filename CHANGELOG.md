@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- `Tab` opens two panels: a second list on the left (where it was last, or this folder),
+  this one on the right and still active. With two it switches lists, as before. The
+  spaces picker moved to `Shift+Tab` (also with one list); in a config, `shift-tab` is
+  a key, and `two_panels` the action for `Tab`.
+
 - Reading a file, `/` finds in it: the first match as you type, `↓↑` the next and the
   one before, then `n` `N` (`F3`). Matches are marked, the one shown on a tinted line,
   and each is a tick in the scrollbar. A content search's preview gets the same ticks.

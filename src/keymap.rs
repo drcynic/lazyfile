@@ -43,7 +43,7 @@ pub const ACTIONS: &[Action] = &[
     a("goto", "G", "ctrl-l", "Go to a path"),
     a("command_line", ":", "", "Command line"),
     a("help", "?", "", "Help"),
-    a("spaces", "tab", "", "The spaces picker"),
+    a("spaces", "shift-tab", "", "The spaces picker"),
     a("space_1", "", "1", "Go to space 1"),
     a("space_2", "", "2", "Go to space 2"),
     a("space_3", "", "3", "Go to space 3"),
@@ -81,6 +81,7 @@ pub const ACTIONS: &[Action] = &[
     a("invert", "I", "i", "Invert the sort"),
     a("reload", "ctrl-r", "", "Reload"),
     a("wrap", "alt-z", "w", "Long lines wrap in the preview"),
+    a("two_panels", "tab", "", "Two panels (this list on the right); with two: switch lists"),
     a("panel", "ctrl-left", "", "Two panels: the other list on the left"),
     // (named when it swapped the lists; kept so configs keep working)
     a("swap_panel", "ctrl-right", "", "Two panels: the other list on the right"),
@@ -233,6 +234,8 @@ fn norm(k: KeyEvent) -> (KeyCode, KeyModifiers) {
             let c = if shift && c.is_ascii_lowercase() { c.to_ascii_uppercase() } else { c };
             (KeyCode::Char(c), k.modifiers - KeyModifiers::SHIFT)
         }
+        // Shift+Tab: with or without Shift reported
+        KeyCode::BackTab => (k.code, k.modifiers - KeyModifiers::SHIFT),
         _ => (k.code, k.modifiers),
     }
 }
@@ -279,6 +282,12 @@ pub fn parse(s: &str) -> Result<KeyEvent, String> {
         _ => match rest.to_ascii_lowercase().as_str() {
             "enter" | "return" => KeyCode::Enter,
             "esc" | "escape" => KeyCode::Esc,
+            // Shift+Tab arrives as BackTab
+            "tab" if mods.contains(KeyModifiers::SHIFT) => KeyCode::BackTab,
+            "backtab" => {
+                mods |= KeyModifiers::SHIFT;
+                KeyCode::BackTab
+            }
             "tab" => KeyCode::Tab,
             "space" => KeyCode::Char(' '),
             "backspace" | "bksp" => KeyCode::Backspace,
@@ -352,6 +361,9 @@ mod tests {
         assert_eq!(parse("shift-del").unwrap(), KeyEvent::new(KeyCode::Delete, KeyModifiers::SHIFT));
         assert_eq!(parse("-").unwrap().code, KeyCode::Char('-'));
         assert_eq!(parse("space").unwrap().code, KeyCode::Char(' '));
+        // Shift+Tab arrives as BackTab, with Shift or without
+        assert_eq!(norm(parse("shift-tab").unwrap()), (KeyCode::BackTab, KeyModifiers::NONE));
+        assert_eq!(norm(parse("backtab").unwrap()), norm(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE)));
         assert!(parse("hyper-q").is_err() && parse("").is_err());
     }
 

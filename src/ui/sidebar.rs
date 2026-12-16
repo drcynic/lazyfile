@@ -73,11 +73,11 @@ pub(super) fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
         Some(_) => Line::from(vec![Span::styled("Spaces ", fg(PEACH).bold()), Span::styled("1-9 go · ⇧↑↓ reorder", fg(OVERLAY0))]),
         None => {
             // the key that opens the picker, as a keycap on the rule
-            let rule = (area.width as usize).saturating_sub(6 + 1 + 5 + 1);
+            let rule = (area.width as usize).saturating_sub(6 + 1 + 6 + 1);
             Line::from(vec![
                 Span::styled("Spaces", fg(BLUE)),
                 Span::styled(format!(" {} ", "─".repeat(rule)), fg(SURFACE1)),
-                Span::styled(" tab ", Style::default().fg(BASE).bg(OVERLAY0).bold()),
+                Span::styled(" ⇧tab ", Style::default().fg(BASE).bg(OVERLAY0).bold()),
             ])
         }
     };

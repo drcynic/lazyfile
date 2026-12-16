@@ -596,10 +596,12 @@ impl App {
             KeyCode::F(7) => self.start_input(InputKind::NewFolder),
             KeyCode::F(8) => self.trash_targets(false),
             KeyCode::Char(d @ '1'..='9') if alt && !shift => self.activate_space(d as usize - '1' as usize),
-            // two panels: Tab switches lists, Shift+Tab opens the spaces
+            // Tab: two panels (this list on the right); with two, switch lists.
+            // Shift+Tab: the spaces
             KeyCode::Tab if self.panel_shown() => self.swap_panel(),
-            KeyCode::BackTab if self.panel_shown() => self.open_spaces(),
-            KeyCode::Tab => self.open_spaces(),
+            KeyCode::Tab if self.panel.is_none() => self.open_two_panels(),
+            KeyCode::Tab => self.reading = false,
+            KeyCode::BackTab => self.open_spaces(),
             KeyCode::Char('x') if ctrl => self.swap_sides(),
             KeyCode::Char('y') if ctrl => self.redo_last(),
             KeyCode::Char('z') if ctrl => self.undo_last(),

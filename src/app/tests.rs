@@ -2011,7 +2011,7 @@ fn drives_borrow_space_numbers() {
     // the picker's c copies explicitly
     app.on_key(key(KeyCode::Esc));
     type_text(&mut app, "beta");
-    app.on_key(key(KeyCode::Tab));
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     app.on_key(ch('c'));
     app.on_key(ch('9'));
     settle(&mut app);
@@ -2032,7 +2032,7 @@ fn eject_waits_for_running_copies() {
     // a copy still running: ejecting only notes it (no unmount command runs here)
     app.pending = 1;
     // the cursor on a space: e waits for the number
-    app.on_key(key(KeyCode::Tab));
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     app.on_key(key(KeyCode::Down));
     app.on_key(ch('e'));
     app.on_key(ch('9'));
@@ -2040,12 +2040,12 @@ fn eject_waits_for_running_copies() {
     assert!(app.message.as_ref().is_some_and(|m| m.0.contains("when the copying is done")));
     app.eject_after = None;
     // the cursor on the drive (it starts there): e alone
-    app.on_key(key(KeyCode::Tab));
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     app.on_key(ch('e'));
     assert_eq!(app.eject_after.as_deref(), Some(stick.as_path()));
     app.eject_after = None;
     // a number that is no drive
-    app.on_key(key(KeyCode::Tab));
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     app.on_key(key(KeyCode::Down));
     app.on_key(ch('e'));
     app.on_key(ch('5'));
@@ -2062,7 +2062,7 @@ fn picker_cursor_reaches_drives() {
     std::fs::create_dir(&stick).unwrap();
     app.spaces.toggle_pin(&app.cwd.clone()); // one space
     app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
-    app.on_key(key(KeyCode::Tab));
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     // from the space we're in, the cursor starts on the next: the drive
     assert_eq!(app.picker_slots(), vec![0, 8]);
     assert!(matches!(app.mode, Mode::Spaces { cursor: 1, .. }));
@@ -2275,10 +2275,10 @@ fn right_in_the_picker_opens_the_space_as_the_panel() {
     let out = d.path().join("out");
     std::fs::create_dir(&out).unwrap();
     app.spaces.toggle_pin(&out);
-    app.on_key(key(KeyCode::Tab));
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     app.on_key(key(KeyCode::Left));
     assert!(app.panel.is_none(), "← doesn't");
-    app.on_key(key(KeyCode::Tab));
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     app.on_key(key(KeyCode::Right));
     assert_eq!(app.panel.as_ref().unwrap().dir, out);
     assert!(matches!(app.mode, Mode::Normal));
@@ -2741,12 +2741,40 @@ fn deep_hits_fold_in_the_middle_and_the_preview_names_the_folder() {
 }
 
 #[test]
+fn tab_opens_two_panels_with_this_list_on_the_right() {
+    let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
+    let r = root(&d);
+    // one list: Tab opens a second here, this one on the right and still active
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.panel.as_ref().map(|p| p.dir.clone()), Some(r.clone()));
+    assert!(!app.active_left);
+    assert_eq!(app.cwd, r);
+    // with two: Tab switches; Shift+Tab is the spaces picker
+    app.go_to(&r.join("src"));
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!((app.cwd.clone(), app.panel.as_ref().unwrap().dir.clone()), (r.clone(), r.join("src")));
+    app.spaces.toggle_pin(&r);
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+    assert!(matches!(app.mode, Mode::Spaces { .. }));
+    app.on_key(key(KeyCode::Esc));
+    // back to one list (Esc): Tab opens the other where it was last
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.panel.is_none());
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.panel.as_ref().map(|p| p.dir.clone()), Some(r.join("src")));
+    // one list, Shift+Tab: the picker too
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+    assert!(matches!(app.mode, Mode::Spaces { .. }));
+}
+
+#[test]
 fn ctrl_x_swaps_the_sides_of_two_panels() {
     let (d, mut app) = fixture();
     let r = root(&d);
     // one list: says how to get two
     app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
-    assert!(app.panel.is_none() && app.message.as_ref().is_some_and(|m| m.0.contains("ctrl-←")));
+    assert!(app.panel.is_none() && app.message.as_ref().is_some_and(|m| m.0.contains("tab opens")));
     app.open_panel(&r.join("src"));
     app.slide = None;
     assert!(app.active_left);
@@ -3299,7 +3327,7 @@ fn spaces_quick_move_and_tab() {
     app.go_to(&r.join("src/deep"));
     // Tab, 1: the same through the picker
     app.go_to(&r);
-    app.on_key(key(KeyCode::Tab));
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     assert!(matches!(app.mode, Mode::Spaces { .. }));
     app.on_key(ch('1'));
     assert_eq!(app.cwd, r.join("src/deep"));
@@ -3312,7 +3340,7 @@ fn spaces_reorder_and_remove_in_picker() {
     let r = root(&d);
     app.spaces.touch(&r.join("src"));
     app.spaces.touch(&r);
-    app.on_key(key(KeyCode::Tab));
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     if let Mode::Spaces { cursor, .. } = &mut app.mode {
         *cursor = 0;
     }
@@ -3361,7 +3389,7 @@ fn spaces_copy_from_picker() {
     app.spaces.touch(&r.join("src"));
     type_text(&mut app, "alpha");
     app.on_key(ch(' '));
-    app.on_key(key(KeyCode::Tab));
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     app.on_key(ch('c'));
     app.on_key(ch('1'));
     settle(&mut app);

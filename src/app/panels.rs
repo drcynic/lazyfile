@@ -42,6 +42,16 @@ impl App {
         }
     }
 
+    /// Tab with one list: a second beside it, where it was last (or here); this list
+    /// moves to the right and stays active.
+    pub(super) fn open_two_panels(&mut self) {
+        let dir = self.last_panel.clone().filter(|p| super::listable(p)).unwrap_or_else(|| self.cwd.clone());
+        self.open_panel(&dir);
+        if self.panel.is_some() {
+            self.active_left = false;
+        }
+    }
+
     /// Open space or drive `slot` (where you were last in it) as the panel.
     pub(super) fn open_panel_slot(&mut self, slot: usize) {
         self.mode = Mode::Normal;
@@ -400,7 +410,7 @@ impl App {
     /// selection, and stays active.
     pub fn swap_sides(&mut self) {
         if self.panel.is_none() {
-            return self.info("One list: ctrl-← or ctrl-→ opens a second");
+            return self.info("One list: tab opens a second");
         }
         self.active_left = !self.active_left;
         self.slide = Some((Instant::now(), Slide::Across));
@@ -680,7 +690,7 @@ impl App {
             PinState::Added(i) => self.info(format!("{name} is space {n} ({go}{n}: go there, {send}{n}: send the selection there)", n = i + 1)),
             PinState::Pinned(i) => self.info(format!("Space {} pinned: never replaced", i + 1)),
             PinState::Unpinned(i) => self.info(format!("Space {} unpinned", i + 1)),
-            PinState::Full => self.fail("All nine spaces are pinned: unpin one first (Tab, p)"),
+            PinState::Full => self.fail("All nine spaces are pinned: unpin one first (Shift+Tab, p)"),
         }
     }
 }
