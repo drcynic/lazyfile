@@ -17,6 +17,9 @@
   after it. A preview that fails now says so in its facts, and the next ones still come.
 - Windows: a folder given on the command line, the quick editor and snapshots use
   plain paths (`C:\Users\…`), not the `\\?\C:\Users\…` form, which showed in the title.
+- Windows: a link Windows doesn't let anyone list, like `C:\Programme` (German Windows'
+  compatibility link to `C:\Program Files`), opens where it leads instead of showing
+  "Access is denied".
 - Long paths in the search results are shortened between whole folders
   (`project/build/…/licenses/EULA.pdf`), never in the middle of a folder name.
 - The list says what's unusual about permissions, for you: `(read-only)`, `(no access)`,

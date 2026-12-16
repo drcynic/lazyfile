@@ -2601,6 +2601,27 @@ fn folders_hidden_in_the_config_are_counted_and_can_be_shown() {
     assert_eq!(s.hits.len(), 1);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_link_windows_wont_list_shows_where_it_leads() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    // like C:\Programme: a junction to a folder, listing it denied to everyone
+    let (link, target) = (r.join("Programme"), r.join("src"));
+    let run = |cmd: &str, args: &[&std::ffi::OsStr]| std::process::Command::new(cmd).args(args).output().unwrap().status.success();
+    assert!(run("cmd", &["/C".as_ref(), "mklink".as_ref(), "/J".as_ref(), link.as_os_str(), target.as_os_str()]));
+    assert!(run("icacls", &[link.as_os_str(), "/deny".as_ref(), "*S-1-1-0:(RD)".as_ref()]));
+    assert!(std::fs::read_dir(&link).is_err(), "listing it is denied");
+    app.go_to(&link);
+    assert_eq!(crate::ops::real_path(&app.cwd).unwrap(), crate::ops::real_path(&target).unwrap());
+    assert!(app.error.is_none() && app.entries.iter().any(|e| e.name == "main.rs"));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("Programme is a link")));
+    // back: where it was, not the link again
+    app.on_key(key(KeyCode::Left));
+    assert_ne!(app.cwd, link);
+    run("icacls", &[link.as_os_str(), "/remove:d".as_ref(), "*S-1-1-0".as_ref()]);
+}
+
 #[test]
 fn ctrl_g_ctrl_c_and_p_in_the_search_take_the_selected_hits_or_the_focused_one() {
     let (_d, mut app) = fixture();

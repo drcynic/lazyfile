@@ -29,6 +29,11 @@ impl App {
 
     /// Show `dir`, with the cursor on `focus` (a name) if given.
     pub fn load_dir(&mut self, dir: &Path, focus: Option<&str>) {
+        // a link Windows won't list (C:\Programme, C:\Dokumente und Einstellungen: the
+        // compatibility links to C:\Program Files, C:\Users): where it leads, instead of
+        // "Access is denied" (before anything else, so history and back never hold it)
+        let followed = denied_link_target(dir).map(|t| (dir.to_path_buf(), t));
+        let dir = followed.as_ref().map_or(dir, |(_, t)| t.as_path());
         if let Some(e) = self.focused() {
             let name = e.name.clone();
             // (a cursor per folder visited: a long session's worth, then started over)
@@ -101,6 +106,9 @@ impl App {
                 }
                 self.loading = Some(Loading { dir: dir.to_path_buf(), focus, rx: rrx });
             }
+        }
+        if let Some((link, _)) = &followed {
+            self.info(format!("{} is a link Windows doesn't list: this is where it leads", link.file_name().unwrap_or_default().to_string_lossy()));
         }
     }
 
@@ -450,4 +458,16 @@ impl App {
             self.cursor = r;
         }
     }
+}
+
+/// Where a link leads, when Windows denies listing the link itself (as for its
+/// compatibility links); None for anything else, and anywhere but on Windows.
+fn denied_link_target(dir: &Path) -> Option<PathBuf> {
+    if !cfg!(windows) || !std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        return None;
+    }
+    if !std::fs::read_dir(dir).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied) {
+        return None;
+    }
+    crate::ops::real_path(dir).ok().filter(|t| t != dir && t.is_dir())
 }
