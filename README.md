@@ -356,8 +356,8 @@ search (`/`) doesn't go into archives; both come next (see
 ### Two panels
 
 Sorting into one place is easier when you can see it, and work in it. `Tab` opens two
-panels: a second list beside this one, where it was last (or this folder), on the left;
-this list moves to the right and stays the active one. `Ctrl+←` on a
+panels: a second list on the left, in the focused folder (on a file: this folder); this
+list moves to the right and stays the active one. `Ctrl+←` on a
 folder opens two panels: that folder on the left, narrow, and the list you're in, wide,
 still the active one (`Ctrl+→`: the folder on the right). On a file they open where they
 were last (or here); with two panels open, `Ctrl+←`/`Ctrl+→` on a file put the other
@@ -724,7 +724,7 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 | `M` `F6` | Move the selection here (with [two panels](#two-panels): to the other list). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces (the list shows each; folders you just made come first), `Enter` sends it and brings you back. Or type a path there: `..` (up one), `../archive`, `~/Pictures`, `sub/dir`; `Tab` completes folder names, and a new last folder is made ([Typed destinations](#typed-destinations)) |
 | `C` `F5` | Copy, the same way |
 | `Ctrl+←` `Ctrl+→` | On a folder: two panels, that folder the other list on that side. On a file: open two panels, or put the other list on that side. The active list stays active |
-| `Tab` | [Two panels](#two-panels): a second list on the left, this one on the right; with two: switch lists |
+| `Tab` | [Two panels](#two-panels): the focused folder (on a file: this one) as a second list on the left, this one on the right; with two: switch lists |
 | `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
 | `Ctrl+Shift+1…9` `Alt+Shift+1…9` (vim: `Shift+1…9`) | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another (asks first; `a`: not again this session) |

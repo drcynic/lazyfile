@@ -2744,7 +2744,9 @@ fn deep_hits_fold_in_the_middle_and_the_preview_names_the_folder() {
 fn tab_opens_two_panels_with_this_list_on_the_right() {
     let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
     let r = root(&d);
-    // one list: Tab opens a second here, this one on the right and still active
+    // one list, on a file: Tab opens a second here, this one on the right and still active
+    let file = app.view.iter().position(|&i| !app.entries[i].is_dir).unwrap();
+    app.cursor = file;
     app.on_key(key(KeyCode::Tab));
     assert_eq!(app.panel.as_ref().map(|p| p.dir.clone()), Some(r.clone()));
     assert!(!app.active_left);
@@ -2757,11 +2759,14 @@ fn tab_opens_two_panels_with_this_list_on_the_right() {
     app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     assert!(matches!(app.mode, Mode::Spaces { .. }));
     app.on_key(key(KeyCode::Esc));
-    // back to one list (Esc): Tab opens the other where it was last
+    // back to one list (Esc); on a folder: Tab opens that folder as the other list
     app.on_key(key(KeyCode::Esc));
     assert!(app.panel.is_none());
+    let src = app.view.iter().position(|&i| app.entries[i].name == "src").unwrap();
+    app.cursor = src;
     app.on_key(key(KeyCode::Tab));
     assert_eq!(app.panel.as_ref().map(|p| p.dir.clone()), Some(r.join("src")));
+    assert_eq!(app.cwd, r);
     // one list, Shift+Tab: the picker too
     app.on_key(key(KeyCode::Esc));
     app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));

@@ -2,8 +2,8 @@
 
 ## [Unreleased]
 
-- `Tab` opens two panels: a second list on the left (where it was last, or this folder),
-  this one on the right and still active. With two it switches lists, as before. The
+- `Tab` opens two panels: the focused folder (on a file: this folder) as a second list
+  on the left, this one on the right and still active. With two it switches lists, as before. The
   spaces picker moved to `Shift+Tab` (also with one list); in a config, `shift-tab` is
   a key, and `two_panels` the action for `Tab`.
 

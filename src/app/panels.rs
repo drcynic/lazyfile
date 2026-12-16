@@ -42,10 +42,10 @@ impl App {
         }
     }
 
-    /// Tab with one list: a second beside it, where it was last (or here); this list
-    /// moves to the right and stays active.
+    /// Tab with one list: a second beside it, in the focused folder (on a file: this
+    /// folder); this list moves to the right and stays active.
     pub(super) fn open_two_panels(&mut self) {
-        let dir = self.last_panel.clone().filter(|p| super::listable(p)).unwrap_or_else(|| self.cwd.clone());
+        let dir = self.focused().filter(|e| e.is_dir || (self.archive.is_none() && is_archive(e))).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
         self.open_panel(&dir);
         if self.panel.is_some() {
             self.active_left = false;

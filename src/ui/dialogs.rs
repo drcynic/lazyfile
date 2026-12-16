@@ -382,7 +382,7 @@ pub const HELP: &[(&str, &str)] = &[
     (":zip", "Each folder into a zip beside it (checked)"),
     (":compare", "Two panels: compare their folders (f, b, F5, esc)"),
     ("", "Two panels"),
-    ("tab", "Open two panels (this list on the right)"),
+    ("tab", "Two panels: the focused folder beside this list"),
     ("tab", "With two: switch lists (the other one becomes active)"),
     ("ctrl-← →", "On a folder: the other list, on that side"),
     ("ctrl-← →", "On a file: the other list on that side"),
