@@ -2,9 +2,19 @@
 use super::*;
 
 impl App {
-    /// Where M and C put things: the other list's folder with two panels, else here.
+    /// Where M and C put things: the other list's folder with two panels, else here. A
+    /// selection made elsewhere (in the other list, or before coming here) comes here:
+    /// it says what to bring, the list you're in where.
     pub fn target_dir(&self) -> PathBuf {
-        self.panel.as_ref().map_or_else(|| self.cwd.clone(), |p| p.dir.clone())
+        match &self.panel {
+            Some(p) if !self.selection_elsewhere() => p.dir.clone(),
+            _ => self.cwd.clone(),
+        }
+    }
+
+    /// Something is selected, and none of it is in this folder.
+    pub fn selection_elsewhere(&self) -> bool {
+        !self.selection.is_empty() && self.selection_dirs().iter().all(|d| *d != self.cwd)
     }
 
     /// Ctrl+← / Ctrl+→ (`left`): the other list on that side; the active list stays

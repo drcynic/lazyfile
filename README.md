@@ -349,8 +349,9 @@ width; on a narrow screen the preview gives way first, then the sidebar.
   digits jump the active list to a space.
 - **`M` and `C` go to the other list:** the selection, or else the focused item, moves
   or copies into its folder, and what arrives glows there. The footer says where
-  (`M move → exports`). The selection stays when you switch, so you can select on one side and send
-  from the other.
+  (`M move → exports`). A selection made elsewhere (on the other side, or before you
+  came here) comes into the list you're in instead: select on one side, `Tab`, `C`
+  (the footer says `copy here`).
 - **`Ctrl+X` swaps the sides:** the active list moves to the other side and the other
   list comes over, each with its folder; the active one stays active, with its cursor
   and selection (the divider slides across).

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Two panels: files selected on one side and copied (`C`) or moved (`M`) from the
+  other now come into the list you're in, as the footer says (`copy here`). They used to
+  go to the other list, which is where they came from.
+
 - Fixed: the rename dialog said "exists" when a new name only changed the letter case
   (Windows, macOS). Where case counts (Linux), a file of that name is another file, and
   renaming over it is now refused there too, not just warned about.

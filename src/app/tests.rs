@@ -3710,3 +3710,30 @@ fn sending_into_a_space_asks_and_can_stop_asking_until_quit() {
     settle(&mut app);
     assert!(matches!(app.mode, Mode::Normal) && r.join("src/beta.rs").exists(), "sent at once");
 }
+
+#[test]
+fn with_two_panels_a_selection_made_elsewhere_comes_into_the_active_list() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let out = r.join("out");
+    std::fs::create_dir(&out).unwrap();
+    app.open_panel(&out);
+    // select alpha.txt here, then switch to the other list (out/)
+    app.go_to_item(&r.join("alpha.txt"));
+    app.on_key(ch(' '));
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.cwd, out);
+    assert_eq!(app.target_dir(), out, "the selection is elsewhere: it comes here");
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("copy here"), "the footer says so");
+    app.on_key(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT));
+    settle(&mut app);
+    assert!(out.join("alpha.txt").exists() && r.join("alpha.txt").exists(), "copied into the active list");
+    // a selection here still goes to the other list
+    app.selection.clear();
+    app.go_to_item(&out.join("alpha.txt"));
+    app.on_key(ch(' '));
+    assert_eq!(app.target_dir(), r);
+}

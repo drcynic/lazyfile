@@ -149,9 +149,11 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     }
     // two panels: M and C go to the other list, Tab switches, Shift+Tab the spaces
     if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
-        let to = app.panel_name();
-        hints.retain(|(k, _)| k != "M" && k != "C" && k != "tab");
-        hints.splice(0..0, [("M".into(), format!("move → {to}")), ("C".into(), format!("copy → {to}")), ("tab".into(), "switch".into()), ("^x".into(), "swap sides".into()), ("⇧tab".into(), "spaces".into()), ("esc".into(), "one panel".into())]);
+        // (a selection made elsewhere comes here)
+        let to = if app.selection_elsewhere() { "here".to_string() } else { format!("→ {}", app.panel_name()) };
+        let (m, c) = if app.cfg.direct_keys() { ("m", "c") } else { ("M", "C") };
+        hints.retain(|(k, _)| !k.eq_ignore_ascii_case("M") && !k.eq_ignore_ascii_case("C") && k != "tab");
+        hints.splice(0..0, [(m.into(), format!("move {to}")), (c.into(), format!("copy {to}")), ("tab".into(), "switch".into()), ("^x".into(), "swap sides".into()), ("⇧tab".into(), "spaces".into()), ("esc".into(), "one panel".into())]);
         if !app.selection.is_empty() {
             // Esc clears the selection first
             hints.retain(|(k, d)| !(k == "esc" && d == "one panel"));
