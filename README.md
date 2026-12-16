@@ -453,180 +453,23 @@ you take it out.
 
 ### Two panels
 
-Sorting into one place is easier when you can see it, and work in it. `Tab` opens two
-panels: a second list in the focused folder (on a file: this folder), on the side it was
-when two panels were last closed (at first on the right); this list stays the active one.
-`Ctrl+←` on a
-folder opens two panels: that folder on the left, narrow, and the list you're in, wide,
-still the active one (`Ctrl+→`: the folder on the right). On a file they open where they
-were last (or here); with two panels open, `Ctrl+←`/`Ctrl+→` on a file put the other
-list on that side (toward it they only say that `M` moves and `C` copies). Neither ever
-changes which list is active. The narrow list is framed like the active one, in quiet
-colors, with its bookmark as a tab in the title; its cursor is only a faint bar, while the
-active list's cursor row is brighter, so the eye finds the active one at once. In the [jump list](#jump-list), `Ctrl+→`
-opens the folder under the cursor as the other list. The preview narrows to 70% of its
-width, and gives way on a narrow screen.
-
-- **`Tab` switches:** the other list becomes the active one, wide, with its own folder,
-  cursor, filter and history; this one becomes the narrow one. Each list keeps its
-  place in its column; the divider slides across (as it slides open when two panels
-  open), and the sizes and dates fade over to the list becoming wide. The [jump list](#jump-list) and `Shift+1…9`
-  act on the active list.
-- **`M` and `C` go to the other list:** the selection, or else the focused item, moves
-  or copies into its folder, and what arrives glows there. The footer says where
-  (`M move → exports`). A selection made elsewhere (on the other side, or before you
-  came here) comes into the list you're in instead: select on one side, `Tab`, `C`
-  (the footer says `copy here`).
-- **`Ctrl+X` swaps the sides:** the active list moves to the other side and the other
-  list comes over, each with its folder; the active one stays active, with its cursor
-  and selection (the divider slides across).
-- A click on the narrow list switches too; the wheel scrolls it.
-- `Esc` goes back to one panel, after clearing the filter and the selection first (it
-  doesn't stop a running copy).
-  The two panels step aside while reading a file or searching.
-
-See `agentic/plans/two-panels.md`.
+`Tab` (or `Ctrl+←` / `Ctrl+→` on a folder) opens a second list beside the one you're in:
+`Tab` switches, `m`/`c` move and copy to the other list, `Ctrl+X` swaps the sides.
 
 ### Comparing folders
 
-`:compare` (two panels only) compares the two lists' folders, all the way down (the list
-fills in as pairs are found; the bottom rule says how far it got, and choosing and
-syncing wait until it's done; moves are linked at the end): the
-active list is the left side (with the right one active, the left one becomes active
-first). The view takes the screen: two equal halves, each with the file's name, size
-and date on its side, and between them its state and direction: `▶` only on the left
-(its name shows very faintly on the right, where a copy would go), `◀` only on the
-right, `≠▶` different and newer on the left, `◀≠` newer on the right, `≠` different but
-neither is newer, `=` the same (faded). A folder that is only on one side is one row,
-with its files counted. Sizes look as in the list; dates are shaded by age as in the
-list, over both sides together (the newest brightest). On the right: the focused pair's
-size and date (once when the same; else left over right, the characters that change
-bright; the exact bytes in brackets), and which is newer by how much.
+`:compare` compares the two panels' folders all the way down, by content or by size and
+date, links files that moved or were renamed, shows what differs inside two files, and
+syncs chosen rows as one undoable batch.
 
 ![Comparing two builds: new, newer and different files on each side, the bytes that differ in the preview](docs/screenshots/compare.png)
 
-**By content** (the start): whether two files differ is decided by what's in them.
-Another size: different. The same size: both are read, and the bytes decide; the same
-bytes are the same file whatever the dates say (`=`, "only the date differs"). The date
-only tells which way a different file would go (the newer one wins). `b` switches to
-**by size and date** (quick: nothing is read; the same size and date count as the same),
-for slow drives, phones and network folders.
-
-- Dates within 2 s count as the same (FAT keeps 2 s steps), and so do dates apart by
-  whole hours when the size is the same (time zones on FAT/exFAT drives).
-- Below the facts: what differs inside the two files. Text files (up to 2 MB) line by
-  line: lines only on the left with a green bar, only on the right with a blue one, a
-  few same lines around each change (`⋯ 120 same lines` for the rest). A line changed
-  on both sides shows the left version over the right one with the changed words
-  marked; when they lie past the edge, both start shortly before them (`…`). `w` (or
-  `Alt+Z`) wraps long lines. Other files byte
-  by byte: how many bytes differ, and the rows that do as a hex dump with the two sides
-  stacked (the address once, the left bytes and their text, the right ones under them),
-  the differing bytes bright. Under the count, two lines show where in the file the
-  changes are: a peach dot over each spot that changed, above a dim line of dots for
-  the file's length (for text too, by line). `→` (`Enter`) widens it to read: `↑↓` `PgUp` `PgDn` scroll, `Shift+↑↓` the
-  next pair, `←` `Esc` back.
-- The two folders meet in the middle of the top rule, at `⇄`, short: the part that
-  tells them apart bright, one parent before it dim (`…/Debug/net10.0 ⇄
-  …/Debug/net10.0-keep`). Under them, what would go across, mirrored: `3 new ▶  28 newer ≠▶`
-  on the left (missing on the right / replacing an older one there), `◀≠ 0 newer  ◀ 55
-  new` on the right. The bottom rule
-  has the options (`b`, `f`) on the left and the same files counted on the right
-  (and those that differ with neither newer, if any).
-- A file on one side only has nothing to compare with: the side pane previews it as
-  the list does (text, Markdown, images, PDFs, …), and the wheel scrolls it.
-- **Moved files.** A file only on one side may be on the other side under another
-  path: moved, or renamed. Files of the same size are matched by their contents (each
-  read at most once, and only when its size is on the other side too); another name
-  counts only from 128 bytes on, and only when few files have that size. By size and
-  date (`b`), only the same name, size and date count, as a probable move. The two rows
-  are linked: a teal arrow in the middle points up or down to the other half (`↗` `↘`
-  on the left, `↖` `↙` on the right; fainter when probable or only partly moved), and
-  the facts say where it is ("moved: on the right as docs/report.txt"). A folder that
-  moved is one link to where most of its files went ("all 412 files on the right in
-  archive/photos/", or "partly moved: 312 of 412"). The bottom rule counts them (`↘ 3
-  moved`). A file or folder **renamed** in its folder is one row: the old name on the
-  left, the new one on the right, `≈` between them (`≈▶` `◀≈` with a direction). A
-  moved row isn't new, and nothing is proposed for it: copying it across
-  would make a duplicate. `>` and `<` sync it by **moving** instead: `>` moves the right
-  one to where the left one is, `<` the left one to where the right one is (on its own
-  side, the folders it goes into made). The facts show both moves, the chosen one in
-  yellow (`< on the left: report.txt → docs/report.txt`), the bottom rule counts what's
-  to move, and the question says on which side (`1 moved on the left`). A moved folder
-  goes as one move; one that only partly moved, or whose files are at the top on the
-  other side, is copied as before. Undo takes the moves back with the rest, and removes
-  the folders made for them.
-- On a moved row, a teal line joins it to its other half through the middle
-  (`─╮ │ ╰──`), and the other half is tinted; when that is off screen, the line ends at
-  the edge with `↓` or `↑`, and the facts say how far ("tab: the other half, 37 rows
-  down"). `Tab` jumps there, and again back. Below the facts: the file's preview (the
-  same bytes), or for a probable move (not read) what differs between the two.
-- **Syncing** works like a selection: choose the rows, check, go. Each row has a
-  direction: proposed, the newer file or the one only on one side goes across; files
-  that differ with neither newer have none (`≠`, or `·` on one side only). `Space`
-  chooses the focused row (or not) and moves on, `a` chooses every listed row that can
-  go (again: none), `>` `<` set the direction (and choose it). A chosen row has a full
-  arrow `▶` `◀`, its source in the selection yellow and what it would replace crossed
-  out; one not chosen a small dim `▸`
-  `◂`; a direction set by hand is mauve. The middle of the bottom rule sums up what goes each
-  way, under the arrows (`29 · 8.3M ▶ ┊ ◀ 55 · 4.9M`): what's chosen, in yellow, or
-  with nothing chosen, what could go. `c` arms the sync (with nothing chosen, everything
-  that could go; cancelling chooses nothing again): the arrows turn orange and the
-  footer asks once with the totals. `y` copies every
-  chosen row its way as one batch: what's replaced goes to the trash first, dates are
-  kept, and a file changed since the comparison stops it before anything is
-  overwritten (compare again with `F5`). It must fit on each side first. Afterwards the
-  two folders are compared again; `u` undoes the whole sync (and compares again).
-  Nothing is ever deleted to make two folders match, and a file never replaces a folder
-  of the same name.
-- The mouse: the wheel moves through the pairs, or over the differences scrolls them; a
-  click focuses a pair.
-- `f` (filter) cycles what's listed: changed and new (files on one side only; the start),
-  all (the same files too), changed (only files on both sides that differ), moved; kept
-  between runs. Folders come
-  first, as in the list.
-- `b`: by content or by size and date (not `d`, which trashes in the list), `F5`
-  compare again (not `r`, which renames), `Ctrl+X` swaps the sides (the two panels too), `Esc` back to the two panels.
-- `search_skip` (`.git`, `node_modules`) is left out on both sides and counted in the
-  bottom border.
-
-Nothing is changed yet: syncing (directions and copying) comes next, see
-`agentic/plans/compare-sync.md`.
-
 ### Snapshots
 
-A snapshot records what a folder holds: every file's name, size, date and a checksum
-of its bytes. The file contents themselves aren't included. It's one file to keep or
-send, and later it opens like a folder and compares like one. For example: someone has
-a problem with an installed program; they take a snapshot of the installation and send
-it; you compare your own installation against it and see what's missing, extra or
-different, also files changed in place with the same size and date.
+`:snapshot` records a folder's names, sizes, dates and checksums in one file (ncdu's
+format) that opens and compares like a folder later.
 
-- **Taking one:** `:snapshot` writes one of the focused folder (on a file: of the shown
-  folder) into the shown folder, named `<folder>-<date>-<time>.ncdu.json`. Without the
-  screen, for instructions to someone else:
-
-  ```sh
-  lazyfile snapshot "C:\Program Files\SomeApp"        # or: lazyfile snapshot ~/apps/some-app -o some-app.ncdu.json
-  ```
-
-  It prints the file it wrote. Links are listed, never followed; files that can't be
-  read are listed without a checksum. An existing file is never replaced.
-- **Opening one:** `→` (`l`) on a snapshot goes into it as into an archive, whatever
-  its name (in the list it has a `/` after its name, in mauve, as archives do, and
-  says `(snapshot)`; a zip by another name, `.nupkg` or `.jar`, says `(zip)`;
-  `Ctrl+→` opens it as the other list): a read-only folder with the sizes and dates as they were. A file's preview
-  shows its checksum; there's no content to show, and file operations have nothing to
-  work on there.
-- **Comparing:** with two panels, one in a live folder and one in a snapshot (or two
-  snapshots), `:compare` compares them like two folders. By content (the default), a
-  file of the same size is checked by checksum: the snapshot's against one worked out
-  from the live file. Syncing is off: nothing can be copied into or out of a snapshot.
-- **The format** is ncdu's JSON export (with dates), so `ncdu -f` and `gdu -f` can browse
-  a snapshot too; each file adds an `xxh3` field, a 64-bit XXH3 checksum. That's a fast
-  checksum: it shows that a file changed, but it isn't made to resist deliberate
-  forgery. ncdu and gdu exports open in lazyfile too (without checksums: compared by
-  size and date).
+All keys and details: **[docs/panels.md](docs/panels.md)**.
 
 ### Previewers
 
