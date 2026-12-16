@@ -140,6 +140,12 @@ impl App {
                 self.lit.retain(|(l, _)| *l != Lit::Matching);
                 self.lit.push((Lit::Matching, Instant::now()));
             }
+            // Ctrl+G: drag the selected hits (else the focused one) into other apps; the
+            // search stays
+            KeyCode::Char('g') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                let paths = if self.selection.is_empty() { s.focused().into_iter().collect() } else { self.ordered_selection() };
+                self.drag_paths(paths);
+            }
             KeyCode::Up => s.cursor = s.cursor.saturating_sub(1),
             KeyCode::Down => s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1)),
             KeyCode::PageUp => s.cursor = s.cursor.saturating_sub(page),

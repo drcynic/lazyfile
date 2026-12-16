@@ -59,6 +59,7 @@ again to drop the filter.
 | `S` | order: best match, name, date, size, extension |
 | `H` | show or hide hidden files |
 | `R` | rename the hit or the selection, then come back |
+| `Ctrl+G` | drag the selected hits (or the focused one) into other apps; the search stays |
 
 The query ignores case, so capitals stay commands. Other commands (`D`, `M`, …) go to
 the hit first, then act on it.

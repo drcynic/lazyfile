@@ -183,8 +183,16 @@ impl App {
     /// on Windows one made with PowerShell, which every Windows has).
     pub fn drag(&mut self) {
         let paths = self.targets();
-        if paths.is_empty() || cfg!(test) {
+        self.drag_paths(paths);
+    }
+
+    pub(super) fn drag_paths(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
             return;
+        }
+        if cfg!(test) {
+            let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
+            return self.info(format!("Drag: {}", names.join(", ")));
         }
         #[cfg(windows)]
         {

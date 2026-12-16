@@ -2602,6 +2602,27 @@ fn folders_hidden_in_the_config_are_counted_and_can_be_shown() {
 }
 
 #[test]
+fn ctrl_g_in_the_search_drags_the_selected_hits_or_the_focused_one() {
+    let (_d, mut app) = fixture();
+    let ctrl_g = KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL);
+    let msg = |app: &App| app.message.as_ref().map(|m| m.0.clone()).unwrap_or_default();
+    app.on_key(ch('/'));
+    type_text(&mut app, "*.rs");
+    wait_search(&mut app);
+    // nothing selected: the focused hit, and the search stays with its query
+    app.on_key(ctrl_g);
+    assert_eq!(msg(&app).matches(".rs").count(), 1, "{}", msg(&app));
+    let Mode::Search(s) = &app.mode else { panic!("the search stays") };
+    assert_eq!(s.input.text(), "*.rs");
+    // both selected (in different folders): both
+    app.on_key(key(KeyCode::Char(' ')));
+    app.on_key(key(KeyCode::Char(' ')));
+    app.on_key(ctrl_g);
+    assert!(msg(&app).contains("beta.rs") && msg(&app).contains("main.rs"), "{}", msg(&app));
+    assert!(matches!(app.mode, Mode::Search(_)));
+}
+
+#[test]
 fn deep_hits_fold_in_the_middle_and_the_preview_names_the_folder() {
     let (d, mut app) = fixture();
     let r = root(&d);
