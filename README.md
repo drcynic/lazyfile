@@ -251,7 +251,7 @@ space's folder, as a tab (`project▶ car/`), and a line joins the space's row t
 - `1…9` (commander: `Shift+1…9`) goes to space 1…9, back to where you were in it;
   pressed again (already in that space) it goes to the space's own folder.
 - `Shift+1…9` (commander: `Ctrl+Shift+1…9`) sends the selection (or, without one, the
-  focused item) into space 1…9, after a question ("Move 3 items to Photos?": y or
+  focused item) into space 1…9, after a question ("Move 3 items to Photos?": `y` or
   `Enter` yes, `a` yes and no more questions until lazyfile quits, any other key cancels);
   it flies there. On the same disk it is moved; on another
   disk (a space on an external drive, a USB stick) it is copied, the label flies in teal
@@ -672,8 +672,9 @@ fades. `transitions = false` turns it off, `transition_ms` sets how long it take
 ## Keyboard shortcuts
 
 `?` shows them all in the app, for the scheme in use. The table below writes the
-commands as in the `commander` scheme (`M`, `R`, …); with the `vim` keys, the default,
-they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden files (see
+commands as in the `commander` scheme (`S`, `M`, `R`, …); with the `vim` keys, the
+default, they need no Shift (`s`, …) except what changes files (`D` `M` `C` `R` `N` `T`
+keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files (see
 [Keys](#keys-vim-or-commander)).
 
 | Keys | Action |
