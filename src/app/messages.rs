@@ -146,6 +146,21 @@ impl App {
                 let paths = if self.selection.is_empty() { s.focused().into_iter().collect() } else { self.ordered_selection() };
                 self.drag_paths(paths);
             }
+            // Ctrl+C: cancels a running copy, as in the list; else the files on the
+            // clipboard (the selected hits, else the focused one)
+            KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) && self.pending > 0 => {
+                self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.info("Cancelling…");
+            }
+            KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                let paths = if self.selection.is_empty() { s.focused().into_iter().collect() } else { self.ordered_selection() };
+                self.copy_files_of(paths);
+            }
+            // P: their paths as text; the search stays
+            KeyCode::Char('P') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                let paths = if self.selection.is_empty() { s.focused().into_iter().collect() } else { self.ordered_selection() };
+                self.copy_paths_of(paths);
+            }
             KeyCode::Up => s.cursor = s.cursor.saturating_sub(1),
             KeyCode::Down => s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1)),
             KeyCode::PageUp => s.cursor = s.cursor.saturating_sub(page),

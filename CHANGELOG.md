@@ -5,8 +5,9 @@
 - Windows: `Ctrl+G` drags files into other apps (a browser upload, Explorer, a mail)
   from a small window, made with the PowerShell every Windows has: nothing to install.
   It takes many files at once, where pasting into a browser often takes only the first.
-  In the search, `Ctrl+G` drags the selected hits (from any folders) or the focused one,
-  and the search stays open.
+- In the search, `Ctrl+G` (drag), `Ctrl+C` (copy the files) and `P` (copy the paths)
+  take the selected hits, from any folders, or else the focused one, and the search
+  stays open. `P` used to close the search and copy only the focused hit.
 - Long paths in the search results are shortened between whole folders
   (`project/build/…/licenses/EULA.pdf`), never in the middle of a folder name.
 - The list says what's unusual about permissions, for you: `(read-only)`, `(no access)`,

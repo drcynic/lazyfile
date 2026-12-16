@@ -127,6 +127,10 @@ impl App {
     /// Shift+P: the paths of the selection (or the focused item) as text.
     pub fn copy_paths(&mut self) {
         let paths = self.targets();
+        self.copy_paths_of(paths);
+    }
+
+    pub(super) fn copy_paths_of(&mut self, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
         }
@@ -147,10 +151,17 @@ impl App {
     /// Ctrl+C: the files themselves, to paste into another app or file manager.
     pub fn copy_files(&mut self) {
         let paths = self.targets();
-        if paths.is_empty() || cfg!(test) {
+        self.copy_files_of(paths);
+    }
+
+    pub(super) fn copy_files_of(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
             return;
         }
         let n = paths.len();
+        if cfg!(test) {
+            return self.info(format!("{n} file{} on the clipboard", if n == 1 { "" } else { "s" }));
+        }
         if let Some(c) = self.clipboard() {
             match c.set().file_list(&paths) {
                 Ok(()) => self.info(format!("{n} file{} on the clipboard: paste into any app", if n == 1 { "" } else { "s" })),

@@ -60,6 +60,8 @@ again to drop the filter.
 | `H` | show or hide hidden files |
 | `R` | rename the hit or the selection, then come back |
 | `Ctrl+G` | drag the selected hits (or the focused one) into other apps; the search stays |
+| `Ctrl+C` | the selected hits (or the focused one) on the clipboard, to paste into any app |
+| `P` | their paths as text on the clipboard |
 
 The query ignores case, so capitals stay commands. Other commands (`D`, `M`, …) go to
 the hit first, then act on it.
