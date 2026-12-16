@@ -566,17 +566,18 @@ mod tests {
     }
 
     #[test]
-    fn the_readme_knows_every_action_and_its_config_example_reads() {
-        let readme = include_str!("../README.md");
+    fn the_docs_know_every_action_and_their_config_example_reads() {
+        let keys = include_str!("../docs/keys.md");
         for a in ACTIONS.iter().filter(|a| !a.name.starts_with("bookmark_") || a.name == "bookmark_1") {
-            assert!(readme.contains(&format!("| `{}`", a.name)), "README: no row for {}", a.name);
+            assert!(keys.contains(&format!("| `{}`", a.name)), "docs/keys.md: no row for {}", a.name);
         }
-        // the config example under "Files & configuration"
-        let from = readme.find("keys = \"commander\"        #").expect("config example");
-        let start = readme[..from].rfind("```toml").expect("its start") + 7;
-        let end = start + readme[start..].find("```").expect("its end");
-        let cfg: Result<crate::config::Config, _> = toml::from_str(&readme[start..end]);
-        assert!(cfg.is_ok(), "README config example: {:?}", cfg.err());
+        // the config example
+        let page = include_str!("../docs/config.md");
+        let from = page.find("keys = \"commander\"        #").expect("config example");
+        let start = page[..from].rfind("```toml").expect("its start") + 7;
+        let end = start + page[start..].find("```").expect("its end");
+        let cfg: Result<crate::config::Config, _> = toml::from_str(&page[start..end]);
+        assert!(cfg.is_ok(), "docs/config.md config example: {:?}", cfg.err());
     }
 
     #[test]

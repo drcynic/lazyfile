@@ -264,13 +264,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_file_holds_the_defaults_and_the_readme_shows_it() {
+    fn the_default_file_holds_the_defaults_and_the_docs_show_it() {
         let read: Config = toml::from_str(DEFAULT).expect("reads");
         // (off in the tests only)
         let want = Config { keyboard_guard_ms: 500, transitions: true, ..Config::default() };
         assert_eq!(format!("{read:?}"), format!("{want:?}"));
-        let readme = include_str!("../README.md");
-        assert!(readme.contains(&format!("```toml\n{DEFAULT}```")), "the README's config example is src/default_config.toml");
+        let page = include_str!("../docs/config.md");
+        assert!(page.contains(&format!("```toml\n{DEFAULT}```")), "docs/config.md shows src/default_config.toml");
     }
 
     #[test]

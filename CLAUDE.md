@@ -2,8 +2,8 @@
 
 lazyfile is a keyboard-driven, single-panel file manager for the terminal
 (Rust, ratatui), the sibling of [lazyissue](https://github.com/pixtur/lazyissue): same
-look, layout and patterns. The README is the user manual. Read it before changing
-behavior. The design and stages are in `agentic/plans/lazyfile.md`.
+look, layout and patterns. The README and the pages in `docs/` are the user manual. Read
+them before changing behavior. The design and stages are in `agentic/plans/lazyfile.md`.
 
 **This repository is public.** Everything committed here is readable by anyone.
 
@@ -22,7 +22,8 @@ behavior. The design and stages are in `agentic/plans/lazyfile.md`.
 4. **Tests never touch real user files.** They work in a fresh temporary directory
    (`tempfile`) and never outside it. No network.
 5. User-visible changes get an entry under `## [Unreleased]` in `CHANGELOG.md` and,
-   where relevant, an update to `README.md`. The version number lives only in `Cargo.toml`.
+   where relevant, an update to `README.md` or the page in `docs/`. The version number
+   lives only in `Cargo.toml`.
 6. **General code, specific config.** No hard-coded paths, tools or file types beyond
    sensible defaults; every setting has a default so lazyfile works without a config.
    External tools (ffmpeg, pdftoppm, …) are optional: missing ones only reduce features.

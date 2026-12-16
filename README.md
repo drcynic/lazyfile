@@ -61,6 +61,7 @@ commands, and undo for everything.
   - [Undo](#undo)
   - [Folder sizes](#folder-sizes)
   - [Sizes and dates](#sizes-and-dates)
+  - [Permissions](#permissions)
 - [Keyboard shortcuts](#keyboard-shortcuts)
   - [Renaming many files](#renaming-many-files)
   - [Search](#search)
@@ -70,6 +71,10 @@ commands, and undo for everything.
 - [Preview](#preview)
 - [Files & configuration](#files--configuration)
 - [Development](#development)
+
+The manual, by topic: [keys](docs/keys.md), [search](docs/search.md),
+[renaming](docs/renaming.md), [preview](docs/preview.md),
+[two panels, comparing, snapshots](docs/panels.md), [configuration](docs/config.md).
 
 ---
 
@@ -635,54 +640,29 @@ as long.
 
 ## Keyboard shortcuts
 
-The command panel (`:`, `?` or `F1`) shows them all in the app, for the scheme in use. The
-table below writes the commands as in the `commander` scheme (`S`, `M`, `R`, …); with the
-`vim` keys they need no Shift (`s`, …) except what changes files (`D` `M` `C` `R` `N` `T`
-keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files (see
-[Keys](#keys-vim-or-commander)).
+`?` (or `:`, `F1`) shows every key in the app, for the scheme in use. The ones used most:
 
-| Keys | Action |
-|---|---|
-| *type* | Quick filter |
-| `↑ ↓ PgUp PgDn Home End` | Move (with a filter: between matches) |
-| `Enter` | Open folder / open file with its default app |
-| `Backspace` | Parent folder (with a filter: delete its last character first) |
-| `←` `→` | `←` goes to the parent folder; `→` enters the focused folder, or on a file starts [reading](#reading-a-file) it (it never opens a file) |
-| `~` | Home folder |
-| `Alt+←` `Alt+→` | Back / forward in the folders visited (passing through quickly doesn't count; jumps always do) |
-| `` ` `` | The [jump list](#jump-list): where you are, your bookmarks, the drives, the recent folders. Typing filters, `1…9` go to a bookmark, `↑↓` shows each folder in the list at once, `Enter` stays there, `→` / `←` go into a folder and back out, `F7` makes one, `Ctrl+→` opens it as the other list, `Esc` goes back where you were |
-| `/` `Ctrl+F` | Search below this folder |
-| `:` | [Command line](#command-line): lazyfile commands, `:!cmd` shell commands |
-| `G` `Ctrl+L` | Go to a path (Tab completes) |
-| `Space` `Insert` | Select and move down |
-| `Shift+↑↓` | Extend the selection |
-| `A` | Select all matches (again: none) |
-| `Esc` | Clear the filter, then the selection, then back to one panel |
-| `M` `F6` | Move: the selection (else the focused item) to a folder you pick in the [jump list](#jump-list); a selection made in another folder comes here; with [two panels](#two-panels): to the other list |
-| `C` `F5` | Copy, the same way |
-| `Ctrl+←` `Ctrl+→` | On a folder: two panels, that folder the other list on that side. On a file: open two panels, or put the other list on that side. The active list stays active |
-| `Tab` | [Two panels](#two-panels): the focused folder (on a file: this one) as a second list on the right, this one active on the left; with two: switch lists |
-| `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
-| `Shift+1…9` | Go to [bookmark](#jump-list) 1…9, back to where you were in it (again: to its own folder). `keyboard_layout` in the config says which characters Shift+digit makes on your keyboard |
-| `-` (vim) | The folder before, and again back (as `cd -`) |
-| `W` | [Bookmark](#jump-list) the focused folder (on a file: this folder), at the end, without a number |
-| `R` `F2` | Rename: the name is edited in its row (several items: the rename dialog) |
-| `N` `F7` | New folder (`a/b/c` makes nested folders) |
-| `T` | New file |
-| `D` `Del` `F8` | To the trash; the next item in the direction you were moving gets the focus (the one above after moving up), as in a photo app |
-| `Shift+Del` | Delete for good (asks) |
-| `U` `Ctrl+Z` | Undo |
-| `Y` `Ctrl+Y` | Redo |
-| `E` | Edit in `$EDITOR` |
-| `O` | Open with the default app |
-| `P` | Copy the paths to the clipboard |
-| `Ctrl+C` | Copy the files to the clipboard (paste into any app); while copying: cancel |
-| `Ctrl+V` | Paste files from the clipboard here |
-| `Ctrl+G` | Drag the files into other apps from a small window (ripdrag / dragon-drop; on Windows built in) |
-| `S` `I` | Sort by name / date / size / type; invert |
-| `H` | Show / hide hidden files |
-| `Ctrl+R` | Reload |
-| `Q` `Ctrl+Q` `F10` | Quit |
+| commander | vim | |
+|---|---|---|
+| arrows | `j` `k` `h` `l` | move, parent folder, into a folder (or read a file) |
+| *type* | `/` | quick filter |
+| `/` `Ctrl+F` | `Ctrl+F` | search below this folder |
+| `Space` | `Space` | select |
+| `M` `C` `F6` `F5` | `M` `C` | move, copy: pick where in the jump list (two panels: to the other list) |
+| `R` `F2` | `R` | rename (several: the rename dialog) |
+| `D` `F8` | `D` | to the trash |
+| `U` `Y` | `u` `y` | undo, redo |
+| `N` `T` `F7` | `N` `T` | new folder, new file |
+| `` ` `` | `` ` `` | the jump list: bookmarks, drives, recent folders |
+| `Shift+1`…`9` | `Shift+1`…`9` | go to a bookmark |
+| `Tab` | `Tab` | two panels; with two: switch lists |
+| `:` | `:` | command line |
+| `Q` `F10` | `q` | quit |
+
+`keys = "vim-direct"` puts `d` `m` `c` `r` `n` `t` on plain letters too.
+
+Every key and action, your own bindings, the command line and the mouse:
+**[docs/keys.md](docs/keys.md)**.
 
 ### Renaming many files
 
@@ -704,164 +684,19 @@ All keys, patterns and settings: **[docs/search.md](docs/search.md)**.
 
 ### Key bindings
 
-Any action can get keys of your own in the config. The built-in keys keep working
-beside them; `unbind` takes built-in keys away.
-
-```toml
-unbind = ["D"]                 # D no longer trashes
-[bindings]
-trash = "x"
-rename = ["F2", "ctrl-e"]      # several keys
-filter = "f"
-bookmark_1 = "alt-1"
-```
-
-Keys are written `x`, `X` (Shift+x), `ctrl-x`, `alt-x`, `shift-x`, `F1`…`F12`, `enter`,
-`esc`, `tab`, `shift-tab`, `space`, `backspace`, `del`, `ins`, `left`, `right`, `up`, `down`, `home`,
-`end`, `pgup`, `pgdn`. A key you bind wins over what it did before. Mistakes (an unknown
-action or key, a key bound twice, a key that had another action) are shown at start;
-the command panel shows your bindings with the keys of each command. They work in the list and while reading
-a file (not in the dialogs, the search or quick edit).
-
-| Action | commander | vim | |
-|---|---|---|---|
-| `up` | `up` | `k` | Move up |
-| `down` | `down` | `j` | Move down |
-| `parent` | `left` | `h` | Parent folder |
-| `enter` | `right` | `l` | Into the folder, or read the file |
-| `open` | `enter` | `enter` | Open the folder, or the file with its app |
-| `top` | `home` | `gg` | First row |
-| `bottom` | `end` | `G` | Last row |
-| `page_up` | `pgup` | `pgup` | A page up |
-| `page_down` | `pgdn` | `pgdn` | A page down |
-| `half_page_up` | | `ctrl-u` | Half a page up |
-| `half_page_down` | | `ctrl-d` | Half a page down |
-| `home_folder` | `~` | `~` | Home folder |
-| `back` | `alt-left` | `H` | Back through the folders visited |
-| `forward` | `alt-right` | `L` | Forward through the folders visited |
-| `jump` | | | The jump list: bookmarks, drives, recent folders (its key: the one above `Tab` on your layout) |
-| `filter` |  | `/` | Start typing into the quick filter |
-| `search` | `ctrl-f` | `ctrl-f` | Search below this folder |
-| `goto` | `G` | `ctrl-l` | Go to a path |
-| `command_line` | `:` | `:` | Command line |
-| `help` | `?` | `?` | The command panel, which is the help (also `F1`) |
-| `bookmark_1` … `bookmark_9` | | | Go to bookmark 1 … 9 (`Shift+1…9` in both schemes) |
-| `bookmark` | `W` | `W` | Bookmark the focused folder (on a file: this folder) |
-| `select` | `space` | `space` | Toggle select and move down |
-| `select_all` | `A` | `a` | Select all matches (again: none) |
-| `collect` | | | Add the selection (or a search's hits, or the command output's paths) to the [collection](#collections) |
-| `collection` | | | Open the collection |
-| `uncollect` | `X` | `X` | Take the selection (or the focused row) out of the collection: the files stay |
-| `replace_collection` | | | Replace the collection with the selection (or a search's hits), after a question (`U` brings the old list back); the files stay |
-| `collect_copies` | | | The collection becomes the focused file and its copies elsewhere, after a question: to sort out which to keep |
-| `collect_missing` | | | Two panels: the files below this folder whose content is nowhere below the other one become the collection, after a question; renamed ones count as there |
-| `drop_collection` | | | Empty the collection, after a question (its file to the trash: `U` brings it back); the files stay |
-| `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
-| `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
-| `rename` | `R` | `R` | Rename |
-| `new_folder` | `N` | `N` | New folder |
-| `new_file` | `T` | `T` | New file |
-| `trash` | `D` | `D` | Move to the trash |
-| `delete` | `shift-del` | `shift-del` | Delete for good (asks) |
-| `undo` | `U` | `u` | Undo |
-| `redo` | `Y` | `y` | Redo |
-| `edit` | `E` | `e` | Edit in the external editor |
-| `open_external` | `O` | `o` | Open with the default app |
-| `copy_paths` | `P` | `p` | Copy the paths to the clipboard |
-| `clipboard_copy` | `ctrl-c` | `ctrl-c` | Copy the files to the clipboard |
-| `clipboard_paste` | `ctrl-v` | `ctrl-v` | Paste files from the clipboard here |
-| `drag` | `ctrl-g` | `ctrl-g` | Drag the files into other apps |
-| `hidden` | `H` | `.` | Show / hide hidden files |
-| `sort` | `S` | `s` | Sort by name / date / size / type |
-| `invert` | `I` | `i` | Invert the sort |
-| `reload` | `ctrl-r` | `ctrl-r` | Reload |
-| `wrap` | `alt-z` | `w` | Long lines wrap in the preview |
-| `two_panels` | `tab` | `tab` | Two panels (the focused folder on the right); with two: switch lists |
-| `panel` | `ctrl-left` | `ctrl-left` | Two panels: the other list on the left |
-| `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels: the other list on the right (`Tab` switches lists) |
-| `swap_sides` | `ctrl-x` | `ctrl-x` | Two panels: swap their sides (the active list keeps its folder) |
-| `quit` | `Q` | `q` | Quit |
-| `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](#folder-sizes)) |
-| `duplicate` | | | A copy of the focused item beside it, under a name you type |
-| `compare` | | | Two panels: compare their folders ([Comparing folders](#comparing-folders)) |
-| `config` | | | Open the config file in quick edit; made with every default, commented, when there's none |
-| `config_reset` | | | The config file back to the defaults (`u` brings the old one back) |
-| `snapshot` | | | A snapshot of the focused folder, written beside it ([Snapshots](#snapshots)) |
-| `find_duplicates` | | | Files with the same content in the focused folder (or this one): groups, in the command output ([Preview](#preview)) |
-| `journal` | | | What lazyfile did to files: every operation, each path (from → to), how it ended, the newest last, in the command output |
-| `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
-| `pack` | | | The selection (files and folders) into one new zip, named as you say, where `C` would copy; the originals stay ([Zip](#zipping-folders)) |
-| `extract` | | | Unpack each archive beside it (zip, tar, tar.gz); the archive stays ([Archives](#archives)). Also `:unpack` |
-| `unzip` | | | Unpack each archive beside it, then the archive to the trash: the way back from `zip` ([Archives](#archives)) |
-| `chmod` | | | Change permissions of the selection: `644`, `+x`, `g-w`, `a+rX`; `-R` everything inside ([Permissions](#permissions)) |
+Any action can get keys of your own in the config (`[bindings]`, `unbind`); see
+[docs/keys.md](docs/keys.md#your-own-keys).
 
 ### Command line
 
-`:` opens a command line above the footer, as in vim and ranger. It runs lazyfile's own
-commands, and after `!` shell commands.
-
-**lazyfile commands.** Every action in the [table above](#key-bindings) is a command
-of the same name: `:trash`, `:hidden`, `:new_folder`. `:` opens the command panel in the
-right column (with two panels too). Before you type, it lists **recent**: the last command
-you ran, then the ones you run most, the more recent the more they count (kept between
-runs), then **here**: those that fit what is focused or selected (`zip` on a
-folder, `extract` on an archive, `compare` with two panels), then every command by area
-(moving, places, selection, files, archives, two panels, drives, view, reading, mouse),
-each with its keys and what it does, and the keys that are no command (`esc`, the mouse,
-reading a file). So the panel is also the help. Its **help** section has short pages for what needs
-more than a row: `→` (or `Enter`, or a click) opens one in the panel, `↑↓` scroll it, `←`
-goes back. They are the files in [`docs/help/`](docs/help/): [two panels](docs/help/two-panels.md),
-[the jump list](docs/help/jump-list.md), [archives](docs/help/archives.md),
-[renaming](docs/help/renaming.md), [comparing and syncing](docs/help/compare.md),
-[snapshots](docs/help/snapshots.md). **`F1` in a mode** (the jump list, a search, renaming,
-quick edit, comparing, a prompt) opens the panel with that mode's keys and its page first;
-`Esc` goes back to the mode as it was. `?` does the same where it would mean nothing typed:
-in the jump list and the filter, in compare, in an empty search, and in name prompts on
-Windows (it stays a character in search patterns, shell commands, quick edit, and in file
-names on Linux and macOS, where names may hold it). While you type, it lists the matching
-commands (`nf` finds `new_folder`), then the notes that say what you typed (`eject`);
-`↑↓` choose, `Tab` completes, `Enter` runs the chosen one; the box at the bottom of the panel
-says in full what it does, its keys and its arguments. A click on a command runs it (one
-taking arguments is typed, to add them); the wheel scrolls the list. On an
-empty line, `↓` chooses from that list (the last used is first: `:` `↓` `Enter` runs it
-again) and `↑` goes back through the lines you ran (kept between runs). Some
-commands take arguments:
-
-| Command | Does |
-|---------|------|
-| `:sort name` / `date` / `size` / `type` | Sort by that (without: the next) |
-| `:goto PATH`, `:cd PATH` | Go to a folder, or to a file's folder (relative, `~`) |
-| `:filter TEXT` | Filter the list |
-
-Other names: `:q` quits, `:mkdir` and `:touch` make a folder and a file. Arguments with
-spaces go in quotes (`:cd "My Pictures"`). A mistake keeps the line for fixing.
-
-**Shell commands.** `:!du -sh *` (or `!` in the vim scheme where `!` isn't `Shift+1`,
-which opens the line with `!` typed) runs the command in the shown folder (the prompt shows which), in the
-background. Its output fills the preview area, widened as for reading a file (the wheel
-or `PgUp`/`PgDn` scroll it; long lines run past the edge, marked `›`, `Alt+Z` wraps
-them), the row shows how it went (`✓`, or the exit code), and the folder is read again
-afterwards. `Ctrl+C` stops a running one. For programs that need the whole terminal
-(`vim`, `htop`, a shell), run them with `Alt+Enter`: lazyfile steps aside and comes back
-when the program ends. A shell command runs with `$SHELL -c` (else `sh -c`; on Windows
-`cmd /C`) and gets no input: a command that asks a question gets no answer.
-
-`↑↓` on an empty line bring back earlier lines. `Esc` goes back to the list (the row
-stays while a shell command's output is there; `:` returns to it); `Esc` again hides
-the row.
-
-**Shell commands bypass lazyfile's journal: `U` can't undo what they do.**
+`:` runs lazyfile's commands (every action is one: `:trash`, `:chmod +x`, `:sort date`),
+listed as you type, with the keys of each: the command panel is also the help. `:!cmd`
+runs shell commands in the shown folder. See [docs/keys.md](docs/keys.md#command-line).
 
 ## Mouse
 
-| | |
-|---|---|
-| wheel | Scroll (the focused item stays; the next key brings it back into view) |
-| click | Focus; double click opens; on a row of the selection box: go there |
-| Ctrl+click, right click | Toggle selection |
-| Shift+click | Select a range |
-| click on the narrow list (two panels) | Switch to it; the wheel scrolls it |
-| click on a row of the jump list (`` ` ``) | Go there (as `Enter` on it) |
+Wheel scrolls, click focuses, double click opens, Ctrl+click or right click selects,
+Shift+click selects a range; a click on the narrow list of two panels switches to it.
 
 ## Preview
 
@@ -883,76 +718,12 @@ All kinds, keys and the editor: **[docs/preview.md](docs/preview.md)**.
 
 ## Files & configuration
 
-| File | |
-|---|---|
-| `~/.config/lazyfile/config.toml` | Settings (optional) |
-| `~/.local/state/lazyfile/undo.json` | The undo stack |
-| `~/.local/state/lazyfile/journal.jsonl` | Every file operation, written before it runs |
-| `~/.local/state/lazyfile/bookmarks.json` | The bookmarks (made once from `spaces.json` of earlier versions) |
-| `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders (the last 300; several lazyfiles quitting add theirs to it), the commands run last and the command line's history (merged like the folders), what the compare view lists, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
-| `~/.local/state/lazyfile/folders.txt` | The folder index: every folder below your home and bookmarks (names and dates, to a depth of 8), for the jump list to find folders by name. Walked in the background when older than six hours, corrected by every folder lazyfile lists; `folder_index = false` turns it off |
-| `~/.local/state/lazyfile/collections/` | [The collection](#collections): `collection.collection`, and any you keep there |
-| `~/.local/state/lazyfile/hashes.txt` | The duplicate index: files you previewed, copied or moved, with their size, date and hashes, to say where the same content is too |
-| `~/.cache/lazyfile/sizes.json` | Folder sizes |
+The settings live in `~/.config/lazyfile/config.toml`, all optional: `:config` opens it,
+made with every default and a comment each. Undo, the journal, bookmarks, the session
+and the indexes are kept in `~/.local/state/lazyfile/`, folder sizes in
+`~/.cache/lazyfile/`.
 
-(On macOS and Windows these live in the platform's usual folders.)
-
-`:config` opens the config file in quick edit; when there's none yet it's made first,
-with every setting at its default and a comment each (the example below).
-`:config_reset` writes that default over it, saved like a quick edit: `u` brings the
-old file back. Settings apply at the next start.
-
-lazyfile starts in the folder you start it in (or the one given), not where it was
-left; that folder is the first step back (`Alt+←`). Toggles you change win over the
-config from then on: `show_hidden` in the config is where a fresh session starts.
-Delete `session.json` to start fresh.
-
-```toml
-# ~/.config/lazyfile/config.toml — every setting is optional; these are the defaults
-# (:config opens this file, :config_reset writes it again)
-icons = "nerd"            # "nerd", "emoji" or "ascii"
-show_hidden = true
-keyboard_layout = "us"    # what Shift+1…9 and the key above Tab type: "us", "uk", "de", "ch", "fr", or nine characters
-folder_sizes = true
-scan_network = false      # also count folders on network and FUSE mounts
-preview_max_bytes = 262144
-image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
-size_format = "magnitude" # or "bytes"
-search_max_entries = 2000000   # paths the search lists at most
-drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /media, /mnt (Windows: the drive letters)
-mount_phones = true       # mount iPhones/iPads plugged in (needs ifuse) and list them as drives
-start_in = "last"          # started without a folder: "last" (where you left it) or "here" (the shell's folder)
-drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
-index = []                # drives that get an index (names or mount points, * for anything)
-search_hide = []          # hidden in every search, counted: "obj/" (everywhere), "~/.claude/" (that place)
-search_skip = [".git", "node_modules"]  # folder names the search never reads (no counts)
-folder_index = true       # the jump list finds folders by name, from an index of home and the bookmarks
-folder_index_skip = ["node_modules", "target", "obj", "build", "dist", "__pycache__", "venv", "AppData", "Library"]  # never walked into (nor hidden folders)
-duplicates = true         # say when a previewed file's content is in another folder too (hashes kept in the state folder)
-confirm_trash = "folders" # the trash asks first for: "folders" (with a file below; and several items), "multiple", "always"
-edit_max_bytes = 1048576  # quick edit opens text files up to this size
-wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
-keys = "commander"        # typing filters, commands on Shift; "vim": h j k l, / filters; "vim-direct": d m c r n t without Shift too
-editor = "quick"          # → on a file being read: "quick" edit, or "external" (below)
-editor_command = ""       # the editor for E (and editor = "external"); empty: $VISUAL, $EDITOR, vi
-unbind = []               # built-in keys taken away, e.g. ["d"]
-size_underline = true     # bytes: underline the first digit of each group of three
-size_bars = true          # a bar beside each size, against the folder's biggest item
-git = true                # in a git repository: change marks, ignored dimmed, the branch
-permission_marks = true   # after a name: (read-only), (no access), (executable), (set-uid), …
-keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
-transitions = true        # folders slide in and out; panels ease into place when the layout changes
-transition_ms = 100       # how long going into a folder takes; panels take 1.5 times as long
-
-# Outside programs that preview files (before the built-in previews), e.g. camera RAW:
-# [[previewers]]
-# name = "RAW"
-# match = ["*.cr3", "*.nef", "*.arw"]
-# command = ["exiftool", "-b", "-PreviewImage", "{path}"]
-# output = "image-stdout"
-
-[bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
-```
+Every setting and file: **[docs/config.md](docs/config.md)**.
 
 ## Development
 
