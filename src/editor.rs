@@ -121,7 +121,7 @@ impl Editor {
     /// Through a link, the file it leads to is edited: its changes on disk are noticed,
     /// and saving keeps the link a link.
     pub fn open(path: &Path, max: u64) -> Result<Editor, String> {
-        let real = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+        let real = crate::ops::real_path(path).map_err(|e| e.to_string())?;
         let path = real.as_path();
         let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
         if !meta.is_file() {

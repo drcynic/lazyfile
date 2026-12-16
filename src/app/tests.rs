@@ -797,7 +797,7 @@ fn config_opens_made_with_the_defaults_and_resets_with_undo() {
     }
     assert!(
         // (the file itself, the temporary folder's links followed: /private/var on macOS)
-        matches!(&app.mode, Mode::Edit(ed) if ed.path == p.canonicalize().unwrap()),
+        matches!(&app.mode, Mode::Edit(ed) if ed.path == crate::ops::real_path(&p).unwrap()),
         "editing the config: cwd {:?}, focused {:?}, message {:?}, editing {:?}",
         app.cwd,
         app.focused().map(|e| &e.path),

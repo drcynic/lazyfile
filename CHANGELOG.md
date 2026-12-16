@@ -15,6 +15,8 @@
   stays open. `P` used to close the search and copy only the focused hit.
 - Fixed: an HTML file with text like Japanese right after a tag stopped every preview
   after it. A preview that fails now says so in its facts, and the next ones still come.
+- Windows: a folder given on the command line, the quick editor and snapshots use
+  plain paths (`C:\Users\…`), not the `\\?\C:\Users\…` form, which showed in the title.
 - Long paths in the search results are shortened between whole folders
   (`project/build/…/licenses/EULA.pdf`), never in the middle of a folder name.
 - The list says what's unusual about permissions, for you: `(read-only)`, `(no access)`,

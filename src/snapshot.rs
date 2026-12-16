@@ -57,7 +57,7 @@ pub fn write(root: &Path, out: &Path, progress: &mut dyn FnMut(&Stats)) -> std::
     let now = secs(Some(SystemTime::now())).unwrap_or(0);
     let result = (|| -> std::io::Result<()> {
         writeln!(w, "[1,2,{{\"progname\":\"lazyfile\",\"progver\":{},\"timestamp\":{now}}},", json(env!("CARGO_PKG_VERSION")))?;
-        let root_name = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let root_name = crate::ops::real_path(root).unwrap_or_else(|_| root.to_path_buf());
         let m = std::fs::metadata(root)?;
         folder(&mut w, root, &root_name.to_string_lossy(), &m, &[out, &part], &mut stats, progress)?;
         writeln!(w, "]")?;

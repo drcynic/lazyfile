@@ -74,7 +74,7 @@ fn snapshot_command(args: &[String]) -> Result<()> {
     if !folder.is_dir() {
         anyhow::bail!("{}: not a folder", folder.display());
     }
-    let out = out.unwrap_or_else(|| PathBuf::from(snapshot::file_name(&std::fs::canonicalize(&folder).unwrap_or(folder.clone()))));
+    let out = out.unwrap_or_else(|| PathBuf::from(snapshot::file_name(&ops::real_path(&folder).unwrap_or(folder.clone()))));
     if out.exists() {
         anyhow::bail!("{} is already there: nothing replaced (-o names another file)", out.display());
     }
@@ -115,7 +115,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse(&args);
     let (cfg, warning) = config::load();
     let start = match &cli.folder {
-        Some(p) => std::fs::canonicalize(p).map_err(|e| anyhow::anyhow!("{p}: {e}"))?,
+        Some(p) => ops::real_path(std::path::Path::new(p)).map_err(|e| anyhow::anyhow!("{p}: {e}"))?,
         None => start_folder(&cfg.start_in, session::Session::default_path().as_deref(), std::env::current_dir()?),
     };
     let start = if start.is_dir() { start } else { start.parent().map(PathBuf::from).unwrap_or(start) };

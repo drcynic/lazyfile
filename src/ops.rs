@@ -498,6 +498,34 @@ pub fn exists(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok()
 }
 
+/// The path with links and `..` resolved, like `canonicalize`; but on Windows without the
+/// `\\?\` it puts in front (`\\?\C:\x` → `C:\x`, `\\?\UNC\host\share` → `\\host\share`),
+/// which would show in titles, copied paths and snapshots. Kept where only that form
+/// leads to the file (a name ending in a dot or a space).
+pub fn real_path(p: &Path) -> std::io::Result<PathBuf> {
+    let real = std::fs::canonicalize(p)?;
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let mut parts = real.components();
+        let plain = match parts.next() {
+            Some(Component::Prefix(pre)) => match pre.kind() {
+                Prefix::VerbatimDisk(d) => Some(PathBuf::from(format!("{}:", d as char))),
+                Prefix::VerbatimUNC(host, share) => Some(PathBuf::from(format!(r"\\{}\{}", host.to_string_lossy(), share.to_string_lossy()))),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(mut plain) = plain {
+            plain.extend(parts);
+            if std::fs::canonicalize(&plain).is_ok_and(|c| c == real) {
+                return Ok(plain);
+            }
+        }
+    }
+    Ok(real)
+}
+
 /// Where `src` would land in `dest` and whether that name is taken.
 pub fn clashes(sources: &[PathBuf], dest: &Path) -> Vec<PathBuf> {
     sources
@@ -1072,6 +1100,18 @@ pub fn save_undo(path: Option<&Path>, stack: &[Batch]) {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn real_paths_resolve_dots_without_windows_long_form() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("a/b")).unwrap();
+        let r = real_path(&d.path().join("a/b/..")).unwrap();
+        assert!(r.ends_with("a") && r.is_absolute() && r.is_dir(), "{}", r.display());
+        assert_eq!(fs::canonicalize(&r).unwrap(), fs::canonicalize(d.path().join("a")).unwrap(), "the same place");
+        // (Windows) no \\?\ in front, as the title and copied paths would show it
+        assert!(!r.to_string_lossy().starts_with(r"\\?\"), "{}", r.display());
+        assert!(real_path(&d.path().join("missing")).is_err());
+    }
 
     struct T {
         _d: tempfile::TempDir,
