@@ -387,6 +387,9 @@ pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: bool) -> V
             if t.starts_with('/') {
                 // "/" itself, or the root before the first folder
                 parts[0] = String::new();
+            } else if parts.len() > 1 && parts.last().is_some_and(|p| p.is_empty()) {
+                // a drive's root, "C:/": not "C://"
+                parts.pop();
             }
             (parts, false)
         }

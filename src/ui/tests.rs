@@ -288,6 +288,17 @@ fn path_title_parts() {
     assert_eq!(text(path_title(&app, 100)), format!(" src {pt}"));
 }
 
+#[cfg(windows)]
+#[test]
+fn a_drive_root_has_one_slash_and_its_letter_in_capitals() {
+    let text = |sp: Vec<Span>| sp.iter().map(|s| s.content.to_string()).collect::<String>();
+    let (_d, mut app) = crate::app::tests::fixture();
+    // (only the title: nothing on the drive is read)
+    app.drives.clear();
+    assert_eq!(text(path_title_of(&app, Path::new(r"c:\"), 100, false)), "C:/");
+    assert_eq!(text(path_title_of(&app, Path::new(r"c:\Program Files"), 100, false)), "C:/Program Files/");
+}
+
 #[test]
 fn flight_is_drawn_between_row_and_space() {
     let (d, mut app) = crate::app::tests::fixture();

@@ -141,7 +141,16 @@ pub fn tilde(p: &Path) -> String {
         Some(rest) => format!("~/{rest}"),
         None => p.display().to_string(),
     };
-    if cfg!(windows) { t.replace('\\', "/") } else { t }
+    if cfg!(windows) {
+        // the drive letter as Windows shows it, "C:" (a typed "c:" stays the folder)
+        let mut t = t.replace('\\', "/");
+        if t.as_bytes().get(1) == Some(&b':') && t.as_bytes()[0].is_ascii_lowercase() {
+            t[..1].make_ascii_uppercase();
+        }
+        t
+    } else {
+        t
+    }
 }
 
 pub fn centered(area: Rect, w: u16, h: u16) -> Rect {

@@ -21,6 +21,7 @@
   stays open. `P` used to close the search and copy only the focused hit.
 - Fixed: an HTML file with text like Japanese right after a tag stopped every preview
   after it. A preview that fails now says so in its facts, and the next ones still come.
+- Windows: a drive's root is titled `C:/`, not `c://`.
 - Windows: a folder given on the command line, the quick editor and snapshots use
   plain paths (`C:\Users\…`), not the `\\?\C:\Users\…` form, which showed in the title.
 - Windows: a link Windows doesn't let anyone list, like `C:\Programme` (German Windows'
