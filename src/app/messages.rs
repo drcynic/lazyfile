@@ -317,9 +317,12 @@ impl App {
     pub(super) fn on_reading_key(&mut self, k: KeyEvent) -> bool {
         let shift = k.modifiers.contains(KeyModifiers::SHIFT);
         let page = (self.hits.preview.height as isize - 1).max(1);
+        // an image: nothing to scroll, so ↑↓ go through the files as Shift+↑↓ do (a PDF
+        // turns pages, a video scrubs)
+        let image = self.preview_entry().is_some_and(|e| e.kind == crate::theme::Kind::Image);
         match k.code {
             // Shift+↑↓: the next / previous file, still reading
-            KeyCode::Up | KeyCode::Down if shift => {
+            KeyCode::Up | KeyCode::Down if shift || image => {
                 let d = if k.code == KeyCode::Up { -1 } else { 1 };
                 match &mut self.mode {
                     Mode::Search(s) => s.cursor = s.cursor.saturating_add_signed(d).min(s.hits.len().saturating_sub(1)),

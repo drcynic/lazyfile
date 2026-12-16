@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Reading an image, `↑` `↓` go to the previous / next file (as `Shift+↑↓` do): there is
+  nothing to scroll. PDFs still turn pages, videos still step.
+
 - `W` on a folder makes that folder a space (on a file: the folder you're in, as before),
   and the message names it.
 

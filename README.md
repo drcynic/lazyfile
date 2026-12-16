@@ -998,7 +998,7 @@ names, the file gets the rest.
 
 | Key | Action |
 |---|---|
-| `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll the file |
+| `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll the file (a PDF: turn pages; a video: step through it; an image: `↑` `↓` go to the previous / next file) |
 | `Alt+Z` (vim keys: `w`) | Wrap long lines or not (also in the list and in quick edit) |
 | `Shift+↑` `Shift+↓` | The previous / next file, still reading |
 | `→` | Edit it ([quick edit](#quick-edit)) |

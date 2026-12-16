@@ -3741,3 +3741,21 @@ fn with_two_panels_a_selection_made_elsewhere_comes_into_the_active_list() {
     app.on_key(ch(' '));
     assert_eq!(app.target_dir(), r);
 }
+
+#[test]
+fn reading_an_image_up_and_down_go_through_the_files() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for f in ["photo-001.jpg", "photo-002.jpg"] {
+        std::fs::write(r.join(f), "").unwrap();
+    }
+    app.reload();
+    app.go_to_item(&r.join("photo-001.jpg"));
+    app.on_key(key(KeyCode::Right));
+    assert!(app.reading);
+    app.on_key(key(KeyCode::Down));
+    assert!(app.reading, "still reading");
+    assert_eq!(app.focused().unwrap().name, "photo-002.jpg");
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.focused().unwrap().name, "photo-001.jpg");
+}
