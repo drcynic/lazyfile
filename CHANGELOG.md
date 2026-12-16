@@ -4,6 +4,7 @@
 
 - Windows: `Ctrl+G` drags files into other apps (a browser upload, Explorer, a mail)
   from a small window, made with the PowerShell every Windows has: nothing to install.
+  It opens under the mouse, in lazyfile's colors, and lists the files with their icons.
   It takes many files at once, where pasting into a browser often takes only the first.
 - In the search, `Ctrl+G` (drag), `Ctrl+C` (copy the files) and `P` (copy the paths)
   take the selected hits, from any folders, or else the focused one, and the search
