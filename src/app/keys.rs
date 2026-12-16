@@ -63,6 +63,13 @@ impl App {
             self.help = false;
             return;
         }
+        // `/` while reading: finding in the text (before the bindings and the vim keys:
+        // n and N step through the matches)
+        if !self.reading {
+            self.read_find = None;
+        } else if matches!(self.mode, Mode::Normal) && self.on_read_find_key(k) {
+            return;
+        }
         // the config's bindings, in the list and while reading (not while typing a filter)
         if matches!(self.mode, Mode::Normal) && !self.filtering {
             if let Some(t) = self.keymap.lookup(&k) {

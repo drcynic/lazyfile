@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Reading a file, `/` finds in it: the first match as you type, `↓↑` the next and the
+  one before, then `n` `N` (`F3`). Matches are marked, the one shown on a tinted line,
+  and each is a tick in the scrollbar. A content search's preview gets the same ticks.
+
 - Reading an image, `↑` `↓` go to the previous / next file (as `Shift+↑↓` do): there is
   nothing to scroll. PDFs still turn pages, videos still step.
 

@@ -103,6 +103,14 @@ pub enum InputKind {
     Duplicate,
 }
 
+/// `/` while reading a file: the text looked for (any case), whether it is being typed,
+/// and the match shown (the file, its shown line).
+pub struct ReadFind {
+    pub input: TextInput,
+    pub typing: bool,
+    pub current: Option<(PathBuf, usize)>,
+}
+
 /// What a confirmation does on "yes".
 pub enum Mode {
     Normal,
@@ -808,6 +816,8 @@ pub struct App {
     pub preview_scroll: Option<(PathBuf, usize)>,
     /// Reading a file: the preview is wide and ↑↓ scroll it (→ on a file, ← back).
     pub reading: bool,
+    /// `/` while reading: what is looked for in the text.
+    pub read_find: Option<ReadFind>,
     /// Two panels: the other list (the target), where M and C send things.
     pub panel: Option<Panel>,
     /// The shown folder is inside this archive (a virtual folder).
@@ -880,6 +890,7 @@ impl App {
             space_born: None,
             preview_scroll: None,
             reading: false,
+            read_find: None,
             panel: None,
             archive: None,
             active_left: true,

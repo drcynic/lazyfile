@@ -312,6 +312,100 @@ impl App {
         self.preview_scroll = Some((e.path, at));
     }
 
+    /// The shown lines of `path`'s preview text that contain `q` (any case).
+    pub fn find_lines(&self, path: &Path, q: &str) -> Vec<usize> {
+        let q = q.to_lowercase();
+        match self.preview.as_ref().filter(|p| p.path == path && !q.is_empty()).map(|p| &p.body) {
+            Some(crate::preview::Body::Text(t)) => {
+                t.iter().enumerate().filter(|(_, l)| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>().to_lowercase().contains(&q)).map(|(i, _)| i).collect()
+            }
+            _ => vec![],
+        }
+    }
+
+    /// Keys for `/` while reading text: open it; while typing: the text, ↓↑ (Enter,
+    /// Shift+Enter) the next and previous match, Enter done, Esc closes; after: n / N
+    /// (F3 / Shift+F3) step, `/` types again, Esc closes. Returns whether it took the key.
+    pub(super) fn on_read_find_key(&mut self, k: KeyEvent) -> bool {
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let Some(f) = self.read_find.as_mut() else {
+            let text = self.preview_entry().is_some_and(|e| self.preview.as_ref().is_some_and(|p| p.path == e.path && matches!(p.body, crate::preview::Body::Text(_))));
+            if text && plain && k.code == KeyCode::Char('/') {
+                self.read_find = Some(ReadFind { input: TextInput::new(""), typing: true, current: None });
+                return true;
+            }
+            return false;
+        };
+        if f.typing {
+            match k.code {
+                KeyCode::Esc => self.read_find = None,
+                KeyCode::Enter if shift => self.read_find_step(-1),
+                KeyCode::Enter => {
+                    f.typing = false;
+                    if f.current.is_none() {
+                        self.read_find_step(0);
+                    }
+                }
+                KeyCode::Down | KeyCode::F(3) if !shift => self.read_find_step(1),
+                KeyCode::Up | KeyCode::F(3) => self.read_find_step(-1),
+                _ => {
+                    let was = f.input.text();
+                    f.input.on_key(k);
+                    if f.input.text() != was {
+                        // as you type: the first match from the top line shown
+                        f.current = None;
+                        self.read_find_step(0);
+                    }
+                }
+            }
+            return true;
+        }
+        match k.code {
+            KeyCode::Char('n') if plain => self.read_find_step(1),
+            KeyCode::Char('N') if plain => self.read_find_step(-1),
+            KeyCode::F(3) => self.read_find_step(if shift { -1 } else { 1 }),
+            KeyCode::Char('/') if plain => {
+                f.typing = true;
+                f.input = TextInput::new("");
+                f.current = None;
+            }
+            KeyCode::Esc => self.read_find = None,
+            _ => return false,
+        }
+        true
+    }
+
+    /// Show a match of the text looked for: `d` 0 the first from the top line shown, 1
+    /// the next, -1 the one before (round at the ends).
+    pub(super) fn read_find_step(&mut self, d: isize) {
+        let Some(e) = self.preview_entry() else { return };
+        let Some(f) = self.read_find.as_ref() else { return };
+        let q = f.input.text();
+        let lines = self.find_lines(&e.path, &q);
+        let cur = f.current.as_ref().filter(|(p, _)| *p == e.path).map(|c| c.1);
+        let top = self.preview_offset(&e.path);
+        let pick = match (d, cur) {
+            (0, _) | (1, None) => lines.iter().find(|&&l| l >= top).or(lines.first()),
+            (1, Some(c)) => lines.iter().find(|&&l| l > c).or(lines.first()),
+            (_, Some(c)) => lines.iter().rev().find(|&&l| l < c).or(lines.last()),
+            (_, None) => lines.iter().rev().find(|&&l| l < top).or(lines.last()),
+        }
+        .copied();
+        let Some(pick) = pick else {
+            if let Some(f) = self.read_find.as_mut() {
+                f.current = None;
+            }
+            return;
+        };
+        // the match a third down the view, with what leads to it above
+        let h = self.hits.preview.height as usize;
+        self.preview_scroll = Some((e.path.clone(), pick.saturating_sub(h / 3)));
+        if let Some(f) = self.read_find.as_mut() {
+            f.current = Some((e.path, pick));
+        }
+    }
+
     /// Keys while reading a file. Returns false for keys that end reading (and then
     /// do what they do in the list).
     pub(super) fn on_reading_key(&mut self, k: KeyEvent) -> bool {

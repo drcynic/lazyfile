@@ -1001,6 +1001,7 @@ names, the file gets the rest.
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll the file (a PDF: turn pages; a video: step through it; an image: `↑` `↓` go to the previous / next file) |
 | `Alt+Z` (vim keys: `w`) | Wrap long lines or not (also in the list and in quick edit) |
 | `Shift+↑` `Shift+↓` | The previous / next file, still reading |
+| `/` | Find in the text: as you type, the first match from the top line shown; `↓` `↑` the next / previous, `Enter` done, then `n` `N` (`F3` `Shift+F3`) step, `Esc` closes. Each match is a tick in the scrollbar |
 | `→` | Edit it ([quick edit](#quick-edit)) |
 | `←` `Esc` | Back to the list |
 

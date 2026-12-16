@@ -179,17 +179,31 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     };
     match &p.body {
         crate::preview::Body::Text(t) => {
+            // `/` while reading: the text looked for, the match shown; its bar takes the
+            // last row
+            let find = app.read_find.as_ref().filter(|_| app.reading).map(|f| (f.input.text(), f.typing, f.current.as_ref().filter(|(q, _)| *q == e.path).map(|c| c.1)));
+            let body = if find.is_some() { Rect { height: body.height.saturating_sub(1), ..body } } else { body };
             // the wheel over it scrolls
             let h = body.height as usize;
             let at = app.preview_offset(&e.path).min(t.len().saturating_sub(h));
             app.hits.preview = body;
             app.hits.preview_lines = t.len();
-            // a content search hit: its line marked
-            let mark = app.grep_line(&e.path).map(|l| p.shown_line(l.saturating_sub(1) as usize));
+            // a content search hit: its line marked (or the match found with /)
+            let grep_mark = app.grep_line(&e.path).map(|l| p.shown_line(l.saturating_sub(1) as usize));
+            let mark = match &find {
+                Some((_, _, current)) => *current,
+                None => grep_mark,
+            };
             let mut shown: Vec<Line> = t.iter().enumerate().skip(at).take(h).map(|(n, l)| if Some(n) == mark { l.clone().style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { l.clone() }).collect();
             // ... and the searched text, wherever it shows, as in the paths
-            let grep = app.search().filter(|_| mark.is_some()).map(|s| s.grep.text().to_string()).filter(|g| !g.is_empty());
-            if let Some(re) = grep.and_then(|g| regex::RegexBuilder::new(&regex::escape(&g)).case_insensitive(true).build().ok()) {
+            let grep = match &find {
+                Some((q, _, _)) => Some(q.clone()),
+                None => app.search().filter(|_| grep_mark.is_some()).map(|s| s.grep.text().to_string()),
+            }
+            .filter(|g| !g.is_empty());
+            // every line with it, for ticks in the scrollbar
+            let ticks = grep.as_ref().map(|g| app.find_lines(&e.path, g)).unwrap_or_default();
+            if let Some(re) = grep.as_ref().and_then(|g| regex::RegexBuilder::new(&regex::escape(g)).case_insensitive(true).build().ok()) {
                 shown = shown.into_iter().map(|l| mark_matches(l, &re)).collect();
             }
             // Markdown: list items and quotes wrap under their text, rules span the width
@@ -209,7 +223,30 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                     }
                 }
             }
-            scrollbar(f, Rect { y: body.y, height: body.height, ..panel }, t.len(), h, at, SURFACE1);
+            let bar = Rect { y: body.y, height: body.height, ..panel };
+            scrollbar(f, bar, t.len(), h, at, SURFACE1);
+            // where the matches are in the whole text: a tick each in the scrollbar
+            if t.len() > h && bar.width > 0 && bar.height > 0 {
+                for &l in &ticks {
+                    let y = bar.y + (l * bar.height as usize / t.len()) as u16;
+                    if let Some(c) = f.buffer_mut().cell_mut((bar.x + bar.width - 1, y)) {
+                        c.set_symbol("━").set_fg(if Some(l) == mark { PEACH } else { blend(PEACH, BASE, 0.6) });
+                    }
+                }
+            }
+            if let Some((q, typing, current)) = find {
+                let row = Rect { y: body.y + body.height, height: 1, ..body };
+                let mut spans = vec![Span::styled("/ ", fg(LAVENDER).bold())];
+                match app.read_find.as_ref().filter(|_| typing) {
+                    Some(rf) => spans.extend(input_line(&rf.input, (row.width as usize).saturating_sub(30)).spans),
+                    None => spans.push(Span::styled(q.clone(), fg(TEXT))),
+                }
+                let n = current.and_then(|c| ticks.iter().position(|&l| l == c)).map_or(0, |i| i + 1);
+                let count = if q.is_empty() { String::new() } else if ticks.is_empty() { "  not found".into() } else { format!("  {n}/{}", ticks.len()) };
+                spans.push(Span::styled(count, fg(if ticks.is_empty() && !q.is_empty() { RED } else { SUBTEXT })));
+                spans.push(Span::styled(if typing { "  ↓↑ next  enter done  esc close" } else { "  n N next  / again  esc close" }, fg(OVERLAY0)));
+                f.render_widget(Paragraph::new(Line::from(spans)), row);
+            }
         }
         crate::preview::Body::Image(img) => match app.image_mode {
             // a PDF: the wheel over it turns pages

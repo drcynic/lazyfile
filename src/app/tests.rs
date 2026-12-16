@@ -3759,3 +3759,49 @@ fn reading_an_image_up_and_down_go_through_the_files() {
     app.on_key(key(KeyCode::Up));
     assert_eq!(app.focused().unwrap().name, "photo-001.jpg");
 }
+
+#[test]
+fn slash_while_reading_finds_in_the_text() {
+    let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
+    let r = root(&d);
+    let text: String = (0..200).map(|i| if i == 50 || i == 150 { format!("line {i} with a Needle\n") } else { format!("line {i}\n") }).collect();
+    std::fs::write(r.join("long.txt"), text).unwrap();
+    app.reload();
+    app.go_to_item(&r.join("long.txt"));
+    app.on_key(key(KeyCode::Right));
+    assert!(app.reading);
+    // the preview read and drawn
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    let t0 = Instant::now();
+    while app.hits.preview_lines < 200 && t0.elapsed() < Duration::from_secs(5) {
+        app.ask_preview();
+        while let Ok(m) = app.rx.try_recv() {
+            app.on_msg(m);
+        }
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let path = r.join("long.txt");
+    app.on_key(ch('/'));
+    type_text(&mut app, "needle");
+    let current = |app: &App| app.read_find.as_ref().and_then(|f| f.current.as_ref().map(|c| c.1));
+    assert_eq!(current(&app), Some(50), "the first match as you type");
+    assert!(app.preview_offset(&path) <= 50 && app.preview_offset(&path) + 5 > 40, "scrolled there");
+    app.on_key(key(KeyCode::Enter));
+    // n and N step (round at the ends), still reading
+    app.on_key(ch('n'));
+    assert_eq!(current(&app), Some(150));
+    app.on_key(ch('n'));
+    assert_eq!(current(&app), Some(50));
+    app.on_key(ch('N'));
+    assert_eq!(current(&app), Some(150));
+    assert!(app.reading && matches!(app.mode, Mode::Normal));
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("2/2") && screen.contains("━"), "the bar counts, the scrollbar has ticks");
+    // Esc closes the find, the next leaves reading
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.read_find.is_none() && app.reading);
+    app.on_key(key(KeyCode::Esc));
+    assert!(!app.reading);
+}
