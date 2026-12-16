@@ -43,6 +43,7 @@ commands, and undo for everything.
 
 - [Highlights](#highlights)
 - [Install & run](#install--run)
+  - [On Windows](#on-windows)
   - [Staying in the folder you left](#staying-in-the-folder-you-left)
 - [Layout](#layout)
 - [Concepts](#concepts)
@@ -98,6 +99,29 @@ A [Nerd Font](https://www.nerdfonts.com/) gives the file icons; without one, set
 Optional tools make the preview richer: `ffmpeg`/`ffprobe` (video frames and facts),
 `pdftoppm`/`pdfinfo` from poppler (PDF pages), `ripdrag` or `dragon-drop` (drag and drop
 into other apps; on Windows it needs nothing extra).
+
+### On Windows
+
+**The preview tools**, with winget (open a new terminal afterwards, so the new `PATH`
+counts):
+
+```powershell
+winget install Gyan.FFmpeg
+winget install -e --id oschwartz10612.Poppler
+```
+
+**A Nerd Font for the icons.** *CaskaydiaCove Nerd Font* is Cascadia Code, Windows
+Terminal's own font, with the icons added; *JetBrainsMono Nerd Font* is another good
+one.
+
+1. Download it from [nerdfonts.com/font-downloads](https://www.nerdfonts.com/font-downloads)
+   and unpack the zip.
+2. Select the `.ttf` files, right-click, **Install** (or **Install for all users**).
+3. In Windows Terminal: **Settings** (`Ctrl+,`) → **Profiles: Defaults** → **Appearance**
+   → **Font face**: pick *CaskaydiaCove Nerd Font* (or the one you installed), **Save**.
+
+Other terminals have the font in their own settings. Without a Nerd Font, set
+`icons = "emoji"` in the config.
 
 ### Staying in the folder you left
 
