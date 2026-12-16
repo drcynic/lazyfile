@@ -630,40 +630,9 @@ different, also files changed in place with the same size and date.
 
 ### Previewers
 
-A previewer is a program that turns a file into a picture or text, named in the config.
-lazyfile runs it for the files it matches, before its own previews; if it fails or
-isn't installed, the preview is lazyfile's own, with a line saying why.
-A previewer comes before the built-in DICOM preview too: one you set up for DICOM
-(`dcmj2pnm`, `dcm2img`) can go, the built-in one is quicker.
-
-```toml
-[[previewers]]
-name = "RAW"                            # shown in the facts: "via RAW"
-match = ["*.cr3", "*.nef", "*.arw"]     # names (case ignored), or bytes at an offset (magic:hex:89504e47@0)
-command = ["exiftool", "-b", "-PreviewImage", "{path}"]
-output = "image-stdout"                 # the picture's bytes on stdout
-
-[[previewers]]
-name = "3D"
-match = ["*.stl", "*.obj", "*.glb"]
-command = ["f3d", "--output", "{out}.png", "{path}"]
-output = "image"                        # a picture written at {out} (an extension may be added)
-
-[[previewers]]
-name = "media info"
-match = ["*.mkv"]
-command = ["mediainfo", "{path}"]
-output = "text"                         # text on stdout (colors removed)
-```
-
-- **Placeholders:** `{path}` (the file), `{out}` (where to write, in lazyfile's private
-  folder), `{width}` `{height}` (the preview's size in pixels), `{page}`.
-- **Bytes:** `magic:TEXT@OFFSET`, or `magic:hex:89504e47@0`; without `@`, at the start.
-- **Safe:** no shell runs the command; a file name is one argument, whatever it holds.
-  A program gets 10 seconds. What it gave is kept for the file as it is, so going back
-  to it doesn't run it again.
-- Mistakes in an entry (no command, an unknown placeholder, `image` without `{out}`)
-  are told at start.
+Outside programs named in the config (`[[previewers]]`) preview what lazyfile doesn't
+know, such as camera RAW files or 3D models; see
+**[docs/preview.md](docs/preview.md#previewers-of-your-own)**.
 
 ### Zipping folders
 
@@ -874,64 +843,12 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 
 ### Renaming many files
 
-`R` with several items selected opens a dialog in the style of Figma's, in the list's place
-(the preview makes room; on a narrow screen it covers everything): the fields on
-the left, every item on the right (old name muted, then the new one; it scrolls with the
-mouse wheel or `PgUp`/`PgDn`). Click a field to type in it (the cursor goes where you
-click), or a switch to flip it.
+`R` (`r`) with several items selected opens the rename dialog in the list's place: match
+(text or regex), new name with the current name, numbers, when (`$T`) and where (`$P`) a
+photo was taken, plain letters; every new name shown live. `↑` brings back earlier renames
+and presets, `Ctrl+E` edits the names in `$EDITOR`.
 
-- **Match** (optional): the text to replace; empty means the whole name. With
-  "regex" on (`Alt+R`), `$1`, `$2` refer to its groups.
-- **Rename to**: `$&` is the current name, `$n` a number counting up, `$N` counting down;
-  `$nnn` pads to three digits; `$T` when the photo or video was taken, `$P` where.
-- **Date** (shown while `$T` is used): how `$T` is written. `YYYY YY MM DD hh mm ss`
-  are replaced, anything else is kept: `YYYY-MM-DD hhmmss` (the default), `YYYY-MM`,
-  `YYMMDD_hhmmss`.
-- **Place** (shown while `$P` is used): how `$P` is written. The words `city`,
-  `region`, `country` and `code` (the country's two-letter ISO code: `DE`, `US`) are
-  replaced: `city` (the default), `city, country`, `city, code`, `code-region-city`.
-- **Start numbers at.**
-- "keep extension" (`Alt+E`, on by default): all of it applies to the name without its
-  extension.
-- "plain letters" (`Alt+A`): letters with accents are written plain in the new names
-  (`Kraków` → `Krakow`, `Straße` → `Strasse`), for tools and places that don't take
-  them. Other scripts stay as they are.
-
-Colors show where each part comes from, the same in the inputs, the legend and the
-preview: the match in the old names (peach), the current name `$&` (green), numbers
-(sapphire), regex groups (mauve), dates (orange), places (teal), typed text (yellow). Clashes and
-duplicates show in red and block the rename.
-
-**Renaming photos and videos by date.** `Alt+T` puts `$T` into "Rename to", so
-`IMG_4711.JPG` becomes `2026-08-27 140355.JPG` with one key and Enter. The date comes
-from the photo's EXIF data (JPEG, HEIC, TIFF, PNG, WebP) or, for MP4, MOV and 3GP
-videos, from the creation time inside the file; no other tools are needed. Files
-without it fall back to their modification date, shown shaded with "file date" in the
-preview. Dates repeat (burst shots), so with `$T` a name that is taken gets ` (2)`,
-` (3)` instead of blocking the rename.
-
-**And by place.** `Alt+P` adds `$P`: `$T $P` makes `2026-08-27 140355 Berlin.JPG`. The
-position comes from the photo's GPS data or a video's location (`©xyz`, as phones write
-it). lazyfile looks it up offline, in a list of the world's cities over 15 000 people
-built into it (about 400 KB): the nearest city within 30 km, else the region (and
-country) of the nearest one within 300 km, else nothing. Nothing is sent anywhere.
-Files without a position get no place, marked "no place" in the preview, and the
-space or dash around `$P` goes with it. Without a city near, `city` says the region
-(`Kansas`), and nothing is said twice (`city, region` in the country: `Brandenburg`).
-
-![Renaming 127 photos by when and where they were taken](docs/screenshots/rename-by-date.png)
-
-**Earlier renames and presets.** `↑` in "Rename to" brings back the renames you ran
-before, the whole setup (all fields and switches), newest first; the last 20 are kept
-between runs. After them come a few presets: `$T` (when taken), `$T $P ($1)` with the
-regex `.*?(\d+)` (date as `YYYY-MM-DD`, place as `city, code`, and the camera's number
-kept: `IMG_0381.JPG` becomes `2015-08-14 Kraków, PL (0381).JPG`, unique without
-` (2)`), `$nnn $&` (numbered), and spaces to underscores. `↓` goes back toward what you typed. The dialog always opens with the
-names as they are (`$&`), so nothing from last time applies by surprise.
-
-`Ctrl+E` instead opens all the names in `$EDITOR`, one per line: change the lines, save
-and quit, and lazyfile renames each item to its line (lines can't be added or removed).
-Numbers follow the list order. The whole rename is one undo step.
+All fields, placeholders and presets: **[docs/renaming.md](docs/renaming.md)**.
 
 ### Search
 
@@ -1105,124 +1022,21 @@ the row.
 
 ## Preview
 
-- **Where the focused file is too:** every row that holds its content gets a green dot
-  after its icon, in both lists: its copies, and the folders they are in. With two panels
-  the files of both folders are made known to the duplicate index (in the background), so
-  a copy on the other side shows even if you never looked at it.
-- **Copies elsewhere:** when a file's content is in another folder too, the facts say
-  so in a section "Also in" at the bottom of the preview (each copy's folder, its name on the
-  line below, five at most, then how many more); copies on an external drive are left
-  out unless the file is on that drive too, and its row in the list gets a `≡`. `:collect_copies` makes
-  the file and its copies the collection, to sort out which to keep. lazyfile knows the files you previewed, copied or moved: their sizes and
-  hashes (xxh3) are kept in the state folder (`hashes.txt`), checked in the background
-  (size first, then the first and last 64 KB, then everything), never over a network.
-  Hard links and links are never copies. `duplicates = false` turns it off.
-  `:find_duplicates` checks every file in the focused folder (or this one) in the
-  background and shows the groups of copies as command output: each group's size, how
-  many, and where they are.
-- **Archives** (zip and what's built on it, like `.jar`, `.nupkg`, recognized by
-  content; tar; `.tar.gz`): format, file count, unpacked size and how much it's packed,
-  the extensions and sizes inside (like a folder), and its first level. A tar bigger
-  than 512 MB isn't listed (it would have to be read through). `→` goes into one
-  ([Archives](#archives)).
-- **Markdown** reads like a page: paragraphs joined and wrapped, headings without `#`
-  (the top ones underlined), links as underlined text, bullets, task boxes, quotes,
-  code blocks highlighted by their language, rules across the width. Images show as
-  their alt text. Quick edit (`→` `→`) shows the source, on the line you were reading.
-- **Documents** read like Markdown does: HTML (without its scripts and styles; the
-  title as a fact), Word (`.docx`), OpenDocument text, spreadsheets and slides (`.odt`,
-  `.ods`, `.odp`), PowerPoint (`.pptx`, a heading per slide), Excel (`.xlsx`, the first
-  sheet as a table), EPUB (the chapters in order) and RTF. Headings, lists, quotes,
-  tables, links, bold and italic stay; with a word count. No external tools needed.
-  Old binary formats (`.doc`, `.xls`, `.ppt`) aren't read.
-- **Text and code** with syntax highlighting (the first 5000 lines, up to
-  `preview_max_bytes`); the mouse wheel over it scrolls it. Binary files as a hex dump of their first
-  1 KB, 16 bytes a row where the pane is wide enough (else 8).
-- **Images** in the terminal's own graphics (kitty, sixel, iTerm2; in Konsole kitty
-  graphics placed directly; otherwise half blocks), with EXIF facts: camera, lens,
-  exposure, date taken, GPS. `image_protocol` in the config overrides the detection.
-  Photos are turned upright as their EXIF says (phones store them as the sensor saw
-  them). HEIC/HEIF (iPhone photos) show when `heif-dec` (libheif; `heif-convert` in
-  older versions) or ImageMagick is installed. JPEG 2000 (`.jp2`, `.j2k`, `.jpx`, …)
-  is built in; big ones are decoded at a reduced resolution, enough for the preview.
-  The neighbors of the focused file are prepared ahead, so moving through a folder of
-  pictures doesn't flash.
-- **DICOM** (medical images: `.dcm`, or any file with `DICM` at byte 128, as scanners
-  write them without an extension) is built in: the picture with the file's own window
-  (level and width), the modality and body part, study and series, the date, the bit
-  depth and the compression (uncompressed, JPEG, JPEG lossless, JPEG 2000, RLE, deflate;
-  not JPEG-LS). Patient names and IDs are never shown. A file with several frames turns
-  them like a PDF's pages. No outside program: going through a series is as quick as
-  through photos.
-- **Previewers of your own**: outside programs named in the config preview what
-  lazyfile doesn't know, before its own previews (see [Previewers](#previewers)).
-- **PDFs**: a page (needs `pdftoppm`), which one of how many and the title (`pdfinfo`).
-  The mouse wheel over it turns pages, as do `↑↓`/`PgUp`/`PgDn` while
-  [reading](#reading-a-file) it (`→`); the next page is prepared ahead.
-- **Videos**: a frame (needs `ffmpeg`), duration, codec, resolution, frame rate (`ffprobe`).
-  Scrub through it: the mouse wheel over the frame, or `↑↓`/`PgUp`/`PgDn` while
-  [reading](#reading-a-file) it, steps through 50 positions; a little timeline shows where
-  (`━━━━●──── 1:23 / 12:40`). Each step takes ffmpeg a moment (around 0.2 s for HD); the
-  next and previous steps are prepared ahead.
-- **Folders**: total size and file count of everything below, what is directly inside, what everything below is made of (file
-  extensions as a bar, a histogram of file sizes; collected by the folder size scanner on
-  the same walk; click an extension or a size to go into the folder and search it for
-  those files), the contents.
+Text and code highlighted, Markdown and documents (Word, OpenDocument, PowerPoint,
+Excel, EPUB, HTML) read like a page, images in the terminal's own graphics with their
+EXIF facts, DICOM images, PDF pages, video frames with a seek bar, archives and folders
+with what's inside, and where else the focused file's content is (its copies).
+`pdftoppm`, `ffmpeg` and `heif-dec` add PDF, video and HEIC; nothing else is needed.
 
 ### Reading a file
 
-`→` on a file (in the search: on a hit, with the cursor at the end of the query) widens
-the preview: the list keeps only the
-names, the file gets the rest.
-
-| Key | Action |
-|---|---|
-| `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll the file (a PDF: turn pages; a video: step through it; an image: `↑` `↓` go to the previous / next file) |
-| `Alt+Z` (vim keys: `w`) | Wrap long lines or not (also in the list and in quick edit) |
-| `Shift+↑` `Shift+↓` | The previous / next file, still reading |
-| `/` | Find in the text: as you type, the first match from the top line shown; `↓` `↑` the next / previous, `Enter` done, then `n` `N` (`F3` `Shift+F3`) step, `Esc` closes. Each match is a tick in the scrollbar |
-| `→` | Edit it ([quick edit](#quick-edit)) |
-| `←` `Esc` | Back to the list |
-
-Any other key leaves reading and does what it does in the list (typing filters, `Enter`
-opens).
+`→` on a file widens the preview to read it (`/` finds in the text); `→` again edits it.
 
 ### Quick edit
 
-For small changes to small text files, without leaving lazyfile: while reading a file,
-`→` again edits it, from the top line shown. (`E` opens it in your own editor instead;
-with `editor = "external"` in the config, `→` does that too.) Coming from a content search (`/`, `Tab`,
-a word), the cursor starts on the word where the preview showed it, and the word is
-marked wherever it occurs. Long lines wrap, here and in the preview; `Alt+Z` turns that
-off and on for both (the choice holds for the session; `wrap` in the config sets the
-start). Text files up to 1 MB (`edit_max_bytes`),
-UTF-8 only. Colors as in the preview; line numbers on the left, and a bar where lines
-changed (peach), were added (green) or removed (red `▔`) since it was opened.
+Small text files edit in place, with undo, find and safe saving; `u` undoes a save.
 
-| Key | Action |
-|---|---|
-| typing, `Enter`, `Backspace`, `Del`, `Tab` | Edit (`Enter` keeps the indentation; `Tab` indents as the file does) |
-| `←→↑↓` `PgUp` `PgDn` | Move |
-| `Home` / `End` | First non-blank, again: line start / line end |
-| `Ctrl+←` `Ctrl+→` | By word |
-| `Ctrl+Home` `Ctrl+End` | Start / end of the file |
-| `Shift+↑↓`, `Alt+Shift+←→↑↓`, `Shift+Home/End` | Select (Konsole keeps `Shift+←→` for its tabs; where they get through, they select too) |
-| `Ctrl+L` / `Ctrl+A` | Select the line (again: the next one too) / everything |
-| mouse | Click places the cursor, drag selects, double-click selects a word, the wheel scrolls |
-| `Ctrl+C` `Ctrl+X` `Ctrl+V` | Copy, cut, paste (nothing selected: the whole line); the terminal's paste works too |
-| `Ctrl+Z` / `Ctrl+Y` `Ctrl+Shift+Z` | Undo / redo inside the editor (a word typed is one step) |
-| `Alt+↑↓` | Move the line (or the selected lines) up or down |
-| `Ctrl+F` | Find in the file, as you type (case ignored; starts with the selected text). `↓`/`Enter` next, `↑`/`Shift+Enter` previous, `Esc` closes with the place selected. `F3`/`Shift+F3` step on while the bar is closed |
-| `Tab` / `Shift+Tab` | With several lines selected: indent them; `Shift+Tab` outdents the line(s) |
-| `Ctrl+S` | Save (and keep editing) |
-| `Alt+Z` | Wrap long lines / scroll sideways |
-| `Esc` | Drops a selection; else done; with unsaved changes it asks: `y` save, `n` discard, other keys keep editing |
-
-Saving is safe: it refuses when the file changed on disk since you opened it, keeps line
-endings (LF or CRLF), a missing last newline and a BOM as they were, writes a new file
-beside it and renames it over (no half-written file), and keeps the old content so `U`
-undoes the save like any other operation (as long as the file wasn't changed since). Old
-contents are kept for a month in lazyfile's state folder (`saved/`).
+All kinds, keys and the editor: **[docs/preview.md](docs/preview.md)**.
 
 ## Files & configuration
 
