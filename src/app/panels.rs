@@ -671,11 +671,13 @@ impl App {
         }
     }
 
-    /// W: make this folder a space, or pin / unpin it.
+    /// W: make the focused folder (on a file: this folder) a space, or pin / unpin it.
     pub(super) fn toggle_pin(&mut self) {
-        let cwd = self.cwd.clone();
-        match self.spaces.toggle_pin(&cwd) {
-            PinState::Added(i) => self.info(format!("Space {} (Shift+{}: go here, Ctrl+Shift+{}: send the selection here)", i + 1, i + 1, i + 1)),
+        let dir = self.focused().filter(|e| e.is_dir).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
+        let name = dir.file_name().map_or_else(|| crate::ui::tilde(&dir), |n| n.to_string_lossy().into_owned());
+        let (go, send) = if self.cfg.vim_keys() { ("", "Shift+") } else { ("Shift+", "Ctrl+Shift+") };
+        match self.spaces.toggle_pin(&dir) {
+            PinState::Added(i) => self.info(format!("{name} is space {n} ({go}{n}: go there, {send}{n}: send the selection there)", n = i + 1)),
             PinState::Pinned(i) => self.info(format!("Space {} pinned: never replaced", i + 1)),
             PinState::Unpinned(i) => self.info(format!("Space {} unpinned", i + 1)),
             PinState::Full => self.fail("All nine spaces are pinned: unpin one first (Tab, p)"),

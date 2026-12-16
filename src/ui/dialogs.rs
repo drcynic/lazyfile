@@ -397,7 +397,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("tab  e", "Eject the drive under the cursor"),
     ("shift-1…9", "Go to space 1…9 (again: its root)"),
     ("ctrl/alt-shift-1…9", "Send the selection into space 1…9"),
-    ("W", "This folder a space; on one: pin / unpin"),
+    ("W", "The focused folder a space (on a file: this one); on one: pin / unpin"),
     (":index_drive", "Count this drive in full, keep an index"),
     ("", "View"),
     ("S  I", "Sort by name / date / size / type, invert"),

@@ -906,8 +906,14 @@ fn vim_w_wraps_and_shift_w_pins() {
     let was = app.wrap;
     app.on_key(ch('w'));
     assert_eq!(app.wrap, !was, "w: wrap");
+    // on a folder: that folder; on a file: this one
+    app.go_to_item(&app.cwd.join("src"));
     app.on_key(ch('W'));
-    assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("Space 1")), "W: a space: {:?}", app.message);
+    assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("src is space 1 (1: go there, Shift+1:")), "W: a space: {:?}", app.message);
+    assert_eq!(app.spaces.slot_of(&app.cwd.join("src")), Some(0));
+    app.go_to_item(&app.cwd.join("alpha.txt"));
+    app.on_key(ch('W'));
+    assert_eq!(app.spaces.slot_of(&app.cwd.clone()), Some(1));
 }
 
 #[test]
@@ -2022,7 +2028,7 @@ fn eject_waits_for_running_copies() {
     let stick = d.path().join("stick");
     std::fs::create_dir(&stick).unwrap();
     app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
-    app.on_key(ch('W')); // a space, so the cursor can be off the drive
+    app.spaces.toggle_pin(&app.cwd.clone()); // a space, so the cursor can be off the drive
     // a copy still running: ejecting only notes it (no unmount command runs here)
     app.pending = 1;
     // the cursor on a space: e waits for the number
@@ -2054,7 +2060,7 @@ fn picker_cursor_reaches_drives() {
     let (d, mut app) = fixture();
     let stick = d.path().join("stick");
     std::fs::create_dir(&stick).unwrap();
-    app.on_key(ch('W')); // one space
+    app.spaces.toggle_pin(&app.cwd.clone()); // one space
     app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
     app.on_key(key(KeyCode::Tab));
     // from the space we're in, the cursor starts on the next: the drive
@@ -2876,10 +2882,8 @@ fn the_space_line_joins_the_list_beside_the_sidebar() {
     let out = d.path().join("out");
     std::fs::create_dir(&out).unwrap();
     // both folders are spaces
-    app.on_key(ch('W'));
-    app.go_to(&out);
-    app.on_key(ch('W'));
-    app.go_to(&r);
+    app.spaces.toggle_pin(&r);
+    app.spaces.toggle_pin(&out);
     let joined = |app: &mut App| {
         // the layout in place (a slide's timing depends on the machine's load)
         app.slide = None;

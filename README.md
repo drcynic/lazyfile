@@ -238,7 +238,7 @@ overwrite (the old files go to the trash) or skip.
 
 Up to nine folders you work in, each with a number key (the keycap on the right). They
 come from use: a folder becomes a space when you create it or move or copy something
-into it; `W` makes the shown folder one (pinned) or pins/unpins it. Numbers stay put: a
+into it; `W` makes the focused folder one (on a file: the shown folder; pinned) or pins/unpins it. Numbers stay put: a
 new space takes a free slot or the one of the least recently used unpinned space; pinned
 spaces are never replaced. A gap you make (removing a space, moving one away) stays
 free: spaces from use skip it; `W` (which takes the lowest free number) or moving a space
@@ -703,7 +703,7 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 | `Shift+1…9` | Go to space 1…9 (again: to its root) |
 | `Ctrl+Shift+1…9` `Alt+Shift+1…9` (vim: `Shift+1…9`) | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another (asks first; `a`: not again this session) |
 | `Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
-| `W` | Make this folder a space; on a space: pin / unpin |
+| `W` | Make the focused folder (on a file: this folder) a space; on a space: pin / unpin |
 | `R` `F2` | Rename (several items: the rename dialog) |
 | `N` `F7` | New folder (`a/b/c` makes nested folders) |
 | `T` | New file |
@@ -836,7 +836,7 @@ a file (not in the dialogs, the search or quick edit).
 | `help` | `?` | `?` | Help |
 | `spaces` | `tab` | `tab` | The spaces picker |
 | `space_1` … `space_9` | | `1` … `9` | Go to space 1 … 9 |
-| `pin` | `W` | `W` | Make this folder a space; on a space: pin / unpin |
+| `pin` | `W` | `W` | Make the focused folder (on a file: this folder) a space; on a space: pin / unpin |
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
 | `move` | `M` | `M` | Move the selection here (or to the other of two panels) |

@@ -53,7 +53,7 @@ pub const ACTIONS: &[Action] = &[
     a("space_7", "", "7", "Go to space 7"),
     a("space_8", "", "8", "Go to space 8"),
     a("space_9", "", "9", "Go to space 9"),
-    a("pin", "W", "W", "Make this folder a space; on a space: pin / unpin"),
+    a("pin", "W", "W", "Make the focused folder (on a file: this one) a space; on a space: pin / unpin"),
     a("select", "space", "", "Toggle select and move down"),
     a("select_all", "A", "a", "Select all matches (again: none)"),
     a("move", "M", "", "Move the selection here (or to the other of two panels)"),
