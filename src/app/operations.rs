@@ -179,27 +179,57 @@ impl App {
         }
     }
 
-    /// Ctrl+G: a small window to drag the files into other apps (ripdrag or dragon-drop).
+    /// Ctrl+G: a small window to drag the files into other apps (ripdrag or dragon-drop;
+    /// on Windows one made with PowerShell, which every Windows has).
     pub fn drag(&mut self) {
         let paths = self.targets();
         if paths.is_empty() || cfg!(test) {
             return;
         }
-        for (tool, args) in [("ripdrag", vec!["--and-exit"]), ("dragon-drop", vec!["--and-exit", "--all"]), ("dragon", vec!["--and-exit", "--all"])] {
-            let spawned = std::process::Command::new(tool)
-                .args(&args)
-                .args(&paths)
+        #[cfg(windows)]
+        {
+            use base64::Engine;
+            use std::os::windows::process::CommandExt;
+            // the script as UTF-16LE base64 (no quoting to get wrong); the paths beside it
+            // in the environment, so names with quotes or spaces need no escaping either
+            let script: Vec<u8> = include_str!("drag.ps1").encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let list = paths.iter().map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()).display().to_string()).collect::<Vec<_>>().join("\n");
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000; // no console of its own, and not ours
+            let spawned = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-EncodedCommand"])
+                .arg(base64::engine::general_purpose::STANDARD.encode(script))
+                .env("LAZYFILE_DRAG", list)
+                .creation_flags(CREATE_NO_WINDOW)
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .spawn();
-            if let Ok(child) = spawned {
-                reap(child);
-                self.info(format!("Drag the files from the {tool} window"));
-                return;
+            match spawned {
+                Ok(child) => {
+                    reap(child);
+                    self.info("Drag the files from the small window (Esc closes it)");
+                }
+                Err(e) => self.fail(format!("No drag window: PowerShell didn't start ({e}). Ctrl+C copies the files instead")),
             }
         }
-        self.fail("Install ripdrag or dragon-drop to drag files into other apps (or use Ctrl+C)");
+        #[cfg(not(windows))]
+        {
+            for (tool, args) in [("ripdrag", vec!["--and-exit"]), ("dragon-drop", vec!["--and-exit", "--all"]), ("dragon", vec!["--and-exit", "--all"])] {
+                let spawned = std::process::Command::new(tool)
+                    .args(&args)
+                    .args(&paths)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn();
+                if let Ok(child) = spawned {
+                    reap(child);
+                    self.info(format!("Drag the files from the {tool} window"));
+                    return;
+                }
+            }
+            self.fail("Install ripdrag or dragon-drop to drag files into other apps (or use Ctrl+C)");
+        }
     }
 
     pub fn trash_targets(&mut self, permanent: bool) {

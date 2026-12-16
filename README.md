@@ -97,7 +97,7 @@ A [Nerd Font](https://www.nerdfonts.com/) gives the file icons; without one, set
 
 Optional tools make the preview richer: `ffmpeg`/`ffprobe` (video frames and facts),
 `pdftoppm`/`pdfinfo` from poppler (PDF pages), `ripdrag` or `dragon-drop` (drag and drop
-into other apps).
+into other apps; on Windows it needs nothing extra).
 
 ### Staying in the folder you left
 
@@ -708,7 +708,7 @@ they need no Shift (`m`, `r`, …), `/` starts the filter, `.` toggles hidden fi
 | `P` | Copy the paths to the clipboard |
 | `Ctrl+C` | Copy the files to the clipboard (paste into any app); while copying: cancel |
 | `Ctrl+V` | Paste files from the clipboard here |
-| `Ctrl+G` | Drag the files into other apps (ripdrag / dragon-drop) |
+| `Ctrl+G` | Drag the files into other apps from a small window (ripdrag / dragon-drop; on Windows built in) |
 | `S` `I` | Sort by name / date / size / type; invert |
 | `H` | Show / hide hidden files |
 | `Ctrl+R` | Reload |

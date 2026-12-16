@@ -376,7 +376,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("P", "Copy the paths to the clipboard"),
     ("ctrl-c", "Copy the files to the clipboard (any app)"),
     ("ctrl-v", "Paste files from the clipboard here"),
-    ("ctrl-g", "Drag the files into other apps (ripdrag)"),
+    ("ctrl-g", "Drag the files into other apps (a small window)"),
     ("ctrl-c", "… while copying: cancel"),
     (":duplicate", "A copy beside it, under a new name"),
     (":zip", "Each folder into a zip beside it (checked)"),

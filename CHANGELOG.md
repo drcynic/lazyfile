@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Windows: `Ctrl+G` drags files into other apps (a browser upload, Explorer, a mail)
+  from a small window, made with the PowerShell every Windows has: nothing to install.
+  It takes many files at once, where pasting into a browser often takes only the first.
 - The list says what's unusual about permissions, for you: `(read-only)`, `(no access)`,
   `(executable)`, and in peach `(set-uid)`, `(set-gid)`, `(writable by all)`. The
   preview shows the whole mode and the owner when it isn't you. `permission_marks =
