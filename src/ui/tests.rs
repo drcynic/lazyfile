@@ -173,8 +173,13 @@ fn without_the_focus_everything_is_dimmed_and_says_so() {
     app.focused = false;
     let off = shot(&mut app);
     assert!(text(&off).contains("not focused"));
-    // everything muted: no strong color left, the same text where it was
-    assert!(off.content().iter().all(|c| chroma(c.fg) <= 30 && chroma(c.bg) <= 30), "all muted");
+    // the frames quiet gray, the cursor bar faint; the content muted a little, not gone
+    let frame = |c: &ratatui::buffer::Cell| c.symbol().chars().next().is_some_and(|ch| ('\u{2500}'..='\u{257f}').contains(&ch));
+    assert!(off.content().iter().filter(|c| frame(c)).all(|c| c.fg == blend(OVERLAY0, BASE, 0.45)));
+    assert!(on.content().iter().any(|c| c.bg == cursor_bg()) && !off.content().iter().any(|c| c.bg == cursor_bg()));
+    for (a, b) in on.content().iter().zip(off.content()).filter(|(a, _)| !frame(a) && chroma(a.fg) > 60) {
+        assert!(chroma(b.fg) < chroma(a.fg) && chroma(b.fg) > 10, "muted, still colored: {:?} → {:?}", a.fg, b.fg);
+    }
     // the same text everywhere but the footer; there the label, and no half hint after it
     let n = on.content().len();
     for (i, (a, b)) in on.content().iter().zip(off.content()).enumerate().take(n - 120) {

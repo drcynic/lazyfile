@@ -152,12 +152,19 @@ pub fn centered(area: Rect, w: u16, h: u16) -> Rect {
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     draw_all(f, app);
-    // the window without the focus: all of it dimmed, like an inactive window, so the
-    // eye sees at once that keys don't go here; and said in the footer
+    // the window without the focus, like an inactive window: the frames go quiet gray
+    // and the cursor bar faint, so the eye sees at once that keys don't go here; the
+    // content only a little muted (still readable); and it's said in the footer
     if !app.focused {
+        let cursor = cursor_bg();
         for cell in f.buffer_mut().content.iter_mut() {
-            cell.fg = unfocused(cell.fg, 0.55);
-            cell.bg = unfocused(cell.bg, 0.5);
+            let frame = cell.symbol().chars().next().is_some_and(|c| ('\u{2500}'..='\u{257f}').contains(&c));
+            if frame {
+                cell.fg = blend(OVERLAY0, BASE, 0.45);
+            } else {
+                cell.fg = unfocused(cell.fg, 0.85);
+            }
+            cell.bg = if cell.bg == cursor { blend(cursor, BASE, 0.35) } else { unfocused(cell.bg, 0.9) };
         }
         let area = f.area();
         let label = " ○ not focused ";
@@ -173,12 +180,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 }
 
-/// A color as the window without the focus shows it: mostly gray, and `keep` of the way
-/// from the background to it.
+/// A color as the window without the focus shows it: some of its color gone, and `keep`
+/// of the way from the background to it.
 pub fn unfocused(c: Color, keep: f32) -> Color {
     let Color::Rgb(r, g, b) = c else { return c };
     let l = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32).round() as u8;
-    blend(blend(c, Color::Rgb(l, l, l), 0.25), BASE, keep)
+    blend(blend(c, Color::Rgb(l, l, l), 0.6), BASE, keep)
 }
 
 fn draw_all(f: &mut Frame, app: &mut App) {
