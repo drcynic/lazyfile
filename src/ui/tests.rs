@@ -134,7 +134,7 @@ fn long_paths_fold_in_the_middle() {
     // fits: as it is
     assert_eq!(folded(p, 200), p);
     let f = folded(p, 50);
-    assert_eq!(f.chars().count(), 50, "fills the row: {f}");
+    assert!(f.chars().count() <= 50, "{f}");
     // the start; the end from a folder on, with the name
     assert!(f.starts_with(".local/share/") && f.contains("…/") && f.ends_with("/doc/app-sdk/Getting_Started.pdf"), "{f}");
     assert_eq!(f.matches('…').count(), 1);
@@ -142,6 +142,20 @@ fn long_paths_fold_in_the_middle() {
     let long = "a/b/an-extremely-long-file-name-that-fills-everything.pdf";
     let f = folded(long, 30);
     assert!(f.starts_with('…') && f.ends_with("everything.pdf") && f.chars().count() <= 30, "{f}");
+}
+
+#[test]
+fn paths_fold_between_whole_folders() {
+    let p = "project/build/output/linux-x64/release/package/share/doc/licenses/EULA.pdf";
+    assert_eq!(folded(p, 38), "project/build/…/doc/licenses/EULA.pdf");
+    for max in 20..p.len() {
+        let f = folded(p, max);
+        let (head, tail) = f.split_once('…').unwrap();
+        assert!(f.chars().count() <= max, "{max}: {f}");
+        // the start ends after a `/`, the end starts with one: no folder cut in two
+        assert!(head.is_empty() || (head.ends_with('/') && p.starts_with(head)), "{max}: {f}");
+        assert!(tail.starts_with('/') && p.ends_with(tail), "{max}: {f}");
+    }
 }
 
 #[test]

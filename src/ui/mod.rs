@@ -36,9 +36,10 @@ pub fn trunc(s: &str, max: usize) -> String {
 }
 
 
-/// A path too long for `max` columns, folded in the middle: about a quarter for where it
-/// starts, the rest for where it ends (the name always, from a `/`). It fills `max`
-/// exactly. The characters to show by index into `path`; None is the "…".
+/// A path too long for `max` columns, folded in the middle between whole folders: where
+/// it starts and where it ends (the name always, from a `/`) take a folder in turn while
+/// one fits ("project/build/…/licenses/file.pdf"). The characters to show by index into
+/// `path`; None is the "…".
 pub fn fold_path(path: &str, max: usize) -> Vec<Option<usize>> {
     let chars: Vec<char> = path.chars().collect();
     let w = |r: &[char]| r.iter().map(|c| c.width().unwrap_or(0)).sum::<usize>();
@@ -55,24 +56,28 @@ pub fn fold_path(path: &str, max: usize) -> Vec<Option<usize>> {
         }
         return std::iter::once(None).chain((start..chars.len()).map(Some)).collect();
     }
-    // the end: as much as two thirds hold, from a `/` if one is near
-    let tail_room = max - 1 - head_room;
-    let mut start = chars.len();
-    while start > 0 && w(&chars[start - 1..]) <= tail_room {
-        start -= 1;
-    }
-    // the whole name always, with the `/` before it (a long name takes from the start's
-    // share; the check above leaves the start a few columns)
-    start = start.min(name_start.saturating_sub(1));
-    if let Some(slash) = chars[start..name_start].iter().position(|&c| c == '/') {
-        start += slash; // "…/licenses/file.pdf"
-    }
-    // the start: all the rest of the room, so a folded path fills its row (names end
-    // flush right, which says at a glance that it was cut)
-    let room = max - 1 - w(&chars[start..]);
-    let mut end = 0;
-    while end < start && w(&chars[..end + 1]) <= room {
-        end += 1;
+    // the whole name always, with the `/` before it ("…/file.pdf"; the check above leaves
+    // room for it and the "…"); then a folder for the start, one for the end, in turn,
+    // while one fits. Never a folder cut in two: what is shown is what is there.
+    let (mut end, mut start) = (0, name_start.saturating_sub(1));
+    let fits = |end: usize, start: usize| w(&chars[..end]) + 1 + w(&chars[start..]) <= max;
+    loop {
+        let mut grew = false;
+        if let Some(i) = chars[end..start].iter().position(|&c| c == '/')
+            && fits(end + i + 1, start)
+        {
+            end += i + 1; // "project/" → "project/build/"
+            grew = true;
+        }
+        if let Some(j) = chars[end..start].iter().rposition(|&c| c == '/')
+            && fits(end, end + j)
+        {
+            start = end + j; // "/licenses/…" → "/doc/licenses/…"
+            grew = true;
+        }
+        if !grew {
+            break;
+        }
     }
     (0..end).map(Some).chain(std::iter::once(None)).chain((start..chars.len()).map(Some)).collect()
 }
