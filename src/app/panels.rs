@@ -17,7 +17,7 @@ impl App {
             self.open_panel(&d);
         } else if self.panel_shown() && on_side {
             // a file toward the other list: no move (too easy to press by accident)
-            let (m, c) = if self.cfg.keys == "vim" { ("m", "c") } else { ("M", "C") };
+            let (m, c) = if self.cfg.direct_keys() { ("m", "c") } else { ("M", "C") };
             return self.info(format!("{m} moves it to the other list, {c} copies"));
         } else if self.panel.is_none() {
             let dir = self.last_panel.clone().filter(|p| super::listable(p)).unwrap_or_else(|| self.cwd.clone());

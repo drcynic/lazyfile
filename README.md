@@ -170,7 +170,7 @@ end
 
 ### Keys: vim or commander
 
-Two key schemes; `keys` in the config picks one. The arrows, `Enter`, `Space`, the Ctrl
+Two key schemes (and a variant); `keys` in the config picks one. The arrows, `Enter`, `Space`, the Ctrl
 keys and Total Commander's F2/F5/F6/F7/F8 work in both. The footer and the help (`?`)
 show the keys of the scheme in use.
 
@@ -182,8 +182,12 @@ show the keys of the scheme in use.
 - `/` starts the **quick filter**: type; `↑↓` move between the matches meanwhile,
   `Enter` (or `→`) opens the match (into the folder, as `/name` and `Enter` in vim jump
   there), `Esc` clears it. Search below the folder is `Ctrl+F`.
-- Commands are single letters: `r` rename, `d` trash, `m` move, `c` copy, `n` new
-  folder, `u` undo, … (`Shift` plus the letter works too). `.` shows hidden files; go to a
+- Commands are single letters: `s` sort, `a` select all, `p` copy the paths, `e` edit,
+  `o` open, `u` undo, … (`Shift` plus the letter works too). **What changes files is on
+  Shift**: `D` trash, `M` move, `C` copy, `R` rename, `N` new folder, `T` new file. A
+  plain `d` slips in too easily, even for practiced hands; alone it only says that it
+  needs Shift. `keys = "vim-direct"` puts these on plain letters too (`d` trashes, `m`
+  moves, …), for those who want them there. `.` shows hidden files; go to a
   path is `Ctrl+L`; `1`…`9` go to a space, `Shift+1`…`9` send the selection (or the
   focused item) into it: sorting into buckets, one key each. `!` is `Shift+1` on many
   keyboards, so a shell command is `:!`. In the spaces picker `j` `k` move too.
@@ -191,7 +195,7 @@ show the keys of the scheme in use.
   When two *different* weighty commands (trash, delete, move, copy, undo, redo) come
   within half a second, the second is held back with a note ("Cat on the keyboard?
   Skipped the move, too fast after the trash").
-  The first one ran as usual and `u` undoes it. The same command twice (`d` `d`) is
+  The first one ran as usual and `u` undoes it. The same command twice (`D` `D`) is
   fine, and nothing waits: there's no delay on any key. `keyboard_guard_ms` sets the
   time (0: off). It works the same in both key schemes.
 
@@ -329,7 +333,7 @@ Sorting into one place is easier when you can see it, and work in it. `Ctrl+←`
 folder opens two panels: that folder on the left, narrow, and the list you're in, wide,
 still the active one (`Ctrl+→`: the folder on the right). On a file they open where they
 were last (or here); with two panels open, `Ctrl+←`/`Ctrl+→` on a file put the other
-list on that side (toward it they only say that `m` moves and `c` copies). Neither ever
+list on that side (toward it they only say that `M` moves and `C` copies). Neither ever
 changes which list is active. The narrow list is framed like the active one, in quiet
 colors, with its space as a tab in the title; the line from a space in the sidebar
 joins whichever list is beside it. In the spaces picker, `→` on a space
@@ -540,7 +544,7 @@ a command from the [command line](#command-line) does.
 
 ### Typed destinations
 
-Like `F6` in Total Commander: `M` (`m`) with nothing to bring here opens the list of
+Like `F6` in Total Commander: `M` with nothing to bring here opens the list of
 where to move it, and there you can also type where it goes. Text that starts with `.`,
 `~` or `/`, or holds a `/`, is a path, from the folder you're in:
 
@@ -551,7 +555,7 @@ where to move it, and there you can also type where it goes. Text that starts wi
 - the rows below are the folders it could go on to; `Tab` completes the name (the row
   under the cursor, or as much as they share), `↑↓` looks at them.
 
-Other text filters the list as before. `C` (`c`) copies the same way, and `Alt+↓` goes
+Other text filters the list as before. `C` copies the same way, and `Alt+↓` goes
 to a typed path.
 
 With items selected here and the cursor on a folder that isn't selected, that folder
@@ -789,7 +793,7 @@ Any action can get keys of your own in the config. The built-in keys keep workin
 beside them; `unbind` takes built-in keys away.
 
 ```toml
-unbind = ["d"]                 # d no longer trashes
+unbind = ["D"]                 # D no longer trashes
 [bindings]
 trash = "x"
 rename = ["F2", "ctrl-e"]      # several keys
@@ -831,12 +835,12 @@ a file (not in the dialogs, the search or quick edit).
 | `pin` | `W` | `W` | Make this folder a space; on a space: pin / unpin |
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
-| `move` | `M` | `m` | Move the selection here (or to the other of two panels) |
-| `copy` | `C` | `c` | Copy the selection here (or to the other of two panels) |
-| `rename` | `R` | `r` | Rename |
-| `new_folder` | `N` | `n` | New folder |
-| `new_file` | `T` | `t` | New file |
-| `trash` | `D` | `d` | Move to the trash |
+| `move` | `M` | `M` | Move the selection here (or to the other of two panels) |
+| `copy` | `C` | `C` | Copy the selection here (or to the other of two panels) |
+| `rename` | `R` | `R` | Rename |
+| `new_folder` | `N` | `N` | New folder |
+| `new_file` | `T` | `T` | New file |
+| `trash` | `D` | `D` | Move to the trash |
 | `delete` | `shift-del` | `shift-del` | Delete for good (asks) |
 | `undo` | `U` | `u` | Undo |
 | `redo` | `Y` | `y` | Redo |
@@ -1058,7 +1062,7 @@ search_skip = [".git", "node_modules"]  # folder names the search never reads (n
 confirm_trash = "folders" # the trash asks first for: "folders" (and several items), "multiple", "always"
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
 wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
-keys = "vim"              # or "commander": typing filters, commands on Shift
+keys = "vim"              # "vim-direct": d m c r n t without Shift; "commander": typing filters, commands on Shift
 editor = "quick"          # → on a file being read: "quick" edit, or "external" (below)
 editor_command = ""       # the editor for E (and editor = "external"); empty: $VISUAL, $EDITOR, vi
 unbind = []               # built-in keys taken away, e.g. ["d"]

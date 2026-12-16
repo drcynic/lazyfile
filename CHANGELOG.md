@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **The vim keys put what changes files on Shift**: `D` trash, `M` move, `C` copy,
+  `R` rename, `N` new folder, `T` new file (as in the commander keys). A plain `d` slipped
+  in too easily; alone it now only says that it needs Shift. Moving, selecting, sorting,
+  `u` undo and the rest stay plain letters. `keys = "vim-direct"` keeps the plain letters
+  for those six too.
+
 - Windows: `Ctrl+G` drags files into other apps (a browser upload, Explorer, a mail)
   from a small window, made with the PowerShell every Windows has: nothing to install.
   It opens under the mouse, in lazyfile's colors, and lists the files with their icons.

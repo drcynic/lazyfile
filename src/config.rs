@@ -68,8 +68,9 @@ pub struct Config {
     pub edit_max_bytes: u64,
     /// Long lines wrap in the preview and in quick edit (Alt+Z toggles).
     pub wrap: bool,
-    /// "vim" (h j k l move, gg G, `/` filters, commands without Shift) or "commander"
-    /// (typing filters, commands on Shift, as in Total Commander).
+    /// "vim" (h j k l move, gg G, `/` filters, commands without Shift, but what changes
+    /// files on Shift: D M C R N T), "vim-direct" (those on plain letters too) or
+    /// "commander" (typing filters, commands on Shift, as in Total Commander).
     pub keys: String,
     /// What → on a file being read does: "quick" (quick edit in the preview) or
     /// "external" (the editor below).
@@ -146,9 +147,15 @@ impl Config {
         }
     }
 
-    /// h j k l move, `/` filters.
+    /// h j k l move, `/` filters ("vim" and "vim-direct").
     pub fn vim_keys(&self) -> bool {
-        self.keys.eq_ignore_ascii_case("vim")
+        self.keys.eq_ignore_ascii_case("vim") || self.direct_keys()
+    }
+
+    /// keys = "vim-direct": the vim keys, and what changes files on a plain letter too
+    /// (`d` trashes, `m` moves, …), without Shift.
+    pub fn direct_keys(&self) -> bool {
+        self.keys.eq_ignore_ascii_case("vim-direct")
     }
 
     /// → on a file being read opens the external editor, not quick edit.

@@ -315,7 +315,7 @@ impl App {
     /// without a key (the command line is their way in), then the ones with keys.
     pub fn commands_in_order(&self) -> Vec<&'static crate::keymap::Action> {
         let vim = self.cfg.vim_keys();
-        let keyed = |a: &crate::keymap::Action| !a.shown_key(vim).is_empty() || self.keymap.shown.iter().any(|(_, n)| *n == a.name);
+        let keyed = |a: &crate::keymap::Action| !a.shown_key(vim, self.cfg.direct_keys()).is_empty() || self.keymap.shown.iter().any(|(_, n)| *n == a.name);
         let mut out: Vec<&'static crate::keymap::Action> = self.cmd.used.iter().rev().filter_map(|n| crate::keymap::ACTIONS.iter().find(|a| a.name == n)).collect();
         let rest = crate::keymap::ACTIONS.iter().filter(|a| !out.iter().any(|o| o.name == a.name));
         let (bare, keys): (Vec<_>, Vec<_>) = rest.partition(|a| !keyed(a));
@@ -452,6 +452,12 @@ impl App {
             KeyCode::Char('w') => KeyEvent::new(KeyCode::Char('z'), KeyModifiers::ALT),
             // the Shift commands without Shift
             KeyCode::Char('.') => KeyEvent::new(KeyCode::Char('H'), KeyModifiers::SHIFT),
+            // ... but what changes files wants Shift (D M C R N T): a stray plain letter
+            // says so and does nothing (keys = "vim-direct": it acts)
+            KeyCode::Char(c) if c.is_ascii_lowercase() && !self.cfg.direct_keys() && let Some(a) = crate::keymap::ACTIONS.iter().find(|a| crate::keymap::direct_key(a.name) == Some(c.encode_utf8(&mut [0; 4]))) => {
+                self.info(format!("{}: {} (what changes files needs Shift)", a.key, a.what));
+                return None;
+            }
             KeyCode::Char(c) if c.is_ascii_lowercase() => KeyEvent::new(KeyCode::Char(c.to_ascii_uppercase()), KeyModifiers::SHIFT),
             // 1…9: that space (as Shift+digit)
             KeyCode::Char(c @ '1'..='9') if !k.modifiers.contains(KeyModifiers::SHIFT) => {

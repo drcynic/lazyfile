@@ -56,17 +56,17 @@ pub const ACTIONS: &[Action] = &[
     a("pin", "W", "W", "Make this folder a space; on a space: pin / unpin"),
     a("select", "space", "", "Toggle select and move down"),
     a("select_all", "A", "a", "Select all matches (again: none)"),
-    a("move", "M", "m", "Move the selection here (or to the other of two panels)"),
-    a("copy", "C", "c", "Copy the selection here (or to the other of two panels)"),
-    a("rename", "R", "r", "Rename"),
+    a("move", "M", "", "Move the selection here (or to the other of two panels)"),
+    a("copy", "C", "", "Copy the selection here (or to the other of two panels)"),
+    a("rename", "R", "", "Rename"),
     a("duplicate", "", "", "A copy beside it, under a name you give"),
     a("compare", "", "", "Compare the two panels' folders"),
     a("config", "", "", "Open the config file in quick edit (made with every default, commented, if there's none)"),
     a("config_reset", "", "", "The config file back to the defaults (the old one is kept for undo)"),
     a("snapshot", "", "", "A snapshot of the focused folder (names, sizes, dates, checksums), written beside it"),
-    a("new_folder", "N", "n", "New folder"),
-    a("new_file", "T", "t", "New file"),
-    a("trash", "D", "d", "Move to the trash"),
+    a("new_folder", "N", "", "New folder"),
+    a("new_file", "T", "", "New file"),
+    a("trash", "D", "", "Move to the trash"),
     a("delete", "shift-del", "", "Delete for good (asks)"),
     a("undo", "U", "u", "Undo"),
     a("redo", "Y", "y", "Redo"),
@@ -103,10 +103,28 @@ impl Action {
         })
     }
 
-    /// The key shown for it in the scheme in use.
-    pub fn shown_key(&self, vim: bool) -> &'static str {
-        if vim && !self.vim.is_empty() { self.vim } else { self.key }
+    /// The key shown for it in the scheme in use (`direct`: keys = "vim-direct").
+    pub fn shown_key(&self, vim: bool, direct: bool) -> &'static str {
+        match direct_key(self.name) {
+            Some(k) if vim && direct => k,
+            _ if vim && !self.vim.is_empty() => self.vim,
+            _ => self.key,
+        }
     }
+}
+
+/// What changes files, on Shift in the vim scheme (as in the commander one): a plain
+/// letter slips in too easily. keys = "vim-direct" takes the plain letter for them.
+pub fn direct_key(action: &str) -> Option<&'static str> {
+    Some(match action {
+        "trash" => "d",
+        "move" => "m",
+        "copy" => "c",
+        "rename" => "r",
+        "new_folder" => "n",
+        "new_file" => "t",
+        _ => return None,
+    })
 }
 
 /// What a bound key does.
@@ -151,7 +169,7 @@ pub struct Keymap {
 }
 
 impl Keymap {
-    pub fn new(bindings: &BTreeMap<String, Keys>, unbind: &[String], vim: bool) -> Keymap {
+    pub fn new(bindings: &BTreeMap<String, Keys>, unbind: &[String], vim: bool, direct: bool) -> Keymap {
         let mut m = Keymap::default();
         for (name, keys) in bindings {
             let Some(action) = ACTIONS.iter().find(|a| a.name == name) else {
@@ -169,7 +187,7 @@ impl Keymap {
                 };
                 if let Some((_, other)) = m.bound.get(&key) {
                     m.warnings.push(format!("bindings: \"{written}\" is bound to both {other} and {name} ({name} wins)"));
-                } else if let Some(other) = builtin_owner(key, vim).filter(|o| *o != name) {
+                } else if let Some(other) = builtin_owner(key, vim, direct).filter(|o| *o != name) {
                     m.warnings.push(format!("bindings: \"{written}\" was {other}; now it's {name}"));
                 }
                 m.bound.insert(key, (target, action.name));
@@ -197,9 +215,9 @@ impl Keymap {
 }
 
 /// The action a key does without bindings, in the scheme in use.
-fn builtin_owner(key: (KeyCode, KeyModifiers), vim: bool) -> Option<&'static str> {
+fn builtin_owner(key: (KeyCode, KeyModifiers), vim: bool, direct: bool) -> Option<&'static str> {
     ACTIONS.iter().find_map(|a| {
-        let own = if vim && !a.vim.is_empty() { a.vim } else { a.key };
+        let own = a.shown_key(vim, direct);
         (parse(own).ok().map(norm) == Some(key)).then_some(a.name)
     })
 }
@@ -294,7 +312,20 @@ mod tests {
             unbind: Vec<String>,
         }
         let c: C = toml::from_str(toml).unwrap();
-        Keymap::new(&c.bindings, &c.unbind, vim)
+        Keymap::new(&c.bindings, &c.unbind, vim, false)
+    }
+
+    #[test]
+    fn what_changes_files_is_on_shift_unless_vim_direct() {
+        let trash = ACTIONS.iter().find(|a| a.name == "trash").unwrap();
+        assert_eq!((trash.shown_key(false, false), trash.shown_key(true, false), trash.shown_key(true, true)), ("D", "D", "d"));
+        let sort = ACTIONS.iter().find(|a| a.name == "sort").unwrap();
+        assert_eq!((sort.shown_key(true, false), sort.shown_key(true, true)), ("s", "s"), "the rest as before");
+        // binding d: free in the vim keys now, trash's in vim-direct
+        let toml = "[bindings]\nsort = \"d\"\n";
+        let c: std::collections::BTreeMap<String, Keys> = toml::from_str::<toml::Table>(toml).unwrap()["bindings"].clone().try_into().unwrap();
+        assert!(Keymap::new(&c, &[], true, false).warnings.is_empty());
+        assert!(Keymap::new(&c, &[], true, true).warnings.iter().any(|w| w.contains("was trash")));
     }
 
     #[test]

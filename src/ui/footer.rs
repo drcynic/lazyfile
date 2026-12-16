@@ -136,7 +136,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
                 "←" => "h ←".into(),
                 "→" => "l →".into(),
                 "↑↓" => "jk".into(),
-                _ => vim_label(k),
+                _ => vim_label(k, app.cfg.direct_keys()),
             };
         }
     }
@@ -204,8 +204,10 @@ pub fn braille_bar(share: f64, cells: usize) -> String {
 }
 
 /// A key as the help and the footer show it with keys = "vim": the Shift commands
-/// without Shift (`.` for hidden files, `G` is the last row there), / filters.
-pub fn vim_label(k: &str) -> String {
+/// without Shift (`.` for hidden files, `G` is the last row there), but those that change
+/// files with it (D M C R N T; `direct`, keys = "vim-direct": without), / filters.
+pub fn vim_label(k: &str, direct: bool) -> String {
+    let shifted = |t: &str| !direct && crate::keymap::ACTIONS.iter().any(|a| a.key == t && crate::keymap::direct_key(a.name).is_some());
     match k {
         "type" => return "/".into(),
         "/  ctrl-f" => return "ctrl-f".into(),
@@ -229,6 +231,7 @@ pub fn vim_label(k: &str) -> String {
                     "G" => None,
                     "H" => Some(".".to_string()),
                     "J" | "K" => Some(t.to_string()),
+                    t if shifted(t) => Some(t.to_string()),
                     t if t.len() == 1 && t.as_bytes()[0].is_ascii_uppercase() => Some(t.to_ascii_lowercase()),
                     t => Some(t.to_string()),
                 })

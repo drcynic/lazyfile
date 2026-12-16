@@ -447,7 +447,7 @@ fn the_command_list_starts_with_the_last_used() {
     assert_eq!(all.len(), crate::keymap::ACTIONS.len(), "each once");
     // without keys before those with keys
     let vim = app.cfg.vim_keys();
-    let keyed = |a: &crate::keymap::Action| !a.shown_key(vim).is_empty() || app.keymap.shown.iter().any(|(_, n)| *n == a.name);
+    let keyed = |a: &crate::keymap::Action| !a.shown_key(vim, app.cfg.direct_keys()).is_empty() || app.keymap.shown.iter().any(|(_, n)| *n == a.name);
     let first_keyed = all.iter().position(|a| keyed(a)).unwrap();
     assert!(all[first_keyed..].iter().all(|a| keyed(a)));
     // run from the line: first
@@ -958,17 +958,38 @@ fn vim_keys_move_and_slash_filters() {
 }
 
 #[test]
-fn vim_keys_commands_need_no_shift() {
+fn vim_direct_keys_change_files_without_shift() {
+    let (d, mut app) = fixture_with(Config { keys: "vim-direct".into(), ..Config::default() });
+    app.on_key(ch('n'));
+    assert!(matches!(app.mode, Mode::Input { kind: InputKind::NewFolder, .. }), "n: new folder");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('j'));
+    app.on_key(ch('d'));
+    settle(&mut app);
+    assert!(!root(&d).join("alpha.txt").exists(), "d trashes");
+}
+
+#[test]
+fn vim_keys_commands_need_no_shift_but_changes_do() {
     let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
     app.on_key(ch('.'));
     assert!(app.show_hidden, ". shows hidden files");
     app.on_key(ch('.'));
-    app.on_key(ch('n'));
-    assert!(matches!(app.mode, Mode::Input { kind: InputKind::NewFolder, .. }), "n: new folder");
+    // what changes files: a plain letter says it needs Shift, and does nothing
+    for c in ['n', 't', 'r', 'm', 'c'] {
+        app.on_key(ch(c));
+        assert!(matches!(app.mode, Mode::Normal), "{c}: nothing");
+        assert!(app.message.as_ref().is_some_and(|m| m.0.contains("needs Shift") && m.0.starts_with(c.to_ascii_uppercase())), "{c}: {:?}", app.message);
+    }
+    app.on_key(ch('N'));
+    assert!(matches!(app.mode, Mode::Input { kind: InputKind::NewFolder, .. }), "N: new folder");
     app.on_key(key(KeyCode::Esc));
-    // alpha.txt to the trash and back
+    // alpha.txt: d leaves it, D to the trash and u back
     app.on_key(ch('j'));
     app.on_key(ch('d'));
+    settle(&mut app);
+    assert!(root(&d).join("alpha.txt").exists(), "d alone does nothing");
+    app.on_key(ch('D'));
     settle(&mut app);
     assert!(!root(&d).join("alpha.txt").exists());
     assert!(app.lit(Lit::Undo).is_some() && app.animating(), "the undo hint lights up");
@@ -988,12 +1009,16 @@ fn vim_keys_commands_need_no_shift() {
 #[test]
 fn vim_labels() {
     use crate::ui::vim_label;
-    assert_eq!(vim_label("M  F6"), "m  F6");
-    assert_eq!(vim_label("H"), ".");
-    assert_eq!(vim_label("G  ctrl-l"), "ctrl-l");
-    assert_eq!(vim_label("tab  ⇧↑↓ J K"), "tab  ⇧↑↓ J K");
-    assert_eq!(vim_label("type"), "/");
-    assert_eq!(vim_label("ctrl-c"), "ctrl-c");
+    // what changes files keeps its Shift; vim-direct drops it as for the rest
+    assert_eq!(vim_label("M  F6", false), "M  F6");
+    assert_eq!(vim_label("D  del  F8", false), "D  del  F8");
+    assert_eq!(vim_label("M  F6", true), "m  F6");
+    assert_eq!(vim_label("S", false), "s");
+    assert_eq!(vim_label("H", false), ".");
+    assert_eq!(vim_label("G  ctrl-l", false), "ctrl-l");
+    assert_eq!(vim_label("tab  ⇧↑↓ J K", false), "tab  ⇧↑↓ J K");
+    assert_eq!(vim_label("type", false), "/");
+    assert_eq!(vim_label("ctrl-c", false), "ctrl-c");
 }
 
 #[test]

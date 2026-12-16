@@ -910,7 +910,7 @@ impl App {
             going_up: false,
             free_here: Default::default(),
             free_asked: None,
-            keymap: crate::keymap::Keymap::new(&cfg.bindings, &cfg.unbind, cfg.vim_keys()),
+            keymap: crate::keymap::Keymap::new(&cfg.bindings, &cfg.unbind, cfg.vim_keys(), cfg.direct_keys()),
             filtering: false,
             g_pending: false,
             last_weighty: None,

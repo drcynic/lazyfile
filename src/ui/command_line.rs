@@ -59,7 +59,7 @@ pub(super) fn draw_command_list(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let keys_of = |a: &crate::keymap::Action| {
         let mut ks: Vec<String> = app.keymap.shown.iter().filter(|(_, n)| *n == a.name).map(|(k, _)| k.clone()).collect();
-        let own = a.shown_key(vim);
+        let own = a.shown_key(vim, app.cfg.direct_keys());
         if !own.is_empty() {
             ks.push(own.to_string());
         }

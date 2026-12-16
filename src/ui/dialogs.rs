@@ -417,7 +417,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("shift-click", "Select range"),
 ];
 
-pub(super) fn draw_help(f: &mut Frame, area: Rect, vim: bool, bound: &[(String, &'static str)]) {
+pub(super) fn draw_help(f: &mut Frame, area: Rect, vim: bool, direct: bool, bound: &[(String, &'static str)]) {
     // the config's bindings at the end, so they show
     let extra: Vec<(String, String)> = if bound.is_empty() {
         Vec::new()
@@ -433,7 +433,7 @@ pub(super) fn draw_help(f: &mut Frame, area: Rect, vim: bool, bound: &[(String, 
     // addresses failed, a const's literals may exist twice); the config's bindings as written
     let rows: Vec<(String, &str)> = HELP
         .iter()
-        .map(|&(k, d)| (if vim && !k.is_empty() { vim_label(k) } else { k.to_string() }, d))
+        .map(|&(k, d)| (if vim && !k.is_empty() { vim_label(k, direct) } else { k.to_string() }, d))
         .chain(extra.iter().map(|(k, d)| (k.clone(), d.as_str())))
         .collect();
     let rows: Vec<(&str, &str)> = rows.iter().map(|(k, d)| (k.as_str(), *d)).collect();

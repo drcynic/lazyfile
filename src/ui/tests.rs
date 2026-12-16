@@ -83,18 +83,19 @@ fn four_size_steps_share_a_row_of_braille() {
 #[test]
 fn every_key_shows_in_the_help_whatever_the_height() {
     for (w, h) in [(220u16, 30u16), (150, 45), (100, 90)] {
-        for vim in [false, true] {
+        for (vim, direct) in [(false, false), (true, false), (true, true)] {
             let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
-            t.draw(|f| draw_help(f, f.area(), vim, &[])).unwrap();
+            t.draw(|f| draw_help(f, f.area(), vim, direct, &[])).unwrap();
             let buf = t.backend().buffer();
             let text: String = (0..h).map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n").collect();
             for (k, d) in HELP {
                 assert!(text.contains(d), "{w}x{h} vim {vim}: {k} {d} missing\n{text}");
             }
             assert!(text.contains("ctrl-x") && text.contains("Swap sides"));
-            // the vim keys without Shift, every row
-            assert_eq!(text.contains("m  F6"), vim, "{text}");
-            assert_eq!(text.contains("M  F6"), !vim, "{text}");
+            // the vim keys without Shift, but what changes files with it (vim-direct:
+            // without too)
+            assert_eq!(text.contains("m  F6"), direct, "{text}");
+            assert_eq!(text.contains("M  F6"), !direct, "{text}");
         }
     }
 }
