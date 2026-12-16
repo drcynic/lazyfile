@@ -2741,15 +2741,15 @@ fn deep_hits_fold_in_the_middle_and_the_preview_names_the_folder() {
 }
 
 #[test]
-fn tab_opens_two_panels_with_this_list_on_the_right() {
+fn tab_opens_two_panels_with_this_list_on_the_left() {
     let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
     let r = root(&d);
-    // one list, on a file: Tab opens a second here, this one on the right and still active
+    // one list, on a file: Tab opens a second here, on the right; this one stays left, active
     let file = app.view.iter().position(|&i| !app.entries[i].is_dir).unwrap();
     app.cursor = file;
     app.on_key(key(KeyCode::Tab));
     assert_eq!(app.panel.as_ref().map(|p| p.dir.clone()), Some(r.clone()));
-    assert!(!app.active_left);
+    assert!(app.active_left);
     assert_eq!(app.cwd, r);
     // with two: Tab switches; Shift+Tab is the spaces picker
     app.go_to(&r.join("src"));

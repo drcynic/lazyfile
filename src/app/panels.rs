@@ -43,13 +43,11 @@ impl App {
     }
 
     /// Tab with one list: a second beside it, in the focused folder (on a file: this
-    /// folder); this list moves to the right and stays active.
+    /// folder), on the right; this list stays on the left, active.
     pub(super) fn open_two_panels(&mut self) {
         let dir = self.focused().filter(|e| e.is_dir || (self.archive.is_none() && is_archive(e))).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
+        // (a fresh pair has the active list on the left)
         self.open_panel(&dir);
-        if self.panel.is_some() {
-            self.active_left = false;
-        }
     }
 
     /// Open space or drive `slot` (where you were last in it) as the panel.

@@ -81,7 +81,7 @@ pub const ACTIONS: &[Action] = &[
     a("invert", "I", "i", "Invert the sort"),
     a("reload", "ctrl-r", "", "Reload"),
     a("wrap", "alt-z", "w", "Long lines wrap in the preview"),
-    a("two_panels", "tab", "", "Two panels (this list on the right); with two: switch lists"),
+    a("two_panels", "tab", "", "Two panels (the focused folder on the right); with two: switch lists"),
     a("panel", "ctrl-left", "", "Two panels: the other list on the left"),
     // (named when it swapped the lists; kept so configs keep working)
     a("swap_panel", "ctrl-right", "", "Two panels: the other list on the right"),
