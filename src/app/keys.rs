@@ -1,5 +1,56 @@
 //! Keys: the two schemes (vim, commander), each mode's keys, the keyboard guard.
 use super::*;
+use ratatui::crossterm::event::{Event, KeyEventKind};
+
+/// Events read at once, with a paste the terminal typed in as keys (Windows: no
+/// bracketed paste) made one paste again. A run of plain characters, Tabs and Enters
+/// with a line break inside counts: nobody types Enter and the next key within one
+/// read. Else Enter carries the indentation into each pasted line, and in the list
+/// every letter would run its command.
+pub fn paste_runs(events: Vec<Event>) -> Vec<Event> {
+    let text_of = |e: &Event| match e {
+        Event::Key(k) if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) || k.modifiers.contains(KeyModifiers::CONTROL | KeyModifiers::ALT) => match k.code {
+            // (AltGr is Ctrl+Alt on Windows: @ { [ … come that way)
+            KeyCode::Char(c) => Some(c),
+            KeyCode::Enter => Some('\n'),
+            KeyCode::Tab => Some('\t'),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut out = Vec::with_capacity(events.len());
+    let mut i = 0;
+    while i < events.len() {
+        // the longest run of text keys from here (key releases don't break it)
+        let (mut j, mut text, mut keys) = (i, String::new(), Vec::new());
+        while j < events.len() {
+            match &events[j] {
+                Event::Key(k) if k.kind == KeyEventKind::Release => {}
+                e => match text_of(e) {
+                    Some(c) => {
+                        text.push(c);
+                        keys.push(j);
+                    }
+                    None => break,
+                },
+            }
+            j += 1;
+        }
+        // (a long one may come in parts, one ending at a line break)
+        let broken = text.trim_end_matches('\n').contains('\n') || (text.ends_with('\n') && keys.len() >= 8);
+        if keys.len() >= 3 && broken {
+            out.push(Event::Paste(text));
+            i = j;
+        } else if j > i {
+            out.extend(events[i..j].iter().cloned());
+            i = j;
+        } else {
+            out.push(events[i].clone());
+            i += 1;
+        }
+    }
+    out
+}
 
 impl App {
     pub fn on_key(&mut self, k: KeyEvent) {

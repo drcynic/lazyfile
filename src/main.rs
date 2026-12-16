@@ -299,17 +299,19 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
         }
         let frame = if app.animating() { 16 } else { 100 };
         if event::poll(Duration::from_millis(frame))? {
-            loop {
-                match event::read()? {
+            // everything waiting, read at once: a paste the terminal typed in comes as keys
+            let mut burst = vec![event::read()?];
+            while event::poll(Duration::ZERO)? {
+                burst.push(event::read()?);
+            }
+            for e in app::paste_runs(burst) {
+                match e {
                     Event::Key(k) if k.kind != KeyEventKind::Release => app.on_key(k),
                     Event::Mouse(m) => app.on_mouse(m),
                     Event::Paste(t) => app.on_paste(&t),
                     Event::FocusGained => app.focused = true,
                     Event::FocusLost => app.focused = false,
                     _ => {}
-                }
-                if !event::poll(Duration::ZERO)? {
-                    break;
                 }
             }
         }

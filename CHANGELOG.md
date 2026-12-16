@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Fixed (Windows): pasting into quick edit gave each line the indentation of the one
+  before, so the text stepped to the right. The terminal types a paste in as keys there;
+  lazyfile now takes such a run as one paste, which also keeps a paste in the list from
+  running commands letter by letter.
+
 - `Shift+1…9` (commander: `Ctrl+Shift+1…9`) asks before sending files into a space:
   `y`/`Enter` sends, `a` sends and stops asking until lazyfile quits.
 - **The vim keys put what changes files on Shift**: `D` trash, `M` move, `C` copy,

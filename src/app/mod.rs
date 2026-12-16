@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 mod folder;
 mod history;
 mod keys;
+pub use keys::paste_runs;
 mod messages;
 mod mouse;
 mod operations;

@@ -2086,6 +2086,45 @@ fn trash_folders_are_not_trashed() {
 }
 
 #[test]
+fn a_paste_typed_in_as_keys_keeps_its_indentation() {
+    use ratatui::crossterm::event::{Event, KeyEventKind};
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::write(r.join("alpha.txt"), "").unwrap();
+    app.reload();
+    type_text(&mut app, "alpha");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Right));
+    assert!(matches!(app.mode, Mode::Edit(_)));
+    // as Windows Terminal sends a paste: a key (press and release) for each character
+    let text = "a({\n    b\n    c\n})";
+    let mut burst = Vec::new();
+    for c in text.chars() {
+        let code = if c == '\n' { KeyCode::Enter } else { KeyCode::Char(c) };
+        let mods = if c == '{' || c == '}' { KeyModifiers::CONTROL | KeyModifiers::ALT } else { KeyModifiers::NONE };
+        burst.push(Event::Key(KeyEvent::new(code, mods)));
+        let mut up = KeyEvent::new(code, mods);
+        up.kind = KeyEventKind::Release;
+        burst.push(Event::Key(up));
+    }
+    let events = paste_runs(burst);
+    assert!(matches!(events.as_slice(), [Event::Paste(t)] if t == text), "{events:?}");
+    for e in events {
+        if let Event::Paste(t) = e {
+            app.on_paste(&t);
+        }
+    }
+    let Mode::Edit(ed) = &app.mode else { panic!("editing") };
+    assert_eq!(ed.lines, ["a({", "    b", "    c", "})"], "no staircase");
+    // a few keys typed fast, or one line and Enter: still keys
+    let keys = |s: &str| s.chars().map(|c| Event::Key(KeyEvent::new(if c == '\n' { KeyCode::Enter } else { KeyCode::Char(c) }, KeyModifiers::NONE))).collect::<Vec<_>>();
+    assert!(paste_runs(keys("jjk")).iter().all(|e| matches!(e, Event::Key(_))));
+    assert!(paste_runs(keys("abc\n")).iter().all(|e| matches!(e, Event::Key(_))));
+    assert!(matches!(paste_runs(keys("ab\ncd")).as_slice(), [Event::Paste(_)]));
+}
+
+#[test]
 fn quick_edit_saves_and_undoes() {
     let (d, mut app) = fixture();
     let r = root(&d);
