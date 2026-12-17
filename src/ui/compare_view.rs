@@ -502,10 +502,10 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         let chosen = go != Dir::Skip && c.chosen.contains(&r.rel);
         let (to_r, to_l) = if chosen { ('▶', '◀') } else { ('▸', '◂') };
         let mid: String = match (go, r.state, both) {
-            // renamed in place: ✎ between the two names, with the direction as for ≠
-            (Dir::ToRight, ..) if r.renamed().is_some() => format!(" ✎{to_r}"),
-            (Dir::ToLeft, ..) if r.renamed().is_some() => format!("{to_l}✎ "),
-            (Dir::Skip, ..) if r.renamed().is_some() => " ✎ ".into(),
+            // renamed in place: ≈ between the two names, with the direction as for ≠
+            (Dir::ToRight, ..) if r.renamed().is_some() => format!(" ≈{to_r}"),
+            (Dir::ToLeft, ..) if r.renamed().is_some() => format!("{to_l}≈ "),
+            (Dir::Skip, ..) if r.renamed().is_some() => " ≈ ".into(),
             (_, State::Same, _) => " = ".into(),
             (Dir::ToRight, _, true) => format!(" ≠{to_r}"),
             (Dir::ToLeft, _, true) => format!("{to_l}≠ "),
@@ -574,7 +574,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         for ch in cells {
             let st = match ch {
                 '≠' => fg(blend(PEACH, BASE, tone)),
-                '✎' => fg(TEAL).bold(),
+                '≈' => fg(TEAL).bold(),
                 '▶' | '◀' | '▸' | '◂' => fg(blend(arrow_c, BASE, arrow_k)).bold(),
                 // moved, all of it and by content: full; else fainter
                 '↗' | '↘' | '↖' | '↙' => fg(blend(TEAL, BASE, if r.moved.as_ref().is_some_and(|m| m.whole() && m.sure) { 1.0 } else { 0.6 })).bold(),

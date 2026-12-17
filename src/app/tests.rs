@@ -3988,7 +3988,7 @@ fn a_rename_is_one_row_and_syncs_as_a_rename() {
     let Mode::Compare(c) = &app.mode else { panic!() };
     assert_eq!(c.view.len(), 1, "one row for the rename");
     assert_eq!((c.tally().moved, c.other_half()), (1, None));
-    // drawn: both names on one line, ✎ between them
+    // drawn: both names on one line, ≈ between them
     let draw = |app: &mut App| -> Vec<String> {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 12)).unwrap();
         term.draw(|f| crate::ui::draw(f, app)).unwrap();
@@ -3996,7 +3996,7 @@ fn a_rename_is_one_row_and_syncs_as_a_rename() {
         (0..buf.area.height).map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol().to_string()).collect()).collect()
     };
     let lines = draw(&mut app);
-    assert!(lines.iter().any(|l| l.contains("tool.exe") && l.contains('✎') && l.contains("tool-renamed.exe")), "{lines:#?}");
+    assert!(lines.iter().any(|l| l.contains("tool.exe") && l.contains('≈') && l.contains("tool-renamed.exe")), "{lines:#?}");
     // Ctrl+X: the sides swap, and so do the names
     app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
     let Mode::Compare(c) = &app.mode else { panic!() };

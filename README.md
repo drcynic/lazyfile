@@ -445,7 +445,7 @@ for slow drives, phones and network folders.
   moved is one link to where most of its files went ("all 412 files on the right in
   archive/photos/", or "partly moved: 312 of 412"). The bottom rule counts them (`↘ 3
   moved`). A file or folder **renamed** in its folder is one row: the old name on the
-  left, the new one on the right, `✎` between them (`✎▶` `◀✎` with a direction). A
+  left, the new one on the right, `≈` between them (`≈▶` `◀≈` with a direction). A
   moved row isn't new, and nothing is proposed for it: copying it across
   would make a duplicate. `>` and `<` sync it by **moving** instead: `>` moves the right
   one to where the left one is, `<` the left one to where the right one is (on its own
