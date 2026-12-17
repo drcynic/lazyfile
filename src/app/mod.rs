@@ -207,31 +207,38 @@ impl CompareView {
     pub fn diff_paths(&self, r: &crate::compare::Row) -> Option<(PathBuf, PathBuf)> {
         use crate::compare::path_of;
         let file = |m: &Option<crate::compare::Meta>| m.as_ref().is_some_and(|m| !m.is_dir);
-        if file(&r.left) && file(&r.right) {
-            return (r.state != crate::compare::State::Same).then(|| (path_of(&self.left, &r.rel), path_of(&self.right, &r.rel)));
+        if let Some(m) = &r.moved {
+            if m.sure {
+                return None;
+            }
+            // probably moved: the two files under their two paths
+            let (l, rt) = match (&r.left, &r.right) {
+                (Some(_), Some(_)) => (r.rel.as_str(), m.path.as_str()),
+                (Some(_), None) => (r.rel.as_str(), m.path.as_str()),
+                _ => (m.path.as_str(), r.rel.as_str()),
+            };
+            let either = if r.left.is_some() { file(&r.left) } else { file(&r.right) };
+            return either.then(|| (path_of(&self.left, l), path_of(&self.right, rt)));
         }
-        let m = r.moved.as_ref().filter(|m| !m.sure)?;
-        if file(&r.left) {
-            Some((path_of(&self.left, &r.rel), path_of(&self.right, &m.path)))
-        } else if file(&r.right) {
-            Some((path_of(&self.left, &m.path), path_of(&self.right, &r.rel)))
-        } else {
-            None
-        }
+        (file(&r.left) && file(&r.right) && r.state != crate::compare::State::Same).then(|| (path_of(&self.left, &r.rel), path_of(&self.right, &r.rel)))
     }
 
-    /// The view position of the focused row's other half (moved), if it's listed.
+    /// The view position of the focused row's other half (moved; a rename is its own
+    /// other half), if it's listed.
     pub fn other_half(&self) -> Option<usize> {
         let o = self.outcome.as_ref()?;
-        let m = self.focused()?.moved.as_ref()?;
+        let r = self.focused()?;
+        let m = r.moved.as_ref().filter(|m| m.row != r.rel)?;
         self.view.iter().position(|&k| o.rows[k].rel == m.row)
     }
 
     /// The two sides swapped: folders, rows mirrored, the differences worked out again.
+    /// A rename's row takes the other name (the left one is its path).
     pub fn swap(&mut self) {
         use crate::compare::State;
         std::mem::swap(&mut self.left, &mut self.right);
         self.dirs.values_mut().for_each(|d| *d = d.mirrored());
+        let mut renamed = Vec::new();
         for r in self.outcome.iter_mut().flat_map(|o| o.rows.iter_mut()) {
             std::mem::swap(&mut r.left, &mut r.right);
             r.state = match r.state {
@@ -239,6 +246,22 @@ impl CompareView {
                 State::Right => State::Left,
                 s => s,
             };
+            if r.left.is_some()
+                && r.right.is_some()
+                && let Some(m) = r.moved.as_mut()
+            {
+                std::mem::swap(&mut r.rel, &mut m.path);
+                m.row = r.rel.clone();
+                renamed.push((m.path.clone(), r.rel.clone()));
+            }
+        }
+        for (old, new) in renamed {
+            if let Some(d) = self.dirs.remove(&old) {
+                self.dirs.insert(new.clone(), d);
+            }
+            if self.chosen.remove(&old) {
+                self.chosen.insert(new);
+            }
         }
         self.forget_diffs();
         self.diff_scroll = 0;
@@ -314,7 +337,8 @@ impl CompareView {
             let root = if d == Dir::ToRight { &self.right } else { &self.left };
             // as compared: this row's own item, or the other half's when that's its row
             let on_right = d == Dir::ToRight;
-            let meta = o.and_then(|o| o.rows.iter().find(|x| x.rel == from)).and_then(|x| if on_right { x.right.as_ref() } else { x.left.as_ref() });
+            // (a rename: its own row holds both sides)
+            let meta = if r.renamed().is_some() { if on_right { r.right.as_ref() } else { r.left.as_ref() } } else { o.and_then(|o| o.rows.iter().find(|x| x.rel == from)).and_then(|x| if on_right { x.right.as_ref() } else { x.left.as_ref() }) };
             let from_was = meta.map(|m| {
                 if m.is_dir { ops::Stamp { size: u64::MAX, mtime_ms: 0 } } else { ops::Stamp { size: m.size, mtime_ms: m.modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64) } }
             });

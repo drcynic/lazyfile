@@ -502,6 +502,10 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         let chosen = go != Dir::Skip && c.chosen.contains(&r.rel);
         let (to_r, to_l) = if chosen { ('▶', '◀') } else { ('▸', '◂') };
         let mid: String = match (go, r.state, both) {
+            // renamed in place: ✎ between the two names, with the direction as for ≠
+            (Dir::ToRight, ..) if r.renamed().is_some() => format!(" ✎{to_r}"),
+            (Dir::ToLeft, ..) if r.renamed().is_some() => format!("{to_l}✎ "),
+            (Dir::Skip, ..) if r.renamed().is_some() => " ✎ ".into(),
             (_, State::Same, _) => " = ".into(),
             (Dir::ToRight, _, true) => format!(" ≠{to_r}"),
             (Dir::ToLeft, _, true) => format!("{to_l}≠ "),
@@ -537,7 +541,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         };
         let mut spans = vec![Span::styled(if cursor { "▌" } else { " " }, fg(LAVENDER))];
         let mut lspans = side(&r.rel, dir, r.left.as_ref(), go == Dir::ToLeft && r.left.is_none(), tone, lc, lrole);
-        let mut rspans = side(&r.rel, dir, r.right.as_ref(), go == Dir::ToRight && r.right.is_none(), tone, rc, rrole);
+        let mut rspans = side(r.rels().1, dir, r.right.as_ref(), go == Dir::ToRight && r.right.is_none(), tone, rc, rrole);
         // the middle: three cells and the space before the right half
         let mut cells: Vec<char> = mid.chars().chain([' ']).collect();
         if let Some((vj, cur_left)) = link
@@ -570,6 +574,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         for ch in cells {
             let st = match ch {
                 '≠' => fg(blend(PEACH, BASE, tone)),
+                '✎' => fg(TEAL).bold(),
                 '▶' | '◀' | '▸' | '◂' => fg(blend(arrow_c, BASE, arrow_k)).bold(),
                 // moved, all of it and by content: full; else fainter
                 '↗' | '↘' | '↖' | '↙' => fg(blend(TEAL, BASE, if r.moved.as_ref().is_some_and(|m| m.whole() && m.sure) { 1.0 } else { 0.6 })).bold(),
@@ -630,6 +635,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             }
             fl.push(Line::raw(""));
             let verdict = match (r.state, &r.left, &r.right) {
+                _ if r.renamed().is_some() => "renamed".to_string(),
                 (State::Same, ..) if r.same_content => "the same contents, only the date differs".to_string(),
                 (State::Same, ..) => "the same".to_string(),
                 (State::Left, Some(_), None) => "only on the left".into(),
@@ -643,12 +649,14 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                 }
                 _ => "they differ, neither is newer".into(),
             };
-            fl.push(Line::styled(verdict, fg(state_color(r.state)).bold()));
+            fl.push(Line::styled(verdict, fg(if r.renamed().is_some() { TEAL } else { state_color(r.state) }).bold()));
             // moved: where it is on the other side, how much of it, and how sure
             if let Some(m) = &r.moved {
                 let other = if r.left.is_some() { "right" } else { "left" };
                 let place = if m.path.is_empty() { "the top".to_string() } else if r.is_dir() { format!("{}/", m.path) } else { m.path.clone() };
-                let what = if !r.is_dir() {
+                let what = if let Some(new) = r.renamed() {
+                    format!("on the {other}: {new}{}", if r.is_dir() { "/" } else { "" })
+                } else if !r.is_dir() {
                     format!("moved: on the {other} as {place}")
                 } else if m.whole() {
                     format!("moved: all {} files on the {other} in {place}", m.of)

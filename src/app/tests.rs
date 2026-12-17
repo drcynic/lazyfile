@@ -3961,3 +3961,54 @@ fn a_sync_moves_what_moved() {
     pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if !c.syncing && c.outcome.is_some()) && app.pending == 0);
     assert!(a.join("report.txt").exists() && !a.join("docs").exists());
 }
+
+#[test]
+fn a_rename_is_one_row_and_syncs_as_a_rename() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    let bytes = "a program, long enough to be told apart\n".repeat(8);
+    std::fs::write(a.join("tool.exe"), &bytes).unwrap();
+    std::fs::write(b.join("tool-renamed.exe"), &bytes).unwrap();
+    app.go_to(&a);
+    app.open_panel(&b);
+    app.slide = None;
+    app.start_compare();
+    let pump = |app: &mut App, until: &dyn Fn(&App) -> bool| {
+        let t0 = Instant::now();
+        while !until(app) && t0.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+    };
+    pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()));
+    let Mode::Compare(c) = &app.mode else { panic!() };
+    assert_eq!(c.view.len(), 1, "one row for the rename");
+    assert_eq!((c.tally().moved, c.other_half()), (1, None));
+    // drawn: both names on one line, ✎ between them
+    let draw = |app: &mut App| -> Vec<String> {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 12)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let buf = term.backend().buffer();
+        (0..buf.area.height).map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol().to_string()).collect()).collect()
+    };
+    let lines = draw(&mut app);
+    assert!(lines.iter().any(|l| l.contains("tool.exe") && l.contains('✎') && l.contains("tool-renamed.exe")), "{lines:#?}");
+    // Ctrl+X: the sides swap, and so do the names
+    app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+    let Mode::Compare(c) = &app.mode else { panic!() };
+    assert_eq!(c.focused().unwrap().rels(), ("tool-renamed.exe", "tool.exe"));
+    app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+    // >: the right one takes the left one's name
+    app.on_key(ch('>'));
+    app.on_key(ch('c'));
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.asking.as_ref().is_some_and(|q| q.contains("1 moved on the right"))));
+    app.on_key(ch('y'));
+    pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if !c.syncing && c.outcome.is_some()) && app.pending == 0);
+    assert!(b.join("tool.exe").exists() && !b.join("tool-renamed.exe").exists());
+    let Mode::Compare(c) = &app.mode else { panic!() };
+    assert!(c.view.is_empty(), "the same now");
+}

@@ -190,7 +190,7 @@ const RENAME_MIN: u64 = 128;
 /// Link the rows on one side only whose files moved: a file only on the left matched to
 /// one only on the right, by size and then by content (by name, size and date when
 /// `quick`, or when a side can't be read for it: an archive); each link both ways.
-fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], rows: &mut [Row], seen: &AtomicU64, stop: &dyn Fn() -> bool) -> Option<()> {
+fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], rows: &mut Vec<Row>, seen: &AtomicU64, stop: &dyn Fn() -> bool) -> Option<()> {
     use std::collections::HashMap;
     let [lp, rp] = loose;
     if lp.is_empty() || rp.is_empty() {
@@ -274,6 +274,34 @@ fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], r
         let of = r.left.as_ref().or(r.right.as_ref()).map_or(1, |m| if m.is_dir { m.files } else { 1 });
         r.moved = Some(Moved { row: row.to_string(), path: path.clone(), files, of, sure });
     }
+    // renamed in place (the same folder, all of it, each the other's half): one row, the
+    // left name in `rel`, the right one in `moved.path`
+    let at: HashMap<String, usize> = rows.iter().enumerate().map(|(i, r)| (r.rel.clone(), i)).collect();
+    let mut gone = vec![false; rows.len()];
+    for i in 0..rows.len() {
+        let r = &rows[i];
+        let Some(m) = r.moved.as_ref().filter(|m| r.right.is_none() && m.whole() && m.path == m.row && folder_of(&m.path) == folder_of(&r.rel)) else { continue };
+        let Some(&j) = at.get(&m.row) else { continue };
+        let o = &rows[j];
+        let mutual = o.moved.as_ref().is_some_and(|om| om.whole() && om.row == r.rel && om.path == r.rel);
+        if !mutual || gone[j] || o.left.is_some() || o.is_dir() != r.is_dir() {
+            continue;
+        }
+        let (right, sure) = (o.right.clone(), m.sure && o.moved.as_ref().is_some_and(|om| om.sure));
+        let r = &mut rows[i];
+        r.right = right;
+        r.state = State::Differs;
+        if let Some(m) = r.moved.as_mut() {
+            m.row = r.rel.clone();
+            m.sure = sure;
+        }
+        gone[j] = true;
+    }
+    let mut k = 0;
+    rows.retain(|_| {
+        k += 1;
+        !gone[k - 1]
+    });
     Some(())
 }
 
@@ -454,6 +482,16 @@ impl Row {
 }
 
 impl Row {
+    /// Renamed in place: one row with the left name (`rel`) and this, the right one.
+    pub fn renamed(&self) -> Option<&str> {
+        self.moved.as_ref().filter(|_| self.left.is_some() && self.right.is_some()).map(|m| m.path.as_str())
+    }
+
+    /// The path on each side: (left, right); a rename's differ.
+    pub fn rels(&self) -> (&str, &str) {
+        (&self.rel, self.renamed().unwrap_or(&self.rel))
+    }
+
     /// Synced by a move instead of a copy: moved as a whole (a file, or a folder whose
     /// files all went to one place), to a place with a name (not the top).
     pub fn can_move(&self) -> bool {
@@ -585,6 +623,9 @@ mod tests {
         let picture = "a picture ".repeat(20);
         put(l.join("photo-001.jpg"), &picture);
         put(r.join("holiday.jpg"), &picture);
+        // a folder renamed in place
+        put(l.join("old-name/inside.txt"), &picture.repeat(2));
+        put(r.join("new-name/inside.txt"), &picture.repeat(2));
         // small, another name: alike by chance
         put(l.join("tiny-a.txt"), "x");
         put(r.join("tiny-b.txt"), "x");
@@ -607,8 +648,14 @@ mod tests {
         let m = mv("notes.txt").unwrap();
         assert_eq!((m.row.as_str(), m.path.as_str(), m.sure), ("docs", "docs/notes.txt", true));
         assert_eq!(mv("docs").unwrap().path, "", "its file was at the top");
-        assert_eq!(mv("photo-001.jpg").unwrap().path, "holiday.jpg");
-        assert_eq!(mv("holiday.jpg").unwrap().row, "photo-001.jpg");
+        // renamed in place: one row, the left name and the right one
+        let row = |rel: &str| o.rows.iter().find(|x| x.rel == rel).cloned();
+        let photo = row("photo-001.jpg").unwrap();
+        assert_eq!((photo.renamed(), photo.rels(), photo.right.is_some()), (Some("holiday.jpg"), ("photo-001.jpg", "holiday.jpg"), true));
+        assert!(row("holiday.jpg").is_none(), "no row of its own");
+        assert_eq!(photo.move_for(Dir::ToRight), Some(("holiday.jpg", "photo-001.jpg")), "> renames the right one");
+        assert_eq!(row("old-name").and_then(|r| r.renamed().map(String::from)), Some("new-name".into()));
+        assert!(row("new-name").is_none());
         let m = mv("photos").unwrap();
         assert_eq!((m.row.as_str(), m.path.as_str(), m.files, m.of), ("archive", "archive/photos", 2, 2));
         assert!(m.whole());

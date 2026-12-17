@@ -11,7 +11,8 @@
   line joins it to its other half (tinted), `Tab` jumps there and back, and the side
   pane previews the file (or, for a probable move, what differs). `>` and `<` sync a
   moved file or folder by moving it on one side to where the other side has it, not by
-  copying; undone with the rest of the sync.
+  copying; undone with the rest of the sync. A rename in the same folder is one row,
+  the two names side by side with `✎` between them.
 
 - `Tab` opens two panels: the focused folder (on a file: this folder) as a second list
   on the right; this one stays on the left, active. With two it switches lists, as before. The
