@@ -342,7 +342,7 @@ pub fn lit_style(app: &App, l: Lit, base: Color) -> Style {
 pub const HELP: &[(&str, &str)] = &[
     ("", "Moving"),
     ("type", "Quick filter (* joins parts, ^ anchors)"),
-    ("↑↓ PgUp PgDn", "Move (with a filter: between matches)"),
+    ("↑↓ PgUp PgDn", "Move (with a filter: between matches; ctrl-n/p too)"),
     ("Home End", "First / last"),
     ("enter", "Open folder or archive / file with its app"),
     ("backspace", "Parent folder (with a filter: filter first)"),

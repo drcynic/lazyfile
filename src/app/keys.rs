@@ -63,6 +63,7 @@ impl App {
             self.help = false;
             return;
         }
+        let k = self.next_previous(k);
         // `/` while reading: finding in the text (before the bindings and the vim keys:
         // n and N step through the matches)
         if !self.reading {
@@ -96,6 +97,24 @@ impl App {
             return;
         }
         self.on_normal_key(k);
+    }
+
+    /// Ctrl+N / Ctrl+P: as ↓ / ↑ wherever those go through a list of matches while
+    /// typing (the list and its filter, `/` in a file being read, the search, the spaces,
+    /// the folders visited, the command line), as in vim's completion, fzf and the shell.
+    /// Not in dialogs and quick edit; a binding of them in the config still wins.
+    fn next_previous(&self, k: KeyEvent) -> KeyEvent {
+        let code = match k.code {
+            KeyCode::Char('n') => KeyCode::Down,
+            KeyCode::Char('p') => KeyCode::Up,
+            _ => return k,
+        };
+        let lists = matches!(self.mode, Mode::Normal | Mode::Search(_) | Mode::Spaces { .. } | Mode::History(_) | Mode::Command);
+        let bound = matches!(self.mode, Mode::Normal) && !self.filtering && self.keymap.lookup(&k).is_some();
+        if k.modifiers != KeyModifiers::CONTROL || !lists || bound {
+            return k;
+        }
+        KeyEvent::new(code, KeyModifiers::NONE)
     }
 
     /// Do what a bound key or a named command means.

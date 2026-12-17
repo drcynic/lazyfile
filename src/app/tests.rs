@@ -1028,6 +1028,77 @@ fn vim_labels() {
 }
 
 #[test]
+fn ctrl_n_and_p_go_through_the_matches() {
+    let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    // vim keys, typing the quick filter: the next and previous match, the filter as typed
+    let (_d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
+    app.on_key(ch('/'));
+    app.on_key(ch('a'));
+    let first = app.cursor;
+    app.on_key(ctrl('n'));
+    let next = app.cursor;
+    assert_ne!(next, first);
+    assert_eq!(app.filter, "a", "n isn't typed into the filter");
+    assert!(app.filtering, "still typing");
+    app.on_key(ctrl('p'));
+    assert_eq!(app.cursor, first);
+    // the same as ↓ ↑
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.cursor, next);
+
+    // commander keys: typing always filters
+    let (_d, mut app) = fixture();
+    app.on_key(ch('a'));
+    let first = app.cursor;
+    app.on_key(ctrl('n'));
+    assert_ne!(app.cursor, first);
+    assert_eq!(app.filter, "a");
+
+    // the search below the folder (/ in the commander keys)
+    let (_d, mut app) = fixture();
+    app.on_key(ch('/'));
+    type_text(&mut app, "rs");
+    wait_search(&mut app);
+    let at = |app: &App| match &app.mode {
+        Mode::Search(s) => s.cursor,
+        _ => panic!("in the search"),
+    };
+    assert_eq!(at(&app), 0);
+    app.on_key(ctrl('n'));
+    assert_eq!(at(&app), 1);
+    app.on_key(ctrl('p'));
+    assert_eq!(at(&app), 0);
+
+    // the command line's list of commands
+    let (_d, mut app) = fixture();
+    app.on_key(ch(':'));
+    app.on_key(ch('s'));
+    assert!(app.cmd_list().len() > 1);
+    app.on_key(ctrl('n'));
+    assert_eq!(app.cmd.pick, 1);
+    assert_eq!(app.cmd.input.text(), "s");
+    app.on_key(ctrl('p'));
+    assert_eq!(app.cmd.pick, 0);
+}
+
+#[test]
+fn ctrl_n_bound_in_the_config_does_that() {
+    let cfg: Config = toml::from_str("[bindings]\nhidden = \"ctrl-n\"\n").unwrap();
+    let (_d, mut app) = fixture_with(cfg);
+    let ctrl_n = KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL);
+    let before = app.show_hidden;
+    app.on_key(ctrl_n);
+    assert_ne!(app.show_hidden, before, "the binding wins in the list");
+    assert_eq!(app.cursor, 0);
+    // typing the filter, bindings don't apply: the next match
+    app.on_key(ch('/'));
+    app.on_key(ch('a'));
+    let first = app.cursor;
+    app.on_key(ctrl_n);
+    assert_ne!(app.cursor, first);
+}
+
+#[test]
 fn bindings_from_the_config() {
     let toml = "unbind = [\"d\"]\n[bindings]\ntrash = \"x\"\ngoto = \"ctrl-o\"\nfilter = \"f\"\n";
     let cfg: Config = toml::from_str(toml).unwrap();

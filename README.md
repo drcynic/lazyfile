@@ -203,9 +203,11 @@ show the keys of the scheme in use.
 - `j` `k` down and up, `h` up a folder, `l` into a folder (or read the file; `l` again
   edits it), `gg` and `G` to the first and last row, `J` `K` extend the selection;
   `H` `L` back and forward through the folders visited (as in ranger), `Alt+j` their list.
-- `/` starts the **quick filter**: type; `↑↓` move between the matches meanwhile,
-  `Enter` (or `→`) opens the match (into the folder, as `/name` and `Enter` in vim jump
-  there), `Esc` clears it. Search below the folder is `Ctrl+F`.
+- `/` starts the **quick filter**: type; `↑↓` (or `Ctrl+N` `Ctrl+P`) move between the
+  matches meanwhile, `Enter` (or `→`) opens the match (into the folder, as `/name` and
+  `Enter` in vim jump there), `Esc` clears it. Search below the folder is `Ctrl+F`.
+  `Ctrl+N` `Ctrl+P` work as `↓` `↑` wherever you type into a list of matches: the
+  search, the spaces, the folders visited, the command line, `/` in a file being read.
 - Commands are single letters: `s` sort, `a` select all, `p` copy the paths, `e` edit,
   `o` open, `u` undo, … (`Shift` plus the letter works too). **What changes files is on
   Shift**: `D` trash, `M` move, `C` copy, `R` rename, `N` new folder, `T` new file. A
