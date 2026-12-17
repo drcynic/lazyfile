@@ -3838,3 +3838,48 @@ fn slash_while_reading_finds_in_the_text() {
     app.on_key(key(KeyCode::Esc));
     assert!(!app.reading);
 }
+
+#[test]
+fn compare_links_what_moved() {
+    use crate::compare::Dir;
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(b.join("docs")).unwrap();
+    let text = "a report, long enough to be told apart\n".repeat(8);
+    std::fs::write(a.join("report.txt"), &text).unwrap();
+    std::fs::write(b.join("docs/report.txt"), &text).unwrap();
+    std::fs::write(a.join("new.txt"), "n").unwrap();
+    app.go_to(&a);
+    app.open_panel(&b);
+    app.slide = None;
+    app.start_compare();
+    let t0 = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()) && t0.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    // moved: counted as moved, not new, and nothing proposed for it
+    let t = c.tally();
+    assert_eq!((t.moved, t.only_left, t.only_right), (1, 1, 0));
+    assert_eq!(c.plan(true), [(1, 1, 0), (0, 0, 0)], "only the new file would be copied");
+    let rep = c.outcome.as_ref().unwrap().rows.iter().find(|r| r.rel == "report.txt").unwrap().clone();
+    assert_eq!(c.dir(&rep), Dir::Skip);
+    // f: moved rows only (changed, then moved)
+    c.show = crate::app::Show::Changed;
+    c.refilter();
+    app.on_key(ch('f'));
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    let listed: Vec<String> = c.view.iter().map(|&i| c.outcome.as_ref().unwrap().rows[i].rel.clone()).collect();
+    assert_eq!(listed, vec!["docs".to_string(), "report.txt".to_string()]);
+    // drawn: arrows towards the other half, the facts say where
+    c.cursor = 1;
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains('↗') && screen.contains('↙') && screen.contains("1 moved"), "{screen}");
+    assert!(screen.contains("moved: on the right as") && screen.contains("docs/report.txt") && screen.contains("the same contents"), "{screen}");
+}

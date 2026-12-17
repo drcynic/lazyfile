@@ -338,6 +338,9 @@ impl App {
             KeyCode::Char(' ') => {
                 let Some(r) = c.focused().cloned() else { return };
                 if c.dir(&r) == crate::compare::Dir::Skip {
+                    if r.moved.is_some() {
+                        return self.info("Moved, not new: < or > copies it across anyway");
+                    }
                     return self.info("Neither is newer: < or > says which way it goes");
                 }
                 if !c.chosen.remove(&r.rel) {

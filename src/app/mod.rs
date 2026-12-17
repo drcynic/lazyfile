@@ -292,6 +292,8 @@ impl CompareView {
         for r in self.outcome.iter().flat_map(|o| &o.rows) {
             match (r.left.is_some(), r.right.is_some(), r.state) {
                 (_, _, State::Same) => t.same += 1,
+                // moved: not new; counted once, from the left
+                (l, _, _) if r.moved.is_some() => t.moved += usize::from(l),
                 (true, false, _) => t.only_left += 1,
                 (false, true, _) => t.only_right += 1,
                 (_, _, s) => {
@@ -315,6 +317,8 @@ pub enum Show {
     ChangedNew,
     /// Everything, the same too.
     All,
+    /// What moved: on one side only, and found under another path on the other.
+    Moved,
 }
 
 impl Show {
@@ -322,7 +326,8 @@ impl Show {
         match self {
             Show::ChangedNew => Show::All,
             Show::All => Show::Changed,
-            Show::Changed => Show::ChangedNew,
+            Show::Changed => Show::Moved,
+            Show::Moved => Show::ChangedNew,
         }
     }
 
@@ -332,11 +337,12 @@ impl Show {
             Show::Changed => "changed",
             Show::ChangedNew => "changed_new",
             Show::All => "all",
+            Show::Moved => "moved",
         }
     }
 
     pub fn from_key(k: &str) -> Option<Show> {
-        [Show::Changed, Show::ChangedNew, Show::All].into_iter().find(|s| s.key() == k)
+        [Show::Changed, Show::ChangedNew, Show::All, Show::Moved].into_iter().find(|s| s.key() == k)
     }
 
     pub fn label(self) -> &'static str {
@@ -344,6 +350,7 @@ impl Show {
             Show::Changed => "changed",
             Show::ChangedNew => "changed + new",
             Show::All => "all",
+            Show::Moved => "moved",
         }
     }
 
@@ -353,6 +360,7 @@ impl Show {
             Show::All => true,
             Show::ChangedNew => !same,
             Show::Changed => !same && r.left.is_some() && r.right.is_some(),
+            Show::Moved => r.moved.is_some(),
         }
     }
 }
@@ -370,6 +378,8 @@ pub struct Tally {
     pub newer_left: usize,
     pub newer_right: usize,
     pub same: usize,
+    /// Rows on the left that moved (on the right under another path).
+    pub moved: usize,
 }
 
 /// The history list (Alt+↓), also picking a target for M/C.

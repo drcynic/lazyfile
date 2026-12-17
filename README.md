@@ -434,6 +434,18 @@ for slow drives, phones and network folders.
   (and those that differ with neither newer, if any).
 - A file on one side only has nothing to compare with: the side pane previews it as
   the list does (text, Markdown, images, PDFs, …), and the wheel scrolls it.
+- **Moved files.** A file only on one side may be on the other side under another
+  path: moved, or renamed. Files of the same size are matched by their contents (each
+  read at most once, and only when its size is on the other side too); another name
+  counts only from 128 bytes on, and only when few files have that size. By size and
+  date (`b`), only the same name, size and date count, as a probable move. The two rows
+  are linked: a teal arrow in the middle points up or down to the other half (`↗` `↘`
+  on the left, `↖` `↙` on the right; fainter when probable or only partly moved), and
+  the facts say where it is ("moved: on the right as docs/report.txt"). A folder that
+  moved is one link to where most of its files went ("all 412 files on the right in
+  archive/photos/", or "partly moved: 312 of 412"). The bottom rule counts them (`↘ 3
+  moved`). A moved row isn't new, and nothing is proposed for it: copying it across
+  would make a duplicate (`<` `>` still copy it).
 - **Syncing** works like a selection: choose the rows, check, go. Each row has a
   direction: proposed, the newer file or the one only on one side goes across; files
   that differ with neither newer have none (`≠`, or `·` on one side only). `Space`
@@ -455,7 +467,7 @@ for slow drives, phones and network folders.
 - The mouse: the wheel moves through the pairs, or over the differences scrolls them; a
   click focuses a pair.
 - `f` (filter) cycles what's listed: changed and new (files on one side only; the start),
-  all (the same files too), changed (only files on both sides that differ); kept
+  all (the same files too), changed (only files on both sides that differ), moved; kept
   between runs. Folders come
   first, as in the list.
 - `b`: by content or by size and date (not `d`, which trashes in the list), `F5`

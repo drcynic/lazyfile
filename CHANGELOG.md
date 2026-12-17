@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Comparing folders finds moved files. A file only on one side that is on the other
+  side under another path (same size, then the same contents) is linked to it: a teal
+  arrow points up or down to the other half (`↗` `↘` `↖` `↙`), the facts say where it is,
+  and the bottom rule counts them (`↘ 3 moved`). A folder that moved is one link, with
+  how many of its files went there (`312 of 412`). `f` can list only what moved. Moved
+  rows are no longer proposed for copying, which made duplicates.
+
 - `Tab` opens two panels: the focused folder (on a file: this folder) as a second list
   on the right; this one stays on the left, active. With two it switches lists, as before. The
   spaces picker moved to `Shift+Tab` (also with one list); in a config, `shift-tab` is

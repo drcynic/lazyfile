@@ -306,6 +306,9 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         if t.differ > t.newer_left + t.newer_right {
             bottom.insert(0, (format!("≠ {} differ, neither newer", t.differ - t.newer_left - t.newer_right), state_color(State::Differs)));
         }
+        if t.moved > 0 {
+            bottom.insert(0, (format!("↘ {} moved", t.moved), TEAL));
+        }
         bottom.insert(0, (format!("= {} same", t.same), OVERLAY0));
         // what a sync would copy each way: the chosen rows (yellow), else all that could
         // go (dim)
@@ -462,6 +465,8 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         v
     };
     let armed = c.asking.is_some();
+    // where each row is, for the arrows of moved rows towards their other half
+    let at: std::collections::HashMap<&str, usize> = if o.rows.iter().any(|r| r.moved.is_some()) { o.rows.iter().enumerate().map(|(i, r)| (r.rel.as_str(), i)).collect() } else { Default::default() };
     let mut lines = Vec::new();
     for (row, &i) in c.view.iter().enumerate().skip(c.offset).take(h) {
         let r = &o.rows[i];
@@ -493,6 +498,16 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             (Dir::ToRight, _, false) => format!("  {to_r}"),
             (Dir::ToLeft, _, false) => format!("{to_l}  "),
             (Dir::Skip, _, true) => " ≠ ".into(),
+            // moved: a diagonal arrow towards the other half (above or below it)
+            (Dir::Skip, _, false) if r.moved.is_some() => {
+                let below = r.moved.as_ref().and_then(|m| at.get(m.row.as_str())).is_some_and(|&j| j > i);
+                match (r.left.is_some(), below) {
+                    (true, true) => "  ↘".into(),
+                    (true, false) => "  ↗".into(),
+                    (false, true) => "↙  ".into(),
+                    (false, false) => "↖  ".into(),
+                }
+            }
             (Dir::Skip, _, false) => " · ".into(),
         };
         // the arrow: hot (peach) while the sync is armed; else its side's color, mauve
@@ -516,6 +531,8 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             let st = match ch {
                 '≠' => fg(blend(PEACH, BASE, tone)),
                 '▶' | '◀' | '▸' | '◂' => fg(blend(arrow_c, BASE, arrow_k)).bold(),
+                // moved, all of it and by content: full; else fainter
+                '↗' | '↘' | '↖' | '↙' => fg(blend(TEAL, BASE, if r.moved.as_ref().is_some_and(|m| m.whole() && m.sure) { 1.0 } else { 0.6 })).bold(),
                 _ => fg(blend(state_color(State::Same), BASE, tone)),
             };
             spans.push(Span::styled(ch.to_string(), st));
@@ -529,8 +546,8 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         lines.push(line);
     }
     f.render_widget(Paragraph::new(lines), list);
-    // a file on one side only: its preview, as in the list (nothing to compare)
-    let alone = c.focused().is_some_and(|r| r.left.is_none() != r.right.is_none() && r.left.as_ref().or(r.right.as_ref()).is_some_and(|m| !m.is_dir));
+    // a file on one side only (not moved): its preview, as in the list (nothing to compare)
+    let alone = c.focused().is_some_and(|r| r.moved.is_none() && r.left.is_none() != r.right.is_none() && r.left.as_ref().or(r.right.as_ref()).is_some_and(|m| !m.is_dir));
     if facts_area.width > 0 && alone {
         return draw_preview(f, facts_area, app);
     }
@@ -587,6 +604,20 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                 _ => "they differ, neither is newer".into(),
             };
             fl.push(Line::styled(verdict, fg(state_color(r.state)).bold()));
+            // moved: where it is on the other side, how much of it, and how sure
+            if let Some(m) = &r.moved {
+                let other = if r.left.is_some() { "right" } else { "left" };
+                let place = if m.path.is_empty() { "the top".to_string() } else if r.is_dir() { format!("{}/", m.path) } else { m.path.clone() };
+                let what = if !r.is_dir() {
+                    format!("moved: on the {other} as {place}")
+                } else if m.whole() {
+                    format!("moved: all {} files on the {other} in {place}", m.of)
+                } else {
+                    format!("partly moved: {} of {} files on the {other} in {place}", m.files, m.of)
+                };
+                fl.push(Line::styled(what, fg(TEAL).bold()));
+                fl.push(Line::styled(if m.sure { "the same contents" } else { "probably: the same name, size and date (not read)" }, fg(OVERLAY0)));
+            }
             // the differences inside: below the facts; reading, in place of them
             let width = facts_w.saturating_sub(3) as usize;
             let both_files = r.left.as_ref().is_some_and(|m| !m.is_dir) && r.right.as_ref().is_some_and(|m| !m.is_dir);
