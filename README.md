@@ -980,6 +980,9 @@ the row.
 - **Images** in the terminal's own graphics (kitty, sixel, iTerm2; in Konsole kitty
   graphics placed directly; otherwise half blocks), with EXIF facts: camera, lens,
   exposure, date taken, GPS. `image_protocol` in the config overrides the detection.
+  Small pictures are enlarged to fill the preview, smoothly and at most 4× (a 512 px
+  scan on a big screen; an icon stays small); `preview_enlarge = false` shows them at
+  their own size.
   Photos are turned upright as their EXIF says (phones store them as the sensor saw
   them). HEIC/HEIF (iPhone photos) show when `heif-dec` (libheif; `heif-convert` in
   older versions) or ImageMagick is installed. JPEG 2000 (`.jp2`, `.j2k`, `.jpx`, …)
@@ -1089,6 +1092,7 @@ folder_sizes = true
 scan_network = false      # also count folders on network and FUSE mounts
 spaces_recent = 6         # unpinned spaces kept
 preview_max_bytes = 262144
+preview_enlarge = true    # small pictures enlarged to fill the preview (at most 4×)
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
 size_format = "magnitude" # or "bytes"
 search_max_entries = 2000000   # paths the search lists at most

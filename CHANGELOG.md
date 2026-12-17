@@ -12,6 +12,9 @@
   windowed as the file says, and the image's facts (modality, study, series, date,
   device, slice, pixel spacing; nothing about the patient). Files with a UUID for a UID
   in their meta group, which some tools write, are read too.
+- Small pictures fill the preview: enlarged smoothly, at most 4× (a 512 px CT slice
+  on a big screen no longer sits in a corner of it). `preview_enlarge = false` keeps
+  them at their own size.
 - `Tab` opens two panels: the focused folder (on a file: this folder) as a second list
   on the right; this one stays on the left, active. With two it switches lists, as before. The
   spaces picker moved to `Shift+Tab` (also with one list); in a config, `shift-tab` is

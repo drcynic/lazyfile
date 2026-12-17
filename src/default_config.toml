@@ -7,6 +7,7 @@ folder_sizes = true
 scan_network = false      # also count folders on network and FUSE mounts
 spaces_recent = 6         # unpinned spaces kept
 preview_max_bytes = 262144
+preview_enlarge = true    # small pictures enlarged to fill the preview (at most 4×)
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
 size_format = "magnitude" # or "bytes"
 search_max_entries = 2000000   # paths the search lists at most
