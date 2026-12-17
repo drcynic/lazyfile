@@ -143,6 +143,19 @@ fn dir_mtime(m: &std::fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+/// A folder's mtime, as `fs::metadata` gives it. On Windows the metadata of a folder
+/// listing (`DirEntry::metadata`) comes from the parent's index, whose copy of a
+/// subfolder's date can lag behind (NTFS updates it lazily): read the folder itself, or
+/// a total checked against the direct date would be rescanned for nothing.
+fn folder_mtime(path: &Path, listed: &std::fs::Metadata) -> i64 {
+    if cfg!(windows)
+        && let Ok(m) = std::fs::symlink_metadata(path)
+    {
+        return dir_mtime(&m);
+    }
+    dir_mtime(listed)
+}
+
 impl Sizes {
     pub fn default_cache() -> Option<PathBuf> {
         dirs::cache_dir().map(|d| d.join("lazyfile").join("sizes.json"))
@@ -473,7 +486,7 @@ impl Scan<'_> {
         if self.generation.load(Ordering::Relaxed) != self.my_gen {
             return None;
         }
-        let mtime = dir_mtime(meta);
+        let mtime = folder_mtime(path, meta);
         {
             let st = self.state.0.lock().unwrap();
             // a fresh total is reused; when stats are wanted, only if it has them

@@ -32,6 +32,10 @@
   other now come into the list you're in, as the footer says (`copy here`). They used to
   go to the other list, which is where they came from.
 
+- Fixed (Windows): folder sizes were sometimes counted again although nothing in the
+  folder had changed. A folder's date in its parent's listing can lag behind the real
+  one; lazyfile now reads the folder's own date.
+
 - Fixed: the rename dialog said "exists" when a new name only changed the letter case
   (Windows, macOS). Where case counts (Linux), a file of that name is another file, and
   renaming over it is now refused there too, not just warned about.
