@@ -56,7 +56,37 @@ existed; snapshots as a side stay there and come in a later stage here.
       (common start/end trimmed, LCS for the middle up to 4M cells, else replaced whole),
       in a worker; `→` widens it. Same feedback: equal halves with names on both sides,
       faint names where copies would go, `≠▶`/`◀≠` marks, same rows faded, scrollbar.
-- [ ] 5. Snapshots as a side (snapshots.md), "moved?" guesses, the mirror preset.
+- [ ] 5. Snapshots as a side (snapshots.md), the mirror preset. ("Moved?" guesses
+      became stages 6–8, see [Moves](#moves).)
+- [x] 6. Moves found and shown: one-sided files matched across (size, then
+      content), folders linked by what moved with them, a diagonal arrow towards the
+      other half (teal), `f` lists moved rows, the facts say where to; moved rows
+      propose no direction. Built 2026-12-17 (`compare::find_moves`, `Row::moved`):
+      a folder's place on the other side can be "the top"; the arrow is fainter when
+      only partly moved or not read.
+- [ ] 7. The focus link: the counterpart's row tinted, a key jumps between the two
+      halves, a connection line in the gutter (`╮ │ ╰`, to the edge with `↓ 37` when off
+      screen), the pair's preview (paths, "same contents" or the diff).
+- [ ] 8. Syncing by moving: a moved pair goes as a rename on one side (files, then
+      a moved folder as one rename), journaled and undoable like the copies.
+
+## Moves
+
+Written 2026-12-17 from the user's request: comparing showed a moved file as "missing
+here" plus "new there", and syncing then made a duplicate. Ideas from the user: arrows
+pointing up/down to the other side, the counterpart highlighted, jumping there, moving
+instead of copying, connection lines.
+
+| Topic | Decision | Why |
+|---|---|---|
+| Candidates | Only one-sided items: a file only on the left is matched against files only on the right (also files inside a folder only on one side) | Files on both sides are where they were |
+| Matching | Same size first (free), then the content: xxh3 checksums, each file read at most once and only when its size occurs on the other side (a snapshot's stored checksums stand in). Same-name candidates are tried first; other names only when few have that size (≤ 3) and from 128 bytes on (two one-byte files `x` under other names are alike by chance, not moved). Empty files only by name. Quick (`b`) or an archive side: name, size and date, marked as probable | Reading is the cost; same sizes across moved files are rare except for tiny ones |
+| Folders | A folder only on one side links to where most of its files went, and says how many (`312 of 412`). Where to: the matched file's path with its path inside the folder taken off (`photos/2026/b.jpg` → `archive/photos/2026/b.jpg` gives `archive/photos`), by majority | One row for a moved folder, as for a new one; the place is what a sync needs |
+| Rows | Stay one per path: a move is a left-only row and a right-only row, **linked** | Keeps the list and directions as they are; the link is what arrows, jump and line need |
+| Showing | A diagonal arrow in the middle, towards the other half: `↗` `↘` on a left-only row, `↖` `↙` on a right-only one; teal. The bottom rule counts moved pairs. Facts: "moved to …" / "moved here from …", "312 of 412 files", the same contents or probably (name, size, date) | The user's arrows; teal is free in the compare colors |
+| Proposed direction | None (like `≠` with neither newer): copying a moved file across makes a duplicate. `<` `>` still copy until stage 8 | Where a file belongs has no "newer" side we can trust |
+| Filter | `f` gains "moved" | To check moves without the rest |
+| Not done | "Moved and changed" (same name elsewhere, other size) is not a move; copies (still at the old place too) are not moves | Guesswork; a duplicate finder is another tool |
 
 ## Open questions
 
