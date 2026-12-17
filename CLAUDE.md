@@ -30,9 +30,13 @@ behavior. The design and stages are in `agentic/plans/lazyfile.md`.
 ## Build and test
 
 ```sh
-cargo build --release
-cargo test --release
+cargo build --profile fast
+cargo test --profile fast
 ```
+
+`fast` is the release profile with incremental builds and without LTO: a one-file change
+rebuilds in about 10 s instead of a minute. The binary lands in `target/fast/`. Use
+`--release` only to check the release build itself; published binaries use `--profile dist`.
 
 Before calling a change finished, it must build without warnings and all tests must pass.
 
