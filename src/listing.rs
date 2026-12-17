@@ -522,7 +522,10 @@ mod tests {
         let script = set("run.sh", 0o755, false);
         let locked = set("key", 0o400, false);
         let open = set("open.txt", 0o666, false);
-        let suid = set("helper", 0o4755, false);
+        // (the nix build's sandbox refuses set-uid bits: that part is then skipped)
+        let suid = d.path().join("helper");
+        std::fs::write(&suid, "x").unwrap();
+        let suid_ok = std::fs::set_permissions(&suid, std::fs::Permissions::from_mode(0o4755)).is_ok();
         let shared = set("tmp", 0o1777, true);
         let closed = set("closed", 0o000, true);
         let as_root = me().0 == 0;
@@ -530,8 +533,10 @@ mod tests {
         assert_eq!(words(&script, true), ["executable"]);
         assert_eq!(words(&script, false), Vec::<&str>::new(), "FAT and friends: not said");
         assert_eq!(words(&open, true), ["writable by all"]);
-        assert_eq!(words(&suid, true), ["executable", "set-uid"]);
-        assert!(Entry::from_path_in(&suid, true).unwrap().perm.words()[1].1, "worth a second look");
+        if suid_ok {
+            assert_eq!(words(&suid, true), ["executable", "set-uid"]);
+            assert!(Entry::from_path_in(&suid, true).unwrap().perm.words()[1].1, "worth a second look");
+        }
         assert!(words(&shared, true).is_empty(), "the sticky bit: writable by all on purpose");
         if !as_root {
             assert_eq!(words(&locked, true), ["read-only"]);
