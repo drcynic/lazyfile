@@ -201,6 +201,32 @@ impl CompareView {
         self.view.get(self.cursor).map(|&i| &o.rows[i])
     }
 
+    /// The two files whose differences a row shows: a pair of files that aren't the
+    /// same, or a file probably moved (not read: its two paths). A move found by content
+    /// has none (the same bytes).
+    pub fn diff_paths(&self, r: &crate::compare::Row) -> Option<(PathBuf, PathBuf)> {
+        use crate::compare::path_of;
+        let file = |m: &Option<crate::compare::Meta>| m.as_ref().is_some_and(|m| !m.is_dir);
+        if file(&r.left) && file(&r.right) {
+            return (r.state != crate::compare::State::Same).then(|| (path_of(&self.left, &r.rel), path_of(&self.right, &r.rel)));
+        }
+        let m = r.moved.as_ref().filter(|m| !m.sure)?;
+        if file(&r.left) {
+            Some((path_of(&self.left, &r.rel), path_of(&self.right, &m.path)))
+        } else if file(&r.right) {
+            Some((path_of(&self.left, &m.path), path_of(&self.right, &r.rel)))
+        } else {
+            None
+        }
+    }
+
+    /// The view position of the focused row's other half (moved), if it's listed.
+    pub fn other_half(&self) -> Option<usize> {
+        let o = self.outcome.as_ref()?;
+        let m = self.focused()?.moved.as_ref()?;
+        self.view.iter().position(|&k| o.rows[k].rel == m.row)
+    }
+
     /// The two sides swapped: folders, rows mirrored, the differences worked out again.
     pub fn swap(&mut self) {
         use crate::compare::State;

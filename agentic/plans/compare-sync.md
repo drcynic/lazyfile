@@ -64,9 +64,14 @@ existed; snapshots as a side stay there and come in a later stage here.
       propose no direction. Built 2026-12-17 (`compare::find_moves`, `Row::moved`):
       a folder's place on the other side can be "the top"; the arrow is fainter when
       only partly moved or not read.
-- [ ] 7. The focus link: the counterpart's row tinted, a key jumps between the two
+- [x] 7. The focus link: the counterpart's row tinted, a key jumps between the two
       halves, a connection line in the gutter (`╮ │ ╰`, to the edge with `↓ 37` when off
       screen), the pair's preview (paths, "same contents" or the diff).
+      Built 2026-12-17: the key is `Tab` (back again with it); the line runs down the
+      middle cell and covers the marks of the rows between while focused; off screen it
+      ends in `↓`/`↑` at the edge, and the distance went into the facts ("tab: the other
+      half, 37 rows down"): no room for digits in the middle. Below the facts: the file's
+      preview for a move by content, the diff of the two paths for a probable one.
 - [ ] 8. Syncing by moving: a moved pair goes as a rename on one side (files, then
       a moved folder as one rename), journaled and undoable like the copies.
 

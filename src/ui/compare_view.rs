@@ -467,6 +467,10 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let armed = c.asking.is_some();
     // where each row is, for the arrows of moved rows towards their other half
     let at: std::collections::HashMap<&str, usize> = if o.rows.iter().any(|r| r.moved.is_some()) { o.rows.iter().enumerate().map(|(i, r)| (r.rel.as_str(), i)).collect() } else { Default::default() };
+    // the focused row moved: its other half (view position) and whether the focused one
+    // is on the left. A line joins the two in the middle; the other half is tinted
+    let link: Option<(usize, bool)> = c.other_half().map(|v| (v, c.focused().is_some_and(|r| r.left.is_some())));
+    let tint = blend(TEAL, BASE, 0.18);
     let mut lines = Vec::new();
     for (row, &i) in c.view.iter().enumerate().skip(c.offset).take(h) {
         let r = &o.rows[i];
@@ -526,19 +530,49 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             _ => (0, 0),
         };
         let mut spans = vec![Span::styled(if cursor { "▌" } else { " " }, fg(LAVENDER))];
-        spans.extend(side(&r.rel, dir, r.left.as_ref(), go == Dir::ToLeft && r.left.is_none(), tone, lc, lrole));
-        for ch in mid.chars() {
+        let mut lspans = side(&r.rel, dir, r.left.as_ref(), go == Dir::ToLeft && r.left.is_none(), tone, lc, lrole);
+        let mut rspans = side(&r.rel, dir, r.right.as_ref(), go == Dir::ToRight && r.right.is_none(), tone, rc, rrole);
+        // the middle: three cells and the space before the right half
+        let mut cells: Vec<char> = mid.chars().chain([' ']).collect();
+        if let Some((vj, cur_left)) = link
+            && (c.cursor.min(vj)..=c.cursor.max(vj)).contains(&row)
+        {
+            if row == c.cursor || row == vj {
+                // an end: the line leaves its half (left: towards the middle; right: from it)
+                let on_left = if row == c.cursor { cur_left } else { !cur_left };
+                let top = row == c.cursor.min(vj);
+                cells = match (on_left, top) {
+                    (true, true) => "─╮  ",
+                    (true, false) => "─╯  ",
+                    (false, true) => " ╭──",
+                    (false, false) => " ╰──",
+                }
+                .chars()
+                .collect();
+            } else {
+                // between: down the middle; at the list's edge, where it goes on
+                let last = c.offset + h - 1;
+                cells[1] = if row == last && vj > last { '↓' } else if row == c.offset && vj < c.offset { '↑' } else { '│' };
+            }
+            if row == vj {
+                for s in if cur_left { &mut rspans } else { &mut lspans } {
+                    s.style = s.style.bg(tint);
+                }
+            }
+        }
+        spans.extend(lspans);
+        for ch in cells {
             let st = match ch {
                 '≠' => fg(blend(PEACH, BASE, tone)),
                 '▶' | '◀' | '▸' | '◂' => fg(blend(arrow_c, BASE, arrow_k)).bold(),
                 // moved, all of it and by content: full; else fainter
                 '↗' | '↘' | '↖' | '↙' => fg(blend(TEAL, BASE, if r.moved.as_ref().is_some_and(|m| m.whole() && m.sure) { 1.0 } else { 0.6 })).bold(),
+                '─' | '│' | '╮' | '╯' | '╭' | '╰' | '↑' | '↓' => fg(TEAL).bold(),
                 _ => fg(blend(state_color(State::Same), BASE, tone)),
             };
             spans.push(Span::styled(ch.to_string(), st));
         }
-        spans.push(Span::raw(" "));
-        spans.extend(side(&r.rel, dir, r.right.as_ref(), go == Dir::ToRight && r.right.is_none(), tone, rc, rrole));
+        spans.extend(rspans);
         let mut line = Line::from(spans);
         if cursor {
             line = line.style(Style::default().bg(SURFACE0));
@@ -616,12 +650,16 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                     format!("partly moved: {} of {} files on the {other} in {place}", m.files, m.of)
                 };
                 fl.push(Line::styled(what, fg(TEAL).bold()));
+                if let Some((vj, _)) = link {
+                    let n = vj.abs_diff(c.cursor);
+                    fl.push(Line::styled(format!("tab: the other half, {n} row{} {}", if n == 1 { "" } else { "s" }, if vj > c.cursor { "down" } else { "up" }), fg(OVERLAY0)));
+                }
                 fl.push(Line::styled(if m.sure { "the same contents" } else { "probably: the same name, size and date (not read)" }, fg(OVERLAY0)));
             }
             // the differences inside: below the facts; reading, in place of them
             let width = facts_w.saturating_sub(3) as usize;
-            let both_files = r.left.as_ref().is_some_and(|m| !m.is_dir) && r.right.as_ref().is_some_and(|m| !m.is_dir);
-            if both_files && r.state != State::Same {
+            // (two files that differ, or a probable move: its two paths)
+            if c.diff_paths(r).is_some() {
                 let body = match c.diffs.get(&r.rel) {
                     Some(d) => diff_lines(d, width, wrap),
                     _ => vec![Line::styled("reading both…", dim)],
@@ -642,6 +680,13 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                 }
             }
         }
+        // moved, the same bytes: the file's preview below the facts
+        let rows_w = facts_area.width.saturating_sub(3).max(1) as usize;
+        let used: u16 = fl.iter().map(|l| l.width().max(1).div_ceil(rows_w) as u16).sum();
+        let below = c.focused().is_some_and(|r| r.moved.as_ref().is_some_and(|m| m.sure) && r.left.as_ref().or(r.right.as_ref()).is_some_and(|m| !m.is_dir));
         f.render_widget(Paragraph::new(fl).wrap(ratatui::widgets::Wrap { trim: false }), Rect { x: facts_area.x + 2, width: facts_area.width.saturating_sub(3), y: facts_area.y + 1, height: facts_area.height.saturating_sub(1) });
+        if below && used + 4 < facts_area.height {
+            draw_preview(f, Rect { y: facts_area.y + used + 1, height: facts_area.height - used - 1, ..facts_area }, app);
+        }
     }
 }

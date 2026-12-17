@@ -194,13 +194,13 @@ impl App {
         for d in near {
             let Some(&i) = usize::try_from(c.cursor as isize + d).ok().and_then(|k| c.view.get(k)) else { continue };
             let r = &o.rows[i];
-            let files = r.left.as_ref().is_some_and(|m| !m.is_dir) && r.right.as_ref().is_some_and(|m| !m.is_dir);
-            if !files || r.state == crate::compare::State::Same || c.diffs_asked.contains(&r.rel) {
+            if c.diffs_asked.contains(&r.rel) {
                 continue;
             }
+            let Some((l, rp)) = c.diff_paths(r) else { continue };
             let rel = r.rel.clone();
             c.diffs_asked.insert(rel.clone());
-            let (l, rp, g, tx) = (crate::compare::path_of(&c.left, &rel), crate::compare::path_of(&c.right, &rel), c.diff_gen, tx.clone());
+            let (g, tx) = (c.diff_gen, tx.clone());
             std::thread::spawn(move || {
                 let _ = tx.send(Msg::Diffed(g, rel, crate::compare::diff(&l, &rp)));
             });
@@ -300,6 +300,11 @@ impl App {
             KeyCode::PageDown => step(c, page),
             KeyCode::Home => c.cursor = 0,
             KeyCode::End => c.cursor = n.saturating_sub(1),
+            // moved: to the other half (and back)
+            KeyCode::Tab | KeyCode::BackTab => match c.other_half() {
+                Some(v) => c.cursor = v,
+                None => return self.info("Not moved: no other half to go to"),
+            },
             // which rows: changed, changed + new, all
             KeyCode::Char('f') => {
                 c.show = c.show.next();

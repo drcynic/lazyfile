@@ -446,6 +446,11 @@ for slow drives, phones and network folders.
   archive/photos/", or "partly moved: 312 of 412"). The bottom rule counts them (`↘ 3
   moved`). A moved row isn't new, and nothing is proposed for it: copying it across
   would make a duplicate (`<` `>` still copy it).
+- On a moved row, a teal line joins it to its other half through the middle
+  (`─╮ │ ╰──`), and the other half is tinted; when that is off screen, the line ends at
+  the edge with `↓` or `↑`, and the facts say how far ("tab: the other half, 37 rows
+  down"). `Tab` jumps there, and again back. Below the facts: the file's preview (the
+  same bytes), or for a probable move (not read) what differs between the two.
 - **Syncing** works like a selection: choose the rows, check, go. Each row has a
   direction: proposed, the newer file or the one only on one side goes across; files
   that differ with neither newer have none (`≠`, or `·` on one side only). `Space`

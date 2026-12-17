@@ -3875,11 +3875,37 @@ fn compare_links_what_moved() {
     let Mode::Compare(c) = &mut app.mode else { panic!() };
     let listed: Vec<String> = c.view.iter().map(|&i| c.outcome.as_ref().unwrap().rows[i].rel.clone()).collect();
     assert_eq!(listed, vec!["docs".to_string(), "report.txt".to_string()]);
-    // drawn: arrows towards the other half, the facts say where
-    c.cursor = 1;
-    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 20)).unwrap();
-    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-    let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+    // drawn, focus elsewhere (all rows, on the new file): arrows towards the other half
+    c.show = crate::app::Show::All;
+    c.refilter();
+    c.cursor = c.view.iter().position(|&i| c.outcome.as_ref().unwrap().rows[i].rel == "new.txt").unwrap();
+    let draw = |app: &mut App| -> String {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content.iter().map(|c| c.symbol()).collect()
+    };
+    let screen = draw(&mut app);
     assert!(screen.contains('↗') && screen.contains('↙') && screen.contains("1 moved"), "{screen}");
+    // on the moved file: the facts say where
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    c.show = crate::app::Show::Moved;
+    c.refilter();
+    c.cursor = 1;
+    let screen = draw(&mut app);
     assert!(screen.contains("moved: on the right as") && screen.contains("docs/report.txt") && screen.contains("the same contents"), "{screen}");
+    // the focus link: a line from this half (left, below) up to the other (right, above)
+    assert!(screen.contains("─╯") && screen.contains("╭──") && screen.contains("tab: the other half, 1 row up"), "{screen}");
+    // the same bytes: no differences to show; the file's preview instead
+    let Mode::Compare(c) = &app.mode else { panic!() };
+    assert_eq!(c.diff_paths(c.focused().unwrap()), None);
+    // tab: to the other half and back
+    app.on_key(key(KeyCode::Tab));
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 0));
+    app.on_key(key(KeyCode::Tab));
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 1));
+    // a probable move (quick: not read) shows the differences of its two paths
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    let mut rep = c.focused().unwrap().clone();
+    rep.moved.as_mut().unwrap().sure = false;
+    assert_eq!(c.diff_paths(&rep), Some((a.join("report.txt"), b.join("docs").join("report.txt"))));
 }

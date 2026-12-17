@@ -549,6 +549,10 @@ impl App {
         // the list
         if let Mode::Compare(c) = &self.mode {
             let r = c.focused()?;
+            // a probable move shows its differences instead
+            if c.diff_paths(r).is_some() {
+                return None;
+            }
             let (root, m) = match (&r.left, &r.right) {
                 (Some(m), None) => (&c.left, m),
                 (None, Some(m)) => (&c.right, m),
