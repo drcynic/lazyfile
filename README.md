@@ -390,7 +390,9 @@ See `agentic/plans/two-panels.md`.
 
 ### Comparing folders
 
-`:compare` (two panels only) compares the two lists' folders, all the way down: the
+`:compare` (two panels only) compares the two lists' folders, all the way down (the list
+fills in as pairs are found; the bottom rule says how far it got, and choosing and
+syncing wait until it's done; moves are linked at the end): the
 active list is the left side (with the right one active, the left one becomes active
 first). The view takes the screen: two equal halves, each with the file's name, size
 and date on its side, and between them its state and direction: `▶` only on the left

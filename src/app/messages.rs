@@ -688,7 +688,21 @@ impl App {
                 if let Mode::Compare(c) = &mut self.mode
                     && c.generation == g
                 {
+                    // the cursor stays on its row (the rows found meanwhile are replaced)
+                    let at = c.focused().map(|r| r.rel.clone());
                     c.outcome = Some(outcome);
+                    c.found = None;
+                    c.refilter_at(at);
+                }
+                self.ask_diff();
+                self.ask_preview();
+            }
+            Msg::CompareFound(g, rows) => {
+                if let Mode::Compare(c) = &mut self.mode
+                    && c.generation == g
+                    && c.outcome.is_none()
+                {
+                    c.found.get_or_insert_with(Default::default).rows.extend(rows);
                     c.refilter();
                 }
                 self.ask_diff();

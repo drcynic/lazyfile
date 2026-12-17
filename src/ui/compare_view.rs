@@ -290,18 +290,22 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         Line::from(v)
     };
     let mut bottom: Vec<(String, Color)> = Vec::new();
-    if let Some(o) = &c.outcome {
+    if let Some(o) = c.outcome.as_ref().or(c.found.as_ref()) {
         if !o.skipped.is_empty() {
             bottom.push((format!("skipped {}", o.skipped.len()), MAUVE));
         }
         if !o.unreadable.is_empty() {
             bottom.push((format!("{} unreadable", o.unreadable.len()), RED));
         }
-        bottom.push((if c.view.is_empty() { "no differences".into() } else { format!("{}/{}", c.cursor + 1, c.view.len()) }, OVERLAY0));
+        if c.outcome.is_none() {
+            // still comparing: the list grows; how far it got
+            bottom.push((format!("comparing… {} items", c.seen.load(std::sync::atomic::Ordering::Relaxed)), PEACH));
+        }
+        bottom.push((if c.view.is_empty() { if c.outcome.is_some() { "no differences".into() } else { "none yet".into() } } else { format!("{}/{}", c.cursor + 1, c.view.len()) }, OVERLAY0));
     }
     let t = c.tally();
     let mut sync_sum: Option<(crate::app::SyncPlan, bool)> = None;
-    if c.outcome.is_some() {
+    if c.outcome.is_some() || c.found.is_some() {
         // the counts that belong to neither side
         if t.differ > t.newer_left + t.newer_right {
             bottom.insert(0, (format!("≠ {} differ, neither newer", t.differ - t.newer_left - t.newer_right), state_color(State::Differs)));
@@ -362,7 +366,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         // what would go across, mirrored: "3 new ▶  28 newer ≠▶" on the left (copied
         // over: missing there / replacing an older one), "◀≠ 0 newer  ◀ 55 new" on the right
         let counts = |only: usize, newer: usize, left: bool| -> Vec<Span<'static>> {
-            if c.outcome.is_none() {
+            if c.outcome.is_none() && c.found.is_none() {
                 return Vec::new();
             }
             let col = if left { GREEN } else { BLUE };
@@ -399,7 +403,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let list = Rect { y: inner.y + 1, height: inner.height - 1, ..inner };
     app.hits.list = list;
-    let Some(o) = &c.outcome else {
+    let Some(o) = c.outcome.as_ref().or(c.found.as_ref()) else {
         let n = c.seen.load(std::sync::atomic::Ordering::Relaxed);
         f.render_widget(Paragraph::new(Line::styled(format!(" comparing… {n} items"), fg(OVERLAY0))), list);
         return;

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Comparing folders: the list fills in as the pairs are found, instead of a counter
+  until the end.
+
 - Comparing folders finds moved files. A file only on one side that is on the other
   side under another path (same size, then the same contents) is linked to it: a teal
   arrow points up or down to the other half (`↗` `↘` `↖` `↙`), the facts say where it is,

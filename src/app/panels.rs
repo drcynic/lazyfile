@@ -126,6 +126,7 @@ impl App {
             right,
             opts: crate::compare::Options::default(),
             outcome: None,
+            found: None,
             show: self.compare_show,
             view: Vec::new(),
             cursor: 0,
@@ -157,6 +158,7 @@ impl App {
         c.stop.store(true, std::sync::atomic::Ordering::Relaxed);
         c.generation += 1;
         c.outcome = None;
+        c.found = None;
         c.view.clear();
         c.seen = Arc::default();
         c.stop = Arc::default();
@@ -166,7 +168,11 @@ impl App {
         c.chosen.clear();
         let (l, r, opts, g, seen, stop) = (c.left.clone(), c.right.clone(), c.opts, c.generation, c.seen.clone(), c.stop.clone());
         std::thread::spawn(move || {
-            if let Some(o) = crate::compare::compare(&l, &r, opts, &skip, &seen, &|| stop.load(std::sync::atomic::Ordering::Relaxed)) {
+            let found_tx = tx.clone();
+            let mut found = move |rows: Vec<crate::compare::Row>| {
+                let _ = found_tx.send(Msg::CompareFound(g, rows));
+            };
+            if let Some(o) = crate::compare::compare(&l, &r, opts, &skip, &seen, &|| stop.load(std::sync::atomic::Ordering::Relaxed), &mut found) {
                 let _ = tx.send(Msg::Compared(g, o));
             }
         });
@@ -177,7 +183,7 @@ impl App {
     pub(super) fn ask_diff(&mut self) {
         let tx = self.tx.clone();
         let Mode::Compare(c) = &mut self.mode else { return };
-        let Some(o) = &c.outcome else { return };
+        let Some(o) = c.outcome.as_ref().or(c.found.as_ref()) else { return };
         if let Some(r) = c.focused()
             && c.diff_for.as_deref() != Some(r.rel.as_str())
         {
@@ -283,6 +289,11 @@ impl App {
                 _ => {}
             }
             return;
+        }
+        // still comparing: the rows can be looked at, not chosen or swapped yet (moves
+        // are linked only at the end, and the walk keeps its sides)
+        if c.outcome.is_none() && (matches!(k.code, KeyCode::Char('>' | '<' | ' ' | 'a' | 'c' | 'C')) || (ctrl && k.code == KeyCode::Char('x'))) {
+            return self.info("Still comparing: choosing and syncing once it's done");
         }
         // a side in a snapshot or an archive: comparing only, nothing to sync
         if matches!(k.code, KeyCode::Char('>' | '<' | ' ' | 'a' | 'c' | 'C')) && (!c.left.is_dir() || !c.right.is_dir()) {

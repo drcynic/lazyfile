@@ -107,4 +107,7 @@ instead of copying, connection lines.
 
 - A folder only on one side is one row; opening it to see (and pick among) its files
   waits for stage 2, where directions make it useful.
-- Rows arriving as they're found (instead of all at the end) for big trees.
+- ~~Rows arriving as they're found~~ Built 2026-12-17 (the user: "satisfying to see the list
+  building"): each pair is read as the walk finds it (states final when shown), rows go
+  to the view in batches every 60 ms; moves are linked when the outcome replaces them.
+  Choosing, syncing and `Ctrl+X` wait until it's done.

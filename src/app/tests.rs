@@ -4012,3 +4012,52 @@ fn a_rename_is_one_row_and_syncs_as_a_rename() {
     let Mode::Compare(c) = &app.mode else { panic!() };
     assert!(c.view.is_empty(), "the same now");
 }
+
+#[test]
+fn the_compare_list_grows_while_comparing() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    for i in 0..3 {
+        std::fs::write(a.join(format!("only-left-{i}.txt")), "l").unwrap();
+    }
+    app.go_to(&a);
+    app.open_panel(&b);
+    app.slide = None;
+    app.start_compare();
+    let t0 = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()) && t0.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    // played again by hand: the rows as found, then the outcome
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    let o = c.outcome.take().unwrap();
+    let g = c.generation;
+    c.refilter();
+    assert!(c.view.is_empty());
+    app.on_msg(Msg::CompareFound(g, o.rows[..2].to_vec()));
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    assert_eq!(c.view.len(), 2, "listed as found");
+    c.cursor = 1;
+    // drawn: the rows, and how far the comparison got
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 12)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("only-left-1.txt") && screen.contains("comparing…"), "{screen}");
+    // not chosen or synced before it's done
+    app.on_key(ch('>'));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("Still comparing")));
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.chosen.is_empty()));
+    // another run's rows: dropped
+    app.on_msg(Msg::CompareFound(g + 1, o.rows.clone()));
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.view.len() == 2));
+    // done: all of them, the cursor still on its row
+    app.on_msg(Msg::Compared(g, o));
+    let Mode::Compare(c) = &app.mode else { panic!() };
+    assert_eq!((c.view.len(), c.found.is_none()), (3, true));
+    assert_eq!(c.focused().map(|r| r.rel.as_str()), Some("only-left-1.txt"));
+}

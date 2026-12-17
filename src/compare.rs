@@ -306,47 +306,152 @@ fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], r
 }
 
 /// Compare the trees below `left` and `right`. `seen` counts the items looked at (for a
-/// progress line); `stop` set ends it early (None then).
-pub fn compare(left: &Path, right: &Path, opts: Options, skip: &[String], seen: &AtomicU64, stop: &dyn Fn() -> bool) -> Option<Outcome> {
-    let mut out = Outcome::default();
-    let mut loose = [Vec::new(), Vec::new()];
-    walk(left, right, "", skip, seen, stop, &mut out, &mut loose)?;
-    // by content: every pair of the same size is read. The same bytes are the same file
-    // whatever the dates say (a copy made later, a rebuild that wrote the same); other
-    // bytes differ, and the dates only tell which way
-    if !opts.quick {
+/// progress line); `stop` set ends it early (None then). `found` gets the rows as the
+/// walk finds them, in batches (their states final; moves are linked only in the
+/// outcome, once both sides are known).
+pub fn compare(left: &Path, right: &Path, opts: Options, skip: &[String], seen: &AtomicU64, stop: &dyn Fn() -> bool, found: &mut dyn FnMut(Vec<Row>)) -> Option<Outcome> {
+    let mut w = Walk {
         // a side in a snapshot: its checksums stand in for the bytes
-        let (lv, rv) = (!left.is_dir(), !right.is_dir());
-        for r in &mut out.rows {
-            if stop() {
-                return None;
-            }
-            let (Some(l), Some(rt)) = (&r.left, &r.right) else { continue };
-            if l.is_dir || rt.is_dir || l.size != rt.size {
-                continue;
-            }
-            let (lp, rp) = (path_of(left, &r.rel), path_of(right, &r.rel));
-            let same = match (lv.then(|| stored_sum(&lp)), rv.then(|| stored_sum(&rp))) {
-                (None, None) => same_bytes(&lp, &rp, stop),
-                (Some(Some(a)), None) => crate::snapshot::checksum(&rp).map(|b| a == b),
-                (None, Some(Some(b))) => crate::snapshot::checksum(&lp).map(|a| a == b),
-                (Some(Some(a)), Some(Some(b))) => Some(a == b),
-                // an archive (no checksums): by size and date only
-                _ => None,
-            };
-            match same {
-                Some(true) => {
-                    r.same_content = r.state != State::Same;
-                    r.state = State::Same;
-                }
-                Some(false) if r.state == State::Same => r.state = State::Differs,
-                _ => {}
-            }
-            seen.fetch_add(1, Ordering::Relaxed);
-        }
-    }
+        virt: [!left.is_dir(), !right.is_dir()],
+        opts,
+        skip,
+        seen,
+        stop,
+        found,
+        sent: 0,
+        last: std::time::Instant::now(),
+        out: Outcome::default(),
+        loose: [Vec::new(), Vec::new()],
+    };
+    w.walk(left, right, "")?;
+    let Walk { mut out, loose, .. } = w;
     find_moves(left, right, opts.quick, &loose, &mut out.rows, seen, stop)?;
     Some(out)
+}
+
+/// Rows are passed on this often while walking.
+const BATCH: Duration = Duration::from_millis(60);
+
+/// One comparison's walk through both trees.
+struct Walk<'a> {
+    virt: [bool; 2],
+    opts: Options,
+    skip: &'a [String],
+    seen: &'a AtomicU64,
+    stop: &'a dyn Fn() -> bool,
+    found: &'a mut dyn FnMut(Vec<Row>),
+    /// Rows passed on so far, and when last.
+    sent: usize,
+    last: std::time::Instant,
+    out: Outcome,
+    loose: [Vec<Piece>; 2],
+}
+
+impl Walk<'_> {
+    /// The rows found since the last batch, when it's time (or `now`).
+    fn pass_on(&mut self, now: bool) {
+        if self.out.rows.len() > self.sent && (now || self.last.elapsed() >= BATCH) {
+            (self.found)(self.out.rows[self.sent..].to_vec());
+            self.sent = self.out.rows.len();
+            self.last = std::time::Instant::now();
+        }
+    }
+
+    /// By content: a pair of the same size is read. The same bytes are the same file
+    /// whatever the dates say (a copy made later, a rebuild that wrote the same); other
+    /// bytes differ, and the dates only tell which way.
+    fn settle(&self, r: &mut Row, lp: &Path, rp: &Path) -> Option<()> {
+        let (Some(l), Some(rt)) = (&r.left, &r.right) else { return Some(()) };
+        if self.opts.quick || l.is_dir || rt.is_dir || l.size != rt.size {
+            return Some(());
+        }
+        let [lv, rv] = self.virt;
+        let same = match (lv.then(|| stored_sum(lp)), rv.then(|| stored_sum(rp))) {
+            (None, None) => {
+                let s = same_bytes(lp, rp, self.stop);
+                if s.is_none() && (self.stop)() {
+                    return None;
+                }
+                s
+            }
+            (Some(Some(a)), None) => crate::snapshot::checksum(rp).map(|b| a == b),
+            (None, Some(Some(b))) => crate::snapshot::checksum(lp).map(|a| a == b),
+            (Some(Some(a)), Some(Some(b))) => Some(a == b),
+            // an archive (no checksums): by size and date only
+            _ => None,
+        };
+        match same {
+            Some(true) => {
+                r.same_content = r.state != State::Same;
+                r.state = State::Same;
+            }
+            Some(false) if r.state == State::Same => r.state = State::Differs,
+            _ => {}
+        }
+        self.seen.fetch_add(1, Ordering::Relaxed);
+        Some(())
+    }
+
+    fn walk(&mut self, left: &Path, right: &Path, rel: &str) -> Option<()> {
+        if (self.stop)() {
+            return None;
+        }
+        let (Some(l), Some(r)) = (read(left), read(right)) else {
+            self.out.unreadable.push(if rel.is_empty() { ".".into() } else { rel.to_string() });
+            return Some(());
+        };
+        let mut names: Vec<&String> = l.keys().chain(r.keys()).collect();
+        names.sort_by(|a, b| crate::listing::natural_cmp(a, b));
+        names.dedup();
+        let join = |n: &str| if rel.is_empty() { n.to_string() } else { format!("{rel}/{n}") };
+        // folders first, as in the list: one on one side only as its row, one on both
+        // sides as its rows (at once, in name order); then the files
+        let mut files = Vec::new();
+        for n in names {
+            let (lm, rm) = (l.get(n), r.get(n));
+            let is_dir = lm.or(rm).is_some_and(|m| m.is_dir);
+            if is_dir && self.skip.contains(n) {
+                self.out.skipped.push(join(n));
+                continue;
+            }
+            self.seen.fetch_add(1, Ordering::Relaxed);
+            match (lm, rm) {
+                (Some(a), Some(b)) if a.is_dir && b.is_dir => {
+                    self.pass_on(false);
+                    self.walk(&left.join(n), &right.join(n), &join(n))?;
+                }
+                (Some(a), Some(b)) => {
+                    let mut row = Row { rel: join(n), left: Some(a.clone()), right: Some(b.clone()), state: state_of(a, b), same_content: false, moved: None };
+                    self.settle(&mut row, &left.join(n), &right.join(n))?;
+                    files.push(row);
+                }
+                (Some(m), None) | (None, Some(m)) => {
+                    // on one side only: the row, and its files kept as candidates for moves
+                    let (side, root) = if lm.is_some() { (0, left) } else { (1, right) };
+                    let rel_n = join(n);
+                    let row_id: Arc<str> = Arc::from(rel_n.as_str());
+                    let mut m = m.clone();
+                    if m.is_dir {
+                        (m.files, m.size) = total(&root.join(n), &rel_n, &row_id, self.skip, self.seen, &mut self.loose[side]);
+                    } else {
+                        self.loose[side].push(Piece { row: row_id, rel: rel_n.clone(), size: m.size, modified: m.modified });
+                    }
+                    let (l, r, state) = if side == 0 { (Some(m), None, State::Left) } else { (None, Some(m), State::Right) };
+                    let row = Row { rel: rel_n, left: l, right: r, state, same_content: false, moved: None };
+                    if row.is_dir() {
+                        self.out.rows.push(row);
+                        self.pass_on(false);
+                    } else {
+                        files.push(row);
+                    }
+                }
+                (None, None) => {}
+            }
+        }
+        self.out.rows.extend(files);
+        self.pass_on(rel.is_empty());
+        Some(())
+    }
 }
 
 /// The checksum a snapshot holds for a file in it (None: not in one, or none stored).
@@ -376,54 +481,6 @@ pub fn same_bytes(a: &Path, b: &Path, stop: &dyn Fn() -> bool) -> Option<bool> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn walk(left: &Path, right: &Path, rel: &str, skip: &[String], seen: &AtomicU64, stop: &dyn Fn() -> bool, out: &mut Outcome, loose: &mut [Vec<Piece>; 2]) -> Option<()> {
-    if stop() {
-        return None;
-    }
-    let (Some(l), Some(r)) = (read(left), read(right)) else {
-        out.unreadable.push(if rel.is_empty() { ".".into() } else { rel.to_string() });
-        return Some(());
-    };
-    let mut names: Vec<&String> = l.keys().chain(r.keys()).collect();
-    names.sort_by(|a, b| crate::listing::natural_cmp(a, b));
-    names.dedup();
-    let join = |n: &str| if rel.is_empty() { n.to_string() } else { format!("{rel}/{n}") };
-    // folders first, as in the list: one on one side only as its row, one on both sides
-    // as its rows (at once, in name order); then the files
-    let mut files = Vec::new();
-    for n in names {
-        let (lm, rm) = (l.get(n), r.get(n));
-        let is_dir = lm.or(rm).is_some_and(|m| m.is_dir);
-        if is_dir && skip.contains(n) {
-            out.skipped.push(join(n));
-            continue;
-        }
-        seen.fetch_add(1, Ordering::Relaxed);
-        match (lm, rm) {
-            (Some(a), Some(b)) if a.is_dir && b.is_dir => walk(&left.join(n), &right.join(n), &join(n), skip, seen, stop, out, loose)?,
-            (Some(a), Some(b)) => files.push(Row { rel: join(n), left: Some(a.clone()), right: Some(b.clone()), state: state_of(a, b), same_content: false, moved: None }),
-            (Some(m), None) | (None, Some(m)) => {
-                // on one side only: the row, and its files kept as candidates for moves
-                let (side, root) = if lm.is_some() { (0, left) } else { (1, right) };
-                let rel_n = join(n);
-                let row_id: Arc<str> = Arc::from(rel_n.as_str());
-                let mut m = m.clone();
-                if m.is_dir {
-                    (m.files, m.size) = total(&root.join(n), &rel_n, &row_id, skip, seen, &mut loose[side]);
-                } else {
-                    loose[side].push(Piece { row: row_id, rel: rel_n.clone(), size: m.size, modified: m.modified });
-                }
-                let (l, r, state) = if side == 0 { (Some(m), None, State::Left) } else { (None, Some(m), State::Right) };
-                let row = Row { rel: rel_n, left: l, right: r, state, same_content: false, moved: None };
-                if row.is_dir() { out.rows.push(row) } else { files.push(row) }
-            }
-            (None, None) => {}
-        }
-    }
-    out.rows.extend(files);
-    Some(())
-}
 
 /// Which way a row would be synchronized.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -580,7 +637,11 @@ mod tests {
 
         let seen = AtomicU64::new(0);
         let skip = vec![".git".to_string()];
-        let o = compare(&l, &r, Options::default(), &skip, &seen, &|| false).unwrap();
+        let mut batches: Vec<Vec<Row>> = Vec::new();
+        let o = compare(&l, &r, Options::default(), &skip, &seen, &|| false, &mut |b| batches.push(b)).unwrap();
+        // passed on while walking: the same rows, in the same order, their states final
+        let streamed: Vec<(String, State)> = batches.concat().into_iter().map(|x| (x.rel, x.state)).collect();
+        assert_eq!(streamed, o.rows.iter().map(|x| (x.rel.clone(), x.state)).collect::<Vec<_>>());
         let st = |rel: &str| o.rows.iter().find(|x| x.rel == rel).map(|x| x.state);
         assert_eq!(st("same.txt"), Some(State::Same));
         assert_eq!(st("docs/notes.txt"), Some(State::Left));
@@ -596,14 +657,14 @@ mod tests {
         assert!(seen.load(Ordering::Relaxed) > 0);
         assert_eq!(st("patched.bin"), Some(State::Differs), "read: other bytes");
         // quick: nothing read; size and date decide
-        let o = compare(&l, &r, Options { quick: true }, &skip, &seen, &|| false).unwrap();
+        let o = compare(&l, &r, Options { quick: true }, &skip, &seen, &|| false, &mut |_| {}).unwrap();
         let st = |rel: &str| o.rows.iter().find(|x| x.rel == rel).map(|x| x.state);
         assert_eq!(st("docs/notes.txt"), Some(State::Left), "other size: still which way");
         assert_eq!(st("same.txt"), Some(State::Same));
         assert_eq!(st("patched.bin"), Some(State::Same), "not read");
         assert_eq!(st("rebuilt.dll"), Some(State::Right), "not read: the date says"); 
         // stopped: nothing
-        assert!(compare(&l, &r, Options::default(), &skip, &seen, &|| true).is_none());
+        assert!(compare(&l, &r, Options::default(), &skip, &seen, &|| true, &mut |_| {}).is_none());
     }
 
     #[test]
@@ -643,7 +704,7 @@ mod tests {
         put(r.join("keep"), "");
 
         let seen = AtomicU64::new(0);
-        let o = compare(&l, &r, Options::default(), &[], &seen, &|| false).unwrap();
+        let o = compare(&l, &r, Options::default(), &[], &seen, &|| false, &mut |_| {}).unwrap();
         let mv = |rel: &str| o.rows.iter().find(|x| x.rel == rel).unwrap_or_else(|| panic!("{rel}")).moved.clone();
         let m = mv("notes.txt").unwrap();
         assert_eq!((m.row.as_str(), m.path.as_str(), m.sure), ("docs", "docs/notes.txt", true));
@@ -672,7 +733,7 @@ mod tests {
         assert_eq!(row("photos").move_for(Dir::ToLeft), Some(("photos", "archive/photos")));
         assert!(!row("archive").can_move() && row("archive").allows(Dir::ToLeft), "copied as before");
         // quick: name, size and date; a rename isn't found, probable only
-        let o = compare(&l, &r, Options { quick: true }, &[], &seen, &|| false).unwrap();
+        let o = compare(&l, &r, Options { quick: true }, &[], &seen, &|| false, &mut |_| {}).unwrap();
         let mv = |rel: &str| o.rows.iter().find(|x| x.rel == rel).unwrap().moved.clone();
         assert!(mv("notes.txt").is_some_and(|m| !m.sure));
         assert_eq!(mv("photo-001.jpg"), None);

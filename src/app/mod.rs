@@ -41,6 +41,8 @@ pub enum Msg {
     Drives(Vec<crate::drives::Drive>),
     /// A comparison finished (its run).
     Compared(u64, crate::compare::Outcome),
+    /// Rows a comparison found so far (its run).
+    CompareFound(u64, Vec<crate::compare::Row>),
     /// The differences inside a pair of files (for which sides, its relative path).
     Diffed(u64, String, crate::compare::Diff),
     /// Something to tell from a worker (e.g. a phone that couldn't be mounted).
@@ -149,6 +151,8 @@ pub struct CompareView {
     pub opts: crate::compare::Options,
     /// None while comparing.
     pub outcome: Option<crate::compare::Outcome>,
+    /// While comparing: the rows found so far (no moves linked yet).
+    pub found: Option<crate::compare::Outcome>,
     /// Which states are listed (the same ones are not, at first).
     pub show: Show,
     /// The rows listed: indices into the outcome's rows.
@@ -185,20 +189,31 @@ pub struct CompareView {
 }
 
 impl CompareView {
+    /// The rows: the comparison's outcome, or while comparing, the rows found so far.
+    pub fn rows(&self) -> Option<&crate::compare::Outcome> {
+        self.outcome.as_ref().or(self.found.as_ref())
+    }
+
     /// List the rows whose state is shown; keep the cursor on its row if it still is.
     pub fn refilter(&mut self) {
         let at = self.focused().map(|r| r.rel.clone());
-        self.view = match &self.outcome {
+        self.refilter_at(at);
+    }
+
+    /// List the rows whose state is shown, the cursor on `at` if it's listed (the rows
+    /// may have been replaced since the view was made).
+    pub fn refilter_at(&mut self, at: Option<String>) {
+        self.view = match self.rows() {
             Some(o) => (0..o.rows.len()).filter(|&i| self.show.lists(&o.rows[i])).collect(),
             None => Vec::new(),
         };
-        let rows = self.outcome.as_ref().map(|o| &o.rows);
+        let rows = self.rows().map(|o| &o.rows);
         self.cursor = at.and_then(|a| self.view.iter().position(|&i| rows.is_some_and(|r| r[i].rel == a))).unwrap_or(0).min(self.view.len().saturating_sub(1));
     }
 
     pub fn focused(&self) -> Option<&crate::compare::Row> {
-        let o = self.outcome.as_ref()?;
-        self.view.get(self.cursor).map(|&i| &o.rows[i])
+        let o = self.rows()?;
+        self.view.get(self.cursor).and_then(|&i| o.rows.get(i))
     }
 
     /// The two files whose differences a row shows: a pair of files that aren't the
@@ -364,7 +379,7 @@ impl CompareView {
     pub fn tally(&self) -> Tally {
         use crate::compare::State;
         let mut t = Tally::default();
-        for r in self.outcome.iter().flat_map(|o| &o.rows) {
+        for r in self.rows().iter().flat_map(|o| &o.rows) {
             match (r.left.is_some(), r.right.is_some(), r.state) {
                 (_, _, State::Same) => t.same += 1,
                 // moved: not new; counted once, from the left
