@@ -21,6 +21,8 @@ pub struct Config {
     pub spaces_recent: usize,
     /// Text previews read at most this many bytes.
     pub preview_max_bytes: u64,
+    /// Small pictures are enlarged to fill the preview (at most [`crate::preview::ENLARGE_MAX`] times).
+    pub preview_enlarge: bool,
     /// "auto", "kitty-direct" (Konsole), "kitty", "sixel", "iterm2", "halfblocks" or "none".
     pub image_protocol: String,
     /// Underline the first digit of each group of three in sizes (format "bytes").
@@ -95,6 +97,7 @@ impl Default for Config {
             scan_network: false,
             spaces_recent: 6,
             preview_max_bytes: 256 * 1024,
+            preview_enlarge: true,
             image_protocol: "auto".into(),
             size_underline: true,
             size_bars: true,

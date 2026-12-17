@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Small pictures fill the preview: enlarged smoothly, at most 4× (a 512 px CT slice
+  on a big screen no longer sits in a corner of it). `preview_enlarge = false` keeps
+  them at their own size.
 - `Tab` opens two panels: the focused folder (on a file: this folder) as a second list
   on the right; this one stays on the left, active. With two it switches lists, as before. The
   spaces picker moved to `Shift+Tab` (also with one list); in a config, `shift-tab` is
