@@ -21,6 +21,7 @@ keyboard_layout = "us"    # what Shift+1…9 and the key above Tab type: "us", "
 folder_sizes = true
 scan_network = false      # also count folders on network and FUSE mounts
 preview_max_bytes = 262144
+preview_enlarge = 4       # small pictures enlarged to fill the preview, at most this many times (1: never, 0: no limit)
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
 size_format = "magnitude" # or "bytes"
 search_max_entries = 2000000   # paths the search lists at most

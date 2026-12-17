@@ -21,7 +21,10 @@ flash: the neighbours are prepared ahead.
 | Binary | a hex dump of the first 1 KB, 16 bytes a row where the pane is wide enough (else 8) | |
 
 Images use kitty graphics, sixel or iTerm2, Konsole's directly, otherwise half blocks.
-`image_protocol` in the config overrides the detection.
+`image_protocol` in the config overrides the detection. Small pictures are enlarged to
+fill the preview, smoothly and at most 4× (a 512 px scan on a big screen; an icon stays
+small). `preview_enlarge` sets how far: `8` for small scans, `0` as far as the preview goes,
+`1` keeps them at their own size.
 
 Facts above the preview include the size, the date, the [mode](../README.md#permissions)
 and, for media, camera, exposure, duration and resolution.

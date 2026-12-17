@@ -76,6 +76,9 @@ pub struct Request {
     pub max_px: (u32, u32),
     /// Also encode images as PNG.
     pub png: bool,
+    /// Small images are enlarged to fill `max_px`, at most this many times
+    /// (`preview_enlarge`: 1 never, 0 without a limit).
+    pub enlarge: u32,
     /// The page of a PDF (0-based).
     pub page: u32,
     /// Outside programs from the config, tried before the built-in previews.
@@ -258,13 +261,23 @@ fn make(req: &Request) -> Preview {
     finish(req, p)
 }
 
-/// The last touches: a picture fitted to the preview area (less to encode for the
-/// terminal), and encoded as PNG where the terminal takes it so.
+/// The last touches: a picture fitted to the preview area (a big one smaller, less to
+/// encode for the terminal; a small one bigger, up to `preview_enlarge` times), and
+/// encoded as PNG where the terminal takes it so.
 fn finish(req: &Request, mut p: Preview) -> Preview {
     if let Body::Image(img) = &p.body {
         let (w, h) = req.max_px;
         if w > 16 && h > 16 && (img.width() > w || img.height() > h) {
             p.body = Body::Image(img.resize(w, h, image::imageops::FilterType::Triangle));
+        } else if w > 16 && h > 16 && req.enlarge != 1 {
+            // a small picture (a 512 px CT slice on a big screen) fills the room, smoothly;
+            // by default not beyond a few times its size: an icon doesn't become a blur
+            let most = if req.enlarge == 0 { f64::INFINITY } else { f64::from(req.enlarge) };
+            let f = (f64::from(w) / f64::from(img.width().max(1))).min(f64::from(h) / f64::from(img.height().max(1))).min(most);
+            if f > 1.1 {
+                let (nw, nh) = ((f64::from(img.width()) * f) as u32, (f64::from(img.height()) * f) as u32);
+                p.body = Body::Image(img.resize(nw, nh, image::imageops::FilterType::CatmullRom));
+            }
         }
     }
     if req.png
@@ -943,7 +956,7 @@ mod tests {
 
     fn req(path: &Path, is_dir: bool) -> Request {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), png: true, page: 0, previewers: Default::default() }
+        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), png: true, enlarge: 1, page: 0, previewers: Default::default() }
     }
 
     #[test]
@@ -969,6 +982,35 @@ mod tests {
         assert!(t.elapsed() < TOOL_MAX + std::time::Duration::from_secs(2));
         let o = limited(Command::new("sh").args(["-c", "echo hi"])).unwrap();
         assert_eq!(o.stdout, b"hi\n");
+    }
+
+    #[test]
+    fn small_pictures_fill_the_preview() {
+        let shown = |w: u32, h: u32, max_px: (u32, u32), enlarge: u32| {
+            let req = Request { max_px, enlarge, png: false, ..req(Path::new("/x.png"), false) };
+            let p = Preview { path: req.path.clone(), png: None, modified: None, facts: Vec::new(), body: Body::Image(DynamicImage::new_rgb8(w, h)), stats: None, page: 0, pages: None, line_map: None, hex: None };
+            match finish(&req, p).body {
+                Body::Image(img) => (img.width(), img.height()),
+                _ => panic!("a picture"),
+            }
+        };
+        // a 512 px slice in a 1000 × 1400 px preview: as wide as the preview
+        assert_eq!(shown(512, 512, (1000, 1400), 4), (1000, 1000));
+        // a 300 × 100 strip: as wide as it fits, keeping its shape
+        assert_eq!(shown(300, 100, (900, 900), 4), (900, 300));
+        // an icon: at most four times its size
+        assert_eq!(shown(16, 16, (1000, 1000), 4), (64, 64));
+        // nearly fitting already, or switched off: as it is
+        assert_eq!(shown(950, 950, (1000, 1000), 4), (950, 950));
+        assert_eq!(shown(512, 512, (1000, 1400), 1), (512, 512));
+        // a big one still made smaller
+        assert_eq!(shown(4000, 2000, (1000, 1000), 4), (1000, 500));
+        assert_eq!(shown(4000, 2000, (1000, 1000), 1), (1000, 500));
+        // a 194 px slice: four times by default, eight when set, the whole room without a limit
+        assert_eq!(shown(194, 194, (1600, 1400), 4), (776, 776));
+        assert_eq!(shown(194, 194, (1600, 1400), 8), (1400, 1400));
+        assert_eq!(shown(194, 194, (1600, 1400), 0), (1400, 1400));
+        assert_eq!(shown(16, 16, (1000, 1000), 0), (1000, 1000));
     }
 
     #[test]

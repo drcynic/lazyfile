@@ -671,6 +671,7 @@ impl App {
             max_bytes: self.cfg.preview_max_bytes,
             max_px: self.preview_px,
             png: self.image_mode == ImageMode::Direct,
+            enlarge: self.cfg.preview_enlarge,
             page: if self.paged(e) { self.preview_offset(&e.path) as u32 } else { 0 },
             previewers: self.previewers.clone(),
         }

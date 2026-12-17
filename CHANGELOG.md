@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Small pictures fill the preview: enlarged smoothly, at most 4× (a 512 px CT slice
+  on a big screen no longer sits in a corner of it). `preview_enlarge` sets the most:
+  `8`, `0` for as far as the preview goes, `1` keeps them at their own size.
 - `N` (new folder) with a selection makes the folder here and moves the selected items
   into it, one undo for all of it. The name starts as the selected names begin
   (`2016-11-13 Berlin`), selected, so typing replaces it. An existing folder's name moves
