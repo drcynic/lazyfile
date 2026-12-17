@@ -9,7 +9,9 @@
   how many of its files went there (`312 of 412`). `f` can list only what moved. Moved
   rows are no longer proposed for copying, which made duplicates. On a moved row a
   line joins it to its other half (tinted), `Tab` jumps there and back, and the side
-  pane previews the file (or, for a probable move, what differs).
+  pane previews the file (or, for a probable move, what differs). `>` and `<` sync a
+  moved file or folder by moving it on one side to where the other side has it, not by
+  copying; undone with the rest of the sync.
 
 - `Tab` opens two panels: the focused folder (on a file: this folder) as a second list
   on the right; this one stays on the left, active. With two it switches lists, as before. The

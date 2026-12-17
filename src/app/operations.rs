@@ -50,7 +50,7 @@ impl App {
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
             Request::Duplicate { target, .. } => vec![target],
             Request::Zip { folders } => folders.iter().map(PathBuf::as_path).collect(),
-            Request::Sync { copies } => copies.iter().map(|c| c.to.as_path()).collect(),
+            Request::Sync { copies, moves } => copies.iter().map(|c| c.to.as_path()).chain(moves.iter().flat_map(|m| [m.from.as_path(), m.to.as_path()])).collect(),
             Request::Undo(_) | Request::Redo(_) => vec![],
         };
         self.drives.iter().find(|d| d.read_only && paths.iter().any(|p| p.starts_with(&d.root)))

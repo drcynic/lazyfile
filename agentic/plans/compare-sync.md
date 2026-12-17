@@ -72,8 +72,14 @@ existed; snapshots as a side stay there and come in a later stage here.
       ends in `↓`/`↑` at the edge, and the distance went into the facts ("tab: the other
       half, 37 rows down"): no room for digits in the middle. Below the facts: the file's
       preview for a move by content, the diff of the two paths for a probable one.
-- [ ] 8. Syncing by moving: a moved pair goes as a rename on one side (files, then
+- [x] 8. Syncing by moving: a moved pair goes as a rename on one side (files, then
       a moved folder as one rename), journaled and undoable like the copies.
+      Built 2026-12-17 (`ops::SyncMove`, `Row::move_for`): `>` puts the right one where
+      the left one is, `<` the other way; moves run before the copies, the folders the
+      target needs are made (Create steps: undo removes them). Only whole moves to a
+      named place (`Row::can_move`); partly moved folders and "the top" still copy.
+      Both halves chosen make one move. A move checks the source as compared (when its
+      row was listed: else only that it is there) and that the target is free.
 
 ## Moves
 
@@ -89,7 +95,7 @@ instead of copying, connection lines.
 | Folders | A folder only on one side links to where most of its files went, and says how many (`312 of 412`). Where to: the matched file's path with its path inside the folder taken off (`photos/2026/b.jpg` → `archive/photos/2026/b.jpg` gives `archive/photos`), by majority | One row for a moved folder, as for a new one; the place is what a sync needs |
 | Rows | Stay one per path: a move is a left-only row and a right-only row, **linked** | Keeps the list and directions as they are; the link is what arrows, jump and line need |
 | Showing | A diagonal arrow in the middle, towards the other half: `↗` `↘` on a left-only row, `↖` `↙` on a right-only one; teal. The bottom rule counts moved pairs. Facts: "moved to …" / "moved here from …", "312 of 412 files", the same contents or probably (name, size, date) | The user's arrows; teal is free in the compare colors |
-| Proposed direction | None (like `≠` with neither newer): copying a moved file across makes a duplicate. `<` `>` still copy until stage 8 | Where a file belongs has no "newer" side we can trust |
+| Proposed direction | None (like `≠` with neither newer): copying a moved file across makes a duplicate. `<` `>` move it (stage 8) | Where a file belongs has no "newer" side we can trust |
 | Filter | `f` gains "moved" | To check moves without the rest |
 | Not done | "Moved and changed" (same name elsewhere, other size) is not a move; copies (still at the old place too) are not moves | Guesswork; a duplicate finder is another tool |
 

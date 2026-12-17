@@ -105,6 +105,15 @@ pub struct SyncCopy {
     pub to_was: Option<Stamp>,
 }
 
+/// One move of a sync: an item that moved, moved on one side to where the other side has
+/// it (folders made as needed). `from_was`: as compared, when known.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SyncMove {
+    pub from: PathBuf,
+    pub to: PathBuf,
+    pub from_was: Option<Stamp>,
+}
+
 /// What to do when a target name exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Conflict {
@@ -132,7 +141,7 @@ pub enum Request {
     Zip { folders: Vec<PathBuf> },
     /// Two folders synchronized: each item copied to its place on the other side, what's
     /// there first to the trash. Each as compared: anything changed since, and it stops.
-    Sync { copies: Vec<SyncCopy> },
+    Sync { copies: Vec<SyncCopy>, moves: Vec<SyncMove> },
     /// Permissions changed as `chmod` takes them (`644`, `+x`, `g-w`), on each item, and
     /// with `recursive` on everything inside folders. Links are left alone.
     Chmod { paths: Vec<PathBuf>, spec: String, recursive: bool },
@@ -156,7 +165,7 @@ impl Request {
             Request::Rename { pairs } => pairs.iter().flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path.clone()],
             Request::Duplicate { source, target } => vec![source.clone(), target.clone()],
-            Request::Sync { copies } => copies.iter().flat_map(|c| [c.from.clone(), c.to.clone()]).collect(),
+            Request::Sync { copies, moves } => copies.iter().map(|c| (&c.from, &c.to)).chain(moves.iter().map(|m| (&m.from, &m.to))).flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
             Request::Zip { folders } => folders.iter().flat_map(|f| [f.clone(), f.with_file_name(format!("{}.zip", f.file_name().unwrap_or_default().to_string_lossy()))]).collect(),
             Request::Undo(_) | Request::Redo(_) => return None,
         })
@@ -188,7 +197,7 @@ impl Request {
             Request::Write { path, .. } => format!("Save {}", path.file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders } if folders.len() == 1 => format!("Zip {}", folders[0].file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders } => format!("Zip {}", n(folders.len())),
-            Request::Sync { copies } => format!("Sync {}", n(copies.len())),
+            Request::Sync { copies, moves } => format!("Sync {}", n(copies.len() + moves.len())),
             Request::Chmod { paths, spec, recursive } => format!("chmod {}{spec}: {}", if *recursive { "-R " } else { "" }, n(paths.len())),
             Request::Undo(b) => format!("Undo: {}", b.label),
             Request::Redo(b) => format!("Redo: {}", b.label),
@@ -359,7 +368,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
             res
         }
         Request::Zip { folders } => zip_all(&folders, &mut batch, ctx),
-        Request::Sync { copies } => sync_all(&copies, &mut batch, ctx),
+        Request::Sync { copies, moves } => sync_all(&copies, &moves, &mut batch, ctx),
         Request::Chmod { paths, spec, recursive } => match crate::modes::parse(&spec) {
             Ok(spec) => paths.iter().try_for_each(|p| chmod_tree(p, &spec, recursive, &mut batch, ctx)),
             Err(e) => Err(anyhow!(e)),
@@ -615,9 +624,11 @@ fn duplicate(source: &Path, target: &Path, batch: &mut Batch, ctx: &mut Ctx) -> 
 /// An item to copy, as `walk_items` lists it: name, size, folder.
 type Item = (String, u64, bool);
 
-/// A sync: each item checked to be as compared, what's in its place to the trash, then
-/// copied there (the date kept). It must fit on each side first. Stops at the first error.
-fn sync_all(copies: &[SyncCopy], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+/// A sync: first the moves (each on its side, the folders it goes into made), then the
+/// copies: each item checked to be as compared, what's in its place to the trash, then
+/// copied there (the date kept). The copies must fit on each side first. Stops at the
+/// first error.
+fn sync_all(copies: &[SyncCopy], moves: &[SyncMove], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     // what goes to each folder must fit there
     let mut by_dest: Vec<(PathBuf, Vec<Item>)> = Vec::new();
     for c in copies {
@@ -638,6 +649,25 @@ fn sync_all(copies: &[SyncCopy], batch: &mut Batch, ctx: &mut Ctx) -> Result<()>
     }
     let total: u64 = by_dest.iter().flat_map(|(_, i)| i).filter(|i| !i.2).map(|i| i.1).sum();
     PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: None });
+    for m in moves {
+        if !exists(&m.from) || m.from_was.is_some_and(|was| Stamp::of(&m.from) != Some(was)) {
+            bail!("{} changed since it was compared: compare again", m.from.display());
+        }
+        if exists(&m.to) {
+            bail!("{} is there now: compare again", m.to.display());
+        }
+        if m.to.starts_with(&m.from) {
+            bail!("can't put {} into itself", m.from.display());
+        }
+        // the folders it goes into, from the outermost one missing
+        let mut missing: Vec<&Path> = m.to.ancestors().skip(1).take_while(|a| !exists(a)).collect();
+        missing.reverse();
+        for dir in missing {
+            do_step(Planned::Create(dir.to_path_buf(), true), batch, ctx)?;
+        }
+        start_item(ctx, &m.from.file_name().unwrap_or_default().to_string_lossy());
+        do_step(Planned::Move(m.from.clone(), m.to.clone()), batch, ctx)?;
+    }
     for c in copies {
         if Stamp::of(&c.from) != Some(c.from_was) {
             bail!("{} changed since it was compared: compare again", c.from.display());
@@ -1212,7 +1242,7 @@ mod tests {
             SyncCopy { from: t.p("l/doc.txt"), to: t.p("r/doc.txt"), from_was: s("l/doc.txt"), to_was: Some(s("r/doc.txt")) },
             SyncCopy { from: t.p("r/sub/only.txt"), to: t.p("l/sub/only.txt"), from_was: s("r/sub/only.txt"), to_was: None },
         ];
-        let b = t.ok(Request::Sync { copies: copies.clone() });
+        let b = t.ok(Request::Sync { copies: copies.clone(), moves: Vec::new() });
         assert_eq!((t.read("r/new.txt"), t.read("r/doc.txt"), t.read("l/sub/only.txt")), ("new".into(), "newer".into(), "o".into()));
         // one undo: the copies gone, the overwritten one back
         t.ok(Request::Undo(b));
@@ -1220,9 +1250,41 @@ mod tests {
         assert_eq!(t.read("r/doc.txt"), "old");
         // changed since compared: nothing is overwritten
         t.write("r/doc.txt", "edited meanwhile");
-        let (_, e) = t.run(Request::Sync { copies: vec![copies[1].clone()] });
+        let (_, e) = t.run(Request::Sync { copies: vec![copies[1].clone()], moves: Vec::new() });
         assert!(e.is_some_and(|e| e.contains("changed since")));
         assert_eq!(t.read("r/doc.txt"), "edited meanwhile");
+    }
+
+    #[test]
+    fn sync_moves_on_one_side_and_undoes_as_one() {
+        let t = setup();
+        t.write("r/docs/report.txt", "report");
+        t.write("r/photos/a.jpg", "a");
+        t.write("l/new.txt", "new");
+        fs::create_dir_all(t.p("l")).unwrap();
+        let moves = vec![
+            // a file into a folder that isn't there yet (made, then removed on undo)
+            SyncMove { from: t.p("r/docs/report.txt"), to: t.p("r/2026/q4/report.txt"), from_was: Stamp::of(&t.p("r/docs/report.txt")) },
+            // a folder as a whole
+            SyncMove { from: t.p("r/photos"), to: t.p("r/archive-photos"), from_was: None },
+        ];
+        let copies = vec![SyncCopy { from: t.p("l/new.txt"), to: t.p("r/new.txt"), from_was: Stamp::of(&t.p("l/new.txt")).unwrap(), to_was: None }];
+        let b = t.ok(Request::Sync { copies, moves: moves.clone() });
+        assert_eq!((t.read("r/2026/q4/report.txt"), t.read("r/archive-photos/a.jpg"), t.read("r/new.txt")), ("report".into(), "a".into(), "new".into()));
+        assert!(!t.p("r/docs/report.txt").exists() && !t.p("r/photos").exists());
+        // one undo: back where they were, the folders made for them gone, the copy gone
+        t.ok(Request::Undo(b));
+        assert_eq!((t.read("r/docs/report.txt"), t.read("r/photos/a.jpg")), ("report".into(), "a".into()));
+        assert!(!t.p("r/2026").exists() && !t.p("r/archive-photos").exists() && !t.p("r/new.txt").exists());
+        // the target there meanwhile: stops, nothing moved over it
+        t.write("r/archive-photos", "in the way");
+        let (_, e) = t.run(Request::Sync { copies: Vec::new(), moves: vec![moves[1].clone()] });
+        assert!(e.is_some_and(|e| e.contains("is there now")));
+        assert!(t.p("r/photos/a.jpg").exists());
+        // changed since compared: stops
+        t.write("r/docs/report.txt", "edited");
+        let (_, e) = t.run(Request::Sync { copies: Vec::new(), moves: vec![moves[0].clone()] });
+        assert!(e.is_some_and(|e| e.contains("changed since")));
     }
 
     #[test]

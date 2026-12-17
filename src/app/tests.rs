@@ -3909,3 +3909,55 @@ fn compare_links_what_moved() {
     rep.moved.as_mut().unwrap().sure = false;
     assert_eq!(c.diff_paths(&rep), Some((a.join("report.txt"), b.join("docs").join("report.txt"))));
 }
+
+#[test]
+fn a_sync_moves_what_moved() {
+    use crate::compare::Dir;
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(b.join("docs")).unwrap();
+    let text = "a report, long enough to be told apart\n".repeat(8);
+    std::fs::write(a.join("report.txt"), &text).unwrap();
+    std::fs::write(b.join("docs/report.txt"), &text).unwrap();
+    app.go_to(&a);
+    app.open_panel(&b);
+    app.slide = None;
+    app.start_compare();
+    let pump = |app: &mut App, until: &dyn Fn(&App) -> bool| {
+        let t0 = Instant::now();
+        while !until(app) && t0.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+    };
+    pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()));
+    // on the left file: < puts it where the right has it (moved on the left, the folder made)
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    c.cursor = c.view.iter().position(|&i| c.outcome.as_ref().unwrap().rows[i].rel == "report.txt").unwrap();
+    let row = c.focused().unwrap().clone();
+    assert_eq!((row.move_for(Dir::ToLeft), row.move_for(Dir::ToRight)), (Some(("report.txt", "docs/report.txt")), Some(("docs/report.txt", "report.txt"))));
+    app.on_key(ch('<'));
+    let Mode::Compare(c) = &app.mode else { panic!() };
+    assert_eq!(c.plan(false), [(0, 0, 0), (0, 0, 0)], "nothing copied");
+    assert_eq!(c.moves(false).len(), 1, "the other half isn't moved twice");
+    // the other half chosen too: still one move
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    c.chosen.insert("docs".into());
+    c.dirs.insert("docs".into(), Dir::ToLeft);
+    assert_eq!(c.moves(false).len(), 1);
+    app.on_key(ch('c'));
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.asking.as_ref().is_some_and(|q| q.contains("1 moved on the left") && !q.contains("trash"))), "{:?}", match &app.mode { Mode::Compare(c) => c.asking.clone(), _ => None });
+    app.on_key(ch('y'));
+    pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if !c.syncing && c.outcome.is_some()) && app.pending == 0);
+    assert_eq!(std::fs::read_to_string(a.join("docs/report.txt")).unwrap(), text);
+    assert!(!a.join("report.txt").exists(), "moved, not copied");
+    let Mode::Compare(c) = &app.mode else { panic!() };
+    assert!(c.view.is_empty(), "the same now");
+    // one undo: back, and the folder made for it gone
+    app.on_key(ch('u'));
+    pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if !c.syncing && c.outcome.is_some()) && app.pending == 0);
+    assert!(a.join("report.txt").exists() && !a.join("docs").exists());
+}

@@ -445,7 +445,14 @@ for slow drives, phones and network folders.
   moved is one link to where most of its files went ("all 412 files on the right in
   archive/photos/", or "partly moved: 312 of 412"). The bottom rule counts them (`↘ 3
   moved`). A moved row isn't new, and nothing is proposed for it: copying it across
-  would make a duplicate (`<` `>` still copy it).
+  would make a duplicate. `>` and `<` sync it by **moving** instead: `>` moves the right
+  one to where the left one is, `<` the left one to where the right one is (on its own
+  side, the folders it goes into made). The facts show both moves, the chosen one in
+  yellow (`< on the left: report.txt → docs/report.txt`), the bottom rule counts what's
+  to move, and the question says on which side (`1 moved on the left`). A moved folder
+  goes as one move; one that only partly moved, or whose files are at the top on the
+  other side, is copied as before. Undo takes the moves back with the rest, and removes
+  the folders made for them.
 - On a moved row, a teal line joins it to its other half through the middle
   (`─╮ │ ╰──`), and the other half is tinted; when that is off screen, the line ends at
   the edge with `↓` or `↑`, and the facts say how far ("tab: the other half, 37 rows

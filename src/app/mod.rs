@@ -265,7 +265,7 @@ impl CompareView {
         use crate::compare::Dir;
         let mut out = [(0, 0, 0); 2];
         let rows: Vec<&crate::compare::Row> = if all { self.movable().collect() } else { self.to_sync().collect() };
-        for r in rows {
+        for r in rows.into_iter().filter(|r| !r.can_move()) {
             let (k, from, to) = match self.dir(r) {
                 Dir::ToRight => (0, &r.left, &r.right),
                 Dir::ToLeft => (1, &r.right, &r.left),
@@ -289,7 +289,7 @@ impl CompareView {
             }
         };
         let mut out = Vec::new();
-        for r in self.to_sync() {
+        for r in self.to_sync().filter(|r| !r.can_move()) {
             let (from_root, to_root, from, to) = match self.dir(r) {
                 Dir::ToRight => (&self.left, &self.right, &r.left, &r.right),
                 Dir::ToLeft => (&self.right, &self.left, &r.right, &r.left),
@@ -297,6 +297,31 @@ impl CompareView {
             };
             let Some(from) = from else { continue };
             out.push(ops::SyncCopy { from: path_of(from_root, &r.rel), to: path_of(to_root, &r.rel), from_was: stamp(from), to_was: to.as_ref().map(stamp) });
+        }
+        out
+    }
+
+    /// The moves a sync would make (rows that moved, synced by moving on one side), once
+    /// each (two halves of a move may both be chosen); with whether it's on the right.
+    pub fn moves(&self, all: bool) -> Vec<(bool, ops::SyncMove)> {
+        use crate::compare::{Dir, path_of};
+        let rows: Vec<&crate::compare::Row> = if all { self.movable().collect() } else { self.to_sync().collect() };
+        let o = self.outcome.as_ref();
+        let mut out: Vec<(bool, ops::SyncMove)> = Vec::new();
+        for r in rows {
+            let d = self.dir(r);
+            let Some((from, to)) = r.move_for(d) else { continue };
+            let root = if d == Dir::ToRight { &self.right } else { &self.left };
+            // as compared: this row's own item, or the other half's when that's its row
+            let on_right = d == Dir::ToRight;
+            let meta = o.and_then(|o| o.rows.iter().find(|x| x.rel == from)).and_then(|x| if on_right { x.right.as_ref() } else { x.left.as_ref() });
+            let from_was = meta.map(|m| {
+                if m.is_dir { ops::Stamp { size: u64::MAX, mtime_ms: 0 } } else { ops::Stamp { size: m.size, mtime_ms: m.modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64) } }
+            });
+            let mv = ops::SyncMove { from: path_of(root, from), to: path_of(root, to), from_was };
+            if !out.iter().any(|(_, x)| x.from == mv.from && x.to == mv.to) {
+                out.push((on_right, mv));
+            }
         }
         out
     }

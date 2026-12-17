@@ -437,6 +437,10 @@ impl Row {
     /// Whether `d` can be done: something to copy, and not a file over a folder or the
     /// other way (nothing is ever deleted to make room).
     pub fn allows(&self, d: Dir) -> bool {
+        // moved: either side can take the other's place for it
+        if self.can_move() {
+            return true;
+        }
         let kinds_match = match (&self.left, &self.right) {
             (Some(a), Some(b)) => a.is_dir == b.is_dir && !a.is_dir,
             _ => true,
@@ -445,6 +449,27 @@ impl Row {
             Dir::Skip => true,
             Dir::ToRight => self.left.is_some() && kinds_match,
             Dir::ToLeft => self.right.is_some() && kinds_match,
+        }
+    }
+}
+
+impl Row {
+    /// Synced by a move instead of a copy: moved as a whole (a file, or a folder whose
+    /// files all went to one place), to a place with a name (not the top).
+    pub fn can_move(&self) -> bool {
+        self.moved.as_ref().is_some_and(|m| m.whole() && !m.path.is_empty())
+    }
+
+    /// The move a direction makes (as relative paths: on the right for `ToRight`, which
+    /// puts the right's item where the left has it; on the left for `ToLeft`): (from, to).
+    pub fn move_for(&self, d: Dir) -> Option<(&str, &str)> {
+        let m = self.moved.as_ref().filter(|_| self.can_move())?;
+        let here = self.left.is_some();
+        match (d, here) {
+            // the other side's item comes here; this side's item goes there
+            (Dir::ToRight, true) | (Dir::ToLeft, false) => Some((&m.path, &self.rel)),
+            (Dir::ToRight, false) | (Dir::ToLeft, true) => Some((&self.rel, &m.path)),
+            (Dir::Skip, _) => None,
         }
     }
 }
@@ -595,6 +620,10 @@ mod tests {
         assert_eq!(mv("empty.log"), None, "empty files only by name");
         assert_eq!(mv("tiny-a.txt"), None, "small files only by name");
         assert_eq!(o.rows.iter().find(|x| x.rel == "photos").unwrap().proposed(), Dir::Skip, "moved: nothing copied");
+        // synced by moving: the whole folder; not the folder that only got part of it
+        let row = |rel: &str| o.rows.iter().find(|x| x.rel == rel).unwrap().clone();
+        assert_eq!(row("photos").move_for(Dir::ToLeft), Some(("photos", "archive/photos")));
+        assert!(!row("archive").can_move() && row("archive").allows(Dir::ToLeft), "copied as before");
         // quick: name, size and date; a rename isn't found, probable only
         let o = compare(&l, &r, Options { quick: true }, &[], &seen, &|| false).unwrap();
         let mv = |rel: &str| o.rows.iter().find(|x| x.rel == rel).unwrap().moved.clone();

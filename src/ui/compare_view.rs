@@ -313,7 +313,13 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         // what a sync would copy each way: the chosen rows (yellow), else all that could
         // go (dim)
         let chosen = c.plan(false);
-        let any = chosen[0].0 + chosen[1].0 > 0;
+        // moves: what's chosen, else what could be (as the copies)
+        let moves_chosen = c.moves(false).len();
+        let any = chosen[0].0 + chosen[1].0 + moves_chosen > 0;
+        let moves_n = if any { moves_chosen } else { c.moves(true).len() };
+        if moves_n > 0 {
+            bottom.insert(0, (format!("{moves_n} to move"), if any { YELLOW } else { OVERLAY0 }));
+        }
         sync_sum = Some((if any { chosen } else { c.plan(true) }, any));
     }
     // the options in the bottom rule, on the left
@@ -650,6 +656,15 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                     format!("partly moved: {} of {} files on the {other} in {place}", m.files, m.of)
                 };
                 fl.push(Line::styled(what, fg(TEAL).bold()));
+                // what each direction would move (the one set bright)
+                use crate::compare::Dir;
+                let go = c.dir(r);
+                for (d, key, side) in [(Dir::ToRight, ">", "right"), (Dir::ToLeft, "<", "left")] {
+                    if let Some((from, to)) = r.move_for(d) {
+                        let col = if go == d { YELLOW } else { OVERLAY0 };
+                        fl.push(Line::from(vec![Span::styled(format!("{key} "), fg(col).bold()), Span::styled(format!("on the {side}: {from} → {to}"), fg(col))]));
+                    }
+                }
                 if let Some((vj, _)) = link {
                     let n = vj.abs_diff(c.cursor);
                     fl.push(Line::styled(format!("tab: the other half, {n} row{} {}", if n == 1 { "" } else { "s" }, if vj > c.cursor { "down" } else { "up" }), fg(OVERLAY0)));

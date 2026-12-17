@@ -220,12 +220,12 @@ impl App {
         {
             let auto = std::mem::take(&mut c.auto_chosen);
             if matches!(k.code, KeyCode::Char('y') | KeyCode::Enter) {
-                let copies = c.copies();
-                if copies.is_empty() {
+                let (copies, moves) = (c.copies(), c.moves(false).into_iter().map(|(_, m)| m).collect::<Vec<_>>());
+                if copies.is_empty() && moves.is_empty() {
                     return;
                 }
                 c.syncing = true;
-                self.send(Request::Sync { copies });
+                self.send(Request::Sync { copies, moves });
             } else if auto {
                 // chosen only for this: as before
                 c.chosen.clear();
@@ -344,7 +344,7 @@ impl App {
                 let Some(r) = c.focused().cloned() else { return };
                 if c.dir(&r) == crate::compare::Dir::Skip {
                     if r.moved.is_some() {
-                        return self.info("Moved, not new: < or > copies it across anyway");
+                        return self.info(if r.can_move() { "Moved: > or < says which side takes the other's place for it" } else { "Partly moved: < or > copies it across anyway" });
                     }
                     return self.info("Neither is newer: < or > says which way it goes");
                 }
@@ -375,7 +375,10 @@ impl App {
                     c.chosen.extend(all);
                 }
                 let [(rn, rb, rr), (ln, lb, lr)] = c.plan(false);
-                if rn + ln == 0 {
+                let moves = c.moves(false);
+                let mr = moves.iter().filter(|(right, _)| *right).count();
+                let ml = moves.len() - mr;
+                if rn + ln + mr + ml == 0 {
                     return self.info("Nothing to sync: every row listed is left as it is");
                 }
                 let side = |n: usize, b: u64, rep: usize, arrow: &str| {
@@ -389,7 +392,15 @@ impl App {
                 if ln > 0 {
                     parts.push(side(ln, lb, lr, "◀"));
                 }
-                c.asking = Some(format!("Sync {}? (what's replaced goes to the trash)", parts.join(" · ")));
+                // moves: on the side where they happen
+                if ml > 0 {
+                    parts.push(format!("{ml} moved on the left"));
+                }
+                if mr > 0 {
+                    parts.push(format!("{mr} moved on the right"));
+                }
+                let note = if rr + lr > 0 { " (what's replaced goes to the trash)" } else { "" };
+                c.asking = Some(format!("Sync {}?{note}", parts.join(" · ")));
             }
             // the sides swap: here and in the two panels behind
             KeyCode::Char('x') if ctrl => {
