@@ -536,6 +536,14 @@ output = "text"                         # text on stdout (colors removed)
 - Mistakes in an entry (no command, an unknown placeholder, `image` without `{out}`)
   are told at start.
 
+**DICOM built in (optional).** Built with `cargo install --path . --features dicom`,
+lazyfile reads DICOM files itself (no DCMTK): the first frame, windowed as the file
+says, and beside it the modality, study, series, body part, date, device, slice
+thickness and pixel spacing; nothing about the patient. Known by their content, so
+series files without an extension (`IM0001`) work too. A previewer in the config
+still comes first. Not yet: paging through frames, JPEG 2000 DICOMs. The ready-made
+binaries don't have it (about +1 MB).
+
 ### Zipping folders
 
 `:zip` packs the focused folder (or each selected one) into a zip beside it

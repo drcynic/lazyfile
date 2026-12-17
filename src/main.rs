@@ -4,6 +4,8 @@ mod compare;
 mod archive;
 mod config;
 mod dates;
+#[cfg(feature = "dicom")]
+mod dicom;
 mod docs;
 mod drives;
 mod editor;

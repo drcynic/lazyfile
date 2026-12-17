@@ -223,6 +223,13 @@ fn make(req: &Request) -> Preview {
             }
         }
     }
+    // DICOM (built with `--features dicom`): by content, after the previewers (one in
+    // the config wins)
+    #[cfg(feature = "dicom")]
+    if crate::dicom::is_dicom(&req.path) {
+        crate::dicom::preview(&req.path, &mut p);
+        return finish(req, p);
+    }
     // documents (HTML, Word, OpenDocument, PowerPoint, Excel, EPUB, RTF): read as
     // Markdown, shown as Markdown is
     if let Some(doc) = crate::docs::read(&req.path, req.max_bytes) {
