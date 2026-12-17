@@ -36,6 +36,14 @@ unicode-width = "0.2.3"
 xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 # archives: reading only (no zopfli encoder)
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+# DICOM (medical images), only with `--features dicom`: JPEG, RLE and
+# deflate; no JPEG 2000 yet (dicom-rs is on jpeg2k 0.10, lazyfile on 0.11)
+dicom-core = { version = "0.10.1", default-features = false, optional = true }
+dicom-encoding = { version = "0.10.1", default-features = false, optional = true }
+dicom-transfer-syntax-registry = { version = "0.10.1", default-features = false, optional = true }
+dicom-object = { version = "0.10.1", default-features = false, optional = true }
+dicom-pixeldata = { version = "0.10.1", default-features = false, features = ["image", "jpeg", "rle", "deflate"], optional = true }
+dicom-dictionary-std = { version = "0.10", default-features = false, optional = true }
 
 [dev-dependencies]
 tempfile = "3.27.0"
@@ -54,3 +62,7 @@ lto = "thin"
 inherits = "release"
 lto = "fat"
 codegen-units = 1
+
+[features]
+# built-in DICOM previews (about +1 MB); without it, a previewer from the config can do them
+dicom = ["dep:dicom-core", "dep:dicom-encoding", "dep:dicom-transfer-syntax-registry", "dep:dicom-object", "dep:dicom-pixeldata", "dep:dicom-dictionary-std"]

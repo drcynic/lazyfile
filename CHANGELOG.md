@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- DICOM previews built in, with `--features dicom` (off by default): the first frame,
+  windowed as the file says, and the image's facts (modality, study, series, date,
+  device, slice, pixel spacing; nothing about the patient). Files with a UUID for a UID
+  in their meta group, which some tools write, are read too.
 - `Tab` opens two panels: the focused folder (on a file: this folder) as a second list
   on the right; this one stays on the left, active. With two it switches lists, as before. The
   spaces picker moved to `Shift+Tab` (also with one list); in a config, `shift-tab` is

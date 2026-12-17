@@ -72,6 +72,9 @@ program may add one), `{width}` `{height}` (the preview's size in pixels, when k
 
 ## Open questions
 
+- **DICOM built in after all, as an optional feature?** Prototype on a branch, see
+  `agentic/plans/dicom.md` (+1.04 MB with `--features dicom`, nothing without).
+
 - ~~Before or after the built-in previews?~~ **Before** (decided 2026-12-15): a
   matching previewer wins; one that fails or is missing leaves the file to the
   built-in preview, with a fact saying why.
