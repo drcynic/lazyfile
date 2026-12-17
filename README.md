@@ -996,7 +996,8 @@ the row.
   tables, links, bold and italic stay; with a word count. No external tools needed.
   Old binary formats (`.doc`, `.xls`, `.ppt`) aren't read.
 - **Text and code** with syntax highlighting (the first 5000 lines, up to
-  `preview_max_bytes`); the mouse wheel over it scrolls it. Binary files as a short hex dump.
+  `preview_max_bytes`); the mouse wheel over it scrolls it. Binary files as a hex dump of their first
+  1 KB, 16 bytes a row where the pane is wide enough (else 8).
 - **Images** in the terminal's own graphics (kitty, sixel, iTerm2; in Konsole kitty
   graphics placed directly; otherwise half blocks), with EXIF facts: camera, lens,
   exposure, date taken, GPS. `image_protocol` in the config overrides the detection.

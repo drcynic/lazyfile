@@ -179,6 +179,15 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     };
     match &p.body {
         crate::preview::Body::Text(t) => {
+            // a binary file: 16 bytes a row where they fit (else the 8 of the body)
+            let wide;
+            let t = match &p.hex {
+                Some(b) if body.width as usize >= crate::preview::hexdump_width(16) => {
+                    wide = crate::preview::hexdump(b, 16);
+                    &wide
+                }
+                _ => t,
+            };
             // `/` while reading: the text looked for, the match shown; its bar takes the
             // last row
             let find = app.read_find.as_ref().filter(|_| app.reading).map(|f| (f.input.text(), f.typing, f.current.as_ref().filter(|(q, _)| *q == e.path).map(|c| c.1)));

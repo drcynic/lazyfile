@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The preview of a binary file shows 16 bytes a row when the pane is wide enough (8
+  before), and the first 1 KB instead of 512 bytes.
+
 - Comparing folders: the list fills in as the pairs are found, instead of a counter
   until the end.
 

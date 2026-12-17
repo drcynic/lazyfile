@@ -1954,6 +1954,7 @@ fn scrolling_a_pdf_turns_pages() {
         stats: None,
         page: 0,
         pages: Some(3),
+        hex: None,
         line_map: None,
     }));
     app.on_key(key(KeyCode::Right));

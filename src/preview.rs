@@ -36,6 +36,9 @@ pub struct Preview {
     /// A PDF: the page shown (0-based) and how many there are. A video: the position
     /// shown, of `VIDEO_STEPS`.
     pub page: u32,
+    /// A binary file: its first bytes, for a dump as wide as the pane allows (the body
+    /// is the same at 8 a row).
+    pub hex: Option<Vec<u8>>,
     pub pages: Option<u32>,
     /// Rendered text (Markdown): for each shown line, the source line it starts at.
     pub line_map: Option<Vec<usize>>,
@@ -162,7 +165,7 @@ fn make_safe(req: &Request) -> Preview {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(req))).unwrap_or_else(|e| {
         let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
         let facts = vec![("Preview".into(), format!("failed, a bug in lazyfile: {why}"))];
-        Preview { path: req.path.clone(), png: None, modified: req.modified, facts, body: Body::None, stats: None, page: req.page, pages: None, line_map: None }
+        Preview { path: req.path.clone(), png: None, modified: req.modified, facts, body: Body::None, stats: None, page: req.page, pages: None, line_map: None, hex: None }
     })
 }
 
@@ -170,7 +173,7 @@ fn make_safe(req: &Request) -> Preview {
 const ARCHIVE_PEEK_MAX: u64 = 512 * 1024 * 1024;
 
 fn make(req: &Request) -> Preview {
-    let mut p = Preview { path: req.path.clone(), png: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None };
+    let mut p = Preview { path: req.path.clone(), png: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None, hex: None };
     // a file inside an archive: unpacked to a temporary file, previewed as any file
     if !req.is_dir
         && !req.path.exists()
@@ -402,7 +405,9 @@ fn text(path: &Path, max: u64, p: &mut Preview) {
     let sample = &buf[..buf.len().min(8192)];
     if sample.contains(&0) || std::str::from_utf8(sample).is_err() && String::from_utf8_lossy(sample).chars().filter(|&c| c == '\u{FFFD}').count() > 8 {
         p.facts.push(("Content".into(), "binary".into()));
-        p.body = Body::Text(hexdump(&buf[..buf.len().min(512)]));
+        let bytes = buf[..buf.len().min(HEX_BYTES)].to_vec();
+        p.body = Body::Text(hexdump(&bytes, 8));
+        p.hex = Some(bytes);
         return;
     }
     let s = String::from_utf8_lossy(&buf).into_owned();
@@ -459,15 +464,24 @@ fn highlight(path: &Path, s: &str, max_lines: usize) -> Vec<Line<'static>> {
     out
 }
 
-fn hexdump(b: &[u8]) -> Vec<Line<'static>> {
-    b.chunks(8)
+/// The bytes a binary file's preview shows.
+const HEX_BYTES: usize = 1024;
+
+/// Columns a hex dump of `per` bytes a row takes.
+pub fn hexdump_width(per: usize) -> usize {
+    6 + per * 3 + 1 + per
+}
+
+/// Bytes as rows of `per`: the offset, the bytes in hex, the printable ones as text.
+pub fn hexdump(b: &[u8], per: usize) -> Vec<Line<'static>> {
+    b.chunks(per)
         .enumerate()
         .map(|(i, c)| {
             let hex: String = c.iter().map(|x| format!("{x:02x} ")).collect();
             let txt: String = c.iter().map(|&x| if (32..127).contains(&x) { x as char } else { '·' }).collect();
             Line::from(vec![
-                Span::styled(format!("{:04x}  ", i * 8), Style::default().fg(theme::SURFACE1)),
-                Span::styled(format!("{hex:<24} "), Style::default().fg(theme::OVERLAY0)),
+                Span::styled(format!("{:04x}  ", i * per), Style::default().fg(theme::SURFACE1)),
+                Span::styled(format!("{hex:<w$} ", w = per * 3), Style::default().fg(theme::OVERLAY0)),
                 Span::styled(txt, Style::default().fg(theme::SUBTEXT)),
             ])
         })
@@ -1043,6 +1057,16 @@ mod tests {
         let f = d.path().join("blob.dat");
         std::fs::write(&f, [0u8, 1, 2, 3, 255, 0]).unwrap();
         let p = make(&req(&f, false));
+        assert!(p.facts.iter().any(|(_, v)| v == "binary"));
+        // the bytes kept: a dump as wide as the pane allows
+        assert_eq!(p.hex.as_deref(), Some(&[0u8, 1, 2, 3, 255, 0][..]));
+        let bytes: Vec<u8> = (0..40).collect();
+        let text = |l: &Line| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>();
+        let rows = hexdump(&bytes, 16);
+        assert_eq!(rows.len(), 3);
+        assert!(text(&rows[1]).starts_with("0010  10 11 12"), "{:?}", text(&rows[1]));
+        assert_eq!(text(&rows[0]).chars().count(), hexdump_width(16), "a full row fills its width");
+        assert_eq!(hexdump(&bytes, 8).len(), 5);
         assert!(p.facts.iter().any(|(_, v)| v == "binary"));
     }
 
