@@ -834,6 +834,8 @@ pub struct App {
     pub parked_search: Option<Box<crate::search::Search>>,
     /// Asked for a preview that hasn't come yet.
     pub preview_waiting: bool,
+    /// Since when (for how long the picture before may stay, see [`App::picture_before`]).
+    pub preview_waiting_since: std::time::Instant,
     /// The folder whose stats were last asked of the size scanner.
     stats_asked: Option<PathBuf>,
     /// The preview panel in pixels (images are scaled to it).
@@ -961,6 +963,7 @@ impl App {
             preview_asked: None,
             preview: None,
             preview_waiting: false,
+            preview_waiting_since: std::time::Instant::now(),
             stats_asked: None,
             preview_px: (0, 0),
             picker: None,

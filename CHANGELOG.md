@@ -5,6 +5,9 @@
 - Previews no longer flicker when moving between pictures: each screen update is shown
   by the terminal as a whole (synchronized output), never half written with the old
   picture gone and the new one not there yet. Terminals without it are unaffected.
+  While a slow previewer makes the next picture, the one before stays in place (for
+  at most 0.6 s) instead of the panel going empty, so holding `j` through a series
+  of pictures doesn't blink.
 - `Tab` opens two panels: the focused folder (on a file: this folder) as a second list
   on the right; this one stays on the left, active. With two it switches lists, as before. The
   spaces picker moved to `Shift+Tab` (also with one list); in a config, `shift-tab` is

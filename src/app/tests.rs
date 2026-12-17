@@ -1936,6 +1936,41 @@ fn click_focuses_rename_fields() {
 }
 
 #[test]
+fn the_picture_before_stays_while_the_next_is_made() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let path = r.join("alpha.txt");
+    // as if the worker had answered with a picture for the file before
+    let img = image::DynamicImage::new_rgb8(4, 4);
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview {
+        path: path.clone(),
+        png: None,
+        modified: None,
+        facts: vec![("Size".into(), "4 × 4 px".into()), ("Preview".into(), "via test".into())],
+        body: crate::preview::Body::Image(img.clone()),
+        stats: None,
+        page: 0,
+        pages: None,
+        line_map: None,
+    }));
+    let picker = ratatui_image::picker::Picker::halfblocks();
+    app.images.push((path.clone(), picker.new_resize_protocol(img)));
+    app.preview_waiting = true;
+    app.preview_waiting_since = std::time::Instant::now();
+    // without images (image_protocol = "none", tests): nothing kept
+    assert_eq!(app.picture_before(), None);
+    app.image_mode = ImageMode::Protocol;
+    assert_eq!(app.picture_before(), Some((path.clone(), 2)), "the picture and its two fact rows");
+    // the next one there: nothing to keep
+    app.preview_waiting = false;
+    assert_eq!(app.picture_before(), None);
+    // taking long: it shows that it's coming instead
+    app.preview_waiting = true;
+    app.preview_waiting_since = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    assert_eq!(app.picture_before(), None);
+}
+
+#[test]
 fn scrolling_a_pdf_turns_pages() {
     let (d, mut app) = fixture();
     let r = root(&d);
