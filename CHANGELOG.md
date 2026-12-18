@@ -4,7 +4,8 @@
 
 - Windows: the drive letters (`C:`, `D:`, USB sticks, card readers with a card in) are
   listed under **Drives**, with their label and free space, and borrow a space number
-  like a stick. Moving between two drives is known to be a copy, and copying onto a
+  like a stick (going up with the letters: `C:` 8, `D:` 9); built-in disks without the
+  stick's icon. Moving between two drives is known to be a copy, and copying onto a
   FAT32 or exFAT stick gets the same checks as on Linux. Built-in disks are never
   ejected; ejecting a stick from lazyfile isn't possible on Windows yet. Network drives
   aren't listed.

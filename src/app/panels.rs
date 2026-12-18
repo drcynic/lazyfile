@@ -554,20 +554,31 @@ impl App {
     }
 
     /// Give each drive a free space number, counting down from 9 (spaces count up from 1,
-    /// so the two don't interleave): the one it had before when that is free.
+    /// so the two don't interleave): the one it had before when that is free. New ones are
+    /// numbered from the last drive back, so the numbers go up with the list (C: 8, D: 9).
     pub(super) fn number_drives(&mut self) {
         let mut taken: Vec<usize> = self.spaces.used();
-        for i in 0..self.drives.len() {
-            let root = self.drives[i].root.clone();
+        let mut slots: Vec<Option<usize>> = vec![None; self.drives.len()];
+        for (i, d) in self.drives.iter().enumerate() {
+            if let Some(n) = self.drive_memory.get(&d.root).copied().filter(|n| !taken.contains(n)) {
+                taken.push(n);
+                slots[i] = Some(n);
+            }
+        }
+        let unnumbered: Vec<usize> = (0..self.drives.len()).rev().filter(|&i| slots[i].is_none()).collect();
+        for i in unnumbered {
             let free = |n: &usize| !taken.contains(n);
             // not in a gap the user made, while there is another free number
             let gaps = &self.spaces.gaps;
-            let slot = self.drive_memory.get(&root).copied().filter(free).or_else(|| (0..crate::spaces::SLOTS).rev().find(|n| free(n) && !gaps.contains(n))).or_else(|| (0..crate::spaces::SLOTS).rev().find(free));
+            let slot = (0..crate::spaces::SLOTS).rev().find(|n| free(n) && !gaps.contains(n)).or_else(|| (0..crate::spaces::SLOTS).rev().find(free));
             if let Some(n) = slot {
                 taken.push(n);
-                self.drive_memory.insert(root, n);
+                self.drive_memory.insert(self.drives[i].root.clone(), n);
             }
-            self.drives[i].slot = slot;
+            slots[i] = slot;
+        }
+        for (d, s) in self.drives.iter_mut().zip(slots) {
+            d.slot = s;
         }
     }
 

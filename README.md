@@ -326,8 +326,9 @@ lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/med
 `/mnt` (set `drive_roots` to change that). Network mounts aren't drives.
 
 **Windows:** the drive letters are the drives: built-in disks (`C: Windows`, `D:`) as
-well as sticks and card readers with a card in, each with its label. Built-in disks
-are never ejected, and folders on them can become spaces as anywhere else. lazyfile
+well as sticks and card readers with a card in, each with its label (built-in disks
+without the stick's icon). Their numbers go up with the letters (`C:` 8, `D:` 9).
+Built-in disks are never ejected, and folders on them can become spaces as anywhere else. lazyfile
 can't eject a stick on Windows yet: use Safely Remove Hardware. Network drives aren't
 listed (`drive_roots` has no effect).
 

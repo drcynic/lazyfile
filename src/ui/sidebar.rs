@@ -168,7 +168,7 @@ pub(super) fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(lines), area);
 }
 
-/// Removable drives: name and free space, colored when it runs low. A click goes there.
+/// Drives: name and free space, colored when it runs low. A click goes there.
 pub(super) fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
     if area.height < 2 {
         return;
@@ -187,6 +187,7 @@ pub(super) fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
     };
     // "free" after the sizes only when every name keeps some room (icon, bar, keycap: 6)
     let say_free = app.drives.iter().all(|d| width.saturating_sub(6 + crate::listing::rough_size(d.free).width() + 6) >= d.label.width().min(8));
+    let sticks = app.drives.iter().any(|d| !d.internal);
     for (i, d) in app.drives.iter().enumerate() {
         let y = area.y + lines.len() as u16;
         if y >= area.y + area.height {
@@ -201,7 +202,14 @@ pub(super) fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
         } else {
             OVERLAY0
         };
-        let icon = format!("{} ", icons().drive);
+        // a stick's icon; a built-in disk (C:) none, its name in line with the sticks' names
+        let icon = if !d.internal {
+            format!("{} ", icons().drive)
+        } else if sticks {
+            " ".repeat(format!("{} ", icons().drive).width())
+        } else {
+            String::new()
+        };
         // its borrowed space number, as a keycap like the spaces'
         let key = d.slot.map(|n| format!(" {} ", n + 1)).unwrap_or_default();
         // read-only: free space doesn't matter, that it can't be written does

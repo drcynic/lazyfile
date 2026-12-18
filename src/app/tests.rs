@@ -2024,6 +2024,17 @@ fn drives_borrow_space_numbers() {
 }
 
 #[test]
+fn drive_numbers_go_up_with_the_list() {
+    let (d, mut app) = fixture();
+    let disk = |name: &str| crate::drives::Drive { root: d.path().join(name), label: name.into(), fs: "ntfs".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false, internal: true };
+    app.on_msg(Msg::Drives(vec![disk("C"), disk("D")]));
+    assert_eq!(app.drives.iter().map(|d| d.slot).collect::<Vec<_>>(), [Some(7), Some(8)], "C: 8, D: 9");
+    // one plugged in later takes the next free number; the others keep theirs
+    app.on_msg(Msg::Drives(vec![disk("C"), disk("D"), disk("E")]));
+    assert_eq!(app.drives.iter().map(|d| d.slot).collect::<Vec<_>>(), [Some(7), Some(8), Some(6)]);
+}
+
+#[test]
 fn eject_waits_for_running_copies() {
     let (d, mut app) = fixture();
     let stick = d.path().join("stick");
