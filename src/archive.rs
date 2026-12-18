@@ -1,7 +1,8 @@
 //! Reading archives: zip (and everything built on it, like .jar, .nupkg, .docx),
 //! tar and gzip-compressed tar. Listing, browsing as virtual folders (a path that goes
 //! through the archive file: `pack.zip/docs/a.txt`), and unpacking one entry to a
-//! temporary file to preview or open it. Nothing is ever written into an archive here.
+//! temporary file to preview or open it, or unpacking items into real folders (copy
+//! out, `:unzip`). Nothing is ever written into an archive here.
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -249,6 +250,16 @@ pub fn index(archive: &Path) -> Result<Arc<Listing>, String> {
     Ok(l)
 }
 
+/// Forget an archive's listing (tests that write the same path again quickly).
+#[cfg(test)]
+fn index_forget(archive: &Path) {
+    if let Ok(mut c) = INDEX.lock()
+        && let Some(c) = c.as_mut()
+    {
+        c.remove(archive);
+    }
+}
+
 /// An item of a folder inside an archive: (name, is folder, bytes, newest date).
 pub type Child = (String, bool, u64, Option<SystemTime>);
 
@@ -322,8 +333,7 @@ pub fn extract_temp(archive: &Path, inner: &str, max: u64) -> Result<PathBuf, St
 
 /// [`extract_temp`] below `base`.
 pub fn extract_into(base: &Path, archive: &Path, inner: &str, max: u64) -> Result<PathBuf, String> {
-    // (a `\` or `:` would be a separator or a drive on Windows)
-    if inner.split('/').any(|c| c == ".." || c == "." || c.is_empty()) || inner.contains(['\\', ':']) {
+    if !safe_name(inner) {
         return Err("not a safe name".into());
     }
     let m = std::fs::metadata(archive).map_err(|e| e.to_string())?;
@@ -378,6 +388,218 @@ pub fn extract_into(base: &Path, archive: &Path, inner: &str, max: u64) -> Resul
     Ok(out)
 }
 
+/// A name inside an archive that is safe to unpack: no `..`, `.` or empty parts (an
+/// absolute path has one), no `\` or `:` (a separator or a drive on Windows).
+fn safe_name(inner: &str) -> bool {
+    !inner.split('/').any(|c| c == ".." || c == "." || c.is_empty()) && !inner.contains(['\\', ':'])
+}
+
+/// Where an entry of the archive lands, relative to the unpacked item: `""` for the item
+/// itself, None when it isn't part of it. `inner` empty: the whole archive.
+fn below<'a>(path: &'a str, inner: &str) -> Option<&'a str> {
+    if inner.is_empty() {
+        return Some(path);
+    }
+    if path == inner {
+        return Some("");
+    }
+    path.strip_prefix(inner)?.strip_prefix('/')
+}
+
+/// What [`items_below`] and [`extract`] work on: the entries of `inner` (a file, a folder,
+/// or the whole archive when empty) and whether it is a single file.
+fn picked<'a>(l: &'a Listing, inner: &str) -> Result<(Vec<&'a Entry>, bool), String> {
+    let entries: Vec<&Entry> = l.entries.iter().filter(|e| below(&e.path, inner).is_some()).collect();
+    let file = !inner.is_empty() && entries.iter().any(|e| e.path == inner && !e.is_dir);
+    if !inner.is_empty() && entries.is_empty() {
+        return Err("not in the archive".into());
+    }
+    Ok((entries, file))
+}
+
+/// The items unpacking `inner` would make, as the copy's room check wants them: (name,
+/// unpacked size, is folder). None when it isn't in an archive.
+pub fn items_below(path: &Path) -> Option<Vec<(String, u64, bool)>> {
+    let (archive, inner) = split(path)?;
+    let l = index(&archive).ok()?;
+    let (entries, _) = picked(&l, &inner).ok()?;
+    Some(entries.iter().map(|e| (e.path.rsplit('/').next().unwrap_or_default().to_string(), e.size, e.is_dir)).collect())
+}
+
+/// What [`extract`] left out.
+#[derive(Debug, Default, PartialEq)]
+pub struct Unpacked {
+    /// Links and special files (devices, pipes): never made from an archive.
+    pub skipped: usize,
+}
+
+/// Unpack `inner` of `archive` (a file, or a folder with everything below; empty: the
+/// whole archive) to `to`, which must not exist. Every name is checked before anything
+/// is written; each file must come out at the size the archive declares (zip also checks
+/// its CRC-32); dates and permission bits are kept. Links aren't made (counted in
+/// [`Unpacked::skipped`]). On an error, what was written is removed again.
+pub fn extract(archive: &Path, inner: &str, to: &Path, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Unpacked, String> {
+    if !inner.is_empty() && !safe_name(inner) {
+        return Err("not a safe name".into());
+    }
+    if std::fs::symlink_metadata(to).is_ok() {
+        return Err(format!("{} exists", to.display()));
+    }
+    let format = detect(archive).ok_or("not an archive")?;
+    if format == Format::Snapshot {
+        return Err("a snapshot holds names, sizes and dates, not the files themselves".into());
+    }
+    let l = index(archive)?;
+    let (entries, file) = picked(&l, inner)?;
+    // every name below it, before anything is written
+    if let Some(bad) = entries.iter().find(|e| !safe_name(&e.path)) {
+        return Err(format!("the archive holds an unsafe name ({}): nothing unpacked", bad.path));
+    }
+    let res = (|| {
+        if !file {
+            std::fs::create_dir(to).map_err(|e| format!("{}: {e}", to.display()))?;
+        }
+        unpack(archive, format, inner, file, to, cancel, progress)
+    })();
+    if res.is_err() {
+        // ours alone: it didn't exist before
+        let _ = if file { std::fs::remove_file(to) } else { std::fs::remove_dir_all(to) };
+    }
+    res
+}
+
+fn unpack(archive: &Path, format: Format, inner: &str, file: bool, to: &Path, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Unpacked, String> {
+    use std::sync::atomic::Ordering;
+    let mut out = Unpacked::default();
+    let f = std::fs::File::open(archive).map_err(|e| e.to_string())?;
+    let target = |rel: &str| if rel.is_empty() { to.to_path_buf() } else { to.join(rel) };
+    match format {
+        Format::Zip => {
+            let mut z = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| e.to_string())?;
+            for i in 0..z.len() {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("cancelled".into());
+                }
+                let raw = z.by_index_raw(i).map_err(|e| e.to_string())?;
+                let name = raw.name().map_err(|e| e.to_string())?.trim_end_matches('/').to_string();
+                let Some(rel) = below(&name, inner) else { continue };
+                let at = target(rel);
+                if raw.is_dir() {
+                    std::fs::create_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
+                    continue;
+                }
+                if raw.is_symlink() {
+                    out.skipped += 1;
+                    continue;
+                }
+                if raw.encrypted() {
+                    return Err(format!("{name} needs a password: encrypted entries aren't unpacked"));
+                }
+                drop(raw);
+                let e = z.by_index(i).map_err(|e| e.to_string())?;
+                let (size, modified, mode) = (e.size(), e.last_modified().and_then(zip_local_time), e.unix_mode());
+                write_file(e, size, &at, modified, mode, cancel, progress).map_err(|err| format!("{name}: {err}"))?;
+            }
+        }
+        _ => {
+            let reader: Box<dyn Read> = if format == Format::TarGz { Box::new(flate2::read::GzDecoder::new(std::io::BufReader::new(f))) } else { Box::new(std::io::BufReader::new(f)) };
+            let mut t = tar::Archive::new(reader);
+            for e in t.entries().map_err(|e| e.to_string())? {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("cancelled".into());
+                }
+                let e = e.map_err(|e| e.to_string())?;
+                let Ok(p) = e.path() else { continue };
+                let name = p.to_string_lossy().trim_start_matches("./").trim_end_matches('/').to_string();
+                let Some(rel) = below(&name, inner) else { continue };
+                // (checked from the index already; the stream is read again)
+                if !safe_name(&name) {
+                    return Err(format!("the archive holds an unsafe name ({name})"));
+                }
+                let at = target(rel);
+                let kind = e.header().entry_type();
+                if kind.is_dir() {
+                    std::fs::create_dir_all(&at).map_err(|e| format!("{}: {e}", at.display()))?;
+                    continue;
+                }
+                if !(kind.is_file() || kind == tar::EntryType::Continuous) {
+                    out.skipped += 1;
+                    continue;
+                }
+                let size = e.size();
+                let modified = e.header().mtime().ok().map(|s| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s));
+                let mode = e.header().mode().ok();
+                write_file(e, size, &at, modified, mode, cancel, progress).map_err(|err| format!("{name}: {err}"))?;
+                if file {
+                    break; // the one file: done
+                }
+            }
+        }
+    }
+    if std::fs::symlink_metadata(to).is_err() {
+        return Err("not in the archive".into());
+    }
+    Ok(out)
+}
+
+/// One file out of an archive: never more than it declares (one byte more means it
+/// lies), its date and permission bits (no setuid) kept.
+fn write_file(mut r: impl Read, size: u64, at: &Path, modified: Option<SystemTime>, mode: Option<u32>, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<(), String> {
+    use std::io::Write;
+    if let Some(dir) = at.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut w = std::fs::OpenOptions::new().write(true).create_new(true).open(at).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 1 << 20];
+    let mut written = 0u64;
+    loop {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+        let want = buf.len().min((size + 1 - written) as usize);
+        if want == 0 {
+            break;
+        }
+        let n = r.read(&mut buf[..want]).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        w.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        written += n as u64;
+        progress(n as u64);
+    }
+    if written != size {
+        return Err(format!("isn't what the archive says it is ({} declared, {} or more inside)", size, written));
+    }
+    if let Some(t) = modified {
+        let _ = w.set_modified(t);
+    }
+    #[cfg(unix)]
+    if let Some(m) = mode {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = w.set_permissions(std::fs::Permissions::from_mode(m & 0o777));
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    Ok(())
+}
+
+/// A zip's date as a moment: zips store the local time without a zone (as `:zip`
+/// writes them).
+fn zip_local_time(t: zip::DateTime) -> Option<SystemTime> {
+    let d = chrono::NaiveDate::from_ymd_opt(t.year() as i32, t.month() as u32, t.day() as u32)?.and_hms_opt(t.hour() as u32, t.minute() as u32, t.second() as u32)?;
+    Some(SystemTime::from(d.and_local_timezone(chrono::Local).earliest()?))
+}
+
+/// The name an archive unpacks to when it holds several items: its name without the
+/// archive extension (`pack.tar.gz` → `pack`).
+pub fn unpacked_name(archive: &Path) -> String {
+    let name = archive.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let lower = name.to_lowercase();
+    let stem = [".tar.gz", ".tgz", ".tar"].iter().find(|x| lower.ends_with(*x)).map(|x| &name[..name.len() - x.len()]).or_else(|| name.rsplit_once('.').map(|(s, _)| s)).unwrap_or("");
+    if stem.is_empty() || stem == name { format!("{name} (unpacked)") } else { stem.to_string() }
+}
+
 /// The first level of a listing: (name, is folder, files below, bytes below), folders
 /// first. Folders that exist only as part of a path count too.
 pub fn top_level(entries: &[Entry]) -> Vec<(String, bool, usize, u64)> {
@@ -421,6 +643,121 @@ mod tests {
         // the one used last is among them
         let last = d.path().join(format!("p{}.zip", INDEX_KEPT + 2));
         assert!(INDEX.lock().unwrap().as_ref().unwrap().contains_key(&last));
+    }
+
+    fn zip_of(path: &Path, files: &[(&str, &[u8])]) {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (n, body) in files {
+            z.start_file(*n, opts).unwrap();
+            z.write_all(body).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    fn unpack_to(archive: &Path, inner: &str, to: &Path) -> Result<Unpacked, String> {
+        extract(archive, inner, to, &std::sync::atomic::AtomicBool::new(false), &mut |_| {})
+    }
+
+    #[test]
+    fn items_are_unpacked_with_their_dates() {
+        let d = tempfile::tempdir().unwrap();
+        let zp = d.path().join("pack.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&zp).unwrap());
+        let when = zip::DateTime::from_date_and_time(2020, 5, 17, 10, 30, 0).unwrap();
+        let opts = zip::write::SimpleFileOptions::default().last_modified_time(when);
+        z.add_directory("docs/empty", opts).unwrap();
+        for (n, body) in [("docs/a.txt", "hello"), ("docs/deep/b.txt", "bb"), ("top.txt", "t")] {
+            z.start_file(n, opts).unwrap();
+            z.write_all(body.as_bytes()).unwrap();
+        }
+        z.add_symlink("docs/link", "a.txt", opts).unwrap();
+        z.finish().unwrap();
+        // a folder with everything below, the empty folder too; the link left out
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        let left = unpack_to(&zp, "docs", &out.join("docs")).unwrap();
+        assert_eq!(left.skipped, 1, "the link");
+        assert_eq!(std::fs::read_to_string(out.join("docs/a.txt")).unwrap(), "hello");
+        assert_eq!(std::fs::read_to_string(out.join("docs/deep/b.txt")).unwrap(), "bb");
+        assert!(out.join("docs/empty").is_dir());
+        assert!(std::fs::symlink_metadata(out.join("docs/link")).is_err());
+        let t = std::fs::metadata(out.join("docs/a.txt")).unwrap().modified().unwrap();
+        assert_eq!(t, zip_local_time(when).unwrap(), "the date kept (local time)");
+        // one file, under another name; a taken name refused
+        unpack_to(&zp, "top.txt", &out.join("renamed.txt")).unwrap();
+        assert_eq!(std::fs::read_to_string(out.join("renamed.txt")).unwrap(), "t");
+        assert!(unpack_to(&zp, "top.txt", &out.join("renamed.txt")).is_err());
+        // all of it; nothing there
+        unpack_to(&zp, "", &out.join("all")).unwrap();
+        assert!(out.join("all/docs/deep/b.txt").exists() && out.join("all/top.txt").exists());
+        assert!(unpack_to(&zp, "nope", &out.join("nope")).is_err() && !out.join("nope").exists());
+        // the room a copy needs, from the index
+        let mut items = items_below(&zp.join("docs")).unwrap();
+        items.sort();
+        // (the link counts as its target's name: 5 bytes; a little more room asked)
+        assert_eq!(items.iter().filter(|i| !i.2).map(|i| i.1).sum::<u64>(), 5 + 2 + 5);
+        // tar.gz
+        let tp = d.path().join("src.tar.gz");
+        let mut t = tar::Builder::new(flate2::write::GzEncoder::new(std::fs::File::create(&tp).unwrap(), flate2::Compression::fast()));
+        for (n, body) in [("src/main.rs", &b"fn main() {}"[..]), ("src/lib/x.rs", b"x")] {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(body.len() as u64);
+            h.set_mtime(1_600_000_000);
+            h.set_mode(0o644);
+            h.set_cksum();
+            t.append_data(&mut h, n, body).unwrap();
+        }
+        t.into_inner().unwrap().finish().unwrap();
+        unpack_to(&tp, "src", &out.join("src")).unwrap();
+        assert_eq!(std::fs::read_to_string(out.join("src/main.rs")).unwrap(), "fn main() {}");
+        assert_eq!(std::fs::read_to_string(out.join("src/lib/x.rs")).unwrap(), "x");
+        let t = std::fs::metadata(out.join("src/main.rs")).unwrap().modified().unwrap();
+        assert_eq!(t, SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000));
+        // names
+        assert_eq!(unpacked_name(&tp), "src");
+        assert_eq!(unpacked_name(Path::new("a/pack.ZIP")), "pack");
+        assert_eq!(unpacked_name(Path::new("a/x.tgz")), "x");
+        assert_eq!(unpacked_name(Path::new("a/noext")), "noext (unpacked)");
+    }
+
+    #[test]
+    fn unsafe_names_are_refused_before_anything_is_written() {
+        let d = tempfile::tempdir().unwrap();
+        for evil in ["docs/../../evil.txt", "/abs/evil.txt", "docs/..\\evil.txt", "C:/evil.txt"] {
+            let zp = d.path().join("evil.zip");
+            let _ = std::fs::remove_file(&zp);
+            index_forget(&zp);
+            zip_of(&zp, &[("docs/fine.txt", b"ok"), (evil, b"bad")]);
+            let out = d.path().join("out");
+            let e = unpack_to(&zp, "", &out).unwrap_err();
+            assert!(e.contains("unsafe"), "{evil}: {e}");
+            assert!(!out.exists(), "{evil}: nothing written");
+            // the folder it hides in: refused too
+            if evil.starts_with("docs/") {
+                assert!(unpack_to(&zp, "docs", &out).is_err() && !out.exists(), "{evil}");
+            }
+            assert!(!d.path().join("evil.txt").exists());
+        }
+    }
+
+    #[test]
+    fn an_entry_bigger_than_it_says_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let zp = d.path().join("bomb.zip");
+        zip_of(&zp, &[("a.txt", b"0123456789")]);
+        // the sizes in both headers say 5, the data is 10 bytes
+        let mut bytes = std::fs::read(&zp).unwrap();
+        let mut patch = |sig: &[u8], at: usize| {
+            let i = bytes.windows(4).position(|w| w == sig).unwrap();
+            bytes[i + at..i + at + 4].copy_from_slice(&5u32.to_le_bytes());
+        };
+        patch(b"PK\x03\x04", 22);
+        patch(b"PK\x01\x02", 24);
+        std::fs::write(&zp, &bytes).unwrap();
+        let out = d.path().join("a.txt");
+        assert!(unpack_to(&zp, "a.txt", &out).is_err());
+        assert!(!out.exists(), "nothing left behind");
     }
 
     #[test]

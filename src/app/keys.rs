@@ -110,6 +110,7 @@ impl App {
             crate::keymap::Target::Space(n) => self.activate_space(n),
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
             crate::keymap::Target::Named("zip") => self.zip_targets(),
+            crate::keymap::Target::Named("unzip") => self.unzip_targets(),
             // (from a key: the command line, waiting for the mode)
             crate::keymap::Target::Named("chmod") => {
                 self.open_command();
@@ -279,6 +280,25 @@ impl App {
         } else {
             let question = format!("Zip {} folders (each into its own zip, then the folders to the trash)?", paths.len());
             self.mode = Mode::Confirm { question, request: Request::Zip { folders: paths }, dont_ask: false };
+        }
+    }
+
+    /// `:unzip`: the selected archives (or the focused one) each unpacked beside it, then
+    /// the archive to the trash. Undoable.
+    pub(super) fn unzip_targets(&mut self) {
+        let paths = self.targets();
+        if paths.is_empty() {
+            return;
+        }
+        let unpackable = |p: &PathBuf| ops::in_archive(p) || matches!(crate::archive::detect(p), Some(f) if f != crate::archive::Format::Snapshot);
+        if let Some(p) = paths.iter().find(|p| !unpackable(p)) {
+            return self.fail(format!("{} isn't an archive: zip (and .jar, .nupkg, …), tar and tar.gz unpack", p.file_name().unwrap_or_default().to_string_lossy()));
+        }
+        if paths.len() == 1 {
+            self.send(Request::Unzip { archives: paths });
+        } else {
+            let question = format!("Unpack {} archives (each beside itself, then the archives to the trash)?", paths.len());
+            self.mode = Mode::Confirm { question, request: Request::Unzip { archives: paths }, dont_ask: false };
         }
     }
 
@@ -726,8 +746,10 @@ impl App {
         }
         // the selection, or else the focused item
         let sources = self.targets();
+        // out of an archive: always a copy (moving out comes later)
+        let same_disk = !sources.iter().any(|s| ops::in_archive(s)) && sources.iter().all(|s| crate::drives::same_fs(s, &dest));
         if ask && moving.is_none() && self.ask_send && !sources.is_empty() {
-            let copying = !sources.iter().all(|s| crate::drives::same_fs(s, &dest));
+            let copying = !same_disk;
             let what = match sources.as_slice() {
                 [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 many => format!("{} items", many.len()),
@@ -738,7 +760,7 @@ impl App {
             return;
         }
         let auto = moving.is_none();
-        let moving = moving.unwrap_or_else(|| sources.iter().all(|s| crate::drives::same_fs(s, &dest)));
+        let moving = moving.unwrap_or(same_disk);
         let label = match sources.as_slice() {
             [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             many => format!("{} items", many.len()),

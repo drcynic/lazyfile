@@ -356,8 +356,26 @@ sorting, the selection and the history work as in any folder; a folder's size is
 its files take unpacked. The preview shows files inside (unpacked to a temporary file
 for that, up to 512 MB), and `Enter` opens one with its app the same way.
 
-For now nothing inside an archive can be changed or copied out (it says so), and the
-search (`/`) doesn't go into archives; both come next (see
+**Copying out:** select items inside (folders too, also from several folders of the
+archive) and copy them like any files: `C` in a real folder, into the other of
+[two panels](#two-panels), or `Shift+1…9` into a space (always a copy from an archive).
+They are unpacked there, the archive stays as it is. Before anything is written, every
+name is checked (names with `..`, absolute paths or drive letters are refused) and the
+unpacked size must fit on the drive; each file must come out at the size the archive
+says it has (and for zips with the right checksum), otherwise it stops and removes what
+it wrote. Dates are kept. Links inside an archive aren't made: the message counts them.
+`U` undoes it (the unpacked items go to the trash, if unchanged).
+
+**Unpacking:** `:unzip` on an archive (or on each selected one) unpacks it beside
+itself. An archive that holds one folder (`photos.zip` with `photos/`, as
+[`:zip`](#zipping-folders) makes them) gives that folder; one with several items gives a
+folder named after it (`pack.tar.gz` → `pack/`), so nothing spills out. When that name
+is taken, nothing is unpacked. Then the archive goes to the trash; `U` brings it back
+and trashes what came out. To keep the archive, go in, select everything and copy it.
+
+Nothing inside an archive can be changed yet, and moving out isn't possible (it says
+so; copy instead). The search (`/`) doesn't go into archives. Encrypted zip entries
+aren't unpacked. Both writing into zips and search come later (see
 `agentic/plans/archives.md`).
 
 ### Two panels
@@ -576,7 +594,7 @@ output = "text"                         # text on stdout (colors removed)
 `:zip` packs the focused folder (or each selected one) into a zip beside it
 (`photos/` → `photos.zip`), for old projects and package folders that are thousands of
 files nobody opens: one file instead of many makes a drive quicker to count and search.
-The zip holds the folder itself, so unpacking it brings the folder back. Photos,
+The zip holds the folder itself, so unpacking it (`:unzip`) brings the folder back. Photos,
 videos and archives are stored as they are, the rest is compressed; symlinks are kept
 as links, empty folders, dates and permissions are kept.
 
@@ -932,6 +950,7 @@ a file (not in the dialogs, the search or quick edit).
 | `config_reset` | | | The config file back to the defaults (`u` brings the old one back) |
 | `snapshot` | | | A snapshot of the focused folder, written beside it ([Snapshots](#snapshots)) |
 | `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
+| `unzip` | | | Unpack each archive beside it (zip, tar, tar.gz), the archive to the trash ([Archives](#archives)) |
 | `chmod` | | | Change permissions of the selection: `644`, `+x`, `g-w`, `a+rX`; `-R` everything inside ([Permissions](#permissions)) |
 
 ### Command line
@@ -990,8 +1009,8 @@ the row.
 - **Archives** (zip and what's built on it, like `.jar`, `.nupkg`, recognized by
   content; tar; `.tar.gz`): format, file count, unpacked size and how much it's packed,
   the extensions and sizes inside (like a folder), and its first level. A tar bigger
-  than 512 MB isn't listed (it would have to be read through). Browsing into archives
-  comes next (see `agentic/plans/archives.md`).
+  than 512 MB isn't listed (it would have to be read through). `→` goes into one
+  ([Archives](#archives)).
 - **Markdown** reads like a page: paragraphs joined and wrapped, headings without `#`
   (the top ones underlined), links as underlined text, bullets, task boxes, quotes,
   code blocks highlighted by their language, rules across the width. Images show as

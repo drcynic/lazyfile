@@ -80,11 +80,14 @@ pub struct Batch {
     pub steps: Vec<Step>,
     /// Unix seconds.
     pub time: i64,
+    /// Something to say with the result (what an unpacking left out).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 impl Batch {
     pub fn new(label: impl Into<String>) -> Batch {
-        Batch { label: label.into(), steps: Vec::new(), time: now_secs() }
+        Batch { label: label.into(), steps: Vec::new(), time: now_secs(), note: None }
     }
     pub fn undoable(&self) -> bool {
         !self.steps.is_empty() && !self.steps.iter().any(|s| matches!(s, Step::Deleted { .. }))
@@ -139,6 +142,9 @@ pub enum Request {
     Write { path: PathBuf, content: Vec<u8>, expect: Stamp },
     /// Each folder into a zip beside it, checked, then the folder to the trash.
     Zip { folders: Vec<PathBuf> },
+    /// Unpack each archive beside it (one item at its top as it is, several into a
+    /// folder named after it), then trash the archive.
+    Unzip { archives: Vec<PathBuf> },
     /// Two folders synchronized: each item copied to its place on the other side, what's
     /// there first to the trash. Each as compared: anything changed since, and it stops.
     Sync { copies: Vec<SyncCopy>, moves: Vec<SyncMove> },
@@ -167,6 +173,7 @@ impl Request {
             Request::Duplicate { source, target } => vec![source.clone(), target.clone()],
             Request::Sync { copies, moves } => copies.iter().map(|c| (&c.from, &c.to)).chain(moves.iter().map(|m| (&m.from, &m.to))).flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
             Request::Zip { folders } => folders.iter().flat_map(|f| [f.clone(), f.with_file_name(format!("{}.zip", f.file_name().unwrap_or_default().to_string_lossy()))]).collect(),
+            Request::Unzip { archives } => archives.iter().flat_map(|a| [a.clone(), a.with_file_name(crate::archive::unpacked_name(a))]).collect(),
             Request::Undo(_) | Request::Redo(_) => return None,
         })
     }
@@ -197,6 +204,8 @@ impl Request {
             Request::Write { path, .. } => format!("Save {}", path.file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders } if folders.len() == 1 => format!("Zip {}", folders[0].file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders } => format!("Zip {}", n(folders.len())),
+            Request::Unzip { archives } if archives.len() == 1 => format!("Unpack {}", archives[0].file_name().unwrap_or_default().to_string_lossy()),
+            Request::Unzip { archives } => format!("Unpack {}", n(archives.len())),
             Request::Sync { copies, moves } => format!("Sync {}", n(copies.len() + moves.len())),
             Request::Chmod { paths, spec, recursive } => format!("chmod {}{spec}: {}", if *recursive { "-R " } else { "" }, n(paths.len())),
             Request::Undo(b) => format!("Undo: {}", b.label),
@@ -348,6 +357,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
     let label = req.label();
     let mut batch = Batch::new(label.clone());
     ctx.journal.write("start", &label, &serde_json::Value::Null);
+    SKIPPED.with(|n| n.set(0));
     let res = match req {
         Request::Copy { sources, dest, conflict } => transfer(&sources, &dest, conflict, false, &mut batch, ctx),
         Request::Duplicate { source, target } => duplicate(&source, &target, &mut batch, ctx),
@@ -368,6 +378,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
             res
         }
         Request::Zip { folders } => zip_all(&folders, &mut batch, ctx),
+        Request::Unzip { archives } => unzip_all(&archives, &mut batch, ctx),
         Request::Sync { copies, moves } => sync_all(&copies, &moves, &mut batch, ctx),
         Request::Chmod { paths, spec, recursive } => match crate::modes::parse(&spec) {
             Ok(spec) => paths.iter().try_for_each(|p| chmod_tree(p, &spec, recursive, &mut batch, ctx)),
@@ -378,6 +389,11 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
             invert(&b, &mut batch, ctx)
         }
     };
+    let skipped = SKIPPED.with(|n| n.get());
+    if skipped > 0 {
+        let s = if skipped == 1 { "" } else { "s" };
+        batch.note = Some(format!("{skipped} link{s} or special file{s} inside not unpacked"));
+    }
     let err = res.err().map(|e| format!("{e:#}"));
     ctx.journal.write(if err.is_some() { "failed" } else { "done" }, &label, &serde_json::json!({ "error": err }));
     (batch, err)
@@ -398,6 +414,9 @@ enum Planned {
     Rewrite { path: PathBuf, source: PathBuf, expect: Stamp },
     /// Pack a folder into a zip.
     Pack(PathBuf, PathBuf),
+    /// Unpack an item of an archive (a path through it, or the archive itself: all of
+    /// it) to a new path.
+    Extract(PathBuf, PathBuf),
     /// Permissions `from` → `to`; the item must still have `from`.
     Chmod { path: PathBuf, from: u32, to: u32 },
 }
@@ -482,6 +501,15 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
             let stamp = Stamp::of(&to).ok_or_else(|| anyhow!("{} vanished", to.display()))?;
             Step::Packed { from, to, stamp }
         }
+        Planned::Extract(from, to) => {
+            let (archive, inner) = crate::archive::split(&from).ok_or_else(|| anyhow!("{} isn't in an archive", from.display()))?;
+            let cancel: &AtomicBool = ctx.cancel;
+            let left = crate::archive::extract(&archive, &inner, &to, cancel, &mut |n| report(ctx, n, false)).map_err(|e| anyhow!("{}: {e}", from.display()))?;
+            SKIPPED.with(|n| n.set(n.get() + left.skipped));
+            let stamp = Stamp::of(&to).ok_or_else(|| anyhow!("{} vanished", to.display()))?;
+            // undone like a copy whose original isn't there: to the trash, if unchanged
+            Step::Copied { from, to, stamp }
+        }
         Planned::Remove(path, dir) => {
             if dir { std::fs::remove_dir(&path)? } else { std::fs::remove_file(&path)? }
             Step::Removed { path, dir }
@@ -552,9 +580,12 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     }
     // what leaves this disk (a copy, or a move to another one) must fit there
     let crossing: Vec<&PathBuf> = sources.iter().filter(|s| !moving || !crate::drives::same_fs(s, dest)).collect();
+    if moving && let Some(s) = sources.iter().find(|s| in_archive(s)) {
+        bail!("{} is inside an archive: moving out comes later, copy it out instead", s.display());
+    }
     let mut items = Vec::new();
     for s in &crossing {
-        walk_items(s, &mut items);
+        items_of(s, &mut items);
     }
     if !crossing.is_empty()
         && let Some(problem) = crate::drives::check_fit(
@@ -594,9 +625,68 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
         start_item(ctx, &name.to_string_lossy());
         if moving {
             do_step(Planned::Move(src.clone(), target), batch, ctx)?;
+        } else if in_archive(src) {
+            do_step(Planned::Extract(src.clone(), target), batch, ctx)?;
         } else {
             do_step(Planned::Copy(src.clone(), target), batch, ctx)?;
         }
+    }
+    Ok(())
+}
+
+/// A path through an archive file (`pack.zip/docs`), not a real item.
+pub fn in_archive(p: &Path) -> bool {
+    !exists(p) && crate::archive::split(p).is_some()
+}
+
+/// [`walk_items`], also for items inside an archive (from its index).
+fn items_of(p: &Path, out: &mut Vec<Item>) {
+    if in_archive(p) {
+        out.extend(crate::archive::items_below(p).unwrap_or_default());
+    } else {
+        walk_items(p, out);
+    }
+}
+
+/// Unpack each archive beside it, then trash it: one item at its top comes out as it is
+/// (`photos.zip` holding `photos/`), several go into a new folder named after the
+/// archive. An existing name is refused. Stops at the first error.
+fn unzip_all(archives: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    let mut plan = Vec::new();
+    let mut items = Vec::new();
+    for a in archives {
+        let format = crate::archive::detect(a).ok_or_else(|| anyhow!("{} isn't an archive (zip, tar, tar.gz)", a.display()))?;
+        if format == crate::archive::Format::Snapshot {
+            bail!("{} is a snapshot: names, sizes and dates, no files to unpack", a.display());
+        }
+        let l = crate::archive::index(a).map_err(|e| anyhow!("{}: {e}", a.display()))?;
+        let dir = a.parent().context("no folder to unpack into")?;
+        let top = l.items("").cloned().unwrap_or_default();
+        let (from, to) = match top.as_slice() {
+            [] => bail!("{} is empty", a.display()),
+            [(name, ..)] => (a.join(name), dir.join(name)),
+            _ => (a.clone(), dir.join(crate::archive::unpacked_name(a))),
+        };
+        if exists(&to) {
+            bail!("{} exists beside {}: nothing unpacked", to.file_name().unwrap_or_default().to_string_lossy(), a.file_name().unwrap_or_default().to_string_lossy());
+        }
+        if plan.iter().any(|(_, t, _): &(PathBuf, PathBuf, &PathBuf)| *t == to) {
+            bail!("two archives would unpack to {}", to.display());
+        }
+        items.extend(crate::archive::items_below(&from).unwrap_or_default());
+        plan.push((from, to, a));
+    }
+    if let Some(dir) = archives.first().and_then(|a| a.parent())
+        && let Some(problem) = crate::drives::check_fit(&items, &crate::drives::fs_type(dir).unwrap_or_default(), crate::drives::space(dir).map(|(free, _)| free), &dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| dir.display().to_string()))
+    {
+        bail!("{problem}");
+    }
+    let total: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
+    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: None });
+    for (from, to, a) in plan {
+        start_item(ctx, &a.file_name().unwrap_or_default().to_string_lossy());
+        do_step(Planned::Extract(from, to), batch, ctx)?;
+        do_step(Planned::Trash(a.clone()), batch, ctx)?;
     }
     Ok(())
 }
@@ -903,6 +993,8 @@ fn walk_items(p: &Path, out: &mut Vec<(String, u64, bool)>) {
 thread_local! {
     static PROGRESS: std::cell::RefCell<Progress> = Default::default();
     static LAST_REPORT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    /// Links and special files an unpacking left out, in the running request.
+    static SKIPPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The next item of a batch starts: one progress (bytes done and the item's name), sent now.

@@ -16,7 +16,7 @@ Written 2026-12-13 from the user's request ("support for archives as virtual fol
 | Read-only | ~~Nothing inside an archive is changed~~ Changed 2026-12-15: zips can be changed inside (see *Writing into archives*); other formats stay read-only and those keys say "read-only: archive" | The user wants an archive to work like a folder: select, delete, rename |
 | Copy out | `C` (or drag) on items inside an archive extracts them into a real folder: journaled as created files, undo trashes them | Fits "everything undoable"; the archive itself is untouched |
 | Move out | Copy out, then the entries leave the archive (a rewrite, as below) | Possible now that zips can be rewritten safely |
-| Safety | Entries with `..`, absolute paths or drive letters are refused; symlinks inside archives are listed but not extracted as links; extraction stops at a size limit (config, default 10 GB) and when the written size exceeds the declared one (zip bombs) | Archives come from anywhere |
+| Safety | Entries with `..`, absolute paths or drive letters are refused; symlinks inside archives are listed but not extracted as links; extraction stops when the written size exceeds the declared one (zip bombs). ~~A size limit (config, default 10 GB)~~ Changed 2026-12-18: no limit; the declared (unpacked) sizes must fit in the free space first, which refuses an honest bomb, and the per-entry check stops a lying one | A fixed limit only gets in the way of a big archive you mean to unpack |
 | Sizes | Inside: uncompressed sizes; a folder's size is the sum of its entries from the index. The archive file itself shows its file size | Matches what extracting would take |
 | Look | The archive shows in the list with an archive icon and a `▸` hint; inside, the path title reads `Downloads/pack.zip ▸ docs/`, the list frame in a different color | Clear that this isn't a real folder |
 | Encrypted entries | Listed with a lock; no preview, no extraction (no password prompt in the first version) | Keeps the first version small |
@@ -39,9 +39,27 @@ Written 2026-12-13 from the user's request ("support for archives as virtual fol
       than read into memory: every preview kind works that way. Entered: archive kinds
       by name plus zip-based types (`.jar`, `.nupkg`, …), confirmed by content; a
       `.docx` still opens with its app. `/` inside says it comes later.
-- [ ] 3. Copy out with `C`, `Ctrl+Shift+digit` and drag, also to the other of two panels:
+- [x] 3. Copy out with `C`, `Ctrl+Shift+digit` and drag, also to the other of two panels:
       journal, undo, the safety checks above. Tests with crafted archives (`..`
       entries, a bomb). `:unzip`.
+      Built 2026-12-18: `archive::extract` unpacks one item (a file, or a folder with
+      everything below; empty `inner`: the whole archive) to a path that must not exist.
+      Every name below it is checked from the index *before* anything is written; each
+      file must come out at its declared size (zip also checks the CRC-32); dates kept
+      (zip times are local, as `:zip` writes them), unix permission bits kept (no
+      setuid). Links and special files are skipped and the message counts them
+      (`Batch::note`). A failed item removes what it had written (it made the folder).
+      In `ops`: `Planned::Extract`, journaled as `Step::Copied` (from = the path through
+      the archive): its undo trashes the copy if unchanged, as for any copy whose
+      original isn't there. Move out says it comes with stage 4. A tar(.gz) is read
+      through once per selected item (fine for zips, slow for many items of a big
+      tar.gz). Drag into other apps (`Ctrl+G`) and the files clipboard (`Ctrl+C`) still
+      need real files.
+      `:unzip` on archives (the selection or the focused one): one item at the top
+      (`photos.zip` holding `photos/`, as `:zip` makes them) comes out beside the
+      archive as it is; several go into a new folder named after the archive
+      (`pack.tar.gz` → `pack/`). An existing name there is refused. Then the archive goes
+      to the trash; undo brings it back and trashes what was unpacked.
 - [ ] 4. Writing into zips: the rewrite (`.part`, raw copy of untouched entries,
       check, trash the old), then delete and rename inside, new folder, move out.
 - [ ] 5. Copy and move into a zip; `:new_zip` from the selection.

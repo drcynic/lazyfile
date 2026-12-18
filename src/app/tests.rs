@@ -1493,6 +1493,127 @@ fn an_archive_is_entered_like_a_folder_and_nothing_changes_inside() {
     assert_eq!(app.cwd, zp.join("docs/deep"));
 }
 
+/// `name` in `dir`: a zip of these files (stored).
+fn make_zip(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
+    use std::io::Write;
+    let zp = dir.join(name);
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&zp).unwrap());
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (n, body) in files {
+        z.start_file(*n, opts).unwrap();
+        z.write_all(body.as_bytes()).unwrap();
+    }
+    z.finish().unwrap();
+    zp
+}
+
+#[test]
+fn items_are_copied_out_of_an_archive_and_undone() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let zp = make_zip(&r, "pack.zip", &[("docs/a.txt", "hello"), ("docs/deep/b.txt", "bb"), ("readme.md", "hi")]);
+    let before = std::fs::read(&zp).unwrap();
+    app.reload();
+    // inside: select a folder and a file, then copy them into src
+    app.go_to(&zp);
+    for name in ["docs", "readme"] {
+        type_text(&mut app, name);
+        app.on_key(ch(' '));
+        app.on_key(key(KeyCode::Esc));
+    }
+    assert_eq!(app.selection.len(), 2);
+    app.go_to(&r.join("src"));
+    app.on_key(ch('C'));
+    settle(&mut app);
+    assert!(app.message.as_ref().is_some_and(|m| !m.1), "{:?}", app.message);
+    assert_eq!(std::fs::read_to_string(r.join("src/docs/a.txt")).unwrap(), "hello");
+    assert_eq!(std::fs::read_to_string(r.join("src/docs/deep/b.txt")).unwrap(), "bb");
+    assert_eq!(std::fs::read_to_string(r.join("src/readme.md")).unwrap(), "hi");
+    assert_eq!(std::fs::read(&zp).unwrap(), before, "the archive untouched");
+    // undo: the copies go (to the trash: their original isn't a real file)
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(!r.join("src/docs").exists() && !r.join("src/readme.md").exists());
+    app.on_key(ch('Y'));
+    settle(&mut app);
+    assert!(r.join("src/docs/deep/b.txt").exists() && r.join("src/readme.md").exists());
+    // a name taken there asks; keep both
+    app.go_to(&zp);
+    type_text(&mut app, "readme");
+    app.on_key(ch(' '));
+    app.on_key(key(KeyCode::Esc));
+    app.go_to(&r.join("src"));
+    app.on_key(ch('C'));
+    assert!(matches!(app.mode, Mode::Conflict { .. }));
+    app.on_key(key(KeyCode::Char('k')));
+    settle(&mut app);
+    assert_eq!(std::fs::read_to_string(r.join("src/readme (2).md")).unwrap(), "hi");
+}
+
+#[test]
+fn nothing_moves_out_of_or_into_an_archive_yet() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let zp = make_zip(&r, "pack.zip", &[("readme.md", "hi")]);
+    let before = std::fs::read(&zp).unwrap();
+    app.reload();
+    app.go_to(&zp);
+    type_text(&mut app, "readme");
+    app.on_key(ch(' '));
+    app.on_key(key(KeyCode::Esc));
+    app.go_to(&r.join("src"));
+    app.on_key(ch('M'));
+    settle(&mut app);
+    assert!(app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("copy it out")), "{:?}", app.message);
+    assert!(!r.join("src/readme.md").exists());
+    // into an archive: refused too
+    app.selection.clear();
+    app.selection.insert(r.join("alpha.txt"));
+    app.go_to(&zp);
+    app.on_key(ch('C'));
+    settle(&mut app);
+    assert!(app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("read-only")), "{:?}", app.message);
+    assert_eq!(std::fs::read(&zp).unwrap(), before);
+}
+
+#[test]
+fn unzip_unpacks_beside_the_archive_and_undo_brings_it_back() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    // one folder at the top (as :zip makes them): out as it is
+    make_zip(&r, "photos.zip", &[("photos/a.jpg", "jpg"), ("photos/b/c.jpg", "c")]);
+    // several items: into a folder named after the archive
+    make_zip(&r, "mixed.zip", &[("one.txt", "1"), ("two/t.txt", "2")]);
+    app.reload();
+    let unzip = |app: &mut App, name: &str| {
+        type_text(app, name);
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(ch(':'));
+        app.cmd.input.set("unzip");
+        app.on_key(key(KeyCode::Enter));
+        settle(app);
+    };
+    unzip(&mut app, "photos.zip");
+    assert_eq!(std::fs::read_to_string(r.join("photos/b/c.jpg")).unwrap(), "c");
+    assert!(!r.join("photos.zip").exists(), "the archive to the trash");
+    unzip(&mut app, "mixed.zip");
+    assert_eq!(std::fs::read_to_string(r.join("mixed/one.txt")).unwrap(), "1");
+    assert_eq!(std::fs::read_to_string(r.join("mixed/two/t.txt")).unwrap(), "2");
+    // undo: the archive back, what came out of it to the trash
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(r.join("mixed.zip").exists() && !r.join("mixed").exists());
+    // a name taken beside it: refused, the archive stays
+    std::fs::create_dir(r.join("mixed")).unwrap();
+    app.reload();
+    unzip(&mut app, "mixed.zip");
+    assert!(app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("exists")), "{:?}", app.message);
+    assert!(r.join("mixed.zip").exists());
+    // not an archive: said
+    unzip(&mut app, "alpha.txt");
+    assert!(app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("isn't an archive")), "{:?}", app.message);
+}
+
 #[test]
 fn undo_survives_restart() {
     let (d, mut app) = fixture();

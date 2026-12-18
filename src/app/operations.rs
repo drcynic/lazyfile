@@ -3,9 +3,9 @@ use super::*;
 
 impl App {
     pub(super) fn send(&mut self, req: Request) {
-        // inside archives nothing is changed or copied yet: said at once
-        if Self::touches_archive(&req) {
-            return self.fail("Inside an archive, nothing can be changed or copied out yet");
+        // archives: copying out works, nothing inside changes yet: said at once
+        if let Some(why) = Self::archive_refusal(&req) {
+            return self.fail(why);
         }
         // nothing is tried on a read-only drive: said at once, not as a failure later
         if let Some(d) = self.read_only_drive(&req) {
@@ -35,9 +35,18 @@ impl App {
         let _ = self.worker.tx.send(req);
     }
 
-    /// Whether a request reads or changes something inside an archive.
-    pub(super) fn touches_archive(req: &Request) -> bool {
-        req.touches().is_some_and(|ps| ps.iter().any(|p| !p.exists() && crate::archive::split(p).is_some()))
+    /// Why a request can't be done because of an archive, if it can't: copying out of
+    /// one into a real folder works; nothing inside one changes yet.
+    pub(super) fn archive_refusal(req: &Request) -> Option<&'static str> {
+        match req {
+            Request::Copy { dest, .. } | Request::Move { dest, .. } if crate::archive::split(dest).is_some() => Some("An archive is read-only: nothing can be copied or moved into it yet"),
+            Request::Move { sources, .. } if sources.iter().any(|s| ops::in_archive(s)) => Some("Moving out of an archive comes later: copy it out (C) instead"),
+            // out of an archive: unpacked
+            Request::Copy { .. } => None,
+            Request::Unzip { archives } if archives.iter().any(|a| ops::in_archive(a)) => Some("An archive inside an archive: copy it out first (C), then unpack it"),
+            _ if req.touches().is_some_and(|ps| ps.iter().any(|p| ops::in_archive(p))) => Some("Inside an archive, nothing can be changed yet: copy it out (C) to work with it"),
+            _ => None,
+        }
     }
 
     /// The read-only drive a request would change something on, if any.
@@ -50,6 +59,7 @@ impl App {
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
             Request::Duplicate { target, .. } => vec![target],
             Request::Zip { folders } => folders.iter().map(PathBuf::as_path).collect(),
+            Request::Unzip { archives } => archives.iter().map(PathBuf::as_path).collect(),
             Request::Sync { copies, moves } => copies.iter().map(|c| c.to.as_path()).chain(moves.iter().flat_map(|m| [m.from.as_path(), m.to.as_path()])).collect(),
             Request::Undo(_) | Request::Redo(_) => vec![],
         };
@@ -446,8 +456,8 @@ impl App {
         for p in &results {
             self.flash.insert(p.clone(), now);
         }
-        // items that are gone leave the selection
-        self.selection.retain(|p| ops::exists(p));
+        // items that are gone leave the selection (those inside an archive stay)
+        self.selection.retain(|p| ops::exists(p) || crate::archive::split(p).is_some());
         let focus = self.focus_after.take().or_else(|| results.iter().find(|p| p.parent() == Some(self.cwd.as_path())).cloned());
         let name = focus.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
         let cwd = self.cwd.clone();
@@ -468,7 +478,10 @@ impl App {
         match error {
             Some(e) if n > 0 => self.fail(format!("{verb}{}: stopped after {n} steps: {e}{hint}", batch.label)),
             Some(e) => self.fail(format!("{verb}{}: {e}", batch.label)),
-            None => self.info(format!("{verb}{}{hint}", batch.label)),
+            None => {
+                let note = batch.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default();
+                self.info(format!("{verb}{}{note}{hint}", batch.label))
+            }
         }
     }
 
@@ -730,7 +743,7 @@ impl App {
                 }
                 KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
                     if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
-                        if matches!(request, Request::Trash { .. } | Request::Delete { .. } | Request::Zip { .. }) {
+                        if matches!(request, Request::Trash { .. } | Request::Delete { .. } | Request::Zip { .. } | Request::Unzip { .. }) {
                             self.selection.clear();
                         }
                         self.send(request);

@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Copying out of archives: items selected inside a zip, tar or tar.gz (folders too)
+  copy like any files (`C`, into the other panel, `Shift+1…9` into a space) and are
+  unpacked there; the archive stays as it is. Names that would land outside (`..`,
+  absolute paths, drive letters) are refused before anything is written, the unpacked
+  size must fit, and a file that holds more than the archive says stops it. Dates are
+  kept; links inside aren't made (the message counts them). `U` undoes it. Moving out
+  and changing anything inside still say they come later.
+
+- `:unzip` unpacks the archive (or each selected one) beside itself: one folder at its
+  top comes out as it is (`photos.zip` → `photos/`, the way back from `:zip`), several
+  items go into a folder named after the archive. The archive then goes to the trash;
+  `U` brings it back.
+
 - Windows: the drive letters (`C:`, `D:`, USB sticks, card readers with a card in) are
   listed under **Drives**, with their label and free space, and borrow a space number
   like a stick (going up with the letters: `C:` 8, `D:` 9); built-in disks without the
