@@ -10,6 +10,8 @@
   The first start reads your spaces once: pinned ones become bookmarks with their
   numbers, the others go into the history. Replaces the `Alt+↓` history list (typed paths
   work there as before). Spaces and the sidebar stay for now; they go in a later version.
+  A doubled backtick (a dead key on US-International, pressed twice) counts as one press;
+  `` ` `` then Space works too.
 
 - `M` and `C` with nothing to bring here no longer open a list to pick where the items
   go: use two panels (`Tab`).

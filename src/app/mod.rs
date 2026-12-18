@@ -920,6 +920,9 @@ pub struct App {
     g_pending: bool,
     /// The last weighty command (trash, move, …) and when: the keyboard guard.
     last_weighty: Option<(&'static str, Instant)>,
+    /// When `` ` `` last opened or closed the jump list: a second one right after is a
+    /// dead key's echo (US-International sends two), not a press.
+    backtick_at: Option<Instant>,
     /// Which of the guard's remarks comes next.
     quip: usize,
     /// The command line (`:`): shown from the first `:` until Esc hides it.
@@ -1065,6 +1068,7 @@ impl App {
             filtering: false,
             g_pending: false,
             last_weighty: None,
+            backtick_at: None,
             quip: 0,
             cmd: Default::default(),
             cmd_shown: false,

@@ -2285,7 +2285,7 @@ fn history_back_forward_and_list() {
     app.on_key(alt(KeyCode::Right));
     assert_eq!(app.cwd, a);
     // `: where you are first, then the history, newest first
-    app.on_key(ch('`'));
+    backtick(&mut app);
     assert_eq!(app.history_shown(), [a.clone(), r.clone(), a.join("2024")]);
     // ↓ shows that folder in the list right away (not a visit)
     app.on_key(key(KeyCode::Down));
@@ -2316,7 +2316,7 @@ fn history_back_forward_and_list() {
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.cwd, a);
     // Enter stays where the list shows, and that is a visit
-    app.on_key(ch('`'));
+    backtick(&mut app);
     app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Enter));
     assert_eq!(app.cwd, r);
@@ -4142,7 +4142,7 @@ fn jump_list_bookmarks_numbers_and_digits() {
     app.go_to(&photos);
     app.go_to(&r);
     // ` opens it on where you are; the history below
-    app.on_key(ch('`'));
+    backtick(&mut app);
     assert!(matches!(app.mode, Mode::History(_)));
     let rows = app.jump_rows();
     assert_eq!((rows[0].kind, &rows[0].path), (JumpKind::Here, &r));
@@ -4160,23 +4160,23 @@ fn jump_list_bookmarks_numbers_and_digits() {
     let s = screen_text(&mut app);
     assert!(s.contains("bookmarks ─") && s.contains("│ 3 ~/"), "a heading and the number: {s}");
     // ` again: closed, back where it was opened
-    app.on_key(ch('`'));
+    backtick(&mut app);
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.cwd, r);
     // inside, then away: 3 goes back to where you were in it
     app.go_to(&photos.join("2024"));
     app.go_to(&r);
-    app.on_key(ch('`'));
+    backtick(&mut app);
     app.on_key(ch('3'));
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.cwd, photos.join("2024"));
     assert_eq!(app.back.last(), Some(&r), "a visit: back goes where you were");
     // already in it: to its own folder
-    app.on_key(ch('`'));
+    backtick(&mut app);
     app.on_key(ch('3'));
     assert_eq!(app.cwd, photos);
     // a number no bookmark has: says so, stays open
-    app.on_key(ch('`'));
+    backtick(&mut app);
     app.on_key(ch('7'));
     assert!(matches!(app.mode, Mode::History(_)));
 }
@@ -4191,7 +4191,7 @@ fn jump_list_reorder_remove_and_name() {
     app.bookmarks.add(&a);
     app.bookmarks.add(&b);
     app.bookmarks.set_key(0, Some(1));
-    app.on_key(ch('`'));
+    backtick(&mut app);
     // on the second bookmark: Shift+↑ moves it first, the number stays with alpha
     app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Down));
@@ -4238,14 +4238,14 @@ fn jump_list_reorder_remove_and_name() {
 fn jump_list_typed_path_goes_there() {
     let (d, mut app) = fixture();
     let r = root(&d);
-    app.on_key(ch('`'));
+    backtick(&mut app);
     type_text(&mut app, "./s");
     app.on_key(key(KeyCode::Tab));
     assert!(matches!(&app.mode, Mode::History(h) if h.filter == "./src/"));
     app.on_key(key(KeyCode::Enter));
     assert_eq!(app.cwd, r.join("src"));
     // digits are part of a path; a folder that isn't there: said, stays open
-    app.on_key(ch('`'));
+    backtick(&mut app);
     type_text(&mut app, "../2024");
     assert!(matches!(&app.mode, Mode::History(h) if h.filter == "../2024"));
     assert!(screen_text(&mut app).contains("2024 not found") || screen_text(&mut app).contains("2024/ not found"));
@@ -4263,4 +4263,23 @@ fn m_with_nothing_to_bring_here_says_how() {
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.pending, 0);
     assert!(r.join("alpha.txt").exists());
+}
+
+/// `` ` `` as a hand presses it: never right after the last one (that would be a dead
+/// key's echo).
+fn backtick(app: &mut App) {
+    app.backtick_at = None;
+    app.on_key(ch('`'));
+}
+
+#[test]
+fn a_doubled_backtick_is_one_press() {
+    let (_d, mut app) = fixture();
+    // US-International: pressed twice, the dead key sends two at once
+    backtick(&mut app);
+    app.on_key(ch('`'));
+    assert!(matches!(app.mode, Mode::History(_)), "opened, not closed again");
+    backtick(&mut app);
+    app.on_key(ch('`'));
+    assert!(matches!(app.mode, Mode::Normal), "closed, not opened again");
 }

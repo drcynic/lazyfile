@@ -373,12 +373,15 @@ impl App {
                 return self.jump_to_key(d as u8);
             }
         }
+        let echo = k.code == KeyCode::Char('`') && !typed && self.backtick_echo();
         let Mode::History(h) = &mut self.mode else { return };
         match k.code {
             KeyCode::Esc if !h.filter.is_empty() => {
                 h.filter.clear();
                 h.cursor = 0;
             }
+            // a dead key's doubled backtick: the second is no press
+            KeyCode::Char('`') if echo => return,
             // back where the list was opened
             KeyCode::Esc | KeyCode::Char('`') if !typed || k.code == KeyCode::Esc => {
                 let origin = h.origin.clone();
@@ -553,5 +556,22 @@ impl App {
         self.bookmarks.rename(i, Some(name));
         self.open_jump();
         self.jump_cursor_to_bookmark(i);
+    }
+}
+
+/// Two backticks closer than this are one press: a dead key's echo (US-International
+/// sends both when it is pressed twice), never a hand.
+const BACKTICK_ECHO: std::time::Duration = std::time::Duration::from_millis(100);
+
+impl App {
+    /// A `` ` `` that opens or closes the jump list: true when it comes right after the
+    /// last one (ignore it). Either way it is the last one now.
+    pub(super) fn backtick_echo(&mut self) -> bool {
+        let now = Instant::now();
+        let echo = self.backtick_at.is_some_and(|t| now.duration_since(t) < BACKTICK_ECHO);
+        if !echo {
+            self.backtick_at = Some(now);
+        }
+        echo
     }
 }

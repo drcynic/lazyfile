@@ -261,7 +261,8 @@ overwrite (the old files go to the trash) or skip.
 
 ### Jump list
 
-`` ` `` (the key above `Tab`, left of `1`) opens the **jump list**, in the column beside
+`` ` `` (the key above `Tab`, left of `1`) opens the **jump list** (on US-International, where
+`` ` `` is a dead key: press it twice, or `` ` `` then Space; the doubled one counts once), in the column beside
 the list: where you are, then your **bookmarks** (in your order), the **drives**, and the
 **recent** folders (the history, newest first; folders you just made lead). It acts on
 the active list.
