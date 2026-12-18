@@ -4015,9 +4015,11 @@ fn jump_list_bookmarks_numbers_and_digits() {
     backtick(&mut app);
     app.on_key(ch('3'));
     assert_eq!(app.cwd, photos);
-    // a number no bookmark has: says so, stays open
+    // a number no bookmark has: says so, and the list closes (the next ` opens it again)
     backtick(&mut app);
     app.on_key(ch('7'));
+    assert!(matches!(app.mode, Mode::Normal));
+    backtick(&mut app);
     assert!(matches!(app.mode, Mode::History(_)));
 }
 

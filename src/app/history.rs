@@ -163,6 +163,12 @@ impl App {
     /// `key`, back to where you were in it; already in it, to its own folder.
     pub(super) fn jump_to_key(&mut self, key: u8) {
         let Some(i) = self.bookmarks.by_key(key) else {
+            // ` and a digit is one gesture: the list doesn't stay open (the next ` would close it)
+            if let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal)
+                && self.cwd != h.origin
+            {
+                self.look_at(&h.origin);
+            }
             return self.info(format!("No bookmark {key} (⇧{key} on a row in the jump list gives it that number)"));
         };
         let origin = match std::mem::replace(&mut self.mode, Mode::Normal) {
