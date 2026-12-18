@@ -1,0 +1,89 @@
+# Plan: bookmarks and the jump popup (spaces and the sidebar go)
+
+Goal: keep what spaces did well (reaching a place with a single key, switching between
+places quickly) and drop what didn't work. In their place: bookmarks you number
+yourself, a jump popup that you filter by typing (like Total Commander's Ctrl+D hotlist), and
+no sidebar.
+
+Written 2026-12-18 from a design talk with the user. Nothing built yet.
+
+## Why spaces go
+
+Spaces did three jobs at once: bookmarks, recent places (with the place inside each),
+and move targets. What happened in daily use:
+
+- **Numbers drift.** A space comes from use and takes the slot of the least recently used
+  unpinned one; drives borrow numbers counting down from 9. So a digit's meaning
+  changes, and you have to look before pressing it (`8` for `C:`). Reordering and
+  managing slots became work of its own.
+- **Shift+digit moves files.** In the vim scheme, `1` goes to a space and `Shift+1` moves the selection there.
+  The hand reaches for Shift+1 to *go*, and moves files by accident: a dangerous action
+  on a key that you had learned to press for a harmless one.
+- **Moving into a space is rare.** Two-panel mode (`Tab`, then `m`/`c`) replaced it almost
+  completely.
+- **The sidebar doesn't pay for its space.** Seeing the spaces all the time isn't needed.
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Bookmarks | A list of folders in an order you choose. A bookmark exists only because you added it; nothing is added by use, nothing is replaced | Stable: no slot management, no surprises |
+| Numbers | You give a bookmark a number (1…9) or leave it without one. A number never moves unless you move it. Drives get no number by themselves | The digit is worth having only if you can press it without looking |
+| Going to a bookmark | `Shift+1…9`, in both schemes. Plain digits do nothing in the vim scheme (free for counts later) | One key per command (see below). `Shift+digit` already went to a space in the commander scheme; in the vim scheme it used to move, and now it does what the hand expected |
+| Jump popup | `` ` `` (the key above Tab, left of 1; `^` on a German keycap) opens it, in both schemes. Nothing else does | Easy to find blind, next to the digits (`` ` `` `1`); no one types a backtick into a file filter. Ctrl+D is taken (half a page down in vim; word selection in the quick-edit plan). `q` is quit |
+| In the popup | Letters filter (by name and path), digits jump to the numbered bookmark, `↑↓` move, `Enter` goes, `→` opens the entry in the other list (two-panel mode), `Esc` closes | The user filters; digits are never searched for, so they can jump |
+| Popup sections | Bookmarks (your order), Drives, Recent folders (by use, no numbers, never mixed into the bookmarks) | Recent folders keep "switch between places quickly" without slot stress |
+| Acts on | The active list. In two-panel mode: `Tab`, `` ` ``, `1` jumps the other list | One rule |
+| Place inside | A bookmark remembers where you were inside it: the first jump goes back there, a jump while already in it goes to the bookmark's folder | What spaces did well, kept |
+| Moving into a bookmark | No key. Moving and copying are done in two-panel mode (`m`/`c`) | Rare, and it was the source of accidents |
+| One key per command | No second key for the same thing in either scheme (no Ctrl+D beside `` ` ``, no plain digit beside Shift+digit). The two key schemes are not aliases: the vim scheme translates into the commander keys, so there is still one set of commands underneath | Every alias doubles docs, help and conflicts; it will bite later |
+| Sidebar | Goes. If a real use turns up later, it can come back for that | Two panels and the preview get the width |
+| Drives | Listed in the popup (name, free space, read-only); eject from there. A newly plugged-in drive shows a short message | They no longer need the sidebar |
+| Free space | The free space of the drive the folder is on moves into the status line (colors as now, `drive_low_free`) | Was at the bottom of the sidebar |
+| Selection box | Below the active list, **shown only while something selected is out of sight** (in a folder that no visible list shows). Title in the separator line: `Selection ── 123 files · 4.2 GB`. About 10 lines at most; one row per folder (with count) when the files wouldn't fit, else one row per file | Selecting and acting right away needs no box: the list *is* the selection. The box helps exactly when collecting across folders, or when the yellow frame says something is still selected elsewhere |
+| Selection box in two panels | Only under the active list; follows `Tab` | A second box would repeat the first |
+| Yellow frame | Stays while anything is selected | The hint that something is selected, also when the box is hidden |
+| Migration | Pinned spaces become bookmarks, keeping their numbers. Unpinned spaces become recent folders. Their "place inside" carries over | Nothing learned is lost |
+
+## Stages
+
+- [ ] 1. Bookmarks model: a `bookmarks` module (folder, optional number, place inside,
+      order), saved in the state folder; migration from the spaces file. Tests for
+      numbering, reordering, removing, renamed and moved folders (as `Spaces::moved`),
+      migration.
+- [ ] 2. Jump popup: `` ` `` opens it; filter, digits, `↑↓`, `Enter`, `→` (other list),
+      `Esc`; sections for bookmarks, drives and recent folders; managing bookmarks from it
+      (add, remove, reorder, assign a number, rename the shown name: keys in the open
+      questions). Replaces the spaces picker (`Shift+Tab`).
+- [ ] 3. Keys: `Shift+1…9` goes to a bookmark in both schemes; drop moving to a space
+      (`Shift+digit` in vim, the picker's `m`/`c`), `Ctrl+Shift+digit` copy onto a
+      drive, and plain digits in the vim scheme. Footer and help.
+- [ ] 4. Drop the sidebar: drives into the popup (eject there), free space into the
+      status line, the message for a newly plugged-in drive, the line that joined a space
+      to the list goes. The two panels and the preview take the width.
+- [ ] 5. Selection box below the active list, with the out-of-sight rule, the row per
+      folder, the height limit.
+- [ ] 6. Remove spaces: `spaces.rs`, `spaces_recent` in the config, `W`, the sidebar
+      code; README (Spaces, Drives, Two panels, keys), CHANGELOG, and the plans that
+      mention spaces (`drives.md`, `two-panels.md`, `target-panel.md`, `keymap.md`,
+      `lazyfile.md`).
+
+## Open questions
+
+- **Managing bookmarks in the popup:** letters filter, so these need other keys. Proposed:
+  `Shift+↑↓` reorder (as the picker does now), `Del` removes (undoable), `Shift+digit` on
+  the focused entry assigns that number (taking it from another bookmark if needed),
+  `F2` renames the shown name. Adding: a key in the list that bookmarks the shown folder
+  (replacing `W`?), and `Insert` in the popup on a recent folder or drive.
+- **Eject key in the popup:** `Del` on a drive? It would mean "remove" on a bookmark and
+  "eject" on a drive.
+- **Back to the previous place:** `H`/`L` (history back and forward) already exist in the
+  vim scheme. Is a `cd -` style toggle between the last two places still needed?
+- **The selection box's height:** it changes the list's height when it appears or
+  disappears (when you change folders, never while moving the cursor). If that bothers
+  you in use: keep its space while a selection exists, showing only the title line while
+  everything selected is visible.
+- **Expanding the selection box, stepping into it** (taking items out of the selection):
+  only if missed once the box exists.
+- **Recent folders:** how many, and whether they come from the existing history
+  (`app/history.rs`) or a list of their own.
