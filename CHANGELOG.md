@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- `LAZYFILE_KEYLOG=<file>` writes every key event as the terminal sends it to that file,
+  for finding out what a keyboard layout or terminal really sends (dead keys, AltGr,
+  Shift+digit). Off unless set.
+
 - **`Shift+1`…`9` go to a bookmark** in both key schemes (back to where you were inside it;
   again: to its own folder). Nothing moves or copies on a digit any more: sending the
   selection into a space or a drive (`Shift+digit` in the vim scheme, `Ctrl+Shift` /

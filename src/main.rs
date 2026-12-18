@@ -305,6 +305,7 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
             while event::poll(Duration::ZERO)? {
                 burst.push(event::read()?);
             }
+            keylog(&burst);
             for e in app::paste_runs(burst) {
                 match e {
                     Event::Key(k) if k.kind != KeyEventKind::Release => app.on_key(k),
@@ -462,5 +463,28 @@ mod start_tests {
         assert_eq!(start_folder("here", Some(&f), here.clone()), here);
         std::fs::remove_dir(&left).unwrap();
         assert_eq!(start_folder("last", Some(&f), here.clone()), here, "gone: here");
+    }
+}
+
+/// `LAZYFILE_KEYLOG=<file>`: every key event as the terminal sends it (also releases),
+/// one burst per line, with the time; for finding out what a keyboard layout or terminal
+/// really sends (dead keys, AltGr, Shift+digit). Off unless set; nothing else is written.
+fn keylog(burst: &[Event]) {
+    use std::io::Write;
+    static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
+    let Some(f) = FILE.get_or_init(|| std::env::var_os("LAZYFILE_KEYLOG").and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()).map(std::sync::Mutex::new)) else { return };
+    let keys: Vec<String> = burst
+        .iter()
+        .filter_map(|e| match e {
+            Event::Key(k) => Some(format!("{:?} {:?} {:?}", k.kind, k.code, k.modifiers)),
+            _ => None,
+        })
+        .collect();
+    if keys.is_empty() {
+        return;
+    }
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() % 100_000).unwrap_or(0);
+    if let Ok(mut f) = f.lock() {
+        let _ = writeln!(f, "{ms:>6} {}", keys.join(" | "));
     }
 }
