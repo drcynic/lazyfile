@@ -43,7 +43,7 @@ impl App {
             Request::Move { sources, .. } if sources.iter().any(|s| ops::in_archive(s)) => Some("Moving out of an archive comes later: copy it out (C) instead"),
             // out of an archive: unpacked
             Request::Copy { .. } => None,
-            Request::Unzip { archives } if archives.iter().any(|a| ops::in_archive(a)) => Some("An archive inside an archive: copy it out first (C), then unpack it"),
+            Request::Unzip { archives, .. } if archives.iter().any(|a| ops::in_archive(a)) => Some("An archive inside an archive: copy it out first (C), then unpack it"),
             _ if req.touches().is_some_and(|ps| ps.iter().any(|p| ops::in_archive(p))) => Some("Inside an archive, nothing can be changed yet: copy it out (C) to work with it"),
             _ => None,
         }
@@ -59,7 +59,7 @@ impl App {
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
             Request::Duplicate { target, .. } => vec![target],
             Request::Zip { folders } => folders.iter().map(PathBuf::as_path).collect(),
-            Request::Unzip { archives } => archives.iter().map(PathBuf::as_path).collect(),
+            Request::Unzip { archives, .. } => archives.iter().map(PathBuf::as_path).collect(),
             Request::Sync { copies, moves } => copies.iter().map(|c| c.to.as_path()).chain(moves.iter().flat_map(|m| [m.from.as_path(), m.to.as_path()])).collect(),
             Request::Undo(_) | Request::Redo(_) => vec![],
         };

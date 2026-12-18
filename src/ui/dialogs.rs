@@ -379,7 +379,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("ctrl-g", "Drag the files into other apps (a small window)"),
     ("ctrl-c", "… while copying: cancel"),
     (":duplicate", "A copy beside it, under a new name"),
-    (":zip  :unzip", "Folders into zips beside them (checked), and back"),
+    (":zip  :unzip", "Folder ⇄ zip beside it (:extract keeps the zip)"),
     (":compare", "Two panels: compare their folders (f, b, F5, esc)"),
     ("", "Two panels"),
     ("tab", "Two panels: the focused folder beside this list"),

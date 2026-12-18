@@ -366,12 +366,17 @@ says it has (and for zips with the right checksum), otherwise it stops and remov
 it wrote. Dates are kept. Links inside an archive aren't made: the message counts them.
 `U` undoes it (the unpacked items go to the trash, if unchanged).
 
-**Unpacking:** `:unzip` on an archive (or on each selected one) unpacks it beside
-itself. An archive that holds one folder (`photos.zip` with `photos/`, as
-[`:zip`](#zipping-folders) makes them) gives that folder; one with several items gives a
-folder named after it (`pack.tar.gz` → `pack/`), so nothing spills out. When that name
-is taken, nothing is unpacked. Then the archive goes to the trash; `U` brings it back
-and trashes what came out. To keep the archive, go in, select everything and copy it.
+**Unpacking:** two commands unpack an archive (or each selected one) beside itself:
+
+- `:extract` (or `:unpack`) keeps the archive.
+- `:unzip` then moves the archive to the trash: the way back from
+  [`:zip`](#zipping-folders), which replaces a folder with its zip.
+
+An archive that holds one folder (`photos.zip` with `photos/`, as `:zip` makes them)
+gives that folder; one with several items gives a folder named after it
+(`pack.tar.gz` → `pack/`), so nothing spills out. When that name is taken, nothing is
+unpacked. `U` undoes either: what came out goes to the trash (and after `:unzip` the
+archive comes back).
 
 Nothing inside an archive can be changed yet, and moving out isn't possible (it says
 so; copy instead). The search (`/`) doesn't go into archives. Encrypted zip entries
@@ -950,7 +955,8 @@ a file (not in the dialogs, the search or quick edit).
 | `config_reset` | | | The config file back to the defaults (`u` brings the old one back) |
 | `snapshot` | | | A snapshot of the focused folder, written beside it ([Snapshots](#snapshots)) |
 | `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
-| `unzip` | | | Unpack each archive beside it (zip, tar, tar.gz), the archive to the trash ([Archives](#archives)) |
+| `extract` | | | Unpack each archive beside it (zip, tar, tar.gz); the archive stays ([Archives](#archives)). Also `:unpack` |
+| `unzip` | | | Unpack each archive beside it, then the archive to the trash: the way back from `zip` ([Archives](#archives)) |
 | `chmod` | | | Change permissions of the selection: `644`, `+x`, `g-w`, `a+rX`; `-R` everything inside ([Permissions](#permissions)) |
 
 ### Command line

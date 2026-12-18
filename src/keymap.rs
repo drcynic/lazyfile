@@ -90,7 +90,8 @@ pub const ACTIONS: &[Action] = &[
     // without a key: commands (`:index_drive`), which can be bound
     a("index_drive", "", "", "Count this drive in full and keep an index of it"),
     a("zip", "", "", "Each folder into a zip beside it (checked), the folder to the trash"),
-    a("unzip", "", "", "Unpack each archive beside it (zip, tar, tar.gz), the archive to the trash"),
+    a("extract", "", "", "Unpack each archive beside it (zip, tar, tar.gz); the archive stays"),
+    a("unzip", "", "", "Unpack each archive beside it, then the archive to the trash (the way back from zip)"),
     a("chmod", "", "", "Change permissions: 644, +x, g-w, a+rX (-R: everything inside)"),
 ];
 

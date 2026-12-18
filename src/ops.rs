@@ -143,8 +143,9 @@ pub enum Request {
     /// Each folder into a zip beside it, checked, then the folder to the trash.
     Zip { folders: Vec<PathBuf> },
     /// Unpack each archive beside it (one item at its top as it is, several into a
-    /// folder named after it), then trash the archive.
-    Unzip { archives: Vec<PathBuf> },
+    /// folder named after it); then trash the archive unless `keep` (`:extract`; else
+    /// `:unzip`).
+    Unzip { archives: Vec<PathBuf>, keep: bool },
     /// Two folders synchronized: each item copied to its place on the other side, what's
     /// there first to the trash. Each as compared: anything changed since, and it stops.
     Sync { copies: Vec<SyncCopy>, moves: Vec<SyncMove> },
@@ -173,7 +174,7 @@ impl Request {
             Request::Duplicate { source, target } => vec![source.clone(), target.clone()],
             Request::Sync { copies, moves } => copies.iter().map(|c| (&c.from, &c.to)).chain(moves.iter().map(|m| (&m.from, &m.to))).flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
             Request::Zip { folders } => folders.iter().flat_map(|f| [f.clone(), f.with_file_name(format!("{}.zip", f.file_name().unwrap_or_default().to_string_lossy()))]).collect(),
-            Request::Unzip { archives } => archives.iter().flat_map(|a| [a.clone(), a.with_file_name(crate::archive::unpacked_name(a))]).collect(),
+            Request::Unzip { archives, .. } => archives.iter().flat_map(|a| [a.clone(), a.with_file_name(crate::archive::unpacked_name(a))]).collect(),
             Request::Undo(_) | Request::Redo(_) => return None,
         })
     }
@@ -204,8 +205,13 @@ impl Request {
             Request::Write { path, .. } => format!("Save {}", path.file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders } if folders.len() == 1 => format!("Zip {}", folders[0].file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders } => format!("Zip {}", n(folders.len())),
-            Request::Unzip { archives } if archives.len() == 1 => format!("Unpack {}", archives[0].file_name().unwrap_or_default().to_string_lossy()),
-            Request::Unzip { archives } => format!("Unpack {}", n(archives.len())),
+            Request::Unzip { archives, keep } => {
+                let verb = if *keep { "Extract" } else { "Unzip" };
+                match archives.as_slice() {
+                    [one] => format!("{verb} {}", one.file_name().unwrap_or_default().to_string_lossy()),
+                    many => format!("{verb} {}", n(many.len())),
+                }
+            }
             Request::Sync { copies, moves } => format!("Sync {}", n(copies.len() + moves.len())),
             Request::Chmod { paths, spec, recursive } => format!("chmod {}{spec}: {}", if *recursive { "-R " } else { "" }, n(paths.len())),
             Request::Undo(b) => format!("Undo: {}", b.label),
@@ -378,7 +384,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
             res
         }
         Request::Zip { folders } => zip_all(&folders, &mut batch, ctx),
-        Request::Unzip { archives } => unzip_all(&archives, &mut batch, ctx),
+        Request::Unzip { archives, keep } => unzip_all(&archives, keep, &mut batch, ctx),
         Request::Sync { copies, moves } => sync_all(&copies, &moves, &mut batch, ctx),
         Request::Chmod { paths, spec, recursive } => match crate::modes::parse(&spec) {
             Ok(spec) => paths.iter().try_for_each(|p| chmod_tree(p, &spec, recursive, &mut batch, ctx)),
@@ -648,10 +654,10 @@ fn items_of(p: &Path, out: &mut Vec<Item>) {
     }
 }
 
-/// Unpack each archive beside it, then trash it: one item at its top comes out as it is
-/// (`photos.zip` holding `photos/`), several go into a new folder named after the
-/// archive. An existing name is refused. Stops at the first error.
-fn unzip_all(archives: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+/// Unpack each archive beside it, then trash it unless `keep`: one item at its top comes
+/// out as it is (`photos.zip` holding `photos/`), several go into a new folder named
+/// after the archive. An existing name is refused. Stops at the first error.
+fn unzip_all(archives: &[PathBuf], keep: bool, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     let mut plan = Vec::new();
     let mut items = Vec::new();
     for a in archives {
@@ -686,7 +692,9 @@ fn unzip_all(archives: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<(
     for (from, to, a) in plan {
         start_item(ctx, &a.file_name().unwrap_or_default().to_string_lossy());
         do_step(Planned::Extract(from, to), batch, ctx)?;
-        do_step(Planned::Trash(a.clone()), batch, ctx)?;
+        if !keep {
+            do_step(Planned::Trash(a.clone()), batch, ctx)?;
+        }
     }
     Ok(())
 }

@@ -1576,6 +1576,36 @@ fn nothing_moves_out_of_or_into_an_archive_yet() {
     assert_eq!(std::fs::read(&zp).unwrap(), before);
 }
 
+/// Focus `name`, then run the command `cmd` on it.
+fn unpack(app: &mut App, name: &str, cmd: &str) {
+    type_text(app, name);
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch(':'));
+    app.cmd.input.set(cmd);
+    app.on_key(key(KeyCode::Enter));
+    settle(app);
+}
+
+#[test]
+fn extract_unpacks_beside_the_archive_and_keeps_it() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let zp = make_zip(&r, "mixed.zip", &[("one.txt", "1"), ("two/t.txt", "2")]);
+    let before = std::fs::read(&zp).unwrap();
+    app.reload();
+    unpack(&mut app, "mixed.zip", "extract");
+    assert!(app.message.as_ref().is_some_and(|m| !m.1 && m.0.starts_with("Extract mixed.zip")), "{:?}", app.message);
+    assert_eq!(std::fs::read_to_string(r.join("mixed/two/t.txt")).unwrap(), "2");
+    assert_eq!(std::fs::read(&zp).unwrap(), before, "the archive stays as it is");
+    // undo: what came out goes, the archive still there
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(!r.join("mixed").exists() && zp.exists());
+    // the other name for it
+    unpack(&mut app, "mixed.zip", "unpack");
+    assert!(r.join("mixed/one.txt").exists() && zp.exists());
+}
+
 #[test]
 fn unzip_unpacks_beside_the_archive_and_undo_brings_it_back() {
     let (d, mut app) = fixture();
@@ -1585,14 +1615,7 @@ fn unzip_unpacks_beside_the_archive_and_undo_brings_it_back() {
     // several items: into a folder named after the archive
     make_zip(&r, "mixed.zip", &[("one.txt", "1"), ("two/t.txt", "2")]);
     app.reload();
-    let unzip = |app: &mut App, name: &str| {
-        type_text(app, name);
-        app.on_key(key(KeyCode::Esc));
-        app.on_key(ch(':'));
-        app.cmd.input.set("unzip");
-        app.on_key(key(KeyCode::Enter));
-        settle(app);
-    };
+    let unzip = |app: &mut App, name: &str| unpack(app, name, "unzip");
     unzip(&mut app, "photos.zip");
     assert_eq!(std::fs::read_to_string(r.join("photos/b/c.jpg")).unwrap(), "c");
     assert!(!r.join("photos.zip").exists(), "the archive to the trash");

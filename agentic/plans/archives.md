@@ -55,11 +55,14 @@ Written 2026-12-13 from the user's request ("support for archives as virtual fol
       through once per selected item (fine for zips, slow for many items of a big
       tar.gz). Drag into other apps (`Ctrl+G`) and the files clipboard (`Ctrl+C`) still
       need real files.
-      `:unzip` on archives (the selection or the focused one): one item at the top
-      (`photos.zip` holding `photos/`, as `:zip` makes them) comes out beside the
-      archive as it is; several go into a new folder named after the archive
-      (`pack.tar.gz` → `pack/`). An existing name there is refused. Then the archive goes
-      to the trash; undo brings it back and trashes what was unpacked.
+      Two commands unpack archives (the selection or the focused one) beside
+      themselves: `:extract` (alias `:unpack`) keeps the archive, `:unzip` then trashes
+      it (the user asked for both, 2026-12-18; `:unzip` mirrors `:zip`, which replaces
+      the folder, `:extract` is the common word for keeping the source). One item at
+      the top (`photos.zip` holding `photos/`, as `:zip` makes them) comes out as it
+      is; several go into a new folder named after the archive (`pack.tar.gz` →
+      `pack/`). An existing name there is refused. Undo trashes what was unpacked
+      (and brings the archive back after `:unzip`).
 - [ ] 4. Writing into zips: the rewrite (`.part`, raw copy of untouched entries,
       check, trash the old), then delete and rename inside, new folder, move out.
 - [ ] 5. Copy and move into a zip; `:new_zip` from the selection.
@@ -87,7 +90,7 @@ takes the noise out of the drive (counts, search, scans) without losing anything
 | Undo | Restore the folder from the trash, trash the zip | Everything undoable |
 | What isn't kept | Symlinks are stored as links, never followed; empty folders kept; owners and permissions on unix stored in the zip's extra fields as far as the crate allows. A message names anything that couldn't be stored | No silent loss |
 | Space | The trash on an external drive is on that drive: the space comes back only when the trash is emptied. The message says so | Otherwise "zipped, but the drive isn't emptier" is a surprise |
-| Unzip | `:unzip` on a zip: extract next to it (stage 3's copy-out with its safety checks), then trash the zip | The way back, also undoable |
+| Unzip | `:unzip` on a zip: extract next to it (stage 3's copy-out with its safety checks), then trash the zip. `:extract` does the same and keeps the zip | The way back, also undoable |
 
 ## Writing into archives
 

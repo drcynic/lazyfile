@@ -110,7 +110,8 @@ impl App {
             crate::keymap::Target::Space(n) => self.activate_space(n),
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
             crate::keymap::Target::Named("zip") => self.zip_targets(),
-            crate::keymap::Target::Named("unzip") => self.unzip_targets(),
+            crate::keymap::Target::Named("unzip") => self.unzip_targets(false),
+            crate::keymap::Target::Named("extract") => self.unzip_targets(true),
             // (from a key: the command line, waiting for the mode)
             crate::keymap::Target::Named("chmod") => {
                 self.open_command();
@@ -283,9 +284,9 @@ impl App {
         }
     }
 
-    /// `:unzip`: the selected archives (or the focused one) each unpacked beside it, then
-    /// the archive to the trash. Undoable.
-    pub(super) fn unzip_targets(&mut self) {
+    /// `:extract` (`keep`) and `:unzip`: the selected archives (or the focused one) each
+    /// unpacked beside it; `:unzip` then moves the archive to the trash. Undoable.
+    pub(super) fn unzip_targets(&mut self, keep: bool) {
         let paths = self.targets();
         if paths.is_empty() {
             return;
@@ -295,10 +296,11 @@ impl App {
             return self.fail(format!("{} isn't an archive: zip (and .jar, .nupkg, …), tar and tar.gz unpack", p.file_name().unwrap_or_default().to_string_lossy()));
         }
         if paths.len() == 1 {
-            self.send(Request::Unzip { archives: paths });
+            self.send(Request::Unzip { archives: paths, keep });
         } else {
-            let question = format!("Unpack {} archives (each beside itself, then the archives to the trash)?", paths.len());
-            self.mode = Mode::Confirm { question, request: Request::Unzip { archives: paths }, dont_ask: false };
+            let then = if keep { "" } else { ", then the archives to the trash" };
+            let question = format!("Unpack {} archives (each beside itself{then})?", paths.len());
+            self.mode = Mode::Confirm { question, request: Request::Unzip { archives: paths, keep }, dont_ask: false };
         }
     }
 
