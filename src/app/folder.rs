@@ -75,6 +75,7 @@ impl App {
         }
         let focus = focus.map(|s| s.to_string()).or_else(|| self.remembered.get(dir).cloned());
         self.spaces.visit(dir);
+        self.bookmarks.visit(dir);
         if self.archive.is_some() {
             // nothing to watch inside an archive
             self.watcher = None;

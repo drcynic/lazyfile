@@ -26,6 +26,7 @@ mod sizes;
 mod previewers;
 mod private;
 mod snapshot;
+mod bookmarks;
 mod phones;
 mod session;
 mod taken;

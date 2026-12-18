@@ -438,6 +438,7 @@ impl App {
         for s in &batch.steps {
             if let ops::Step::Moved { from, to } = s {
                 self.spaces.moved(from, to);
+                self.bookmarks.moved(from, to);
             }
             match s {
                 ops::Step::Moved { from, to } | ops::Step::Copied { from, to, .. } | ops::Step::Uncopied { from, to } | ops::Step::Packed { from, to, .. } => {

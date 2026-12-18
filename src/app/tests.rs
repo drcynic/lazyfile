@@ -58,6 +58,7 @@ pub fn test_env(tmp: &Path) -> Env {
         journal: Some(side.join("journal.jsonl")),
         undo: Some(side.join("undo.json")),
         spaces: Some(side.join("spaces.json")),
+        bookmarks: Some(side.join("bookmarks.json")),
         sizes: Some(side.join("sizes.json")),
         index_dir: Some(side.join("index")),
         watch: false,
@@ -4216,4 +4217,23 @@ fn the_compare_list_grows_while_comparing() {
     let Mode::Compare(c) = &app.mode else { panic!() };
     assert_eq!((c.view.len(), c.found.is_none()), (3, true));
     assert_eq!(c.focused().map(|r| r.rel.as_str()), Some("only-left-1.txt"));
+}
+
+#[test]
+fn spaces_become_bookmarks_and_history_once() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path().join("root");
+    for f in ["kept", "recent"] {
+        std::fs::create_dir_all(r.join(f)).unwrap();
+    }
+    let side = d.path().join("side");
+    std::fs::create_dir_all(&side).unwrap();
+    let spaces = serde_json::json!({ "slots": [null, { "root": r.join("kept"), "pinned": true, "used": 2 }, { "root": r.join("recent"), "pinned": false, "used": 3 }] });
+    std::fs::write(side.join("spaces.json"), spaces.to_string()).unwrap();
+    let app = App::new(Config::default(), r.clone(), test_env(d.path()));
+    assert_eq!(app.bookmarks.by_key(2), Some(0), "the pinned space, with its number");
+    assert_eq!(app.bookmarks.get(0).unwrap().root, r.join("kept"));
+    assert!(app.back.contains(&r.join("recent")), "the unpinned space is in the history");
+    assert!(!app.back.contains(&r.join("kept")));
+    assert!(side.join("bookmarks.json").is_file());
 }

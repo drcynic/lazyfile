@@ -78,6 +78,7 @@ pub struct Env {
     pub journal: Option<PathBuf>,
     pub undo: Option<PathBuf>,
     pub spaces: Option<PathBuf>,
+    pub bookmarks: Option<PathBuf>,
     pub sizes: Option<PathBuf>,
     /// Where drive indexes are kept (one file per file system).
     pub index_dir: Option<PathBuf>,
@@ -91,7 +92,7 @@ pub struct Env {
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), spaces: Spaces::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path() }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), spaces: Spaces::default_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path() }
     }
 }
 
@@ -898,6 +899,7 @@ pub struct App {
     /// Name to focus when the next operation finishes.
     focus_after: Option<PathBuf>,
     pub spaces: Spaces,
+    pub bookmarks: crate::bookmarks::Bookmarks,
     /// Removable drives mounted now (from the drives watcher).
     pub drives: Vec<crate::drives::Drive>,
     /// The number each drive had (by mount point), so a stick plugged in again gets it back.
@@ -1038,6 +1040,7 @@ impl App {
             shell: None,
             focus_after: None,
             spaces: Spaces::load(env.spaces.clone(), cfg.spaces_recent),
+            bookmarks: crate::bookmarks::Bookmarks::load(env.bookmarks.clone()),
             drives: Vec::new(),
             drive_memory: HashMap::new(),
             eject_after: None,
@@ -1098,6 +1101,12 @@ impl App {
             last_click: None,
         };
         app.restore_session();
+        // the unpinned spaces, read once into the bookmarks, go into the history (oldest end)
+        for p in std::mem::take(&mut app.bookmarks.from_spaces).into_iter().rev() {
+            if !app.back.contains(&p) {
+                app.back.insert(0, p);
+            }
+        }
         // started where it was left: that isn't a step back
         app.back.retain(|p| *p != start);
         app.load_dir(&start, None);

@@ -5,7 +5,7 @@ places quickly) and drop what didn't work. In their place: bookmarks you number
 yourself, a jump popup that you filter by typing (like Total Commander's Ctrl+D hotlist), and
 no sidebar.
 
-Written 2026-12-18 from a design talk with the user. Nothing built yet.
+Written 2026-12-18 from a design talk with the user. Stage 1 built.
 
 ## Why spaces go
 
@@ -38,6 +38,7 @@ and move targets. What happened in daily use:
 | Acts on | The active list. In two-panel mode: `Tab`, `` ` ``, `1` jumps the other list | One rule |
 | Place inside | A bookmark remembers where you were inside it: the first jump goes back there, a jump while already in it goes to the bookmark's folder | What spaces did well, kept |
 | Moving into a bookmark | No key. Moving and copying are done in two-panel mode (`m`/`c`) | Rare, and it was the source of accidents |
+| M / C target picking | Dropped (2026-12-18): M and C no longer open the history list to pick a target | Two panels cover it; one way to move |
 | One key per command | No second key for the same thing in either scheme (no Ctrl+D beside `` ` ``, no plain digit beside Shift+digit). The two key schemes are not aliases: the vim scheme translates into the commander keys, so there is still one set of commands underneath | Every alias doubles docs, help and conflicts; it will bite later |
 | Sidebar | Goes. If a real use turns up later, it can come back for that | Two panels and the preview get the width |
 | Drives | Listed in the popup (name, free space, read-only); eject from there. A newly plugged-in drive shows a short message | They no longer need the sidebar |
@@ -50,18 +51,29 @@ and move targets. What happened in daily use:
 
 ## Stages
 
-- [ ] 1. Bookmarks model: a `bookmarks` module (folder, optional number, place inside,
+- [x] 1. Bookmarks model: a `bookmarks` module (folder, optional number, place inside,
       order), saved in the state folder; migration from the spaces file. Tests for
       numbering, reordering, removing, renamed and moved folders (as `Spaces::moved`),
       migration.
+      Built: `src/bookmarks.rs` (`Bookmarks`: `list` in your order, `add`, `remove` /
+      `undo_remove` (number back unless taken meanwhile), `shift` (the number goes
+      along), `set_key` (takes the number from another, returns it), `rename` (own name,
+      empty = the folder's), `visit`, `moved`, `containing`, `by_key`). Saved as
+      `bookmarks.json` beside `spaces.json`; a hand-edited file is tidied (one bookmark
+      per folder, each number once, 1…9). Without a bookmarks file, the spaces file is
+      read once: pinned spaces become bookmarks with their numbers and place inside, the
+      unpinned ones go into the folder history (old end, in order of use), and the
+      bookmarks file is written. The app loads it and keeps `visit` / `moved` going
+      beside the spaces. Nothing shows it yet (`allow(dead_code)` on the module until
+      stage 2).
 - [ ] 2. Jump popup, grown from the Alt+↓ history list: `` ` `` opens it (`Alt+↓` no
       longer does); filter and typed paths as now, digits, `↑↓`, `Enter`, `→` (other
       list), `Esc`; bookmarks and drives above the history; managing bookmarks from it
       (add, remove, reorder, assign a number, rename the shown name: keys in the open
       questions). Replaces the spaces picker (`Shift+Tab`).
 - [ ] 3. Keys: `Shift+1…9` goes to a bookmark in both schemes; `-` previous place (vim); drop moving to a space
-      (`Shift+digit` in vim, the picker's `m`/`c`), `Ctrl+Shift+digit` copy onto a
-      drive, and plain digits in the vim scheme. Footer and help.
+      (`Shift+digit` in vim, the picker's `m`/`c`), M / C target picking from the
+      history list (`history_items(sending)`), `Ctrl+Shift+digit` copy onto a drive, and plain digits in the vim scheme. Footer and help.
 - [ ] 4. Drop the sidebar: drives into the popup (eject there), free space into the
       status line, the message for a newly plugged-in drive, the line that joined a space
       to the list goes. The two panels and the preview take the width.
@@ -82,9 +94,6 @@ and move targets. What happened in daily use:
 - **Eject key in the popup:** `Del` on a drive? It would mean "remove" on a bookmark and
   "eject" on a drive.
 - **Previous place in the commander scheme:** `-` is a filter character there. Which key?
-- **M / C pick their target from the history list** (`history_items(sending)`, which also
-  lists the spaces). Keep that with the popup's list (bookmarks instead of spaces), or
-  drop it along with moving into spaces?
 - **The selection box's height:** it changes the list's height when it appears or
   disappears (when you change folders, never while moving the cursor). Needs trying; the
   fallback: keep its space while a selection exists, showing only the title line while
