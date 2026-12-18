@@ -33,6 +33,8 @@ and move targets. What happened in daily use:
 | Jump popup | `` ` `` (the key above Tab, left of 1; `^` on a German keycap) opens it, in both schemes. Nothing else does | Easy to find blind, next to the digits (`` ` `` `1`); no one types a backtick into a file filter. Ctrl+D is taken (half a page down in vim; word selection in the quick-edit plan). `q` is quit |
 | In the popup | Letters filter (by name and path), digits jump to the numbered bookmark, `↑↓` move, `Enter` goes, `→` opens the entry in the other list (two-panel mode), `Esc` closes | The user filters; digits are never searched for, so they can jump |
 | Popup sections | Bookmarks (your order), Drives, Recent folders (by use, no numbers, never mixed into the bookmarks) | Recent folders keep "switch between places quickly" without slot stress |
+| Popup = the history list, grown | The popup is the existing Alt+↓ history list (`app/history.rs`, `Mode::History`) with bookmarks and drives added above it. Recent folders *are* that history (kept between runs in the session file, folders just made first). A typed path still works (`~/Doc/`, `Tab` completes): that is the drilldown. `Alt+↓` stops opening it (one key per command) | Filtering, typed paths and the history already exist; a second list beside it would duplicate them |
+| Previous place | `-` goes to the folder you were in before, and again back (like `cd -`), in the vim scheme. In the commander scheme `-` goes into the filter (names have dashes), so there it needs another key (open question) | Faster than walking the history with `H`/`Alt+←` for bouncing between two places |
 | Acts on | The active list. In two-panel mode: `Tab`, `` ` ``, `1` jumps the other list | One rule |
 | Place inside | A bookmark remembers where you were inside it: the first jump goes back there, a jump while already in it goes to the bookmark's folder | What spaces did well, kept |
 | Moving into a bookmark | No key. Moving and copying are done in two-panel mode (`m`/`c`) | Rare, and it was the source of accidents |
@@ -41,6 +43,7 @@ and move targets. What happened in daily use:
 | Drives | Listed in the popup (name, free space, read-only); eject from there. A newly plugged-in drive shows a short message | They no longer need the sidebar |
 | Free space | The free space of the drive the folder is on moves into the status line (colors as now, `drive_low_free`) | Was at the bottom of the sidebar |
 | Selection box | Below the active list, **shown only while something selected is out of sight** (in a folder that no visible list shows). Title in the separator line: `Selection ── 123 files · 4.2 GB`. About 10 lines at most; one row per folder (with count) when the files wouldn't fit, else one row per file | Selecting and acting right away needs no box: the list *is* the selection. The box helps exactly when collecting across folders, or when the yellow frame says something is still selected elsewhere |
+| Selection as a folder (later) | Not in this plan's stages: stepping into the box could show the selection as a virtual folder (like browsing into an archive), where you take items out, rename and sort them | The user's idea; only once the box exists and stepping in is missed |
 | Selection box in two panels | Only under the active list; follows `Tab` | A second box would repeat the first |
 | Yellow frame | Stays while anything is selected | The hint that something is selected, also when the box is hidden |
 | Migration | Pinned spaces become bookmarks, keeping their numbers. Unpinned spaces become recent folders. Their "place inside" carries over | Nothing learned is lost |
@@ -51,11 +54,12 @@ and move targets. What happened in daily use:
       order), saved in the state folder; migration from the spaces file. Tests for
       numbering, reordering, removing, renamed and moved folders (as `Spaces::moved`),
       migration.
-- [ ] 2. Jump popup: `` ` `` opens it; filter, digits, `↑↓`, `Enter`, `→` (other list),
-      `Esc`; sections for bookmarks, drives and recent folders; managing bookmarks from it
+- [ ] 2. Jump popup, grown from the Alt+↓ history list: `` ` `` opens it (`Alt+↓` no
+      longer does); filter and typed paths as now, digits, `↑↓`, `Enter`, `→` (other
+      list), `Esc`; bookmarks and drives above the history; managing bookmarks from it
       (add, remove, reorder, assign a number, rename the shown name: keys in the open
       questions). Replaces the spaces picker (`Shift+Tab`).
-- [ ] 3. Keys: `Shift+1…9` goes to a bookmark in both schemes; drop moving to a space
+- [ ] 3. Keys: `Shift+1…9` goes to a bookmark in both schemes; `-` previous place (vim); drop moving to a space
       (`Shift+digit` in vim, the picker's `m`/`c`), `Ctrl+Shift+digit` copy onto a
       drive, and plain digits in the vim scheme. Footer and help.
 - [ ] 4. Drop the sidebar: drives into the popup (eject there), free space into the
@@ -77,13 +81,13 @@ and move targets. What happened in daily use:
   (replacing `W`?), and `Insert` in the popup on a recent folder or drive.
 - **Eject key in the popup:** `Del` on a drive? It would mean "remove" on a bookmark and
   "eject" on a drive.
-- **Back to the previous place:** `H`/`L` (history back and forward) already exist in the
-  vim scheme. Is a `cd -` style toggle between the last two places still needed?
+- **Previous place in the commander scheme:** `-` is a filter character there. Which key?
+- **M / C pick their target from the history list** (`history_items(sending)`, which also
+  lists the spaces). Keep that with the popup's list (bookmarks instead of spaces), or
+  drop it along with moving into spaces?
 - **The selection box's height:** it changes the list's height when it appears or
-  disappears (when you change folders, never while moving the cursor). If that bothers
-  you in use: keep its space while a selection exists, showing only the title line while
+  disappears (when you change folders, never while moving the cursor). Needs trying; the
+  fallback: keep its space while a selection exists, showing only the title line while
   everything selected is visible.
-- **Expanding the selection box, stepping into it** (taking items out of the selection):
-  only if missed once the box exists.
-- **Recent folders:** how many, and whether they come from the existing history
-  (`app/history.rs`) or a list of their own.
+- **Expanding the selection box, stepping into it:** maybe not needed at all; see
+  "Selection as a folder".
