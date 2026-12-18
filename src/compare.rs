@@ -260,7 +260,8 @@ fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], r
         }
     };
     // per row: (the other row, the place) → (files, all by content); the most wins
-    let mut links: HashMap<Arc<str>, HashMap<(Arc<str>, String), (u64, bool)>> = HashMap::new();
+    type Links = HashMap<(Arc<str>, String), (u64, bool)>;
+    let mut links: HashMap<Arc<str>, Links> = HashMap::new();
     for &(i, j, sure) in &pairs {
         for (own, other) in [(&lp[i], &rp[j]), (&rp[j], &lp[i])] {
             let e = links.entry(own.row.clone()).or_default().entry((other.row.clone(), place(own, other))).or_insert((0, true));

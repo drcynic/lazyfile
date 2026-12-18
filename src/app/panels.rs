@@ -314,7 +314,7 @@ impl App {
             // moved: to the other half (and back)
             KeyCode::Tab | KeyCode::BackTab => match c.other_half() {
                 Some(v) => c.cursor = v,
-                None => return self.info("Not moved: no other half to go to"),
+                None => self.info("Not moved: no other half to go to"),
             },
             // which rows: changed, changed + new, all
             KeyCode::Char('f') => {
