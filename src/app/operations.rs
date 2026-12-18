@@ -401,7 +401,7 @@ impl App {
         if kind == DoneKind::Do
             && let Some(dir) = self.touch_after.take()
             && dir.is_dir()
-            && !self.drives.iter().any(|d| dir.starts_with(&d.root))
+            && !self.drives.iter().any(|d| !d.internal && dir.starts_with(&d.root))
         {
             let new = self.spaces.slot_of(&dir).is_none();
             self.spaces.touch(&dir);

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Windows: the drive letters (`C:`, `D:`, USB sticks, card readers with a card in) are
+  listed under **Drives**, with their label and free space, and borrow a space number
+  like a stick. Moving between two drives is known to be a copy, and copying onto a
+  FAT32 or exFAT stick gets the same checks as on Linux. Built-in disks are never
+  ejected; ejecting a stick from lazyfile isn't possible on Windows yet. Network drives
+  aren't listed.
+
 - The preview of a binary file shows 16 bytes a row when the pane is wide enough (8
   before), and the first 1 KB instead of 512 bytes.
 

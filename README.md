@@ -325,6 +325,12 @@ cached) and powers the stick off, through `udisksctl` when installed (else `gio`
 lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/media` and
 `/mnt` (set `drive_roots` to change that). Network mounts aren't drives.
 
+**Windows:** the drive letters are the drives: built-in disks (`C: Windows`, `D:`) as
+well as sticks and card readers with a card in, each with its label. Built-in disks
+are never ejected, and folders on them can become spaces as anywhere else. lazyfile
+can't eject a stick on Windows yet: use Safely Remove Hardware. Network drives aren't
+listed (`drive_roots` has no effect).
+
 **iPhone and iPad:** plugged in over USB, unlocked and trusted, a phone shows up as a
 drive under its name, with the folders a desktop file manager shows (`DCIM` for photos,
 `Downloads`, …; not each app's own documents). lazyfile mounts it with `ifuse`

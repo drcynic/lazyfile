@@ -1,5 +1,6 @@
-//! Drives: USB sticks, SD cards and external disks the desktop mounted. Found in the
-//! mount table (polled by a worker), shown in the sidebar with their free space.
+//! Drives: USB sticks, SD cards and external disks the desktop mounted (on Windows: the
+//! drive letters, the built-in disks too). Found in the mount table or the drive letters
+//! (polled by a worker), shown in the sidebar with their free space.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -19,6 +20,9 @@ pub struct Drive {
     pub slot: Option<usize>,
     /// Mounted read-only (`ro`): nothing can be written there.
     pub read_only: bool,
+    /// A disk that stays (Windows' built-in drives, `C:`): listed, never ejected, and its
+    /// folders can become spaces.
+    pub internal: bool,
 }
 
 impl Drive {
@@ -30,11 +34,20 @@ impl Drive {
 
 /// The file system's UUID of a block device (`/dev/sdb1`), from `/dev/disk/by-uuid`:
 /// the same drive keeps it wherever it is mounted.
+#[cfg(not(windows))]
 pub fn fs_uuid(dev: &str) -> Option<String> {
     let dev = std::fs::canonicalize(dev).ok()?;
     std::fs::read_dir("/dev/disk/by-uuid").ok()?.flatten().find_map(|e| {
         (std::fs::canonicalize(e.path()).ok()? == dev).then(|| e.file_name().to_string_lossy().into_owned())
     })
+}
+
+/// The volume's serial number (`dev` is the drive's root, `E:\`), written as Linux writes
+/// a FAT file system's UUID: the same stick keeps it under any letter.
+#[cfg(windows)]
+pub fn fs_uuid(dev: &str) -> Option<String> {
+    let s = win::volume(Path::new(dev))?.serial;
+    Some(format!("{:04X}-{:04X}", s >> 16, s & 0xFFFF))
 }
 
 /// Where desktops mount removable drives (the user's own folders first).
@@ -100,12 +113,27 @@ pub fn same_fs(a: &Path, b: &Path) -> bool {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn same_fs(a: &Path, b: &Path) -> bool {
+    match (win::volume_root(a), win::volume_root(b)) {
+        (Some(x), Some(y)) => x.as_os_str().eq_ignore_ascii_case(y.as_os_str()),
+        _ => true,
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn same_fs(_a: &Path, _b: &Path) -> bool {
     true
 }
 
+/// The file system type holding `p`, lowercase: "ntfs", "fat32", "exfat".
+#[cfg(windows)]
+pub fn fs_type(p: &Path) -> Option<String> {
+    Some(win::volume(&win::volume_root(p)?)?.fs.to_lowercase())
+}
+
 /// The file system type holding `p` (from the mount table), e.g. "vfat".
+#[cfg(not(windows))]
 pub fn fs_type(p: &Path) -> Option<String> {
     let p = std::fs::canonicalize(p).ok()?;
     let text = std::fs::read_to_string("/proc/mounts").ok()?;
@@ -141,7 +169,7 @@ pub fn check_fit(items: &[(String, u64, bool)], fs: &str, free: Option<u64>, tar
         }
         s
     };
-    let fat32 = matches!(fs, "vfat" | "msdos" | "fat");
+    let fat32 = matches!(fs, "vfat" | "msdos" | "fat" | "fat32");
     if fat32 {
         let big: Vec<&String> = items.iter().filter(|i| !i.2 && i.1 > FAT_MAX_FILE).map(|i| &i.0).collect();
         if !big.is_empty() {
@@ -189,9 +217,17 @@ pub fn eject_commands(d: &Drive, have: impl Fn(&str) -> bool) -> Vec<Vec<String>
     out
 }
 
+/// Why drive `d` can't be ejected, if it can't.
+pub fn cant_eject(d: &Drive) -> Option<String> {
+    d.internal.then(|| format!("{} is a built-in disk: nothing to eject", d.label))
+}
+
 /// Unmount (flushing what's still being written), then power the stick off when udisks is
 /// there. Ok(powered off) or the last error.
 pub fn eject(d: &Drive) -> Result<bool, String> {
+    if cfg!(windows) {
+        return Err("lazyfile can't eject on Windows yet: use Safely Remove Hardware".into());
+    }
     if d.fs == crate::phones::FS {
         crate::phones::ejected(&d.root);
     }
@@ -227,18 +263,7 @@ pub fn space(p: &Path) -> Option<(u64, u64)> {
 
 #[cfg(windows)]
 pub fn space(p: &Path) -> Option<(u64, u64)> {
-    use std::os::windows::ffi::OsStrExt;
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
-    }
-    let wide: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
-    let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
-    // SAFETY: a NUL-terminated wide string and three u64s for the call to fill
-    if unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) } == 0 {
-        return None;
-    }
-    Some((avail, total))
+    win::space(p)
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -247,6 +272,7 @@ pub fn space(_p: &Path) -> Option<(u64, u64)> {
 }
 
 /// The drives now, with their free space.
+#[cfg(not(windows))]
 pub fn scan(roots: &[PathBuf]) -> Vec<Drive> {
     let text = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
     parse(&text, roots)
@@ -254,9 +280,125 @@ pub fn scan(roots: &[PathBuf]) -> Vec<Drive> {
         .filter_map(|(root, fs, dev, read_only)| {
             let (free, total) = space(&root)?;
             let label = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.display().to_string());
-            Some(Drive { root, label, fs, dev, free, total, slot: None, read_only })
+            Some(Drive { root, label, fs, dev, free, total, slot: None, read_only, internal: false })
         })
         .collect()
+}
+
+/// The drives now: the local drive letters (built-in, removable, optical; not network
+/// drives, which can hang while their server is away), with their free space. A drive with
+/// nothing in it (a card reader, an optical drive) is left out.
+#[cfg(windows)]
+pub fn scan(_roots: &[PathBuf]) -> Vec<Drive> {
+    win::quiet_errors();
+    win::letters()
+        .into_iter()
+        .filter_map(|c| {
+            let root = PathBuf::from(format!("{c}:\\"));
+            let internal = match win::drive_type(&root) {
+                win::DRIVE_FIXED | win::DRIVE_RAMDISK => true,
+                win::DRIVE_REMOVABLE | win::DRIVE_CDROM => false,
+                _ => return None,
+            };
+            let v = win::volume(&root)?;
+            let (free, total) = space(&root)?;
+            let label = if v.label.is_empty() { format!("{c}:") } else { format!("{c}: {}", v.label) };
+            let dev = root.display().to_string();
+            Some(Drive { root, label, fs: v.fs.to_lowercase(), dev, free, total, slot: None, read_only: v.read_only, internal })
+        })
+        .collect()
+}
+
+/// The Windows calls for drives (kernel32).
+#[cfg(windows)]
+mod win {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::{Path, PathBuf};
+
+    pub const DRIVE_REMOVABLE: u32 = 2;
+    pub const DRIVE_FIXED: u32 = 3;
+    pub const DRIVE_CDROM: u32 = 5;
+    pub const DRIVE_RAMDISK: u32 = 6;
+    const FILE_READ_ONLY_VOLUME: u32 = 0x0008_0000;
+    const SEM_FAILCRITICALERRORS: u32 = 0x0001;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLogicalDrives() -> u32;
+        fn GetDriveTypeW(root: *const u16) -> u32;
+        fn GetVolumeInformationW(root: *const u16, name: *mut u16, name_len: u32, serial: *mut u32, max_component: *mut u32, flags: *mut u32, fs: *mut u16, fs_len: u32) -> i32;
+        fn GetVolumePathNameW(path: *const u16, out: *mut u16, out_len: u32) -> i32;
+        fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+        fn SetThreadErrorMode(mode: u32, old: *mut u32) -> i32;
+    }
+
+    fn wide(p: &Path) -> Vec<u16> {
+        p.as_os_str().encode_wide().chain(Some(0)).collect()
+    }
+
+    fn text(buf: &[u16]) -> String {
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..end])
+    }
+
+    /// No "insert a disk" dialog for an empty drive on this thread: the call just fails.
+    pub fn quiet_errors() {
+        let mut old = 0;
+        // SAFETY: sets a flag of this thread; `old` is a u32 for the call to fill
+        unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, &mut old) };
+    }
+
+    /// The drive letters in use, A to Z.
+    pub fn letters() -> Vec<char> {
+        // SAFETY: no arguments
+        let mask = unsafe { GetLogicalDrives() };
+        (0..26u8).filter(|i| mask & (1 << i) != 0).map(|i| (b'A' + i) as char).collect()
+    }
+
+    pub fn drive_type(root: &Path) -> u32 {
+        // SAFETY: a NUL-terminated wide string
+        unsafe { GetDriveTypeW(wide(root).as_ptr()) }
+    }
+
+    pub struct Volume {
+        pub label: String,
+        pub fs: String,
+        pub serial: u32,
+        pub read_only: bool,
+    }
+
+    /// The volume whose root is `root` (`C:\`, with the backslash); None when the drive is
+    /// empty or not ready.
+    pub fn volume(root: &Path) -> Option<Volume> {
+        let (mut name, mut fs) = ([0u16; 261], [0u16; 261]);
+        let (mut serial, mut max, mut flags) = (0u32, 0u32, 0u32);
+        // SAFETY: a NUL-terminated wide string, two buffers with their lengths and three
+        // u32s for the call to fill
+        let ok = unsafe { GetVolumeInformationW(wide(root).as_ptr(), name.as_mut_ptr(), name.len() as u32, &mut serial, &mut max, &mut flags, fs.as_mut_ptr(), fs.len() as u32) };
+        (ok != 0).then(|| Volume { label: text(&name), fs: text(&fs), serial, read_only: flags & FILE_READ_ONLY_VOLUME != 0 })
+    }
+
+    /// The root of the volume holding `p` (`D:\`, or the folder a disk is mounted in).
+    pub fn volume_root(p: &Path) -> Option<PathBuf> {
+        let p = std::path::absolute(p).ok()?;
+        let mut buf = [0u16; 1024];
+        // SAFETY: a NUL-terminated wide string and a buffer with its length
+        if unsafe { GetVolumePathNameW(wide(&p).as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } == 0 {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(PathBuf::from(std::ffi::OsString::from_wide(&buf[..end])))
+    }
+
+    /// Free (for this user) and total bytes of the file system holding `p`.
+    pub fn space(p: &Path) -> Option<(u64, u64)> {
+        let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
+        // SAFETY: a NUL-terminated wide string and three u64s for the call to fill
+        if unsafe { GetDiskFreeSpaceExW(wide(p).as_ptr(), &mut avail, &mut total, &mut free) } == 0 {
+            return None;
+        }
+        Some((avail, total))
+    }
 }
 
 /// Poll the drives every two seconds; `out` gets the list whenever it changed (drives
@@ -314,7 +456,7 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
             "block devices below a root, and phones wherever they are"
         );
         // a phone comes off with fusermount, never udisks
-        let phone = Drive { root: PathBuf::from("/x/Phone"), label: "Phone".into(), fs: "fuse.ifuse".into(), dev: "ifuse".into(), free: 1, total: 2, slot: None, read_only: false };
+        let phone = Drive { root: PathBuf::from("/x/Phone"), label: "Phone".into(), fs: "fuse.ifuse".into(), dev: "ifuse".into(), free: 1, total: 2, slot: None, read_only: false, internal: false };
         let cmds = eject_commands(&phone, |t| t != "fusermount");
         assert_eq!(cmds.iter().map(|c| c[0].as_str()).collect::<Vec<_>>(), ["fusermount3", "umount"]);
     }
@@ -336,11 +478,32 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
 
     #[test]
     fn eject_tries_udisks_then_gio_then_umount() {
-        let d = Drive { root: PathBuf::from("/run/media/me/STICK"), label: "STICK".into(), fs: "vfat".into(), dev: "/dev/sdb1".into(), free: 0, total: 0, slot: None, read_only: false };
+        let d = Drive { root: PathBuf::from("/run/media/me/STICK"), label: "STICK".into(), fs: "vfat".into(), dev: "/dev/sdb1".into(), free: 0, total: 0, slot: None, read_only: false, internal: false };
         let all = eject_commands(&d, |_| true);
         assert_eq!(all.iter().map(|c| c[0].as_str()).collect::<Vec<_>>(), ["udisksctl", "gio", "umount"]);
         assert!(all[0].contains(&"/dev/sdb1".to_string()));
         assert_eq!(eject_commands(&d, |_| false), vec![vec!["umount".to_string(), "/run/media/me/STICK".to_string()]]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn lists_the_drive_letters() {
+        let d = tempfile::tempdir().unwrap();
+        let root = win::volume_root(d.path()).expect("volume of the temp folder");
+        let drives = scan(&[]);
+        let here = drives.iter().find(|x| x.root.as_os_str().eq_ignore_ascii_case(root.as_os_str())).expect("the temp folder's drive is listed");
+        assert!(here.label.starts_with(&root.to_string_lossy()[..2]), "named by its letter: {}", here.label);
+        assert!(here.total > 0 && !here.fs.is_empty());
+        assert!(fs_uuid(&here.dev).is_some(), "a serial number for its index");
+        assert!(same_fs(d.path(), &here.root));
+        assert_eq!(fs_type(d.path()).as_deref(), Some(here.fs.as_str()));
+    }
+
+    #[test]
+    fn built_in_disks_are_not_ejected() {
+        let d = Drive { root: PathBuf::from("/"), label: "C:".into(), fs: "ntfs".into(), dev: String::new(), free: 0, total: 0, slot: None, read_only: false, internal: true };
+        assert!(cant_eject(&d).unwrap().contains("built-in"));
+        assert_eq!(cant_eject(&Drive { internal: false, ..d }), None);
     }
 
     #[test]

@@ -639,7 +639,7 @@ fn the_command_list_is_drawn_while_typing_a_name() {
 fn a_folder_on_a_drive_has_the_drive_as_tab_in_its_title() {
     let (d, mut app) = fixture();
     let r = root(&d);
-    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
+    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false, internal: false }]));
     app.go_to(&r.join("src"));
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 20)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
@@ -1973,7 +1973,7 @@ fn drives_in_the_sidebar() {
     let (d, mut app) = fixture();
     let r = root(&d);
     // a "drive" that is just a folder of the fixture; low on space
-    app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1_000_000, total: 100_000_000, slot: None, read_only: false }];
+    app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1_000_000, total: 100_000_000, slot: None, read_only: false, internal: false }];
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
@@ -1995,7 +1995,7 @@ fn drives_borrow_space_numbers() {
     let stick = d.path().join("stick");
     // a space in slot 1; the drive takes the next free number
     app.on_key(ch('W'));
-    let drive = |slot| crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot, read_only: false };
+    let drive = |slot| crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot, read_only: false, internal: false };
     app.on_msg(Msg::Drives(vec![drive(None)]));
     assert_eq!(app.drives[0].slot, Some(8), "from 9 down");
     // Shift+9 goes there
@@ -2028,7 +2028,7 @@ fn eject_waits_for_running_copies() {
     let (d, mut app) = fixture();
     let stick = d.path().join("stick");
     std::fs::create_dir(&stick).unwrap();
-    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
+    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false, internal: false }]));
     app.spaces.toggle_pin(&app.cwd.clone()); // a space, so the cursor can be off the drive
     // a copy still running: ejecting only notes it (no unmount command runs here)
     app.pending = 1;
@@ -2062,7 +2062,7 @@ fn picker_cursor_reaches_drives() {
     let stick = d.path().join("stick");
     std::fs::create_dir(&stick).unwrap();
     app.spaces.toggle_pin(&app.cwd.clone()); // one space
-    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
+    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false, internal: false }]));
     app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     // from the space we're in, the cursor starts on the next: the drive
     assert_eq!(app.picker_slots(), vec![0, 8]);
@@ -2338,7 +2338,7 @@ fn a_rename_that_fails_says_so() {
 fn nothing_is_tried_on_a_read_only_drive() {
     let (d, mut app) = fixture();
     let r = root(&d);
-    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "OLD".into(), fs: "hfsplus".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: true }]));
+    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "OLD".into(), fs: "hfsplus".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: true, internal: false }]));
     type_text(&mut app, "alpha");
     app.on_key(key(KeyCode::Esc));
     app.on_key(ch('D'));
@@ -3276,7 +3276,7 @@ fn sending_to_another_disk_copies() {
         return;
     }
     let stick = other.path().to_path_buf();
-    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false }]));
+    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false, internal: false }]));
     type_text(&mut app, "alpha");
     app.on_key(KeyEvent::new(KeyCode::Char('('), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
     app.on_key(ch('y'));

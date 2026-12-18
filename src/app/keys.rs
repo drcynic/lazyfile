@@ -768,6 +768,9 @@ impl App {
             self.fail(format!("{} isn't a drive", slot + 1));
             return;
         };
+        if let Some(why) = crate::drives::cant_eject(d) {
+            return self.fail(why);
+        }
         let (root, label) = (d.root.clone(), d.label.clone());
         if self.pending > 0 {
             self.eject_after = Some(root);
