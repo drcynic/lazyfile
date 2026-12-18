@@ -21,7 +21,6 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         Mode::Confirm { question, request, dont_ask } => {
             Some((question, matches!(request, crate::ops::Request::Delete { .. }), dont_ask.then_some(" yes, don't ask again for folders   ")))
         }
-        Mode::ConfirmSend { question, .. } => Some((question, false, Some(" yes, don't ask again this session   "))),
         _ => None,
     };
     if let Some((question, red, dont_ask)) = confirm {
@@ -73,7 +72,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if jump.is_some() {
         &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→", "other list"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("del", "remove"), ("esc", "back")]
     } else if let Mode::Spaces { .. } = app.mode {
-        &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("→", "other panel"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
+        &[("1-9", "go"), ("↑↓ enter", "pick"), ("→", "other panel"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         // what ↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
@@ -113,10 +112,10 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     } else if !app.selection.is_empty() && app.selection_dirs().iter().all(|d| *d == app.cwd) {
-        // everything selected is here: M and C ask where to
-        &[("M", "move to…"), ("C", "copy to…"), ("P", "copy paths"), ("^⇧1-9", "move to space"), ("R", "rename"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
+        // everything selected is here: two panels to move it elsewhere
+        &[("tab", "two panels"), ("P", "copy paths"), ("R", "rename"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
     } else if !app.selection.is_empty() {
-        &[("M", "move here"), ("C", "copy here"), ("P", "copy paths"), ("^⇧1-9", "move to space"), ("D", "trash"), ("esc", "clear selection"), ("?", "help")]
+        &[("M", "move here"), ("C", "copy here"), ("P", "copy paths"), ("D", "trash"), ("esc", "clear selection"), ("?", "help")]
     } else {
         &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "two panels"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
@@ -209,11 +208,8 @@ pub fn vim_label(k: &str, direct: bool) -> String {
         "↑↓ PgUp PgDn" => return "j k ↑↓  ctrl-d u".into(),
         "Home End" => return "gg G  Home End".into(),
         "shift-↑↓" => return "J K  shift-↑↓".into(),
-        // the digit goes there, Shift+digit sends there
-        "shift-1…9" => return "1…9".into(),
-        "ctrl/alt-shift-1…9" => return "shift-1…9".into(),
-        "^⇧1-9" => return "⇧1-9".into(),
         "alt-← →" => return "H L  alt-h l".into(),
+        "-  (vim)" => return "-".into(),
         _ => {}
     }
     let parts: Vec<String> = k

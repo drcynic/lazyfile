@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- **`Shift+1`…`9` go to a bookmark** in both key schemes (back to where you were inside it;
+  again: to its own folder). Nothing moves or copies on a digit any more: sending the
+  selection into a space or a drive (`Shift+digit` in the vim scheme, `Ctrl+Shift` /
+  `Alt+Shift+digit`, the spaces picker's `m`/`c`) is gone, with its question and the
+  flying label; use two panels. Digits alone do nothing in the vim scheme. In key
+  bindings, `space_1`…`space_9` are now `bookmark_1`…`bookmark_9` (the old names still work).
+
+- `-` (vim scheme) goes back to the folder you were in before, and again back (as `cd -`).
+
 - **Jump list** (`` ` ``, the key above Tab): where you are, your **bookmarks**, the drives
   and the recent folders, in the column beside the list. Typing filters, `1`…`9` go to a
   bookmark (back to where you were in it), `→` opens a folder as the other list. Bookmarks

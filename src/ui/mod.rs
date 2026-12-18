@@ -354,7 +354,6 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         draw_multi_rename(f, main, app);
     }
     draw_toast(f, main, app);
-    draw_flights(f, app);
     if app.help {
         draw_help(f, area, app.cfg.vim_keys(), app.cfg.direct_keys(), &app.keymap.shown);
     }

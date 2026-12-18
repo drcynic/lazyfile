@@ -2053,42 +2053,6 @@ fn drives_in_the_sidebar() {
 }
 
 #[test]
-fn drives_borrow_space_numbers() {
-    let (d, mut app) = fixture();
-    let r = root(&d);
-    std::fs::create_dir(d.path().join("stick")).unwrap();
-    let stick = d.path().join("stick");
-    // a space in slot 1; the drive takes the next free number
-    app.on_key(ch('W'));
-    let drive = |slot| crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot, read_only: false, internal: false };
-    app.on_msg(Msg::Drives(vec![drive(None)]));
-    assert_eq!(app.drives[0].slot, Some(8), "from 9 down");
-    // Shift+9 goes there
-    app.on_key(ch('('));
-    assert_eq!(app.cwd, stick);
-    app.go_to(&r);
-    // Ctrl+Shift+2 sends the focused file; same disk here, so it moves
-    type_text(&mut app, "alpha");
-    app.on_key(KeyEvent::new(KeyCode::Char('('), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
-    app.on_key(ch('y'));
-    settle(&mut app);
-    assert!(stick.join("alpha.txt").exists() && !r.join("alpha.txt").exists(), "moved");
-    assert_eq!(app.spaces.used(), vec![0], "a drive never becomes a space");
-    // the picker's c copies explicitly
-    app.on_key(key(KeyCode::Esc));
-    type_text(&mut app, "beta");
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    app.on_key(ch('c'));
-    app.on_key(ch('9'));
-    settle(&mut app);
-    assert!(stick.join("beta.rs").exists() && r.join("beta.rs").exists(), "copied");
-    // unplugged and back: the same number
-    app.on_msg(Msg::Drives(vec![]));
-    app.on_msg(Msg::Drives(vec![drive(None)]));
-    assert_eq!(app.drives[0].slot, Some(8));
-}
-
-#[test]
 fn drive_numbers_go_up_with_the_list() {
     let (d, mut app) = fixture();
     let disk = |name: &str| crate::drives::Drive { root: d.path().join(name), label: name.into(), fs: "ntfs".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false, internal: true };
@@ -3382,41 +3346,6 @@ fn right_reads_in_the_search_too() {
 }
 
 #[test]
-fn spaces_quick_move_and_tab() {
-    let (d, mut app) = fixture();
-    let r = root(&d);
-    // W makes src a space; going deeper is remembered
-    app.go_to(&r.join("src"));
-    app.on_key(ch('W'));
-    assert_eq!(app.spaces.slot_of(&r.join("src")), Some(0));
-    std::fs::create_dir(r.join("src/deep")).unwrap();
-    app.go_to(&r.join("src/deep"));
-    app.go_to(&r);
-    // select beta.rs, Alt+Shift+1 moves it into the space's folder
-    type_text(&mut app, "beta");
-    app.on_key(ch(' '));
-    let mut k = ch('!');
-    k.modifiers = KeyModifiers::ALT | KeyModifiers::SHIFT;
-    app.on_key(k);
-    app.on_key(ch('y'));
-    settle(&mut app);
-    assert!(r.join("src/beta.rs").exists());
-    // Shift+1: back where we were in the space; again: its root
-    app.on_key(ch('!'));
-    assert_eq!(app.cwd, r.join("src/deep"));
-    app.on_key(ch('!'));
-    assert_eq!(app.cwd, r.join("src"));
-    app.go_to(&r.join("src/deep"));
-    // Tab, 1: the same through the picker
-    app.go_to(&r);
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    assert!(matches!(app.mode, Mode::Spaces { .. }));
-    app.on_key(ch('1'));
-    assert_eq!(app.cwd, r.join("src/deep"));
-    assert!(matches!(app.mode, Mode::Normal));
-}
-
-#[test]
 fn spaces_reorder_and_remove_in_picker() {
     let (d, mut app) = fixture();
     let r = root(&d);
@@ -3439,44 +3368,6 @@ fn spaces_reorder_and_remove_in_picker() {
     assert_eq!(app.spaces.slot_of(&r.join("src")), None);
     app.on_key(ch('u'));
     assert_eq!(app.spaces.slot_of(&r.join("src")), Some(0));
-}
-
-#[test]
-fn shift_digit_moves_the_focused_file_and_flies() {
-    let (d, mut app) = fixture();
-    let r = root(&d);
-    app.spaces.touch(&r.join("src"));
-    app.hits.list = Rect::new(20, 1, 40, 20);
-    type_text(&mut app, "alpha");
-    app.on_key(key(KeyCode::Esc));
-    assert!(app.selection.is_empty());
-    // Shift+1 goes to space 1, Ctrl+Shift+1 moves there
-    let mut k = ch('!');
-    k.modifiers = KeyModifiers::CONTROL | KeyModifiers::SHIFT;
-    app.on_key(k);
-    // it asks first
-    assert!(matches!(&app.mode, Mode::ConfirmSend { question, .. } if question == "Move alpha.txt to src?"), "{:?}", app.message);
-    assert!(app.flights.is_empty());
-    app.on_key(ch('y'));
-    assert_eq!(app.flights.len(), 1);
-    assert_eq!(app.flights[0].label, "alpha.txt");
-    settle(&mut app);
-    assert!(r.join("src/alpha.txt").exists(), "moved without a selection");
-}
-
-#[test]
-fn spaces_copy_from_picker() {
-    let (d, mut app) = fixture();
-    let r = root(&d);
-    app.spaces.touch(&r.join("src"));
-    type_text(&mut app, "alpha");
-    app.on_key(ch(' '));
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    app.on_key(ch('c'));
-    app.on_key(ch('1'));
-    settle(&mut app);
-    assert!(r.join("src/alpha.txt").exists());
-    assert!(r.join("alpha.txt").exists());
 }
 
 #[test]
@@ -3661,33 +3552,6 @@ fn vim_keys_half_page() {
     assert!(app.filter.is_empty());
 }
 
-#[test]
-fn vim_shift_digit_sends_into_the_space_and_the_digit_goes_there() {
-    let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
-    let r = root(&d);
-    app.spaces.touch(&r.join("src"));
-    app.hits.list = Rect::new(20, 1, 40, 20);
-    // the cursor on alpha.txt, selected; Shift+1 (`!` on a US keyboard) sends it to space 1
-    app.go_to_item(&r.join("alpha.txt"));
-    app.on_key(ch(' '));
-    app.on_key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::SHIFT));
-    app.on_key(key(KeyCode::Enter));
-    assert_eq!(app.flights.len(), 1);
-    settle(&mut app);
-    assert!(r.join("src/alpha.txt").exists() && !r.join("alpha.txt").exists());
-    assert_eq!(app.cwd, r, "stays here");
-    assert!(matches!(app.mode, Mode::Normal), "no shell command");
-    // with Shift reported on the digit (kitty keyboard protocol): the same
-    app.go_to_item(&r.join("beta.rs"));
-    app.on_key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::SHIFT));
-    app.on_key(ch('y'));
-    settle(&mut app);
-    assert!(r.join("src/beta.rs").exists());
-    // the digit alone goes there
-    app.on_key(ch('1'));
-    assert_eq!(app.cwd, r.join("src"));
-}
-
 #[cfg(unix)]
 #[test]
 fn the_list_says_what_is_unusual_about_permissions() {
@@ -3767,30 +3631,6 @@ fn chmod_from_the_command_line_asks_when_it_should_and_undoes() {
     // from a key: the command line, waiting for the mode
     app.do_target(crate::keymap::Target::Named("chmod"));
     assert!(matches!(app.mode, Mode::Command) && app.cmd.input.text() == "chmod ");
-}
-
-#[test]
-fn sending_into_a_space_asks_and_can_stop_asking_until_quit() {
-    let (d, mut app) = fixture();
-    let r = root(&d);
-    app.spaces.touch(&r.join("src"));
-    let send = |app: &mut App| app.on_key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
-    app.go_to_item(&r.join("alpha.txt"));
-    send(&mut app);
-    assert!(matches!(app.mode, Mode::ConfirmSend { .. }));
-    // any other key: nothing moves
-    app.on_key(ch('x'));
-    settle(&mut app);
-    assert!(matches!(app.mode, Mode::Normal) && r.join("alpha.txt").exists(), "cancelled");
-    // a: yes, and no more questions
-    send(&mut app);
-    app.on_key(ch('a'));
-    settle(&mut app);
-    assert!(r.join("src/alpha.txt").exists() && !app.ask_send);
-    app.go_to_item(&r.join("beta.rs"));
-    send(&mut app);
-    settle(&mut app);
-    assert!(matches!(app.mode, Mode::Normal) && r.join("src/beta.rs").exists(), "sent at once");
 }
 
 #[test]
@@ -4282,4 +4122,100 @@ fn a_doubled_backtick_is_one_press() {
     backtick(&mut app);
     app.on_key(ch('`'));
     assert!(matches!(app.mode, Mode::Normal), "closed, not opened again");
+}
+
+#[test]
+fn drives_borrow_space_numbers() {
+    let (d, mut app) = fixture();
+    let stick = d.path().join("stick");
+    std::fs::create_dir(&stick).unwrap();
+    // a space in slot 1; the drive takes a free number from 9 down
+    app.on_key(ch('W'));
+    let drive = |slot| crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot, read_only: false, internal: false };
+    app.on_msg(Msg::Drives(vec![drive(None)]));
+    assert_eq!(app.drives[0].slot, Some(8), "from 9 down");
+    // the picker's 9 goes there
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+    app.on_key(ch('9'));
+    assert_eq!(app.cwd, stick);
+    assert_eq!(app.spaces.used(), vec![0], "a drive never becomes a space");
+    // unplugged and back: the same number
+    app.on_msg(Msg::Drives(vec![]));
+    app.on_msg(Msg::Drives(vec![drive(None)]));
+    assert_eq!(app.drives[0].slot, Some(8));
+}
+
+#[test]
+fn spaces_remember_the_place_inside() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    // W makes src a space; going deeper is remembered
+    app.go_to(&r.join("src"));
+    app.on_key(ch('W'));
+    assert_eq!(app.spaces.slot_of(&r.join("src")), Some(0));
+    std::fs::create_dir(r.join("src/deep")).unwrap();
+    app.go_to(&r.join("src/deep"));
+    app.go_to(&r);
+    // Shift+Tab, 1: back where we were in it
+    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+    assert!(matches!(app.mode, Mode::Spaces { .. }));
+    app.on_key(ch('1'));
+    assert_eq!(app.cwd, r.join("src/deep"));
+    assert!(matches!(app.mode, Mode::Normal));
+}
+
+#[test]
+fn shift_digit_goes_to_a_bookmark_and_never_moves_anything() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let deep = r.join("src/deep");
+    std::fs::create_dir(&deep).unwrap();
+    let i = app.bookmarks.add(&r.join("src"));
+    app.bookmarks.set_key(i, Some(1));
+    app.go_to(&deep);
+    app.go_to(&r);
+    // something selected: Shift+1 (the US layout's !) goes, nothing moves
+    type_text(&mut app, "alpha");
+    app.on_key(ch(' '));
+    app.on_key(ch('!'));
+    assert_eq!(app.cwd, deep, "back where you were inside it");
+    app.on_key(ch('!'));
+    assert_eq!(app.cwd, r.join("src"), "again: its own folder");
+    // Ctrl+Shift+1 sends nothing any more
+    app.go_to(&r);
+    app.on_key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
+    settle(&mut app);
+    assert!(r.join("alpha.txt").exists() && !r.join("src/alpha.txt").exists());
+    // the digit with Shift reported (kitty keyboard protocol) goes too
+    app.on_key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::SHIFT));
+    assert_eq!(app.cwd, r.join("src"), "where you were last inside it: its own folder");
+    // a number without a bookmark: said, nothing happens
+    app.on_key(ch('@'));
+    assert_eq!(app.cwd, r.join("src"), "nothing happens");
+}
+
+#[test]
+fn vim_shift_digit_goes_plain_digit_does_nothing_and_minus_goes_back() {
+    let (d, mut app) = fixture_with(Config::default());
+    let r = root(&d);
+    let src = r.join("src");
+    let i = app.bookmarks.add(&src);
+    app.bookmarks.set_key(i, Some(2));
+    // a plain digit: nothing (it says where the bookmarks are)
+    app.on_key(ch('2'));
+    assert_eq!(app.cwd, r);
+    // Shift+2 (the US layout's @): there, nothing moved
+    app.on_key(ch('j'));
+    app.on_key(ch(' '));
+    app.on_key(ch('@'));
+    settle(&mut app);
+    assert_eq!(app.cwd, src);
+    assert_eq!(std::fs::read_dir(&src).unwrap().count(), 1, "only main.rs");
+    // -: the folder before, and again back
+    app.on_key(ch('-'));
+    assert_eq!(app.cwd, r);
+    app.on_key(ch('-'));
+    assert_eq!(app.cwd, src);
+    app.on_key(ch('-'));
+    assert_eq!(app.cwd, r);
 }

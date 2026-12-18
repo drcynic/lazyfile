@@ -1,4 +1,4 @@
-//! The other list (two panels), the jump list, flights, the sidebar's frame.
+//! The other list (two panels), the jump list, the sidebar's frame.
 use super::*;
 
 /// The other list of two panels (narrow): the folder M and C send to, names only. No frame: a
@@ -239,30 +239,6 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let offset = at.saturating_sub(h - 1).min(at_top);
     let shown: Vec<Line> = lines.into_iter().skip(offset).take(h).map(|(_, l)| l).collect();
     f.render_widget(Paragraph::new(shown), area_rows);
-}
-
-/// Files flying from the list into a space: a yellow label easing out along the way.
-pub(super) fn draw_flights(f: &mut Frame, app: &App) {
-    let area = f.area();
-    for fl in &app.flights {
-        let t = fl.start.elapsed().as_secs_f32() / FLIGHT.as_secs_f32();
-        if t >= 1.0 {
-            continue;
-        }
-        let Some((to, _)) = app.hits.spaces.iter().find(|(_, s)| *s == fl.slot) else { continue };
-        let e = 1.0 - (1.0 - t).powi(3); // ease out
-        let lerp = |a: u16, b: u16| (a as f32 + (b as f32 - a as f32) * e).round() as u16;
-        let (x, y) = (lerp(fl.from.0, to.x + 1), lerp(fl.from.1, to.y));
-        let label = format!(" {} ", trunc(&fl.label, 24));
-        let w = (label.width() as u16).min(area.width.saturating_sub(x));
-        if w == 0 || y >= area.height {
-            continue;
-        }
-        let r = Rect { x, y, width: w, height: 1 };
-        f.render_widget(Clear, r);
-        let color = if fl.copy { TEAL } else { YELLOW };
-        f.render_widget(Paragraph::new(Line::styled(label, Style::default().fg(BASE).bg(color).bold())), r);
-    }
 }
 
 // ----- left: path -----

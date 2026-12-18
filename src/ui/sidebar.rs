@@ -148,11 +148,6 @@ pub(super) fn draw_spaces(f: &mut Frame, area: Rect, app: &mut App) {
         if under_cursor {
             line = line.style(Style::default().bg(SURFACE0));
         }
-        // a file just landed here: the row glows yellow and fades
-        if let Some(fl) = app.flights.iter().filter(|fl| fl.slot == i).find(|fl| fl.start.elapsed() >= FLIGHT) {
-            let k = 1.0 - (fl.start.elapsed() - FLIGHT).as_secs_f32() / LANDING.as_secs_f32();
-            line = line.style(Style::default().bg(blend(if fl.copy { TEAL } else { YELLOW }, BASE, 0.35 * k.max(0.0))));
-        }
         // a space that just came to be: the row pulses green three times, fading
         if let Some((_, t)) = app.space_born.filter(|(s, _)| *s == i) {
             let x = t.elapsed().as_secs_f32() / crate::app::BORN.as_secs_f32();
@@ -248,12 +243,7 @@ pub(super) fn draw_drives(f: &mut Frame, area: Rect, app: &mut App) {
             line = line.style(Style::default().bg(SURFACE0));
         }
         if let Some(n) = d.slot {
-            // files just landed here: the row glows and fades
-            if let Some(fl) = app.flights.iter().filter(|fl| fl.slot == n).find(|fl| fl.start.elapsed() >= FLIGHT) {
-                let k = 1.0 - (fl.start.elapsed() - FLIGHT).as_secs_f32() / LANDING.as_secs_f32();
-                line = line.style(Style::default().bg(blend(if fl.copy { TEAL } else { YELLOW }, BASE, 0.35 * k.max(0.0))));
-            }
-            // a space number like any: flights land here, clicks go here
+            // a space number like any: clicks go here
             app.hits.spaces.push((rect, n));
         }
         lines.push(line);

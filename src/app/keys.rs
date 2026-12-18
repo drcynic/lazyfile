@@ -107,7 +107,7 @@ impl App {
                 self.filtering = true;
             }
             crate::keymap::Target::Filter => self.info("Type to filter"),
-            crate::keymap::Target::Space(n) => self.activate_space(n),
+            crate::keymap::Target::Bookmark(n) => self.jump_to_key(n),
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
             crate::keymap::Target::Named("zip") => self.zip_targets(),
             crate::keymap::Target::Named("unzip") => self.unzip_targets(false),
@@ -516,12 +516,13 @@ impl App {
                 self.filtering = true;
                 return None;
             }
-            // Shift+1…9: send the selection into that space (digits alone go there; on a
-            // layout whose Shift gives the digits, only with Shift reported)
-            KeyCode::Char(c) if self.space_digit(c, k.modifiers.contains(KeyModifiers::SHIFT)).is_some() && (!c.is_ascii_digit() || k.modifiers.contains(KeyModifiers::SHIFT)) => {
-                KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT | KeyModifiers::SHIFT)
+            // Shift+1…9: go to that bookmark (on a layout whose Shift gives the digits, only
+            // with Shift reported)
+            KeyCode::Char(c) if let Some(n) = self.space_digit(c, k.modifiers.contains(KeyModifiers::SHIFT)).filter(|_| !c.is_ascii_digit() || k.modifiers.contains(KeyModifiers::SHIFT)) => {
+                self.jump_to_key(n as u8 + 1);
+                return None;
             }
-            // !: a shell command (as in ranger), unless Shift+1 sends to space 1 (`:!`)
+            // !: a shell command (as in ranger), unless Shift+1 goes to bookmark 1 (`:!`)
             KeyCode::Char('!') => {
                 self.open_command();
                 self.cmd.input.set("!");
@@ -538,9 +539,14 @@ impl App {
                 return None;
             }
             KeyCode::Char(c) if c.is_ascii_lowercase() => KeyEvent::new(KeyCode::Char(c.to_ascii_uppercase()), KeyModifiers::SHIFT),
-            // 1…9: that space (as Shift+digit)
-            KeyCode::Char(c @ '1'..='9') if !k.modifiers.contains(KeyModifiers::SHIFT) => {
-                self.activate_space(c as usize - '1' as usize);
+            // 1…9 alone: nothing (the bookmarks are on Shift); free for counts later
+            KeyCode::Char('1'..='9') if !k.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.info("Bookmarks are on Shift+1…9 (or ` then 1…9)");
+                return None;
+            }
+            // -: back to the folder before, and again back (as `cd -`)
+            KeyCode::Char('-') => {
+                self.previous_place();
                 return None;
             }
             _ => k,
@@ -616,7 +622,6 @@ impl App {
             KeyCode::F(6) => self.move_or_copy(true),
             KeyCode::F(7) => self.start_input(InputKind::NewFolder),
             KeyCode::F(8) => self.trash_targets(false),
-            KeyCode::Char(d @ '1'..='9') if alt && !shift => self.activate_space(d as usize - '1' as usize),
             // Tab: two panels (this list on the right); with two, switch lists.
             // Shift+Tab: the spaces
             KeyCode::Tab if self.panel_shown() => self.swap_panel(),
@@ -647,12 +652,9 @@ impl App {
                 self.wrap = !self.wrap;
                 self.info(if self.wrap { "Long lines wrap" } else { "Long lines run on" });
             }
-            // Ctrl+Shift+digit (or Alt+Shift+digit, for terminals that don't report the
-            // former): send the selection there (moved on the same disk, else copied)
-            KeyCode::Char(c) if (ctrl || alt) && self.space_digit(c, shift).is_some() => {
-                let n = self.space_digit(c, shift).unwrap_or(0);
-                self.send_to_space(n, None);
-            }
+            // Shift+digit: go to that bookmark (the layout's shifted character, or the digit
+            // with Shift reported)
+            KeyCode::Char(c) if !ctrl && !alt && let Some(n) = self.space_digit(c, shift).filter(|_| !c.is_ascii_digit() || shift) => self.jump_to_key(n as u8 + 1),
             KeyCode::Char(c) if !ctrl && !alt => self.on_char(c),
             _ => {}
         }
@@ -665,11 +667,6 @@ impl App {
     }
 
     pub(super) fn on_char(&mut self, c: char) {
-        // Shift+digit: go to that space
-        if let Some(n) = self.shift_digits.iter().position(|&d| d == c) {
-            self.activate_space(n);
-            return;
-        }
         match c {
             '?' => self.help = true,
             '/' => self.start_search(),
@@ -726,63 +723,6 @@ impl App {
                 self.set_filter(f);
             }
             _ => {}
-        }
-    }
-
-    /// Ctrl/Alt+Shift+1…9 (or the picker's m/c): move or copy the selection into space n.
-    /// Move or copy the selection into the folder of space `slot`.
-    /// Move (`Some(true)`), copy (`Some(false)`) or send (`None`: move on the same disk,
-    /// copy to another one) the selection or the focused item into space or drive `slot`.
-    pub(super) fn send_to_space(&mut self, slot: usize, moving: Option<bool>) {
-        self.send_to_space_asking(slot, moving, true);
-    }
-
-    /// `ask`: Shift+digit (`moving` None) first asks, unless that was turned off.
-    pub(super) fn send_to_space_asking(&mut self, slot: usize, moving: Option<bool>, ask: bool) {
-        let Some(dest) = self.slot_root(slot) else {
-            self.fail(format!("Space {} is empty", slot + 1));
-            return;
-        };
-        if !dest.is_dir() {
-            self.fail(format!("{} is gone", crate::ui::tilde(&dest)));
-            return;
-        }
-        // the selection, or else the focused item
-        let sources = self.targets();
-        // out of an archive: always a copy (moving out comes later)
-        let same_disk = !sources.iter().any(|s| ops::in_archive(s)) && sources.iter().all(|s| crate::drives::same_fs(s, &dest));
-        if ask && moving.is_none() && self.ask_send && !sources.is_empty() {
-            let copying = !same_disk;
-            let what = match sources.as_slice() {
-                [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                many => format!("{} items", many.len()),
-            };
-            let (verb, note) = if copying { ("Copy", " (another disk)") } else { ("Move", "") };
-            let question = format!("{verb} {what} to {}{note}?", self.slot_name(slot));
-            self.mode = Mode::ConfirmSend { question, slot, moving };
-            return;
-        }
-        let auto = moving.is_none();
-        let moving = moving.unwrap_or(same_disk);
-        let label = match sources.as_slice() {
-            [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-            many => format!("{} items", many.len()),
-        };
-        // it flies from the focused row (when visible) into the space
-        let row = self.cursor.checked_sub(self.hits.list_offset).filter(|&r| r < self.hits.list.height as usize);
-        let from = row.map(|r| (self.hits.list.x + 2, self.hits.list.y + r as u16));
-        let before = self.pending;
-        let n = sources.len();
-        let name = self.slot_name(slot);
-        self.transfer_paths(sources, dest, moving);
-        if self.pending > before {
-            if let Some(from) = from {
-                self.flights.push(Flight { label: if moving { label } else { format!("+ {label}") }, copy: !moving, from, slot, start: Instant::now() });
-            }
-            if auto && !moving {
-                let what = if n == 1 { "1 item".to_string() } else { format!("{n} items") };
-                self.info(format!("Copying {what} to {name} (another disk: copied, not moved)"));
-            }
         }
     }
 

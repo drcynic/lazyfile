@@ -123,9 +123,6 @@ pub enum Mode {
     /// A question before an operation; `dont_ask`: `a` answers yes and stops asking for
     /// folders (the trash).
     Confirm { question: String, request: Request, dont_ask: bool },
-    /// Shift+digit asks before sending the selection into space `slot` (`moving` as
-    /// `send_to_space` takes it); `a` answers yes and stops asking until lazyfile quits.
-    ConfirmSend { question: String, slot: usize, moving: Option<bool> },
     /// Quit asked while operations run: wait for them, stop them, or keep working.
     QuitBusy,
     /// Names exist in the target folder: skip, overwrite or keep both.
@@ -605,21 +602,6 @@ pub fn is_trash_folder(p: &Path) -> bool {
 /// What a preview was asked for: path, mtime, pixel size, PDF page.
 type PreviewKey = (PathBuf, Option<std::time::SystemTime>, (u32, u32), u32);
 
-/// A file flying from the list into a space (moved there with Shift+digit).
-pub struct Flight {
-    pub label: String,
-    /// Copied, not moved (drawn in another color).
-    pub copy: bool,
-    /// Where it starts: the focused row.
-    pub from: (u16, u16),
-    /// The space it lands in.
-    pub slot: usize,
-    pub start: Instant,
-}
-
-/// How long the flight takes, and the landing glow after it.
-pub const FLIGHT: Duration = Duration::from_millis(420);
-pub const LANDING: Duration = Duration::from_millis(500);
 /// Whether the jump list's filter matches `p`: its short form (~/…) or its full
 /// path (home itself is just "~" in short).
 fn history_match(p: &Path, f: &str) -> bool {
@@ -816,9 +798,6 @@ pub struct App {
     /// Whether the terminal window has the focus (as the terminal reports it; one that
     /// doesn't report it always counts as focused). Without it everything is drawn dimmed.
     pub focused: bool,
-    /// Whether Shift+digit asks before sending into a space ("don't ask again": off until
-    /// lazyfile quits).
-    pub ask_send: bool,
     /// Quit once the running operation has stopped.
     quit_when_idle: bool,
     /// ... and stop what runs (else let it finish).
@@ -856,8 +835,6 @@ pub struct App {
     pub rename_history: Vec<crate::rename::Setup>,
     /// Paths that appeared or changed, and since when (they flash).
     pub flash: HashMap<PathBuf, Instant>,
-    /// Files flying into spaces.
-    pub flights: Vec<Flight>,
     /// The list's rows as last drawn (what a [`Turn`] fades out).
     pub list_shot: Vec<ratatui::text::Line<'static>>,
     /// Into or out of a folder: the transition running.
@@ -1019,7 +996,6 @@ impl App {
             progress_clock: None,
             rename_history: Vec::new(),
             flash: HashMap::new(),
-            flights: Vec::new(),
             list_shot: Vec::new(),
             turn: None,
             turn_from: None,
@@ -1126,7 +1102,6 @@ impl App {
             help: false,
             quit: false,
             focused: true,
-            ask_send: true,
             quit_when_idle: false,
             quit_cancels: false,
             made: Vec::new(),

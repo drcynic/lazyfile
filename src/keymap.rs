@@ -20,8 +20,8 @@ const fn a(name: &'static str, key: &'static str, vim: &'static str, what: &'sta
     Action { name, key, vim, what }
 }
 
-/// Every action a key can be bound to. `filter` and `space_1`…`space_9` have no key of
-/// their own in the commander scheme: they are done directly.
+/// Every action a key can be bound to. `filter` has no key of its own in the commander
+/// scheme, `bookmark_1`…`bookmark_9` in neither (`Shift+1…9`): they are done directly.
 pub const ACTIONS: &[Action] = &[
     a("up", "up", "k", "Move up"),
     a("down", "down", "j", "Move down"),
@@ -44,15 +44,15 @@ pub const ACTIONS: &[Action] = &[
     a("command_line", ":", "", "Command line"),
     a("help", "?", "", "Help"),
     a("spaces", "shift-tab", "", "The spaces picker"),
-    a("space_1", "", "1", "Go to space 1"),
-    a("space_2", "", "2", "Go to space 2"),
-    a("space_3", "", "3", "Go to space 3"),
-    a("space_4", "", "4", "Go to space 4"),
-    a("space_5", "", "5", "Go to space 5"),
-    a("space_6", "", "6", "Go to space 6"),
-    a("space_7", "", "7", "Go to space 7"),
-    a("space_8", "", "8", "Go to space 8"),
-    a("space_9", "", "9", "Go to space 9"),
+    a("bookmark_1", "", "", "Go to bookmark 1"),
+    a("bookmark_2", "", "", "Go to bookmark 2"),
+    a("bookmark_3", "", "", "Go to bookmark 3"),
+    a("bookmark_4", "", "", "Go to bookmark 4"),
+    a("bookmark_5", "", "", "Go to bookmark 5"),
+    a("bookmark_6", "", "", "Go to bookmark 6"),
+    a("bookmark_7", "", "", "Go to bookmark 7"),
+    a("bookmark_8", "", "", "Go to bookmark 8"),
+    a("bookmark_9", "", "", "Go to bookmark 9"),
     a("pin", "W", "W", "Make the focused folder (on a file: this one) a space; on a space: pin / unpin"),
     a("select", "space", "", "Toggle select and move down"),
     a("select_all", "A", "a", "Select all matches (again: none)"),
@@ -100,7 +100,7 @@ impl Action {
     pub fn target(&self) -> Option<Target> {
         Some(match self.name {
             "filter" => Target::Filter,
-            n if n.starts_with("space_") => Target::Space(n[6..].parse::<usize>().unwrap_or(1).saturating_sub(1)),
+            n if n.starts_with("bookmark_") => Target::Bookmark(n[9..].parse::<u8>().unwrap_or(1)),
             n if self.key.is_empty() => Target::Named(n),
             _ => Target::Key(parse(self.key).ok()?),
         })
@@ -137,8 +137,8 @@ pub enum Target {
     Key(KeyEvent),
     /// Start typing into the quick filter.
     Filter,
-    /// Go to space n (0-based).
-    Space(usize),
+    /// Go to the bookmark with number n (1…9).
+    Bookmark(u8),
     /// An action without a key (a command), by name.
     Named(&'static str),
 }
@@ -175,6 +175,8 @@ impl Keymap {
     pub fn new(bindings: &BTreeMap<String, Keys>, unbind: &[String], vim: bool, direct: bool) -> Keymap {
         let mut m = Keymap::default();
         for (name, keys) in bindings {
+            // (`space_1`…: the name before bookmarks)
+            let name = name.strip_prefix("space_").map_or_else(|| name.clone(), |n| format!("bookmark_{n}"));
             let Some(action) = ACTIONS.iter().find(|a| a.name == name) else {
                 m.warnings.push(format!("bindings: no action \"{name}\" (see the README for the list)"));
                 continue;
@@ -342,7 +344,7 @@ mod tests {
     #[test]
     fn the_readme_knows_every_action_and_its_config_example_reads() {
         let readme = include_str!("../README.md");
-        for a in ACTIONS.iter().filter(|a| !a.name.starts_with("space_") || a.name == "space_1") {
+        for a in ACTIONS.iter().filter(|a| !a.name.starts_with("bookmark_") || a.name == "bookmark_1") {
             assert!(readme.contains(&format!("| `{}`", a.name)), "README: no row for {}", a.name);
         }
         // the config example under "Files & configuration"
@@ -388,7 +390,7 @@ mod tests {
         assert_eq!(m.lookup(&KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)), Some(Target::Key(KeyEvent::new(KeyCode::Char('D'), KeyModifiers::SHIFT))));
         assert!(m.lookup(&KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)).is_some());
         assert_eq!(m.lookup(&KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE)), Some(Target::Filter));
-        assert_eq!(m.lookup(&KeyEvent::new(KeyCode::Char('3'), KeyModifiers::ALT)), Some(Target::Space(2)));
+        assert_eq!(m.lookup(&KeyEvent::new(KeyCode::Char('3'), KeyModifiers::ALT)), Some(Target::Bookmark(3)), "the old name still works");
         assert!(m.is_unbound(&KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)));
         // F2 was rename already: no warning; nothing else clashes
         assert!(m.warnings.is_empty(), "{:?}", m.warnings);

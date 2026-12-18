@@ -608,30 +608,22 @@ impl App {
     }
 
     pub(super) fn on_spaces_key(&mut self, k: KeyEvent) {
-        // Shift+digit inside the picker: same as outside (go there; with Ctrl or Alt, move)
+        // Shift+digit inside the picker: go to that space (the picker goes in a later stage)
         if let KeyCode::Char(c) = k.code
             && let Some(n) = self.space_digit(c, k.modifiers.contains(KeyModifiers::SHIFT))
-            && (k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) || !c.is_ascii_digit())
+            && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            && !c.is_ascii_digit()
         {
-            if k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
-                self.mode = Mode::Normal;
-                self.send_to_space(n, None);
-            } else {
-                self.activate_space(n);
-            }
+            self.activate_space(n);
             return;
         }
         // a digit, also with only drives listed
         if let (KeyCode::Char(d @ '1'..='9'), Mode::Spaces { then, .. }) = (k.code, &mut self.mode) {
             let n = d as usize - '1' as usize;
             match then.take() {
-                Some('e') => {
+                Some(_) => {
                     self.mode = Mode::Normal;
                     self.eject_slot(n);
-                }
-                Some(op) => {
-                    self.mode = Mode::Normal;
-                    self.send_to_space(n, Some(op == 'm'));
                 }
                 None => self.activate_space(n),
             }
@@ -642,8 +634,6 @@ impl App {
         let Mode::Spaces { cursor, then } = &mut self.mode else { return };
         if used.is_empty() {
             match k.code {
-                KeyCode::Char('m') | KeyCode::Char('M') => *then = Some('m'),
-                KeyCode::Char('c') | KeyCode::Char('C') => *then = Some('c'),
                 KeyCode::Char('e') | KeyCode::Char('E') => *then = Some('e'),
                 _ => self.mode = Mode::Normal,
             }
@@ -677,23 +667,11 @@ impl App {
                 }
                 None => self.info("Nothing removed to bring back"),
             },
-            KeyCode::Char(d @ '1'..='9') => {
-                let n = d as usize - '1' as usize;
-                match then.take() {
-                    Some(op) => {
-                        self.mode = Mode::Normal;
-                        self.send_to_space(n, Some(op == 'm'));
-                    }
-                    None => self.activate_space(n),
-                }
-            }
             KeyCode::Tab | KeyCode::Down => *cursor = (*cursor + 1) % used.len(),
             KeyCode::BackTab | KeyCode::Up => *cursor = (*cursor + used.len() - 1) % used.len(),
             KeyCode::Enter => self.activate_space(slot),
             // → (or Ctrl+→): this space beside the list, opening the panel or in its place
             KeyCode::Right => self.open_panel_slot(slot),
-            KeyCode::Char('m') | KeyCode::Char('M') => *then = Some('m'),
-            KeyCode::Char('c') | KeyCode::Char('C') => *then = Some('c'),
             // on a drive: eject it; else wait for the drive's number
             KeyCode::Char('e') | KeyCode::Char('E') if self.spaces.get(slot).is_none() => {
                 self.mode = Mode::Normal;

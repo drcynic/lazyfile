@@ -575,3 +575,14 @@ impl App {
         echo
     }
 }
+
+impl App {
+    /// `-`: the folder you were in before, and again back (as `cd -`). A jump: the folder
+    /// left is the one before then.
+    pub(super) fn previous_place(&mut self) {
+        match self.back.iter().rev().find(|p| **p != self.cwd && listable(p)).cloned() {
+            Some(p) => self.go_to(&p),
+            None => self.info("Nowhere before this yet"),
+        }
+    }
+}

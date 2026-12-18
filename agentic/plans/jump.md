@@ -5,7 +5,7 @@ places quickly) and drop what didn't work. In their place: bookmarks you number
 yourself, a jump popup that you filter by typing (like Total Commander's Ctrl+D hotlist), and
 no sidebar.
 
-Written 2026-12-18 from a design talk with the user. Stages 1 and 2 built.
+Written 2026-12-18 from a design talk with the user. Stages 1 to 3 built.
 
 ## Why spaces go
 
@@ -81,8 +81,18 @@ and move targets. What happened in daily use:
       with nothing to bring here say how), and the `move → folder/` footer offer.
       The spaces picker (`Shift+Tab`) stays until stage 4, where drives and eject move
       into the popup. Outside the popup, digits still go to spaces until stage 3.
-- [ ] 3. Keys: `Shift+1…9` goes to a bookmark in both schemes; `-` previous place (vim); drop moving to a space
+- [x] 3. Keys: `Shift+1…9` goes to a bookmark in both schemes; `-` previous place (vim); drop moving to a space
       (`Shift+digit` in vim, the picker's `m`/`c`), `Ctrl+Shift+digit` copy onto a drive, and plain digits in the vim scheme. Footer and help.
+      Built: Shift+digit (the layout's shifted character, or the digit with Shift
+      reported) calls `jump_to_key` in both schemes; plain digits in vim only say where
+      the bookmarks are (free for counts later); `-` is `previous_place` (the newest
+      folder in the history that isn't this one; a jump, so pressing it again comes back).
+      Gone: `send_to_space`, `Mode::ConfirmSend`, `ask_send`, the flights and their
+      landing glow, `Alt+digit` to a space, the picker's `m`/`c` (its digits, `e` and
+      Shift+digit still act on spaces until stage 4). Keymap actions `space_N` are
+      `bookmark_N` (`Target::Bookmark`); old names in configs are read as the new ones.
+      Before stage 3: a doubled backtick within 100 ms counts once (`backtick_echo`), for
+      US-International's dead key.
 - [ ] 4. Drop the sidebar: drives into the popup (eject there), free space into the
       status line, the message for a newly plugged-in drive, the line that joined a space
       to the list goes. The two panels and the preview take the width.

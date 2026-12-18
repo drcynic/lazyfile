@@ -300,19 +300,6 @@ fn a_drive_root_has_one_slash_and_its_letter_in_capitals() {
 }
 
 #[test]
-fn flight_is_drawn_between_row_and_space() {
-    let (d, mut app) = crate::app::tests::fixture();
-    app.spaces.touch(&crate::app::tests::root(&d).join("src"));
-    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
-    term.draw(|f| draw(f, &mut app)).unwrap();
-    let start = std::time::Instant::now() - FLIGHT / 2;
-    app.flights.push(Flight { label: "flying.txt".into(), copy: false, from: (60, 20), slot: 0, start });
-    term.draw(|f| draw(f, &mut app)).unwrap();
-    let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(text.contains("flying.txt"), "the label is on screen mid-flight");
-}
-
-#[test]
 fn extensions() {
     assert_eq!(ext_start("photo.jpg"), Some(5));
     assert_eq!(ext_start("archive.tar.gz"), Some(11));

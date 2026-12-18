@@ -173,7 +173,7 @@ end
  ▌car              2 │                                    ││ …                        │
   Pictures         1 │                                    ││                          │
                      ╰──────── 3 selected in 2 folders ───╯╰──────────────────────────╯
- m move here  c copy here  ⇧1-9 move to space  spc select  esc clear selection  ? help
+ m move here  c copy here  p copy paths  spc select  esc clear selection  ? help
 ```
 
 - **Left:** the [spaces](#spaces), and below them, while anything is selected, the
@@ -213,8 +213,8 @@ show the keys of the scheme in use.
   plain `d` slips in too easily, even for practiced hands; alone it only says that it
   needs Shift. `keys = "vim-direct"` puts these on plain letters too (`d` trashes, `m`
   moves, …), for those who want them there. `.` shows hidden files; go to a
-  path is `Ctrl+L`; `1`…`9` go to a space, `Shift+1`…`9` send the selection (or the
-  focused item) into it: sorting into buckets, one key each. `!` is `Shift+1` on many
+  path is `Ctrl+L`; `Shift+1`…`9` go to a [bookmark](#jump-list) (digits alone do nothing),
+  `-` back to the folder before (and again back, as `cd -`). `!` is `Shift+1` on many
   keyboards, so a shell command is `:!`. In the spaces picker `j` `k` move too.
 - **Keyboard guard.** Mashed keys or a cat on the keyboard shouldn't empty a folder.
   When two *different* weighty commands (trash, delete, move, copy, undo, redo) come
@@ -227,7 +227,7 @@ show the keys of the scheme in use.
 **`commander`** (`keys = "commander"`), as in Total Commander: plain keys go into the
 quick filter at once, and **commands are Shift+letter** (the filter ignores case, so
 capitals are free): `R` rename, `D` trash, `M` move, … `G` goes to a path, `H` shows
-hidden files, `Shift+1`…`9` go to a space.
+hidden files, `Shift+1`…`9` go to a [bookmark](#jump-list).
 
 The quick filter, in both: rows that don't match stay in place but fade to about 20 %,
 and the cursor only stops on matches. `*` joins parts (`c*toml`), `^` anchors at the
@@ -250,10 +250,8 @@ There is no second panel. Instead:
 2. go to the target folder,
 3. `M` moves the selection here, `C` copies it here.
 
-Or, without walking there: `Shift+1…9` (vim scheme; `Ctrl+Shift+1…9` in the commander
-scheme) sends the selection into a [space](#spaces)
-or [drive](#drives): moved when it's on the same disk, copied to another one (a USB
-stick); `Shift+Tab`, `m`/`c`, digit moves or copies it there explicitly. Copying into the folder the files are in makes
+Or, without walking there: open [two panels](#two-panels) (`Tab`), go to the target in the
+other list, and `M` or `C` there. Copying into the folder the files are in makes
 duplicates (`name (2).ext`); `:duplicate` makes one under a name you type (it starts
 from the item's own name, as rename does; bind it to a key in `[bindings]` if you use it
 often). When names exist already a dialog asks: keep both,
@@ -306,19 +304,10 @@ A space is like a tab: it remembers where you were inside it. The space you are 
 the active one (bar on the left, highlighted keycap); the list title then starts at the
 space's folder, as a tab (`project▶ car/`), and a line joins the space's row to the list.
 
-- `1…9` (commander: `Shift+1…9`) goes to space 1…9, back to where you were in it;
-  pressed again (already in that space) it goes to the space's own folder.
-- `Shift+1…9` (commander: `Ctrl+Shift+1…9`) sends the selection (or, without one, the
-  focused item) into space 1…9, after a question ("Move 3 items to Photos?": `y` or
-  `Enter` yes, `a` yes and no more questions until lazyfile quits, any other key cancels);
-  it flies there. On the same disk it is moved; on another
-  disk (a space on an external drive, a USB stick) it is copied, the label flies in teal
-  with a `+`, and the message says so. `Alt+Shift+1…9` does the same in both schemes
-  (many terminals send nothing different for Ctrl+Shift+digit). `keyboard_layout` in the
-  config says which characters Shift+digit makes on your keyboard.
+- `Shift+1…9` no longer goes to a space: it goes to a [bookmark](#jump-list) (your pinned
+  spaces became bookmarks with their numbers). Spaces are on their way out.
 - `Shift+Tab` opens the spaces picker:
   - `1…9` goes to that space, back to where you were in it;
-  - `m` or `c` then a digit moves or copies the selection into that space;
   - `e` then a digit ejects that [drive](#drives) (with the cursor on a drive, `e`
     alone);
   - `↑↓`/`Tab` and `Enter` pick by cursor (spaces, then drives), `p` pins, `Esc` closes;
@@ -337,9 +326,7 @@ shows its name and its free space; the free space turns peach when less than 15 
 left and red below 5 % (`drive_low_free`). Click a drive to go there.
 
 While plugged in, a drive borrows a free space number, counting down from 9 (spaces
-count up from 1, so a stick is usually 9): `Shift+digit` goes
-there, `Ctrl+Shift+digit` copies the selection onto it, `Shift+Tab` `m`/`c` digit moves or
-copies explicitly. A drive never becomes a space, and plugged in again it gets the
+count up from 1, so a stick is usually 9): `Shift+Tab` and that digit go there. A drive never becomes a space, and plugged in again it gets the
 same number back (while lazyfile runs, if that number is still free).
 
 Before copying onto another disk, lazyfile checks, and refuses before writing anything:
@@ -392,7 +379,7 @@ for that, up to 512 MB), and `Enter` opens one with its app the same way.
 
 **Copying out:** select items inside (folders too, also from several folders of the
 archive) and copy them like any files: `C` in a real folder, into the other of
-[two panels](#two-panels), or `Shift+1…9` into a space (always a copy from an archive).
+[two panels](#two-panels) (always a copy from an archive).
 They are unpacked there, the archive stays as it is. Before anything is written, every
 name is checked (names with `..`, absolute paths or drive letters are refused) and the
 unpacked size must fit on the drive; each file must come out at the size the archive
@@ -798,9 +785,9 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 | `Ctrl+←` `Ctrl+→` | On a folder: two panels, that folder the other list on that side. On a file: open two panels, or put the other list on that side. The active list stays active |
 | `Tab` | [Two panels](#two-panels): the focused folder (on a file: this one) as a second list on the right, this one active on the left; with two: switch lists |
 | `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
-| `Shift+1…9` | Go to space 1…9 (again: to its root) |
-| `Ctrl+Shift+1…9` `Alt+Shift+1…9` (vim: `Shift+1…9`) | Send the selection (or the focused item) into space or drive 1…9: moved on the same disk, copied to another (asks first; `a`: not again this session) |
-| `Shift+Tab` | Spaces: `1…9` go there, `m`/`c` + digit move/copy the selection there |
+| `Shift+1…9` | Go to [bookmark](#jump-list) 1…9, back to where you were in it (again: to its own folder). `keyboard_layout` in the config says which characters Shift+digit makes on your keyboard |
+| `-` (vim) | The folder before, and again back (as `cd -`) |
+| `Shift+Tab` | Spaces: `1…9` go there |
 | `W` | Make the focused folder (on a file: this folder) a space; on a space: pin / unpin |
 | `R` `F2` | Rename (several items: the rename dialog) |
 | `N` `F7` | New folder (`a/b/c` makes nested folders) |
@@ -900,7 +887,7 @@ unbind = ["D"]                 # D no longer trashes
 trash = "x"
 rename = ["F2", "ctrl-e"]      # several keys
 filter = "f"
-space_1 = "alt-1"
+bookmark_1 = "alt-1"
 ```
 
 Keys are written `x`, `X` (Shift+x), `ctrl-x`, `alt-x`, `shift-x`, `F1`…`F12`, `enter`,
@@ -933,7 +920,7 @@ a file (not in the dialogs, the search or quick edit).
 | `command_line` | `:` | `:` | Command line |
 | `help` | `?` | `?` | Help |
 | `spaces` | `shift-tab` | `shift-tab` | The spaces picker |
-| `space_1` … `space_9` | | `1` … `9` | Go to space 1 … 9 |
+| `bookmark_1` … `bookmark_9` | | | Go to bookmark 1 … 9 (`Shift+1…9` in both schemes) |
 | `pin` | `W` | `W` | Make the focused folder (on a file: this folder) a space; on a space: pin / unpin |
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
