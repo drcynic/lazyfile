@@ -418,7 +418,6 @@ impl App {
             match k.code {
                 KeyCode::Left => return self.step_history(true),
                 KeyCode::Right => return self.step_history(false),
-                KeyCode::Down => return self.open_history(None),
                 _ => {}
             }
         }
@@ -674,6 +673,7 @@ impl App {
         match c {
             '?' => self.help = true,
             '/' => self.start_search(),
+            '`' => self.open_jump(),
             ':' => self.open_command(),
             '~' => {
                 if let Some(h) = dirs::home_dir() {

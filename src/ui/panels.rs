@@ -1,4 +1,4 @@
-//! The other list (two panels), the history list, flights, the sidebar's frame.
+//! The other list (two panels), the jump list, flights, the sidebar's frame.
 use super::*;
 
 /// The other list of two panels (narrow): the folder M and C send to, names only. No frame: a
@@ -120,17 +120,15 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     scrollbar(f, Rect { y: rows.y, height: rows.height, ..area }, shown.len(), h, offset, line_c);
 }
 
-/// Alt+↓: the folders visited, newest first, in the other panel's column, one row
-/// each: name, then where it is (shaded). The first row is where the list was opened.
+/// `` ` ``: the jump popup, in the other panel's column, one row each: the number (for
+/// bookmarks), the name, then where it is (shaded). The first row is where it was
+/// opened; then the bookmarks, the drives and the history, each under a heading.
 pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let Mode::History(h) = &app.mode else { return };
-    let (cursor, filter, send, origin) = (h.cursor, h.filter.clone(), h.send, h.origin.clone());
-    let what = match h.sources.as_slice() {
-        [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-        many => format!("{} items", many.len()),
-    };
-    let items = app.history_shown();
-    let accent = if send.is_some() { PEACH } else { LAVENDER };
+    let (cursor, filter, origin) = (h.cursor, h.filter.clone(), h.origin.clone());
+    let typed = crate::app::is_typed_path(&filter);
+    let rows = app.jump_rows();
+    let accent = LAVENDER;
     let line_c = blend(accent, BASE, 0.55);
     let lx = area.x;
     let buf = f.buffer_mut();
@@ -141,63 +139,106 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let inner = Rect { x: lx + 2, y: area.y, width: area.width.saturating_sub(3), height: area.height };
     let w = inner.width as usize;
-    let head = match send {
-        Some(true) => format!("Move {what} to"),
-        Some(false) => format!("Copy {what} to"),
-        None => "History".into(),
-    };
-    let mut title = vec![Span::styled(trunc(&head, w), fg(accent).bold())];
+    let mut title = vec![Span::styled(trunc("Jump", w), fg(accent).bold())];
     if !filter.is_empty() {
-        title.push(Span::styled(format!(" {filter}"), fg(if items.is_empty() { RED } else { PEACH }).bold()));
+        title.push(Span::styled(format!(" {filter}"), fg(if rows.is_empty() { RED } else { PEACH }).bold()));
     }
     f.render_widget(Paragraph::new(Line::from(title)), Rect { height: 1, ..inner });
     f.render_widget(Paragraph::new(Line::styled("─".repeat(w), fg(blend(accent, BASE, 0.35)))), Rect { y: inner.y + 1, height: 1, ..inner });
-    let rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
-    if items.is_empty() {
-        f.render_widget(Paragraph::new(Line::styled("no match", fg(OVERLAY0))), rows);
+    let area_rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
+    if rows.is_empty() {
+        f.render_widget(Paragraph::new(Line::styled("no match", fg(OVERLAY0))), area_rows);
         return;
     }
-    let h = (rows.height as usize).max(1);
-    let offset = cursor.saturating_sub(h - 1);
-    let mut lines: Vec<Line> = Vec::new();
-    for (i, p) in items.iter().enumerate().skip(offset).take(h) {
-        // the path, ending in the folder: where it is shaded, the name bright; the first
-        // row (where the list was opened) says so
-        let name = format!("{}/", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string()));
+    // the number column only when a bookmark has one
+    let gutter = if rows.iter().any(|r| r.key.is_some()) { 2 } else { 0 };
+    let section = |k: JumpKind| match k {
+        JumpKind::Bookmark(_) => Some("bookmarks"),
+        JumpKind::Drive => Some("drives"),
+        JumpKind::Recent => Some("recent"),
+        JumpKind::Here | JumpKind::Typed => None,
+    };
+    // the shown lines: a heading where a section starts, then its rows
+    let mut lines: Vec<(Option<usize>, Line)> = Vec::new();
+    let mut last: Option<&str> = None;
+    for (i, r) in rows.iter().enumerate() {
+        if let Some(s) = section(r.kind)
+            && last != Some(s)
+        {
+            last = Some(s);
+            let head = format!("{s} ");
+            lines.push((None, Line::from(vec![Span::styled(head.clone(), fg(blend(accent, BASE, 0.7))), Span::styled("─".repeat(w.saturating_sub(head.width())), fg(blend(accent, BASE, 0.25)))])));
+        }
         let bg = if i == cursor { cursor_bg() } else { BASE };
-        let here = if *p == origin {
+        let dim = fg(blend(OVERLAY0, bg, 0.85));
+        let bright = fg(if i == cursor { TEXT } else { SUBTEXT }).bold();
+        let mut spans: Vec<Span> = Vec::new();
+        if gutter > 0 {
+            spans.push(match r.key {
+                Some(k) => Span::styled(format!("{k} "), fg(accent).bold()),
+                None => Span::raw("  "),
+            });
+        }
+        let w = w.saturating_sub(gutter);
+        // the name ends in `/` when it's the folder's own; a bookmark's own name or a
+        // drive's label doesn't
+        let folder = r.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| r.path.display().to_string());
+        let own = r.label != folder;
+        let name = if own { r.label.clone() } else { format!("{folder}/") };
+        let here = if r.kind == JumpKind::Here || (r.path == origin && !typed) {
             " here"
-        } else if i == 0 && crate::app::is_typed_path(&filter) && !p.is_dir() {
-            if p.parent().is_some_and(|q| q.is_dir()) && send.is_some() { " new folder" } else { " not found" }
+        } else if i == 0 && typed && !r.path.is_dir() {
+            " not found"
         } else {
             ""
         };
         let name = trunc(&name, w.saturating_sub(here.width()));
-        let parent_full = crate::app::history_parent(p);
+        // where it is: the parent for a folder's name, the whole path for an own name
+        let parent_full = if own { format!("  {}", crate::ui::tilde(&r.path)) } else { crate::app::history_parent(&r.path) };
         let room = w.saturating_sub(name.width() + here.width());
         let parent = if room > 2 { trunc_start(&parent_full, room) } else { String::new() };
         let pad = w.saturating_sub(parent.width() + name.width() + here.width());
-        // the filter's matches in the shown text, underlined in orange (as in the list)
-        let full = format!("{parent_full}{name}");
-        let ranges = if crate::app::is_typed_path(&filter) { Vec::new() } else { crate::filter::matches(&full, &filter).unwrap_or_default() };
-        let cut = parent_full.chars().count() - parent.chars().count();
-        let dim = fg(blend(OVERLAY0, bg, 0.85));
-        let bright = fg(if i == cursor { TEXT } else { SUBTEXT }).bold();
-        let mut spans: Vec<Span> = Vec::new();
-        for (j, c) in parent.chars().chain(name.chars()).enumerate() {
-            let at = if j < parent.chars().count() && cut > 0 && j == 0 { usize::MAX } else { j + cut };
-            let base = if j < parent.chars().count() { dim } else { bright };
-            let st = if ranges.iter().any(|&(a, b)| at >= a && at < b) { base.fg(PEACH).underlined() } else { base };
-            match spans.last_mut() {
-                Some(l) if l.style == st => l.content.to_mut().push(c),
-                _ => spans.push(Span::styled(c.to_string(), st)),
+        // the filter's matches, underlined in orange (as in the list); an own name puts
+        // the name first
+        let ranges = |s: &str| if typed || filter.is_empty() { Vec::new() } else { crate::filter::matches(s, &filter).unwrap_or_default() };
+        let mark = |text: &str, base: Style, ranges: &[(usize, usize)], skip: usize, spans: &mut Vec<Span>| {
+            for (j, c) in text.chars().enumerate() {
+                let at = j + skip;
+                let st = if ranges.iter().any(|&(a, b)| at >= a && at < b) { base.fg(PEACH).underlined() } else { base };
+                match spans.last_mut() {
+                    Some(l) if l.style == st => l.content.to_mut().push(c),
+                    _ => spans.push(Span::styled(c.to_string(), st)),
+                }
             }
+        };
+        if own {
+            mark(&name, bright, &ranges(&r.label), 0, &mut spans);
+            spans.push(Span::styled(here, dim.italic()));
+            spans.push(Span::raw(" ".repeat(pad)));
+            mark(&parent, dim, &[], 0, &mut spans);
+        } else {
+            let full = format!("{parent_full}{name}");
+            let rg = ranges(&full);
+            let cut = parent_full.chars().count() - parent.chars().count();
+            // a cut parent starts with "…": its first character matches nothing
+            let skip_first = if cut > 0 { usize::MAX / 2 } else { 0 };
+            let first: String = parent.chars().take(1).collect();
+            let rest: String = parent.chars().skip(1).collect();
+            mark(&first, dim, &rg, skip_first, &mut spans);
+            mark(&rest, dim, &rg, cut + 1, &mut spans);
+            mark(&name, bright, &rg, parent_full.chars().count(), &mut spans);
+            spans.push(Span::styled(here, dim.italic()));
+            spans.push(Span::raw(" ".repeat(pad)));
         }
-        spans.push(Span::styled(here, dim.italic()));
-        spans.push(Span::raw(" ".repeat(pad)));
-        lines.push(Line::from(spans).style(Style::default().bg(bg)));
+        lines.push((Some(i), Line::from(spans).style(Style::default().bg(bg))));
     }
-    f.render_widget(Paragraph::new(lines), rows);
+    let h = (area_rows.height as usize).max(1);
+    let at = lines.iter().position(|(i, _)| *i == Some(cursor)).unwrap_or(0);
+    // the heading above the cursor's row stays in sight when it can
+    let at_top = if at > 0 && lines[at - 1].0.is_none() { at - 1 } else { at };
+    let offset = at.saturating_sub(h - 1).min(at_top);
+    let shown: Vec<Line> = lines.into_iter().skip(offset).take(h).map(|(_, l)| l).collect();
+    f.render_widget(Paragraph::new(shown), area_rows);
 }
 
 /// Files flying from the list into a space: a yellow label easing out along the way.

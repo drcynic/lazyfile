@@ -1209,38 +1209,6 @@ fn copy_conflict_asks() {
 }
 
 #[test]
-fn move_with_nothing_to_bring_here_picks_a_target() {
-    let (d, mut app) = fixture();
-    let r = root(&d);
-    // no history, no spaces: the list opens for a typed path; Esc, nothing moves
-    app.on_key(ch('M'));
-    assert!(matches!(app.mode, Mode::History(_)));
-    app.on_key(key(KeyCode::Esc));
-    assert!(matches!(app.mode, Mode::Normal));
-    assert_eq!(app.pending, 0);
-    // having been somewhere: M on a file here picks from the history
-    let out = d.path().join("out");
-    std::fs::create_dir(&out).unwrap();
-    app.go_to(&out);
-    app.go_to(&r);
-    type_text(&mut app, "alpha");
-    app.on_key(key(KeyCode::Esc));
-    app.on_key(ch('M'));
-    assert!(matches!(&app.mode, Mode::History(h) if h.send == Some(true)));
-    assert_eq!(app.cwd, out, "the list shows the target");
-    app.on_key(key(KeyCode::Enter));
-    settle(&mut app);
-    assert!(out.join("alpha.txt").exists() && !r.join("alpha.txt").exists());
-    assert_eq!(app.cwd, r, "back where it started");
-    // C with the selection here: copies
-    app.selection.insert(r.join("beta.rs"));
-    app.on_key(ch('C'));
-    app.on_key(key(KeyCode::Enter));
-    settle(&mut app);
-    assert!(out.join("beta.rs").exists() && r.join("beta.rs").exists());
-}
-
-#[test]
 fn rename_inline() {
     let (d, mut app) = fixture();
     type_text(&mut app, "alpha");
@@ -1327,54 +1295,6 @@ fn a_folder_goes_to_the_trash_only_after_a_question_unless_told_not_to_ask() {
     app.on_key(ch('A'));
     app.on_key(ch('D'));
     assert!(matches!(app.mode, Mode::Confirm { dont_ask: false, .. }));
-}
-
-#[test]
-fn a_typed_path_is_where_m_moves_to() {
-    let (d, mut app) = fixture();
-    let r = root(&d);
-    let screen = |app: &mut App| {
-        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
-        term.draw(|f| crate::ui::draw(f, app)).unwrap();
-        term.backend().buffer().content().iter().map(|c| c.symbol()).collect::<String>()
-    };
-    // a new folder beside this one: made, and the file goes in; you stay here
-    type_text(&mut app, "alpha");
-    app.on_key(ch('M'));
-    assert!(matches!(&app.mode, Mode::History(h) if h.send == Some(true)), "opens with no history too");
-    type_text(&mut app, "../archive");
-    assert_eq!(app.history_focused(), Some(d.path().join("archive")));
-    assert!(screen(&mut app).contains("archive/ new folder"));
-    app.on_key(key(KeyCode::Enter));
-    settle(&mut app);
-    assert!(d.path().join("archive/alpha.txt").is_file() && !r.join("alpha.txt").exists());
-    assert_eq!(app.cwd, r);
-    // Tab completes a folder name
-    app.on_key(key(KeyCode::Esc));
-    type_text(&mut app, "beta");
-    app.on_key(ch('M'));
-    type_text(&mut app, "./s");
-    app.on_key(key(KeyCode::Tab));
-    assert!(matches!(&app.mode, Mode::History(h) if h.filter == "./src/"));
-    app.on_key(key(KeyCode::Enter));
-    settle(&mut app);
-    assert!(r.join("src/beta.rs").is_file());
-    // .. : up one
-    app.on_key(key(KeyCode::Esc));
-    type_text(&mut app, "cargo");
-    app.on_key(ch('M'));
-    type_text(&mut app, "..");
-    app.on_key(key(KeyCode::Enter));
-    settle(&mut app);
-    assert!(d.path().join("Cargo.toml").is_file());
-    // two parts new: not made, said
-    app.on_key(key(KeyCode::Esc));
-    type_text(&mut app, "src");
-    app.on_key(ch('M'));
-    type_text(&mut app, "../a/b");
-    app.on_key(key(KeyCode::Enter));
-    assert!(r.join("src").is_dir() && !d.path().join("a").exists());
-    assert!(matches!(app.mode, Mode::History(_)), "stays open to fix the path");
 }
 
 #[test]
@@ -2364,8 +2284,8 @@ fn history_back_forward_and_list() {
     assert_eq!(app.cwd, r);
     app.on_key(alt(KeyCode::Right));
     assert_eq!(app.cwd, a);
-    // Alt+↓: where you are first, then the history, newest first
-    app.on_key(alt(KeyCode::Down));
+    // `: where you are first, then the history, newest first
+    app.on_key(ch('`'));
     assert_eq!(app.history_shown(), [a.clone(), r.clone(), a.join("2024")]);
     // ↓ shows that folder in the list right away (not a visit)
     app.on_key(key(KeyCode::Down));
@@ -2379,7 +2299,7 @@ fn history_back_forward_and_list() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("History roo") && screen.contains("root/"));
+    assert!(screen.contains("Jump roo") && screen.contains("root/"));
     // the matched letters are underlined in orange
     let buf = term.backend().buffer();
     // in the history column (left of the file list)
@@ -2396,7 +2316,7 @@ fn history_back_forward_and_list() {
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.cwd, a);
     // Enter stays where the list shows, and that is a visit
-    app.on_key(alt(KeyCode::Down));
+    app.on_key(ch('`'));
     app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Enter));
     assert_eq!(app.cwd, r);
@@ -2674,18 +2594,18 @@ fn quitting_while_copying_asks_first() {
 }
 
 #[test]
-fn a_new_folder_leads_the_list_of_where_to_move() {
+fn a_new_folder_leads_the_history_in_the_jump_list() {
     let (d, mut app) = fixture();
     let r = root(&d);
     app.send(Request::Create { path: r.join("sorted"), dir: true });
     settle(&mut app);
-    // visited since; picking where to move something leads with it all the same
+    // visited since; the history in the jump list leads with it all the same
     app.go_to(&r.join("src"));
-    assert_eq!(app.history_items(true).first(), Some(&r.join("sorted")), "the folder just made comes first");
+    assert_eq!(app.history_items().first(), Some(&r.join("sorted")), "the folder just made comes first");
     // undone: gone from the list
     app.undo_last();
     settle(&mut app);
-    assert!(!app.history_items(true).contains(&r.join("sorted")));
+    assert!(!app.history_items().contains(&r.join("sorted")));
 }
 
 #[test]
@@ -3742,38 +3662,6 @@ fn vim_keys_half_page() {
 }
 
 #[test]
-fn m_with_the_cursor_on_a_folder_offers_it_first() {
-    let (d, mut app) = fixture();
-    let r = root(&d);
-    let out = d.path().join("out");
-    std::fs::create_dir(&out).unwrap();
-    app.go_to(&out);
-    app.go_to(&r);
-    // two files selected here, the cursor on src/
-    app.selection.insert(r.join("alpha.txt"));
-    app.selection.insert(r.join("beta.rs"));
-    app.go_to_item(&r.join("src"));
-    assert_eq!(app.offered_folder(), Some(r.join("src")));
-    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
-    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("move → src/"), "the footer says where");
-    // M: the picker, src/ first and focused (the history after it); Enter moves there
-    app.on_key(ch('M'));
-    let Mode::History(h) = &app.mode else { panic!("the picker") };
-    assert_eq!((h.cursor, h.items.get(1)), (1, Some(&r.join("src"))));
-    assert!(h.items.contains(&out), "the history still there");
-    app.on_key(key(KeyCode::Enter));
-    settle(&mut app);
-    assert!(r.join("src/alpha.txt").exists() && r.join("src/beta.rs").exists());
-    // a selected folder isn't offered as its own target
-    app.selection.clear();
-    app.selection.insert(r.join("src"));
-    app.go_to_item(&r.join("src"));
-    assert_eq!(app.offered_folder(), None);
-}
-
-#[test]
 fn vim_shift_digit_sends_into_the_space_and_the_digit_goes_there() {
     let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
     let r = root(&d);
@@ -4236,4 +4124,143 @@ fn spaces_become_bookmarks_and_history_once() {
     assert!(app.back.contains(&r.join("recent")), "the unpinned space is in the history");
     assert!(!app.back.contains(&r.join("kept")));
     assert!(side.join("bookmarks.json").is_file());
+}
+
+/// The screen as one string (160 × 20).
+fn screen_text(app: &mut App) -> String {
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, app)).unwrap();
+    term.backend().buffer().content().iter().map(|c| c.symbol()).collect()
+}
+
+#[test]
+fn jump_list_bookmarks_numbers_and_digits() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let photos = d.path().join("photos");
+    std::fs::create_dir_all(photos.join("2024")).unwrap();
+    app.go_to(&photos);
+    app.go_to(&r);
+    // ` opens it on where you are; the history below
+    app.on_key(ch('`'));
+    assert!(matches!(app.mode, Mode::History(_)));
+    let rows = app.jump_rows();
+    assert_eq!((rows[0].kind, &rows[0].path), (JumpKind::Here, &r));
+    assert_eq!((rows[1].kind, &rows[1].path), (JumpKind::Recent, &photos));
+    // ↓ shows it; Insert bookmarks it, the cursor goes along to its row
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.cwd, photos);
+    app.on_key(key(KeyCode::Insert));
+    assert_eq!(app.bookmarks.index_of(&photos), Some(0));
+    assert_eq!(app.jump_focused().unwrap().kind, JumpKind::Bookmark(0));
+    assert!(!app.jump_rows().iter().any(|r| r.kind == JumpKind::Recent && r.path == photos), "not twice");
+    // Shift+3 (the US layout's #) gives it number 3
+    app.on_key(ch('#'));
+    assert_eq!(app.bookmarks.by_key(3), Some(0));
+    let s = screen_text(&mut app);
+    assert!(s.contains("bookmarks ─") && s.contains("│ 3 ~/"), "a heading and the number: {s}");
+    // ` again: closed, back where it was opened
+    app.on_key(ch('`'));
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(app.cwd, r);
+    // inside, then away: 3 goes back to where you were in it
+    app.go_to(&photos.join("2024"));
+    app.go_to(&r);
+    app.on_key(ch('`'));
+    app.on_key(ch('3'));
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(app.cwd, photos.join("2024"));
+    assert_eq!(app.back.last(), Some(&r), "a visit: back goes where you were");
+    // already in it: to its own folder
+    app.on_key(ch('`'));
+    app.on_key(ch('3'));
+    assert_eq!(app.cwd, photos);
+    // a number no bookmark has: says so, stays open
+    app.on_key(ch('`'));
+    app.on_key(ch('7'));
+    assert!(matches!(app.mode, Mode::History(_)));
+}
+
+#[test]
+fn jump_list_reorder_remove_and_name() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (d.path().join("alpha"), d.path().join("beta"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    app.bookmarks.add(&a);
+    app.bookmarks.add(&b);
+    app.bookmarks.set_key(0, Some(1));
+    app.on_key(ch('`'));
+    // on the second bookmark: Shift+↑ moves it first, the number stays with alpha
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.jump_focused().unwrap().path, b);
+    app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    assert_eq!(app.bookmarks.list[0].root, b);
+    assert_eq!(app.jump_focused().unwrap().path, b, "the cursor went along");
+    assert_eq!(app.bookmarks.by_key(1), Some(1));
+    // Shift+1 on beta takes the number from alpha
+    app.on_key(ch('!'));
+    assert_eq!(app.bookmarks.by_key(1), Some(0));
+    assert_eq!(app.bookmarks.list[1].key, None);
+    // F2: a name of its own; the list opens again on it
+    app.on_key(key(KeyCode::F(2)));
+    assert!(matches!(app.mode, Mode::Input { kind: InputKind::BookmarkName, .. }));
+    app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    type_text(&mut app, "Second");
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(app.mode, Mode::History(_)));
+    assert_eq!(app.bookmarks.list[0].name(), "Second");
+    assert_eq!(app.jump_focused().unwrap().label, "Second");
+    // the filter finds it by that name
+    type_text(&mut app, "seco");
+    assert_eq!(app.jump_rows().len(), 1);
+    app.on_key(key(KeyCode::Esc));
+    // Delete removes it, Ctrl+Z brings it back with its number
+    let i = app.jump_rows().iter().position(|r| r.path == b).unwrap();
+    if let Mode::History(h) = &mut app.mode {
+        h.cursor = i;
+    }
+    app.on_key(key(KeyCode::Delete));
+    assert_eq!(app.bookmarks.index_of(&b), None);
+    app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL));
+    assert_eq!(app.bookmarks.index_of(&b), Some(0));
+    assert_eq!(app.bookmarks.by_key(1), Some(0));
+    // →: opens it as the other list, this one back where it was
+    app.on_key(key(KeyCode::Right));
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(app.cwd, r);
+    assert_eq!(app.panel.as_ref().map(|p| p.dir.clone()), Some(b));
+}
+
+#[test]
+fn jump_list_typed_path_goes_there() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.on_key(ch('`'));
+    type_text(&mut app, "./s");
+    app.on_key(key(KeyCode::Tab));
+    assert!(matches!(&app.mode, Mode::History(h) if h.filter == "./src/"));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.cwd, r.join("src"));
+    // digits are part of a path; a folder that isn't there: said, stays open
+    app.on_key(ch('`'));
+    type_text(&mut app, "../2024");
+    assert!(matches!(&app.mode, Mode::History(h) if h.filter == "../2024"));
+    assert!(screen_text(&mut app).contains("2024 not found") || screen_text(&mut app).contains("2024/ not found"));
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(app.mode, Mode::History(_)), "stays open to fix the path");
+}
+
+#[test]
+fn m_with_nothing_to_bring_here_says_how() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    type_text(&mut app, "alpha");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('M'));
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(app.pending, 0);
+    assert!(r.join("alpha.txt").exists());
 }

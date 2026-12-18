@@ -67,13 +67,11 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else {
         Line::raw("")
     };
-    let sending = if let Mode::History(h) = &app.mode { Some(h.send) } else { None };
-    let hints: &[(&str, &str)] = if sending == Some(Some(true)) {
-        &[("type", "filter"), (".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "move there, come back"), ("esc", "cancel")]
-    } else if sending == Some(Some(false)) {
-        &[("type", "filter"), (".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "copy there, come back"), ("esc", "cancel")]
-    } else if sending.is_some() {
-        &[("type", "filter"), ("↑↓", "look"), ("enter", "stay"), ("esc", "back")]
+    let jump = if let Mode::History(h) = &app.mode { Some(crate::app::is_typed_path(&h.filter)) } else { None };
+    let hints: &[(&str, &str)] = if jump == Some(true) {
+        &[(".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "go"), ("→", "other list"), ("esc", "clear")]
+    } else if jump.is_some() {
+        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→", "other list"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("del", "remove"), ("esc", "back")]
     } else if let Mode::Spaces { .. } = app.mode {
         &[("1-9", "go"), ("m/c 1-9", "move/copy here"), ("↑↓ enter", "pick"), ("→", "other panel"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
@@ -123,20 +121,6 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "two panels"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
     };
     let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
-    // the cursor on a folder: M and C offer it first
-    if matches!(app.mode, Mode::Normal)
-        && app.filter.is_empty()
-        && let Some(f) = app.offered_folder()
-    {
-        let name = format!("{}/", f.file_name().unwrap_or_default().to_string_lossy());
-        for (k, d) in hints.iter_mut() {
-            match k.as_str() {
-                "M" => *d = format!("move → {name}"),
-                "C" => *d = format!("copy → {name}"),
-                _ => {}
-            }
-        }
-    }
     // keys = "vim": / filters, h and l move, commands without Shift
     if app.cfg.vim_keys() && matches!(app.mode, Mode::Normal) && !app.filtering {
         for (k, _) in hints.iter_mut() {
@@ -230,7 +214,6 @@ pub fn vim_label(k: &str, direct: bool) -> String {
         "ctrl/alt-shift-1…9" => return "shift-1…9".into(),
         "^⇧1-9" => return "⇧1-9".into(),
         "alt-← →" => return "H L  alt-h l".into(),
-        "alt-↓" => return "alt-j  alt-↓".into(),
         _ => {}
     }
     let parts: Vec<String> = k
@@ -276,6 +259,7 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
         InputKind::Rename => format!("Rename {}", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         InputKind::GoTo => "Go to (tab completes)".to_string(),
         InputKind::Duplicate => format!("Duplicate {} as", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+        InputKind::BookmarkName => format!("Name the bookmark {} (empty: the folder's name)", target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
     };
     let w = area.width.saturating_sub(4).min(80);
     // rename: over the focused row; others: near the top of the list

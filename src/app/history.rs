@@ -1,4 +1,4 @@
-//! The folder history: Alt+← / Alt+→ through it, the Alt+↓ list (also where M and C send things).
+//! The folder history (Alt+← / Alt+→) and the jump list (`` ` ``): where you are, the bookmarks, the drives, the history.
 use super::*;
 
 impl App {
@@ -24,15 +24,14 @@ impl App {
     }
 
     /// The history, newest first, each folder once, not the shown one; folders made in
-    /// this session lead. Picking a target (M/C), the spaces follow.
-    pub(super) fn history_items(&self, sending: bool) -> Vec<PathBuf> {
+    /// this session lead.
+    pub(super) fn history_items(&self) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = Vec::new();
         // folders just made first (newest first, a few)
         for p in self.made.iter().rev().filter(|p| **p != self.cwd && p.is_dir()).take(3) {
             out.push(p.clone());
         }
-        let spaces: Vec<PathBuf> = if sending { self.spaces.used().iter().filter_map(|&i| self.spaces.get(i).map(|s| s.root.clone())).collect() } else { Vec::new() };
-        for p in self.back.iter().rev().chain(self.forward.iter().rev()).chain(spaces.iter()) {
+        for p in self.back.iter().rev().chain(self.forward.iter().rev()) {
             if *p != self.cwd && !out.contains(p) && p.is_dir() {
                 out.push(p.clone());
             }
@@ -40,20 +39,42 @@ impl App {
         out
     }
 
-    /// What the history list shows with its filter (matched on the path, `~` for home).
-    /// A typed path instead: where it leads first, then the folders it could go on to
-    /// (what `Tab` completes).
-    pub fn history_shown(&self) -> Vec<PathBuf> {
+    /// The jump popup's rows with its filter: where it was opened, the bookmarks (your
+    /// order), the drives, the history (each folder once). The filter matches the path
+    /// (`~` for home) and the name shown. A typed path instead: where it leads first,
+    /// then the folders it could go on to (what `Tab` completes).
+    pub fn jump_rows(&self) -> Vec<JumpRow> {
         let Mode::History(h) = &self.mode else { return Vec::new() };
         if is_typed_path(&h.filter) {
             let dest = resolve_typed(&h.origin, &h.filter);
             let mut out = vec![dest.clone()];
             out.extend(self.typed_completions(&h.origin, &h.filter));
-            out.retain(|p| !h.sources.contains(p));
             out.dedup();
-            return out;
+            return out.into_iter().map(|p| JumpRow::plain(p, JumpKind::Typed)).collect();
         }
-        h.items.iter().filter(|p| history_match(p, &h.filter)).cloned().collect()
+        let mut rows = vec![JumpRow::plain(h.origin.clone(), JumpKind::Here)];
+        for (i, b) in self.bookmarks.list.iter().enumerate() {
+            rows.push(JumpRow { path: b.root.clone(), go: b.target(), kind: JumpKind::Bookmark(i), key: b.key, label: b.name() });
+        }
+        for d in &self.drives {
+            if !rows[1..].iter().any(|r| r.path == d.root) {
+                rows.push(JumpRow { path: d.root.clone(), go: d.root.clone(), kind: JumpKind::Drive, key: None, label: d.label.clone() });
+            }
+        }
+        for p in &h.items {
+            if *p != h.origin && !rows.iter().any(|r| r.path == *p) {
+                rows.push(JumpRow::plain(p.clone(), JumpKind::Recent));
+            }
+        }
+        if !h.filter.is_empty() {
+            rows.retain(|r| history_match(&r.path, &h.filter) || crate::filter::matches(&r.label, &h.filter).is_some());
+        }
+        rows
+    }
+
+    /// Where each row of the jump popup goes (see [`App::jump_rows`]).
+    pub fn history_shown(&self) -> Vec<PathBuf> {
+        self.jump_rows().into_iter().map(|r| r.go).collect()
     }
 
     /// The folders a typed path could go on to: in the folder it names when it ends in
@@ -78,7 +99,7 @@ impl App {
         out
     }
 
-    /// Tab in the history list on a typed path: the row under the cursor, or the one
+    /// Tab in the jump list on a typed path: the row under the cursor, or the one
     /// completion there is, or as much as all of them share.
     pub(super) fn complete_typed(&mut self) {
         let shown = self.history_shown();
@@ -110,43 +131,76 @@ impl App {
         }
     }
 
-    /// The folder under the history list's cursor.
+    /// Where the row under the jump list's cursor goes.
     pub fn history_focused(&self) -> Option<PathBuf> {
         let Mode::History(h) = &self.mode else { return None };
         self.history_shown().get(h.cursor).cloned()
     }
 
-    /// M/C with the selection here and the cursor on a folder not selected: that folder,
-    /// offered first among where to send it (Enter confirms: nothing moves unseen).
-    pub fn offered_folder(&self) -> Option<PathBuf> {
-        if self.selection.is_empty() || !self.selection_dirs().iter().all(|d| *d == self.cwd) {
-            return None;
-        }
-        let e = self.focused().filter(|e| e.is_dir && e.name != ".." && !self.selection.contains(&e.path))?;
-        // not into something it's in (a selected folder above it)
-        (!self.selection.iter().any(|s| e.path.starts_with(s))).then(|| e.path.clone())
+    /// The row under the jump popup's cursor.
+    pub fn jump_focused(&self) -> Option<JumpRow> {
+        let Mode::History(h) = &self.mode else { return None };
+        self.jump_rows().into_iter().nth(h.cursor)
     }
 
-    /// Alt+↓ (`send`: None), or M/C picking a target (Some(moving)). The list starts with
-    /// where you are; moving through it shows each folder in the list right away.
-    pub(super) fn open_history(&mut self, send: Option<bool>) {
-        let mut items = self.history_items(send.is_some());
-        // M/C opens anyway: a path can be typed
-        if items.is_empty() && send.is_none() {
-            return self.info(if send.is_some() { "Nowhere to send it yet: the folders you visit and your spaces show up here" } else { "No history yet: the folders you visit gather here" });
-        }
-        let sources = if send.is_some() { self.targets() } else { Vec::new() };
-        // the folder under the cursor first, then the history and the spaces
-        if let Some(f) = send.and(self.offered_folder()) {
-            items.retain(|p| *p != f);
-            items.insert(0, f);
-        }
-        items.insert(0, self.cwd.clone());
+    /// `` ` ``: the jump popup. It starts on where you are; moving through it shows each
+    /// folder in the list right away.
+    pub(super) fn open_jump(&mut self) {
+        let items = self.history_items();
         self.reading = false;
-        // picking a target starts on the first one
-        let cursor = usize::from(send.is_some() && items.len() > 1);
-        self.mode = Mode::History(Box::new(History { cursor, filter: String::new(), send, items, origin: self.cwd.clone(), sources }));
-        self.history_follow();
+        self.mode = Mode::History(Box::new(History { cursor: 0, filter: String::new(), items, origin: self.cwd.clone() }));
+    }
+
+    /// Put the jump popup's cursor on bookmark `i` (after it moved or came back).
+    fn jump_cursor_to_bookmark(&mut self, i: usize) {
+        let at = self.jump_rows().iter().position(|r| r.kind == JumpKind::Bookmark(i));
+        if let (Some(at), Mode::History(h)) = (at, &mut self.mode) {
+            h.cursor = at;
+        }
+    }
+
+    /// A digit in the jump popup (or Shift+digit in the list, later): go to bookmark
+    /// `key`, back to where you were in it; already in it, to its own folder.
+    pub(super) fn jump_to_key(&mut self, key: u8) {
+        let Some(i) = self.bookmarks.by_key(key) else {
+            return self.info(format!("No bookmark {key} (⇧{key} on a row in the jump list gives it that number)"));
+        };
+        let origin = match std::mem::replace(&mut self.mode, Mode::Normal) {
+            Mode::History(h) => h.origin,
+            other => {
+                self.mode = other;
+                self.cwd.clone()
+            }
+        };
+        if self.cwd != origin {
+            self.look_at(&origin);
+        }
+        let b = &self.bookmarks.list[i];
+        let dest = if self.bookmarks.containing(&origin) == Some(i) { b.root.clone() } else { b.target() };
+        if !dest.is_dir() {
+            return self.fail(format!("{} isn't there any more", crate::ui::tilde(&dest)));
+        }
+        if dest != self.cwd {
+            self.go_to(&dest);
+        }
+    }
+
+    /// Shift+digit on a jump row: that row gets number `key` (a folder that isn't a
+    /// bookmark yet becomes one).
+    fn jump_set_key(&mut self, key: u8) {
+        let Some(row) = self.jump_focused() else { return };
+        let i = match row.kind {
+            JumpKind::Bookmark(i) => i,
+            JumpKind::Typed => return,
+            _ => self.bookmarks.add(&row.path),
+        };
+        let took = self.bookmarks.set_key(i, Some(key)).map(|j| self.bookmarks.list[j].name());
+        let name = self.bookmarks.list[i].name();
+        self.jump_cursor_to_bookmark(i);
+        match took {
+            Some(other) => self.info(format!("{name} is bookmark {key} now ({other} has no number)")),
+            None => self.info(format!("{name} is bookmark {key}")),
+        }
     }
 
     /// The list shows the folder under the cursor (not a visit).
@@ -300,15 +354,33 @@ impl App {
 
     pub(super) fn on_history_key(&mut self, k: KeyEvent) {
         let n = self.history_shown().len();
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        let ctrl_alt = k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         let Mode::History(h) = &mut self.mode else { return };
         let before = h.cursor;
+        let typed = is_typed_path(&h.filter);
+        // digits jump to a bookmark, Shift+digit numbers the row (in a typed path both are
+        // part of the path; `/` `.` `~` start one, also where they are a shifted digit)
+        if let KeyCode::Char(c) = k.code
+            && !ctrl_alt
+            && !typed
+            && !(h.filter.is_empty() && matches!(c, '/' | '.' | '~'))
+        {
+            if let Some(n) = self.space_digit(c, shift).filter(|_| !c.is_ascii_digit() || shift) {
+                return self.jump_set_key(n as u8 + 1);
+            }
+            if let Some(d) = c.to_digit(10).filter(|d| (1..=9).contains(d)) {
+                return self.jump_to_key(d as u8);
+            }
+        }
+        let Mode::History(h) = &mut self.mode else { return };
         match k.code {
             KeyCode::Esc if !h.filter.is_empty() => {
                 h.filter.clear();
                 h.cursor = 0;
             }
             // back where the list was opened
-            KeyCode::Esc => {
+            KeyCode::Esc | KeyCode::Char('`') if !typed || k.code == KeyCode::Esc => {
                 let origin = h.origin.clone();
                 self.mode = Mode::Normal;
                 if origin != self.cwd {
@@ -316,8 +388,21 @@ impl App {
                 }
                 return;
             }
+            // Shift+↑↓: move the bookmark up or down (its number goes along)
+            KeyCode::Up | KeyCode::Down if shift => {
+                let up = k.code == KeyCode::Up;
+                match self.jump_focused().map(|r| r.kind) {
+                    Some(JumpKind::Bookmark(_)) if !self.jump_filter_empty() => self.info("Clear the filter to reorder the bookmarks"),
+                    Some(JumpKind::Bookmark(i)) => {
+                        if let Some(to) = self.bookmarks.shift(i, if up { -1 } else { 1 }) {
+                            self.jump_cursor_to_bookmark(to);
+                        }
+                    }
+                    _ => self.info("Only bookmarks can be reordered"),
+                }
+                return;
+            }
             KeyCode::Up => h.cursor = h.cursor.saturating_sub(1),
-            KeyCode::Down if k.modifiers == KeyModifiers::ALT => return self.mode = Mode::Normal,
             KeyCode::Down => h.cursor = (h.cursor + 1).min(n.saturating_sub(1)),
             KeyCode::PageUp | KeyCode::Home => h.cursor = 0,
             KeyCode::PageDown | KeyCode::End => h.cursor = n.saturating_sub(1),
@@ -326,28 +411,73 @@ impl App {
                 self.history_follow();
                 return;
             }
-            KeyCode::Enter | KeyCode::Right if is_typed_path(&h.filter) => {
+            // Insert: bookmark the folder under the cursor (at the end, no number)
+            KeyCode::Insert => {
+                match self.jump_focused() {
+                    Some(r) if matches!(r.kind, JumpKind::Bookmark(_)) => self.info(format!("{} is a bookmark already", r.label)),
+                    Some(r) if r.path.is_dir() => {
+                        let i = self.bookmarks.add(&r.path);
+                        let name = self.bookmarks.list[i].name();
+                        self.jump_cursor_to_bookmark(i);
+                        self.info(format!("Bookmarked {name} (⇧1-9 gives it a number)"));
+                    }
+                    _ => {}
+                }
+                return;
+            }
+            // F2: the bookmark's own name
+            KeyCode::F(2) => {
+                if let Some(JumpRow { kind: JumpKind::Bookmark(i), path, .. }) = self.jump_focused() {
+                    let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+                    if self.cwd != h.origin {
+                        self.look_at(&h.origin);
+                    }
+                    let input = TextInput::new(&self.bookmarks.list[i].name());
+                    self.mode = Mode::Input { kind: InputKind::BookmarkName, input, target: Some(path) };
+                } else {
+                    self.info("Only bookmarks have names of their own");
+                }
+                return;
+            }
+            // Delete: remove the bookmark (Ctrl+Z brings it back)
+            KeyCode::Delete => {
+                if let Some(JumpRow { kind: JumpKind::Bookmark(i), label, .. }) = self.jump_focused() {
+                    self.bookmarks.remove(i);
+                    self.history_clamp();
+                    self.info(format!("Removed the bookmark {label} (ctrl-z brings it back)"));
+                }
+                return;
+            }
+            KeyCode::Char('z') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                match self.bookmarks.undo_remove() {
+                    Some(i) => {
+                        let name = self.bookmarks.list[i].name();
+                        self.jump_cursor_to_bookmark(i);
+                        self.info(format!("The bookmark {name} is back"));
+                    }
+                    None => self.info("No bookmark removed to bring back"),
+                }
+                return;
+            }
+            KeyCode::Enter | KeyCode::Right if typed => {
                 let Some(dest) = self.history_focused() else { return };
+                if k.code == KeyCode::Right && self.panel.is_some() {
+                    return self.jump_to_other_list(dest);
+                }
                 return self.history_go_typed(dest);
             }
-            KeyCode::Enter | KeyCode::Right => {
+            // →: there in the other list (opening two panels)
+            KeyCode::Right => {
+                let Some(dest) = self.history_focused() else { return };
+                return self.jump_to_other_list(dest);
+            }
+            // stay here: that is a visit, and where the list was opened is before it
+            KeyCode::Enter => {
                 let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
-                match h.send {
-                    // M/C: into the folder shown, then back where you were
-                    Some(moving) => {
-                        let dest = self.cwd.clone();
-                        self.look_at(&h.origin);
-                        if dest != h.origin {
-                            self.transfer_paths(h.sources, dest, moving);
-                        }
-                    }
-                    // stay here: that is a visit, and where the list was opened is before it
-                    None if self.cwd != h.origin => {
-                        self.back.retain(|p| *p != h.origin);
-                        self.back.push(h.origin);
-                        self.forward.clear();
-                    }
-                    None => {}
+                if self.cwd != h.origin {
+                    self.back.retain(|p| *p != h.origin);
+                    self.back.push(h.origin);
+                    self.forward.clear();
                 }
                 return;
             }
@@ -356,7 +486,7 @@ impl App {
                 h.cursor = 0;
             }
             // a space only in a path (a filter has none)
-            KeyCode::Char(c) if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) && (c != ' ' || is_typed_path(&h.filter)) => {
+            KeyCode::Char(c) if !ctrl_alt && (c != ' ' || typed) => {
                 h.filter.push(c);
                 h.cursor = 0;
             }
@@ -368,40 +498,60 @@ impl App {
         }
     }
 
-    /// Enter on a typed path in the history list: M/C send there (making the folder when
-    /// only its last part is new), Alt+↓ goes there.
-    pub(super) fn history_go_typed(&mut self, dest: PathBuf) {
-        let Mode::History(h) = &self.mode else { return };
-        let (send, origin) = (h.send, h.origin.clone());
-        let exists = dest.is_dir();
-        if !exists && (send.is_none() || !dest.parent().is_some_and(Path::is_dir)) {
+    fn jump_filter_empty(&self) -> bool {
+        matches!(&self.mode, Mode::History(h) if h.filter.is_empty())
+    }
+
+    /// Keep the jump popup's cursor on a row (after one went away).
+    fn history_clamp(&mut self) {
+        let n = self.jump_rows().len();
+        if let Mode::History(h) = &mut self.mode {
+            h.cursor = h.cursor.min(n.saturating_sub(1));
+        }
+        self.history_follow();
+    }
+
+    /// → in the jump popup: the list goes back where it was, `dest` opens beside it.
+    fn jump_to_other_list(&mut self, dest: PathBuf) {
+        let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        if self.cwd != h.origin {
+            self.look_at(&h.origin);
+        }
+        if !dest.is_dir() {
             return self.fail(format!("No folder {}", crate::ui::tilde(&dest)));
         }
-        let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
-        match send {
-            Some(moving) => {
-                if self.cwd != origin {
-                    self.look_at(&origin);
-                }
-                if !exists {
-                    // made first (journaled, undoable); what goes in waits for it
-                    self.send(Request::Create { path: dest.clone(), dir: true });
-                }
-                self.transfer_paths(h.sources, dest, moving);
-            }
-            None => self.go_to(&dest),
+        self.open_panel(&dest);
+    }
+
+    /// Enter on a typed path in the jump popup: go there.
+    pub(super) fn history_go_typed(&mut self, dest: PathBuf) {
+        if !dest.is_dir() {
+            return self.fail(format!("No folder {}", crate::ui::tilde(&dest)));
         }
+        self.mode = Mode::Normal;
+        self.go_to(&dest);
     }
 
     /// M / C: to the other list with two panels; else here, when the selection is
-    /// elsewhere; else (nothing to bring here) pick where it goes from the history.
+    /// elsewhere. With nothing to bring here, it says how.
     pub(super) fn move_or_copy(&mut self, moving: bool) {
         let here = self.panel.is_none() && (self.selection.is_empty() || self.selection_dirs().iter().all(|d| *d == self.cwd));
         if !here {
             return self.transfer(self.target_dir(), moving);
         }
         if !self.targets().is_empty() {
-            self.open_history(Some(moving));
+            let verb = if moving { "move" } else { "copy" };
+            self.info(format!("Nothing to {verb} here: select in another folder and {verb} it here, or open two panels (tab)"));
         }
+    }
+}
+
+impl App {
+    /// F2's name typed: the bookmark gets it, and the jump popup opens again on it.
+    pub(super) fn finish_bookmark_name(&mut self, root: Option<PathBuf>, name: &str) {
+        let Some(i) = root.and_then(|r| self.bookmarks.index_of(&r)) else { return };
+        self.bookmarks.rename(i, Some(name));
+        self.open_jump();
+        self.jump_cursor_to_bookmark(i);
     }
 }

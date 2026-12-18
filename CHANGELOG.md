@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- **Jump list** (`` ` ``, the key above Tab): where you are, your **bookmarks**, the drives
+  and the recent folders, in the column beside the list. Typing filters, `1`…`9` go to a
+  bookmark (back to where you were in it), `→` opens a folder as the other list. Bookmarks
+  are yours only: `Insert` adds the folder under the cursor, `Shift+1`…`9` gives it a
+  number, `Shift+↑↓` reorders, `F2` names it, `Del` removes it (`Ctrl+Z` brings it back).
+  The first start reads your spaces once: pinned ones become bookmarks with their
+  numbers, the others go into the history. Replaces the `Alt+↓` history list (typed paths
+  work there as before). Spaces and the sidebar stay for now; they go in a later version.
+
+- `M` and `C` with nothing to bring here no longer open a list to pick where the items
+  go: use two panels (`Tab`).
+
 - Copying out of archives: items selected inside a zip, tar or tar.gz (folders too)
   copy like any files (`C`, into the other panel, `Shift+1…9` into a space) and are
   unpacked there; the archive stays as it is. Names that would land outside (`..`,

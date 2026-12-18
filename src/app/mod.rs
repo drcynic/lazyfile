@@ -104,6 +104,8 @@ pub enum InputKind {
     GoTo,
     /// Shift+F5: a copy beside the focused item, under the name typed.
     Duplicate,
+    /// F2 in the jump popup: a bookmark's own name (empty: the folder's again).
+    BookmarkName,
 }
 
 /// `/` while reading a file: the text looked for (any case), whether it is being typed,
@@ -136,7 +138,7 @@ pub enum Mode {
     Spaces { cursor: usize, then: Option<char> },
     /// Quick edit of a text file in the preview.
     Edit(Box<crate::editor::Editor>),
-    /// Alt+↓: the folders visited, newest first, in the panel column; typing filters,
+    /// `` ` ``: the jump list (bookmarks, drives, history) in the panel column; typing filters,
     /// the list shows the one under the cursor.
     History(Box<History>),
     /// `:`: typing in the command line (its output in the preview area).
@@ -473,19 +475,48 @@ pub struct Tally {
     pub moved: usize,
 }
 
-/// The history list (Alt+↓), also picking a target for M/C.
+/// The jump popup (`` ` ``): where you are, the bookmarks, the drives, the history.
 pub struct History {
     pub cursor: usize,
     pub filter: String,
-    /// M/C with nothing to bring here: where the items go, moved (true) or copied; you
-    /// come back where you were.
-    pub send: Option<bool>,
-    /// Taken when opened (the list shows each folder as the cursor moves): where you
-    /// were first, then the history.
+    /// The history, taken when opened (the list shows each folder as the cursor moves).
     pub items: Vec<PathBuf>,
     pub origin: PathBuf,
-    /// What M/C sends (taken when opened: the list changes underneath).
-    pub sources: Vec<PathBuf>,
+}
+
+/// What a row of the jump popup is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JumpKind {
+    /// Where the popup was opened.
+    Here,
+    /// The bookmark with this index.
+    Bookmark(usize),
+    Drive,
+    /// From the history.
+    Recent,
+    /// A typed path, or a folder it could go on to.
+    Typed,
+}
+
+/// A row of the jump popup.
+#[derive(Clone, Debug)]
+pub struct JumpRow {
+    /// The folder shown (and matched by the filter).
+    pub path: PathBuf,
+    /// Where going there leads (a bookmark: the place you were inside it).
+    pub go: PathBuf,
+    pub kind: JumpKind,
+    /// A bookmark's number.
+    pub key: Option<u8>,
+    /// The name shown: a bookmark's own name, a drive's label, else the folder's name.
+    pub label: String,
+}
+
+impl JumpRow {
+    fn plain(path: PathBuf, kind: JumpKind) -> JumpRow {
+        let label = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
+        JumpRow { go: path.clone(), path, kind, key: None, label }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -589,7 +620,7 @@ pub struct Flight {
 /// How long the flight takes, and the landing glow after it.
 pub const FLIGHT: Duration = Duration::from_millis(420);
 pub const LANDING: Duration = Duration::from_millis(500);
-/// Whether the history list's filter matches `p`: its short form (~/…) or its full
+/// Whether the jump list's filter matches `p`: its short form (~/…) or its full
 /// path (home itself is just "~" in short).
 fn history_match(p: &Path, f: &str) -> bool {
     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -597,7 +628,7 @@ fn history_match(p: &Path, f: &str) -> bool {
 }
 
 /// Where a history row's folder is, as shown: `~/dev/` (ends in `/`).
-/// Whether what's typed in the history list is a path (`..`, `~/x`, `/mnt`, `a/b`), not a
+/// Whether what's typed in the jump list is a path (`..`, `~/x`, `/mnt`, `a/b`), not a
 /// filter.
 pub fn is_typed_path(t: &str) -> bool {
     t.starts_with('.') || t.starts_with('~') || t.starts_with('/') || t.contains('/')
@@ -792,7 +823,7 @@ pub struct App {
     quit_when_idle: bool,
     /// ... and stop what runs (else let it finish).
     quit_cancels: bool,
-    /// Folders made in this session, newest last: the history list offers them first.
+    /// Folders made in this session, newest last: the jump list offers them first.
     made: Vec<PathBuf>,
     pub hits: Hits,
     pub tx: Sender<Msg>,

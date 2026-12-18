@@ -655,6 +655,9 @@ impl App {
         let Mode::Input { kind, input, target } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
         let text = input.text();
         let text = text.trim();
+        if kind == InputKind::BookmarkName {
+            return self.finish_bookmark_name(target, text);
+        }
         if text.is_empty() {
             return;
         }
@@ -698,6 +701,7 @@ impl App {
                 }
                 self.send(Request::Duplicate { source, target });
             }
+            InputKind::BookmarkName => {}
             InputKind::GoTo => {
                 let p = expand_tilde(text);
                 let p = if p.is_absolute() { p } else { self.cwd.join(p) };

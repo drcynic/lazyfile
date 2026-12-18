@@ -5,7 +5,7 @@ places quickly) and drop what didn't work. In their place: bookmarks you number
 yourself, a jump popup that you filter by typing (like Total Commander's Ctrl+D hotlist), and
 no sidebar.
 
-Written 2026-12-18 from a design talk with the user. Stage 1 built.
+Written 2026-12-18 from a design talk with the user. Stages 1 and 2 built.
 
 ## Why spaces go
 
@@ -64,16 +64,25 @@ and move targets. What happened in daily use:
       read once: pinned spaces become bookmarks with their numbers and place inside, the
       unpinned ones go into the folder history (old end, in order of use), and the
       bookmarks file is written. The app loads it and keeps `visit` / `moved` going
-      beside the spaces. Nothing shows it yet (`allow(dead_code)` on the module until
-      stage 2).
-- [ ] 2. Jump popup, grown from the Alt+↓ history list: `` ` `` opens it (`Alt+↓` no
+      beside the spaces.
+- [x] 2. Jump popup, grown from the Alt+↓ history list: `` ` `` opens it (`Alt+↓` no
       longer does); filter and typed paths as now, digits, `↑↓`, `Enter`, `→` (other
-      list), `Esc`; bookmarks and drives above the history; managing bookmarks from it
-      (add, remove, reorder, assign a number, rename the shown name: keys in the open
-      questions). Replaces the spaces picker (`Shift+Tab`).
+      list), `Esc`; bookmarks and drives above the history; managing bookmarks from it.
+      Built: `App::jump_rows` (`JumpRow`, `JumpKind`: Here, Bookmark(i), Drive, Recent,
+      Typed); the filter matches the path and the shown name; drawn with headings
+      (bookmarks, drives, recent) and a number column. Keys: digits jump (`jump_to_key`:
+      back to the place inside, already in it: the root), Shift+digit numbers the row
+      (a non-bookmark becomes one), `Insert` adds, `Shift+↑↓` reorders (only without a
+      filter), `F2` names it (the input line, `InputKind::BookmarkName`; the popup opens
+      again on it), `Del` removes, `Ctrl+Z` brings it back, `` ` `` closes, `→` opens it as
+      the other list (also a typed path with two panels). In a typed path digits and
+      Shift+digits type; `/` `.` `~` at the start never number a row (`/` is Shift+7 on
+      German layouts). Also done here, from stage 3: M / C target picking dropped (M / C
+      with nothing to bring here say how), and the `move → folder/` footer offer.
+      The spaces picker (`Shift+Tab`) stays until stage 4, where drives and eject move
+      into the popup. Outside the popup, digits still go to spaces until stage 3.
 - [ ] 3. Keys: `Shift+1…9` goes to a bookmark in both schemes; `-` previous place (vim); drop moving to a space
-      (`Shift+digit` in vim, the picker's `m`/`c`), M / C target picking from the
-      history list (`history_items(sending)`), `Ctrl+Shift+digit` copy onto a drive, and plain digits in the vim scheme. Footer and help.
+      (`Shift+digit` in vim, the picker's `m`/`c`), `Ctrl+Shift+digit` copy onto a drive, and plain digits in the vim scheme. Footer and help.
 - [ ] 4. Drop the sidebar: drives into the popup (eject there), free space into the
       status line, the message for a newly plugged-in drive, the line that joined a space
       to the list goes. The two panels and the preview take the width.
@@ -86,11 +95,8 @@ and move targets. What happened in daily use:
 
 ## Open questions
 
-- **Managing bookmarks in the popup:** letters filter, so these need other keys. Proposed:
-  `Shift+↑↓` reorder (as the picker does now), `Del` removes (undoable), `Shift+digit` on
-  the focused entry assigns that number (taking it from another bookmark if needed),
-  `F2` renames the shown name. Adding: a key in the list that bookmarks the shown folder
-  (replacing `W`?), and `Insert` in the popup on a recent folder or drive.
+- **Bookmarking the shown folder from the list** (without opening the popup): `W` once
+  spaces go (stage 6)? In the popup, `Insert` on the first row does it already.
 - **Eject key in the popup:** `Del` on a drive? It would mean "remove" on a bookmark and
   "eject" on a drive.
 - **Previous place in the commander scheme:** `-` is a filter character there. Which key?

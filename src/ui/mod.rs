@@ -206,7 +206,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     let (main, cmd_row, footer) = (rows[0], rows[1], rows[2]);
     app.hits.width = area.width;
     app.hits.panel = Rect::default();
-    // the history list (Alt+↓) takes its own column beside the sidebar; with two panels,
+    // the jump list (`) takes its own column beside the sidebar; with two panels,
     // the other list's column
     let history = matches!(app.mode, Mode::History(_));
     // two panels (not while reading a file or searching): the active list wide, the

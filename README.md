@@ -50,6 +50,7 @@ commands, and undo for everything.
   - [Keys: vim or commander](#keys-vim-or-commander)
   - [Selection across folders](#selection-across-folders)
   - [Moving and copying with one panel](#moving-and-copying-with-one-panel)
+  - [Jump list](#jump-list)
   - [Spaces](#spaces)
   - [Drives](#drives)
   - [Archives](#archives)
@@ -202,7 +203,7 @@ show the keys of the scheme in use.
 
 - `j` `k` down and up, `h` up a folder, `l` into a folder (or read the file; `l` again
   edits it), `gg` and `G` to the first and last row, `J` `K` extend the selection;
-  `H` `L` back and forward through the folders visited (as in ranger), `Alt+j` their list.
+  `H` `L` back and forward through the folders visited (as in ranger); `` ` `` opens the [jump list](#jump-list).
 - `/` starts the **quick filter**: type; `↑↓` move between the matches meanwhile,
   `Enter` (or `→`) opens the match (into the folder, as `/name` and `Enter` in vim jump
   there), `Esc` clears it. Search below the folder is `Ctrl+F`.
@@ -257,6 +258,38 @@ duplicates (`name (2).ext`); `:duplicate` makes one under a name you type (it st
 from the item's own name, as rename does; bind it to a key in `[bindings]` if you use it
 often). When names exist already a dialog asks: keep both,
 overwrite (the old files go to the trash) or skip.
+
+### Jump list
+
+`` ` `` (the key above `Tab`, left of `1`) opens the **jump list**, in the column beside
+the list: where you are, then your **bookmarks** (in your order), the **drives**, and the
+**recent** folders (the history, newest first; folders you just made lead). It acts on
+the active list.
+
+- **Type to filter** (the name shown and the path); `↑↓` show each folder in the list at
+  once, `Enter` stays there, `Esc` (or `` ` `` again) goes back where you were.
+- **`1`…`9`** go to the bookmark with that number: back to where you were inside it; if
+  you're already in it, to its own folder. Digits never filter.
+- **`→`** opens the folder under the cursor as the other list ([two panels](#two-panels));
+  yours stays where it was.
+- **Bookmarks** exist only because you added them, and nothing replaces them:
+  - `Insert` bookmarks the folder under the cursor (a recent folder, a drive, where you
+    are), at the end, without a number;
+  - `Shift+1`…`9` gives the row that number (a folder that isn't a bookmark yet becomes
+    one); a bookmark that had the number loses it. A number changes only when you change it;
+  - `Shift+↑↓` moves a bookmark up or down (its number goes along);
+  - `F2` gives it a name of its own (empty: the folder's name again);
+  - `Del` removes it, `Ctrl+Z` brings it back.
+
+**A typed path.** Text that starts with `.`, `~` or `/`, or holds a `/`, is a path from the
+folder you're in: `..` up one, `../archive` beside it, `sub/dir` below it, `~/Pictures` or
+`/mnt/x` anywhere. The first row shows where that is, the rows below the folders it could
+go on to; `Tab` completes the name (the row under the cursor, or as much as they share),
+`Enter` goes there, `→` opens it as the other list. In a path, digits are just digits.
+
+Bookmarks are kept in `bookmarks.json` in lazyfile's state folder. The first time, it is
+made from your [spaces](#spaces): pinned ones become bookmarks with their numbers, the
+others go into the history.
 
 ### Spaces
 
@@ -629,26 +662,6 @@ every item.
 `Shift+Del` deletes for good, after a question; that can't be undone. Neither can what
 a command from the [command line](#command-line) does.
 
-### Typed destinations
-
-Like `F6` in Total Commander: `M` with nothing to bring here opens the list of
-where to move it, and there you can also type where it goes. Text that starts with `.`,
-`~` or `/`, or holds a `/`, is a path, from the folder you're in:
-
-- `..` up one, `../archive` beside this folder, `sub/dir` below it, `~/Pictures` or
-  `/mnt/x` anywhere;
-- the first row shows where that is (`new folder` when only its last part doesn't exist
-  yet: `Enter` makes it, then moves the items in; both can be undone);
-- the rows below are the folders it could go on to; `Tab` completes the name (the row
-  under the cursor, or as much as they share), `↑↓` looks at them.
-
-Other text filters the list as before. `C` copies the same way, and `Alt+↓` goes
-to a typed path.
-
-With items selected here and the cursor on a folder that isn't selected, that folder
-comes first in the list, already focused (the footer says `move → photos/`): select,
-put the cursor on the folder, `m` `Enter`. Nothing moves before you've seen where.
-
 ### Folder sizes
 
 Folder sizes are counted in the background, the visible folders first, and cached.
@@ -771,7 +784,7 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 | `←` `→` | `←` goes to the parent folder; `→` enters the focused folder, or on a file starts [reading](#reading-a-file) it (it never opens a file) |
 | `~` | Home folder |
 | `Alt+←` `Alt+→` | Back / forward in the folders visited (passing through quickly doesn't count; jumps always do) |
-| `Alt+↓` | The history list, in place of the sidebar: where you are, then newest first. `↑↓` shows each folder in the list at once, typing filters, `Enter` stays there, `Esc` goes back where you were |
+| `` ` `` | The [jump list](#jump-list): where you are, your bookmarks, the drives, the recent folders. Typing filters, `1…9` go to a bookmark, `↑↓` shows each folder in the list at once, `Enter` stays there, `→` opens it as the other list, `Esc` goes back where you were |
 | `/` `Ctrl+F` | Search below this folder |
 | `:` | [Command line](#command-line): lazyfile commands, `:!cmd` shell commands |
 | `G` `Ctrl+L` | Go to a path (Tab completes) |
@@ -779,7 +792,7 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 | `Shift+↑↓` | Extend the selection |
 | `A` | Select all matches (again: none) |
 | `Esc` | Clear the filter, then the selection, then back to one panel |
-| `M` `F6` | Move the selection here (with [two panels](#two-panels): to the other list). Nothing to bring here (the selection is here, or nothing is selected): pick where it goes from the history and your spaces (the list shows each; folders you just made come first), `Enter` sends it and brings you back. Or type a path there: `..` (up one), `../archive`, `~/Pictures`, `sub/dir`; `Tab` completes folder names, and a new last folder is made ([Typed destinations](#typed-destinations)) |
+| `M` `F6` | Move the selection here (with [two panels](#two-panels): to the other list). With nothing to bring here, it says so: open two panels (`Tab`) to move somewhere else |
 | `C` `F5` | Copy, the same way |
 | `Ctrl+←` `Ctrl+→` | On a folder: two panels, that folder the other list on that side. On a file: open two panels, or put the other list on that side. The active list stays active |
 | `Tab` | [Two panels](#two-panels): the focused folder (on a file: this one) as a second list on the right, this one active on the left; with two: switch lists |
@@ -1194,14 +1207,14 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | `src/app/messages.rs` | What the workers send back, the tick |
 | `src/app/operations.rs` | File operations, asking first where it matters |
 | `src/app/keys.rs` | Keys: the two schemes, each mode's keys, the keyboard guard |
-| `src/app/history.rs` | The folder history (Alt+← →, the Alt+↓ list) |
+| `src/app/history.rs` | The folder history (Alt+← →) and the jump list (`` ` ``) |
 | `src/app/panels.rs` | Two panels |
 | `src/app/mouse.rs` | Clicks, the wheel, drags |
 | `src/app/tests.rs` | The app's tests |
 | `src/ui/mod.rs` | Rendering: the layout, the frame, shared helpers |
 | `src/ui/list.rs` | The list: rows, names, sizes, size bars, the folder transition |
 | `src/ui/preview_view.rs`, `stats.rs` | The preview; extension and size charts |
-| `src/ui/sidebar.rs`, `panels.rs` | Spaces and drives; the other list, the history list |
+| `src/ui/sidebar.rs`, `panels.rs` | Spaces and drives; the other list, the jump list |
 | `src/ui/compare_view.rs`, `search_view.rs`, `editor_view.rs` | Compare, search, quick edit |
 | `src/ui/footer.rs`, `command_line.rs`, `dialogs.rs` | The footer and inputs; the command line; dialogs, toasts, help |
 | `src/ops.rs` | File operations, journal, undo (the trash behind a trait) |
@@ -1210,6 +1223,7 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | `src/search.rs` | Recursive search |
 | `src/rename.rs` | Multi-rename rules |
 | `src/spaces.rs` | Spaces |
+| `src/bookmarks.rs` | Bookmarks: your order, your numbers, the place inside |
 | `src/sizes.rs` | Folder size scanner and cache |
 | `src/preview.rs` | Preview worker |
 | `src/previewers.rs` | Previewers: outside programs from the config |

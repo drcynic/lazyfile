@@ -5,8 +5,6 @@
 //! were inside it, like a tab. Replaces the spaces (see `agentic/plans/jump.md`); the
 //! first load reads the spaces file once: pinned spaces become bookmarks with their
 //! numbers, the others are handed back as recent folders for the history.
-// The popup and the keys that use most of this come in the next stages of the plan.
-#![allow(dead_code)]
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -157,6 +155,7 @@ impl Bookmarks {
         self.list.iter().position(|b| b.root == root)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn get(&self, i: usize) -> Option<&Bookmark> {
         self.list.get(i)
     }
