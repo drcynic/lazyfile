@@ -379,7 +379,8 @@ impl App {
                 return self.jump_to_key(d as u8);
             }
         }
-        let echo = k.code == KeyCode::Char('`') && !typed && self.backtick_echo();
+        let echo = k.code == KeyCode::Char(self.jump_key) && !typed && self.backtick_echo();
+        let jump = KeyCode::Char(self.jump_key);
         let Mode::History(h) = &mut self.mode else { return };
         match k.code {
             KeyCode::Esc if !h.filter.is_empty() => {
@@ -387,9 +388,9 @@ impl App {
                 h.cursor = 0;
             }
             // a dead key's doubled backtick: the second is no press
-            KeyCode::Char('`') if echo => return,
+            c if c == jump && echo => return,
             // back where the list was opened
-            KeyCode::Esc | KeyCode::Char('`') if !typed || k.code == KeyCode::Esc => {
+            c if c == KeyCode::Esc || (c == jump && !typed) => {
                 let origin = h.origin.clone();
                 self.mode = Mode::Normal;
                 if origin != self.cwd {

@@ -4221,3 +4221,16 @@ fn vim_shift_digit_goes_plain_digit_does_nothing_and_minus_goes_back() {
     app.on_key(ch('-'));
     assert_eq!(app.cwd, r);
 }
+
+#[test]
+fn the_jump_key_is_the_key_above_tab_of_the_layout() {
+    let (_d, mut app) = fixture_with(Config { keyboard_layout: "de".into(), ..Config::default() });
+    assert_eq!(app.jump_key, '^');
+    app.on_key(ch('`'));
+    assert!(matches!(app.mode, Mode::Normal), "a backtick isn't it on a German layout");
+    app.on_key(ch('^'));
+    assert!(matches!(app.mode, Mode::History(_)));
+    // a dead key pressed twice: ^^ is one press
+    app.on_key(ch('^'));
+    assert!(matches!(app.mode, Mode::History(_)));
+}

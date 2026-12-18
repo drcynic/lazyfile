@@ -289,7 +289,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         draw_footer(f, footer, app);
         draw_toast(f, main, app);
         if app.help {
-            draw_help(f, area, app.cfg.vim_keys(), app.cfg.direct_keys(), &app.keymap.shown);
+            draw_help(f, area, app.cfg.vim_keys(), app.cfg.direct_keys(), app.jump_key, &app.keymap.shown);
         }
         app.image_slot = None;
         return;
@@ -355,7 +355,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     }
     draw_toast(f, main, app);
     if app.help {
-        draw_help(f, area, app.cfg.vim_keys(), app.cfg.direct_keys(), &app.keymap.shown);
+        draw_help(f, area, app.cfg.vim_keys(), app.cfg.direct_keys(), app.jump_key, &app.keymap.shown);
     }
     // a directly placed image would cover popups
     if app.help || !matches!(app.mode, Mode::Normal | Mode::Search(_)) {

@@ -227,6 +227,17 @@ impl Config {
         };
         s.chars().collect()
     }
+
+    /// The jump list's key: what the key above Tab types on the layout (`` ` ``, `^` on a
+    /// German one, `§` on a Swiss one, `²` on a French one).
+    pub fn jump_key(&self) -> char {
+        match self.keyboard_layout.to_ascii_lowercase().as_str() {
+            "de" | "at" => '^',
+            "ch" => '§',
+            "fr" => '²',
+            _ => '`',
+        }
+    }
 }
 
 #[cfg(test)]

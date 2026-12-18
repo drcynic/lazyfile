@@ -25,6 +25,8 @@
   work there as before). Spaces and the sidebar stay for now; they go in a later version.
   A doubled backtick (a dead key on US-International, pressed twice) counts as one press;
   `` ` `` then Space works too.
+  The key follows `keyboard_layout`: the key above Tab, `^` on a German layout, `§` on a
+  Swiss one, `²` on a French one.
 
 - `M` and `C` with nothing to bring here no longer open a list to pick where the items
   go: use two panels (`Tab`).

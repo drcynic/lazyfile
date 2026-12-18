@@ -900,6 +900,8 @@ pub struct App {
     /// When `` ` `` last opened or closed the jump list: a second one right after is a
     /// dead key's echo (US-International sends two), not a press.
     backtick_at: Option<Instant>,
+    /// The jump list's key (`Config::jump_key`).
+    pub jump_key: char,
     /// Which of the guard's remarks comes next.
     quip: usize,
     /// The command line (`:`): shown from the first `:` until Esc hides it.
@@ -1045,6 +1047,7 @@ impl App {
             g_pending: false,
             last_weighty: None,
             backtick_at: None,
+            jump_key: cfg.jump_key(),
             quip: 0,
             cmd: Default::default(),
             cmd_shown: false,

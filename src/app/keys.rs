@@ -670,8 +670,8 @@ impl App {
         match c {
             '?' => self.help = true,
             '/' => self.start_search(),
-            '`' if !self.backtick_echo() => self.open_jump(),
-            '`' => {}
+            c if c == self.jump_key && !self.backtick_echo() => self.open_jump(),
+            c if c == self.jump_key => {}
             ':' => self.open_command(),
             '~' => {
                 if let Some(h) = dirs::home_dir() {

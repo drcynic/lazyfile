@@ -259,7 +259,9 @@ overwrite (the old files go to the trash) or skip.
 
 ### Jump list
 
-`` ` `` (the key above `Tab`, left of `1`) opens the **jump list** (on US-International, where
+`` ` `` (the key above `Tab`, left of `1`) opens the **jump list**
+(the key above `Tab` on your layout: `^` with `keyboard_layout = "de"`, `§` with `"ch"`, `²`
+with `"fr"`) (on US-International, where
 `` ` `` is a dead key: press it twice, or `` ` `` then Space; the doubled one counts once), in the column beside
 the list: where you are, then your **bookmarks** (in your order), the **drives**, and the
 **recent** folders (the history, newest first; folders you just made lead). It acts on
@@ -1138,7 +1140,7 @@ Delete `session.json` to start fresh.
 # (:config opens this file, :config_reset writes it again)
 icons = "nerd"            # "nerd", "emoji" or "ascii"
 show_hidden = true
-keyboard_layout = "us"    # what Shift+1…9 types: "us", "uk", "de", "fr", or nine characters
+keyboard_layout = "us"    # what Shift+1…9 and the key above Tab type: "us", "uk", "de", "ch", "fr", or nine characters
 folder_sizes = true
 scan_network = false      # also count folders on network and FUSE mounts
 spaces_recent = 6         # unpinned spaces kept

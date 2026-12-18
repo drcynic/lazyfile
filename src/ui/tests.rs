@@ -85,7 +85,7 @@ fn every_key_shows_in_the_help_whatever_the_height() {
     for (w, h) in [(220u16, 30u16), (150, 45), (100, 90)] {
         for (vim, direct) in [(false, false), (true, false), (true, true)] {
             let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
-            t.draw(|f| draw_help(f, f.area(), vim, direct, &[])).unwrap();
+            t.draw(|f| draw_help(f, f.area(), vim, direct, '`', &[])).unwrap();
             let buf = t.backend().buffer();
             let text: String = (0..h).map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n").collect();
             for (k, d) in HELP {
