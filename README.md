@@ -789,7 +789,7 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 | `Shift+1…9` | Go to [bookmark](#jump-list) 1…9, back to where you were in it (again: to its own folder). `keyboard_layout` in the config says which characters Shift+digit makes on your keyboard |
 | `-` (vim) | The folder before, and again back (as `cd -`) |
 | `W` | [Bookmark](#jump-list) the focused folder (on a file: this folder), at the end, without a number |
-| `R` `F2` | Rename (several items: the rename dialog) |
+| `R` `F2` | Rename: the name is edited in its row (several items: the rename dialog) |
 | `N` `F7` | New folder (`a/b/c` makes nested folders) |
 | `T` | New file |
 | `D` `Del` `F8` | To the trash; the next item in the direction you were moving gets the focus (the one above after moving up), as in a photo app |

@@ -4583,3 +4583,26 @@ fn a_new_folder_from_the_jump_list_and_the_file_moved_into_it() {
     assert!(shelf.join("letters/alpha.txt").exists());
     assert_eq!(app.cwd, r);
 }
+
+#[test]
+fn rename_edits_the_name_in_its_row() {
+    let (_d, mut app) = fixture();
+    type_text(&mut app, "beta");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('R'));
+    assert!(matches!(app.mode, Mode::Input { kind: InputKind::Rename, .. }));
+    app.on_key(key(KeyCode::Home));
+    type_text(&mut app, "new-");
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 12)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let buf = term.backend().buffer();
+    let line = |y: u16| (0..100).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>();
+    let y = app.hits.list.y + (app.cursor - app.hits.list_offset) as u16;
+    // the row holds the name being typed, where the name was; no box around it
+    assert!(line(y).contains("new-beta.rs"), "{}", line(y));
+    assert!(!line(y - 1).contains("Rename") && !line(y + 1).contains('╰'), "no box: {}", line(y - 1));
+    // the rows around it stay
+    let screen: String = (0..12).map(line).collect();
+    assert!(screen.contains("alpha.txt") && screen.contains("Cargo.toml"));
+    assert!(screen.contains("enter rename"));
+}

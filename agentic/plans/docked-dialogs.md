@@ -25,7 +25,11 @@ stage 6 of [commands.md](commands.md).
 
 ## Stages
 
-- [ ] 1. Single rename in the row (inline edit, the extension kept unselected as now).
+- [x] 1. Single rename in the row (inline edit, the extension kept unselected as now).
+      Built: `draw_rename_in_row` (ui/footer.rs): the mark and icon as in the list, the
+      input on a lighter ground from where the name starts to the row's end. Falls back
+      to the box when the row is out of view or the list is a search's results. Footer:
+      enter rename, esc cancel.
 - [ ] 2. Multi-rename in the list's place; its fields in rows above the old → new list.
 - [ ] 3. Confirmations and conflicts as a few rows at the list's bottom.
 - [ ] 4. Input prompts (new folder, go to, bookmark name) the same way.

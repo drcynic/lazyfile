@@ -114,6 +114,8 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         } else {
             &[("enter", "run here"), ("alt-enter", "in the terminal"), ("↑↓", "history"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("esc", "back to the list")]
         }
+    } else if let Mode::Input { kind: InputKind::Rename, .. } = app.mode {
+        &[("enter", "rename"), ("esc", "cancel"), ("ctrl-u", "clear")]
     } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
     } else if let Mode::Conflict { .. } = app.mode {
@@ -257,6 +259,28 @@ pub(super) fn input_line(inp: &crate::input::TextInput, width: usize) -> Line<'s
     Line::from(spans)
 }
 
+/// The focused row of the list while it is in view (renaming in a search's results: none).
+fn rename_row(app: &App) -> Option<Rect> {
+    let l = app.hits.list;
+    if app.parked_search.is_some() || app.search().is_some() || app.cursor < app.hits.list_offset {
+        return None;
+    }
+    let dy = (app.cursor - app.hits.list_offset) as u16;
+    (dy < l.height && l.width > 8).then(|| Rect { y: l.y + dy, height: 1, ..l })
+}
+
+/// Rename in the row: the mark and the icon as in the list, then the name being edited on
+/// a lighter ground to the row's end.
+fn draw_rename_in_row(f: &mut Frame, row: Rect, input: &crate::input::TextInput, app: &App) {
+    let icon = app.focused().map(|e| crate::theme::file_icon(&e.name, e.kind)).unwrap_or("");
+    let lead = 1 + icon.width() as u16 + 1;
+    f.render_widget(Clear, row);
+    let ground = Style::default().bg(SURFACE0);
+    f.render_widget(Paragraph::new(Line::from(vec![Span::styled("▌", fg(LAVENDER)), Span::styled(format!("{icon} "), fg(LAVENDER))])), row);
+    let edit = Rect { x: row.x + lead.min(row.width), width: row.width.saturating_sub(lead + 1), ..row };
+    f.render_widget(Paragraph::new(input_line(input, edit.width.saturating_sub(1) as usize)).style(ground), edit);
+}
+
 pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
     let Mode::Input { kind, input, target } = &app.mode else { return };
     let title = match kind {
@@ -268,6 +292,12 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
         InputKind::Duplicate => format!("Duplicate {} as", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         InputKind::BookmarkName => format!("Name the bookmark {} (empty: the folder's name)", target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
     };
+    // rename: in the focused row itself, where the name is (the list around it stays)
+    if *kind == InputKind::Rename
+        && let Some(row) = rename_row(app)
+    {
+        return draw_rename_in_row(f, row, input, app);
+    }
     let w = area.width.saturating_sub(4).min(80);
     // rename: over the focused row; others: near the top of the list
     let row_y = if *kind == InputKind::Rename && app.parked_search.is_none() && app.cursor >= app.hits.list_offset {
