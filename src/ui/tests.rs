@@ -370,7 +370,7 @@ fn a_leaving_row_fades_into_its_own_ground() {
     assert_eq!(text(&narrow).width(), fixed + 10);
     // at the end: the note and the mark faded into the quiet bar
     let end = leaving_row(&line, fixed, 20, 1.0, true);
-    assert_eq!(end.style.bg, Some(blend(SURFACE1, BASE, 0.6)));
+    assert_eq!(end.style.bg, Some(other_cursor_bg()));
     assert_eq!(color_of(&end, "(empty)"), end.style.bg);
     assert_eq!(color_of(&end, "▌"), end.style.bg);
 }

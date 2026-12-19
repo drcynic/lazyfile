@@ -393,7 +393,8 @@ still the active one (`Ctrl+→`: the folder on the right). On a file they open 
 were last (or here); with two panels open, `Ctrl+←`/`Ctrl+→` on a file put the other
 list on that side (toward it they only say that `M` moves and `C` copies). Neither ever
 changes which list is active. The narrow list is framed like the active one, in quiet
-colors, with its bookmark as a tab in the title. In the [jump list](#jump-list), `→`
+colors, with its bookmark as a tab in the title; its cursor is only a faint bar, while the
+active list's cursor row is brighter, so the eye finds the active one at once. In the [jump list](#jump-list), `→`
 opens the folder under the cursor as the other list. The preview narrows to 70% of its
 width, and gives way on a narrow screen.
 

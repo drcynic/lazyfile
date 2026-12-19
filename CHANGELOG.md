@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **Which list is active is easier to see** with two panels: the other list's cursor bar is
+  only a faint trace, and the active cursor row's text and columns are brighter on its bar.
 - Fixed: `Tab` between two panels showed the other list's rows fading out in the column that
   became active (the folder transition played, as if going into another folder).
 - **Panels ease into place** whenever the layout changes, not only when opening two panels

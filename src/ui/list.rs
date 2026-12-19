@@ -41,6 +41,38 @@ pub(super) fn cursor_bg() -> Color {
     blend(LAVENDER, BASE, CURSOR_TINT)
 }
 
+/// How much the cursor row's colors are lifted toward white: the active list's cursor is
+/// brighter text on its bar, not only a different ground, so it reads at a glance and its
+/// contrast goes up rather than down.
+pub(super) const LIFT: f32 = 0.25;
+
+/// A color on the active list's cursor row.
+pub(super) fn lift(c: Color) -> Color {
+    blend(Color::Rgb(255, 255, 255), c, LIFT)
+}
+
+/// The color [`lift`] made `c` from (exactly, where it didn't clip).
+pub(super) fn unlift(c: Color) -> Color {
+    let Color::Rgb(r, g, b) = c else { return c };
+    let u = |x: u8| ((x as f32 - 255.0 * LIFT) / (1.0 - LIFT)).round().clamp(0.0, 255.0) as u8;
+    Color::Rgb(u(r), u(g), u(b))
+}
+
+/// The cursor's bar in the other list (two panels): barely there, so the active list's
+/// cursor is the one the eye finds.
+pub(super) fn other_cursor_bg() -> Color {
+    blend(SURFACE1, BASE, 0.25)
+}
+
+/// The cursor row's colors lifted ([`lift`]).
+fn lift_row(spans: &mut [Span<'static>]) {
+    for s in spans {
+        if let Some(c) = s.style.fg {
+            s.style.fg = Some(lift(c));
+        }
+    }
+}
+
 /// The mark at the start of a row: yellow when selected, lavender for the cursor.
 pub(super) fn row_mark(selected: bool, cursor: bool) -> Span<'static> {
     match (selected, cursor) {
@@ -724,6 +756,9 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     let pad = w.saturating_sub(used + right_w);
     spans.push(Span::raw(" ".repeat(pad)));
     if app.reading {
+        if cursor {
+            lift_row(&mut spans);
+        }
         return (Line::from(spans).style(Style::default().bg(bg)), 0);
     }
     let mut right = Vec::new();
@@ -755,6 +790,9 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     fade_spans(&mut right, bg, ctx.fade);
     let fixed: usize = right.iter().map(|s| s.content.width()).sum();
     spans.extend(right);
+    if cursor {
+        lift_row(&mut spans);
+    }
     (Line::from(spans).style(Style::default().bg(bg)), fixed)
 }
 

@@ -68,10 +68,10 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
             if e.is_dir {
                 style = style.bold();
             }
-            // where its cursor is: a quiet bar (it isn't the active list)
+            // where its cursor is: a faint bar (it isn't the active list)
             let mut bg = BASE;
             if Some(i) == focus_at {
-                bg = blend(SURFACE1, BASE, 0.6);
+                bg = other_cursor_bg();
             }
             // arrivals glow, as in the list
             if let Some(t) = app.flash.get(&e.path) {
@@ -121,12 +121,13 @@ const LEAVING_NAMES: usize = 16;
 ///   [`LEAVING_NAMES`], and by the end in any case;
 /// - the notes after a name (`(empty)`, …, in italics) and the cursor's or a selection's
 ///   mark at the left fade out;
-/// - the names fade to the other list's quieter look; the cursor bar to its quiet bar, the
-///   other rows' ground (a selection) to the plain one;
+/// - the names fade to the other list's quieter look; the cursor bar to its faint bar, the
+///   other rows' ground (a selection) to the plain one; the cursor row's lifted colors
+///   ([`lift`]) come back down;
 /// - what doesn't fit is cut at the right.
 pub(super) fn leaving_row(line: &Line<'static>, fixed: usize, w: usize, k: f32, focus: bool) -> Line<'static> {
     let bg0 = line.style.bg.unwrap_or(BASE);
-    let bg = blend(if focus { blend(SURFACE1, BASE, 0.6) } else { BASE }, bg0, k);
+    let bg = blend(if focus { other_cursor_bg() } else { BASE }, bg0, k);
     let total: usize = line.spans.iter().map(|s| s.width()).sum();
     let left_w = total.saturating_sub(fixed);
     // split where the right columns begin (they are spans of their own)
@@ -140,6 +141,14 @@ pub(super) fn leaving_row(line: &Line<'static>, fixed: usize, w: usize, k: f32, 
     // squeezed (so they never vanish while still visible)
     let room = |w: usize| w.saturating_sub(fixed + LEAVING_NAMES) as f32;
     let alpha = if fixed == 0 || room(w) <= 0.0 { 0.0 } else { (room(w) / room(total).max(1.0)).min(1.0).min(1.0 - k) };
+    // the cursor row was lifted: back down on the way (before the fades, which blend)
+    if focus {
+        for s in left.iter_mut().chain(right.iter_mut()) {
+            if let Some(c) = s.style.fg {
+                s.style.fg = Some(blend(unlift(c), c, k));
+            }
+        }
+    }
     for s in left.iter_mut() {
         if s.style.add_modifier.contains(Modifier::ITALIC) || s.content == "▌" {
             fade_spans(std::slice::from_mut(s), bg, 1.0 - k);
