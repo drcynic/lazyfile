@@ -206,18 +206,17 @@ impl HashIndex {
 
     /// Groups of files with the same content among `paths` (recorded first), each group
     /// sorted, the groups by their first path; only groups of two or more.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for :duplicates (stage 4)"))]
     pub fn groups(&mut self, paths: &[PathBuf]) -> Vec<Vec<PathBuf>> {
+        // sizes first (no reading): only files that share theirs are hashed
         let mut by_size: BTreeMap<u64, Vec<PathBuf>> = BTreeMap::new();
         for p in paths {
-            if self.record(p)
-                && let Some(e) = self.files.get(p)
-            {
-                by_size.entry(e.size).or_default().push(p.clone());
+            if let Some((size, _)) = stat(p) {
+                by_size.entry(size).or_default().push(p.clone());
             }
         }
         let mut out = Vec::new();
         for (_, same_size) in by_size.into_iter().filter(|(_, v)| v.len() > 1) {
+            let same_size: Vec<PathBuf> = same_size.into_iter().filter(|p| self.record(p)).collect();
             let mut by_quick: HashMap<u64, Vec<PathBuf>> = HashMap::new();
             for p in same_size {
                 if let Some(q) = self.files.get(&p).and_then(|e| e.quick) {
@@ -307,6 +306,33 @@ impl HashIndex {
     }
 }
 
+/// The most files `:find_duplicates` looks at.
+pub const FIND_MAX: usize = 200_000;
+
+/// The files below `folder` (not into folders named in `skip`, never through a link),
+/// `max` at most.
+pub fn files_below(folder: &Path, skip: &[String], max: usize) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![folder.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() {
+                if !skip.iter().any(|s| s.eq_ignore_ascii_case(&e.file_name().to_string_lossy())) {
+                    stack.push(e.path());
+                }
+            } else if t.is_file() {
+                out.push(e.path());
+                if out.len() >= max {
+                    return out;
+                }
+            }
+        }
+    }
+    out
+}
+
 /// What the hashing worker is asked to do.
 pub enum Job {
     /// Files copied here (or otherwise new): recorded.
@@ -319,6 +345,9 @@ pub enum Job {
     Look(PathBuf),
     /// Quitting: saved (when changed), then said done.
     Save(std::sync::mpsc::Sender<()>),
+    /// `:find_duplicates`: every file below `folder` (not into `skip`, nor through links),
+    /// grouped by content; `reply` gets how many were checked and the groups.
+    Find { folder: PathBuf, skip: Vec<String>, reply: Box<dyn FnOnce(usize, Vec<Vec<PathBuf>>) + Send> },
 }
 
 impl HashIndex {
@@ -372,6 +401,11 @@ pub fn spawn(file: Option<PathBuf>, out: impl Fn(PathBuf, Vec<PathBuf>) + Send +
                             out(p, copies);
                         }
                         Job::Look(_) => {}
+                        Job::Find { folder, skip, reply } => {
+                            let files = files_below(&folder, &skip, FIND_MAX);
+                            let groups = ix.groups(&files);
+                            reply(files.len(), groups);
+                        }
                         Job::Save(done) => {
                             if let Some(f) = &file
                                 && ix.dirty

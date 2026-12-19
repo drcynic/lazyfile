@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `:find_duplicates` lists the groups of files with the same content in a folder, checked in
+  the background.
 - Copies elsewhere: when a previewed file's content is in another folder too, the preview
   says "Also in …" and its row gets a `≡`. Files you preview, copy or move are hashed in
   the background (never over a network); `duplicates = false` turns it off.

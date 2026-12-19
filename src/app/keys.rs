@@ -119,6 +119,7 @@ impl App {
             crate::keymap::Target::Named("duplicate") => self.start_input(InputKind::Duplicate),
             crate::keymap::Target::Named("compare") => self.start_compare(),
             crate::keymap::Target::Named("snapshot") => self.write_snapshot(),
+            crate::keymap::Target::Named("find_duplicates") => self.find_duplicates(),
             crate::keymap::Target::Named("config") => self.open_config(),
             crate::keymap::Target::Named("config_reset") => self.reset_config(),
             crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
@@ -261,6 +262,51 @@ impl App {
             };
             let _ = tx.send(Msg::Note(msg));
         });
+    }
+
+    /// `:find_duplicates`: the files in the focused folder (or this one) with the same
+    /// content, found by the duplicate index's worker; the groups show as command output.
+    pub(super) fn find_duplicates(&mut self) {
+        if self.archive.is_some() {
+            return self.fail("Inside an archive: nothing to look through");
+        }
+        let Some(d) = &self.dupes else { return self.fail("duplicates = false in the config") };
+        let folder = self.focused().filter(|e| e.is_dir && !e.is_symlink).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
+        let tx = self.tx.clone();
+        let at = folder.clone();
+        let reply = Box::new(move |checked, groups| {
+            let _ = tx.send(Msg::Duplicates(at, checked, groups));
+        });
+        let _ = d.send(crate::dupes::Job::Find { folder: folder.clone(), skip: self.cfg.search_skip.clone(), reply });
+        self.info(format!("Looking for duplicates in {}… (in the background)", crate::ui::tilde(&folder)));
+    }
+
+    /// The groups found: as command output, one block per group (its size, how many, the
+    /// paths).
+    pub(super) fn show_duplicates(&mut self, folder: PathBuf, checked: usize, groups: Vec<Vec<PathBuf>>) {
+        let size = |p: &PathBuf| std::fs::symlink_metadata(p).map_or(0, |m| m.len());
+        let spare: u64 = groups.iter().map(|g| size(&g[0]) * (g.len() as u64 - 1)).sum();
+        let mut lines = vec![if groups.is_empty() {
+            format!("No duplicates among {checked} files in {}", crate::ui::tilde(&folder))
+        } else {
+            format!("{} groups of copies among {checked} files in {} ({} in the extra copies)", groups.len(), crate::ui::tilde(&folder), crate::listing::human_size(spare))
+        }];
+        for g in &groups {
+            lines.push(String::new());
+            lines.push(format!("{} × {}", crate::listing::human_size(size(&g[0])), g.len()));
+            lines.extend(g.iter().map(|p| format!("  {}", crate::ui::tilde(p))));
+        }
+        for g in &groups {
+            for p in g {
+                self.has_copies.insert(p.clone());
+            }
+        }
+        self.cmd.show_text("find_duplicates", &folder, lines);
+        if matches!(self.mode, Mode::Normal) {
+            self.open_command();
+        } else {
+            self.info(format!("{} groups of duplicates found (: shows them)", groups.len()));
+        }
     }
 
     /// `:zip`: the selected folders (or the focused one) each into a zip beside it,

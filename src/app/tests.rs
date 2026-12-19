@@ -4737,3 +4737,33 @@ fn a_previewed_file_says_where_its_copies_are() {
     wait_copies(&mut app, &other);
     assert_eq!(app.copies, Some((other, vec![])));
 }
+
+#[test]
+fn find_duplicates_lists_the_groups_of_a_folder() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let pics = r.join("pics");
+    for (n, b) in [("inbox/photo-001.jpg", "aaaa"), ("2024/photo-001.jpg", "aaaa"), ("2024/copy.jpg", "aaaa"), ("inbox/photo-002.jpg", "bbbb"), ("2024/other.jpg", "cccc"), (".git/objects/x", "aaaa")] {
+        let p = pics.join(n);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b).unwrap();
+    }
+    app.go_to(&pics);
+    app.go_to(&r);
+    settle(&mut app);
+    type_text(&mut app, "pics");
+    assert_eq!(app.focused().map(|e| e.path.clone()), Some(pics.clone()));
+    app.find_duplicates();
+    let t = Instant::now();
+    while app.cmd.run.is_none() && t.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    let lines = app.cmd.run.as_ref().map(|r| r.lines.clone()).expect("shown");
+    assert!(lines[0].starts_with("1 groups of copies among 5 files"), "{lines:?}");
+    let paths: Vec<&String> = lines.iter().filter(|l| l.starts_with("  ")).collect();
+    assert_eq!(paths.len(), 3, "the three copies, not the one in .git: {lines:?}");
+    assert!(app.cmd_output_shown(), "the command output shows them");
+    assert!(app.has_copies.contains(&pics.join("inbox/photo-001.jpg")));
+}

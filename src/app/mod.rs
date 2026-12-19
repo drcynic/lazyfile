@@ -27,6 +27,8 @@ pub enum Msg {
     FsChanged(PathBuf),
     /// The duplicate index's answer: a previewed file and its copies elsewhere.
     Copies(PathBuf, Vec<PathBuf>),
+    /// `:find_duplicates` done: the folder, how many files were checked, the groups.
+    Duplicates(PathBuf, usize, Vec<Vec<PathBuf>>),
     /// The folder index, read from its file (false) or walked (true).
     Folders(crate::folders::FolderIndex, bool),
     /// From the file operation worker.

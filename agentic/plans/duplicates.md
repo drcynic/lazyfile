@@ -41,7 +41,7 @@ knows") saves a lot of work.
       several previews waiting only the last is looked up. `op_done` sends what moved
       (entries follow, a folder's too), was copied (files) or trashed. Saved every two
       minutes when changed, and on quit (waiting two seconds at most). Not over a network
-      (`sizes::is_remote`, and `\\\\server` paths). Config `duplicates = true`. Tests keep
+      (`sizes::is_remote`, and Windows share paths). Config `duplicates = true`. Tests keep
       the index in memory (`Env::hashes: None`).
 - [x] 3. The preview's "also in…" fact and the row mark.
       Built: `App::copies` (the previewed file's copies, from `Msg::Copies`) shows as
@@ -49,9 +49,19 @@ knows") saves a lot of work.
       name differs), then "same content" or "and N more". `App::has_copies` marks rows
       with ` ≡`. Only files the index has seen are known: a copy never previewed, copied
       or moved isn't found until stage 4 runs over its folder.
-- [ ] 4. "Find duplicates" for chosen folders, as a named command, with progress; the result
+- [x] 4. "Find duplicates" for chosen folders, as a named command, with progress; the result
       as a list of groups.
-- [ ] 5. README and CHANGELOG.
+      Built: `:find_duplicates` (area files) on the focused folder or this one. The
+      worker walks it (`files_below`: no links, not into `search_skip`, 200 000 files at
+      most) and groups (`HashIndex::groups`: sizes from `stat` first, only shared sizes
+      read). The groups show as a finished command's output (`CmdLine::show_text`): a
+      line with the count and the space the extra copies take, then each group's size,
+      how many, the paths; their rows get the ` ≡`. Progress is a note at the start and
+      the result at the end, no running count. While it runs, previews wait for their
+      "also in" (one worker). A collection replaces the text later
+      ([collections.md](collections.md)).
+- [x] 5. README and CHANGELOG.
+      Built with each stage.
 
 ## Open questions
 

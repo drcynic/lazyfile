@@ -308,6 +308,14 @@ impl CmdLine {
         self.input.set(&text);
     }
 
+    /// Text made by lazyfile itself (`:find_duplicates`), shown as a finished command's
+    /// output.
+    pub fn show_text(&mut self, title: &str, dir: &Path, lines: Vec<String>) {
+        self.next_id += 1;
+        let now = Instant::now();
+        self.run = Some(Run { id: self.next_id, command: title.to_string(), dir: dir.to_path_buf(), lines, status: Status::Exited(0), started: now, ended: Some(now), scroll: 0, child: Arc::new(Mutex::new(None)) });
+    }
+
     /// Run `command` in `dir` in the background; `send` gets its output and its end.
     pub fn start(&mut self, command: &str, dir: &Path, send: impl Fn(u64, Event) + Send + Sync + 'static) {
         self.next_id += 1;

@@ -955,6 +955,7 @@ a file (not in the dialogs, the search or quick edit).
 | `config` | | | Open the config file in quick edit; made with every default, commented, when there's none |
 | `config_reset` | | | The config file back to the defaults (`u` brings the old one back) |
 | `snapshot` | | | A snapshot of the focused folder, written beside it ([Snapshots](#snapshots)) |
+| `find_duplicates` | | | Files with the same content in the focused folder (or this one): groups, in the command output ([Preview](#preview)) |
 | `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
 | `extract` | | | Unpack each archive beside it (zip, tar, tar.gz); the archive stays ([Archives](#archives)). Also `:unpack` |
 | `unzip` | | | Unpack each archive beside it, then the archive to the trash: the way back from `zip` ([Archives](#archives)) |
@@ -1031,6 +1032,9 @@ the row.
   hashes (xxh3) are kept in the state folder (`hashes.txt`), checked in the background
   (size first, then the first and last 64 KB, then everything), never over a network.
   Hard links and links are never copies. `duplicates = false` turns it off.
+  `:find_duplicates` checks every file in the focused folder (or this one) in the
+  background and shows the groups of copies as command output: each group's size, how
+  many, and where they are.
 - **Archives** (zip and what's built on it, like `.jar`, `.nupkg`, recognized by
   content; tar; `.tar.gz`): format, file count, unpacked size and how much it's packed,
   the extensions and sizes inside (like a folder), and its first level. A tar bigger
