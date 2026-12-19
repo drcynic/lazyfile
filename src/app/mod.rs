@@ -662,11 +662,11 @@ pub fn is_trash_folder(p: &Path) -> bool {
 /// What a preview was asked for: path, mtime, pixel size, PDF page.
 type PreviewKey = (PathBuf, Option<std::time::SystemTime>, (u32, u32), u32);
 
-/// Whether the jump list's filter matches `p`: its short form (~/…) or its full
-/// path (home itself is just "~" in short).
+/// A jump list row matches what's typed by its folder's name, never by the folders it is
+/// in: a match there may not show, as `~` stands for home (typing a `/` makes it a path).
 fn history_match(p: &Path, f: &str) -> bool {
-    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    filter::matches(&format!("{}{name}/", history_parent(p)), f).is_some() || filter::matches(&p.to_string_lossy(), f).is_some()
+    let name = p.file_name().map_or_else(|| p.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+    filter::matches(&name, f).is_some()
 }
 
 /// Where a history row's folder is, as shown: `~/dev/` (ends in `/`).

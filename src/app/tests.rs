@@ -2245,7 +2245,7 @@ fn history_back_forward_and_list() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("Go to roo") && screen.contains("root/"));
+    assert!(screen.contains(" Go to ") && screen.contains(" roo ") && screen.contains("root/"), "the title, the search row");
     // the matched letters are underlined in orange
     let buf = term.backend().buffer();
     // in the jump column (left of the file list)
@@ -2277,6 +2277,7 @@ fn history_filter_finds_home_by_name() {
     let name = home.file_name().unwrap().to_string_lossy().to_lowercase();
     assert!(history_match(&home, &name[..1]), "home shows as ~ but its name matches");
     assert!(history_match(&home.join("project"), "proj"));
+    assert!(!history_match(&home.join("project"), "home"), "not by the folders it is in");
 }
 
 #[test]
@@ -4214,12 +4215,12 @@ fn the_jump_list_opens_on_the_left_and_keeps_both_lists() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 24)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    // both lists still there, the jump list left of them, saying which list it acts for
+    // both lists still there, the jump list left of them
     let (list, panel) = (app.hits.list, app.hits.panel);
     assert!(panel.width > 0, "the other list stays");
     assert!(list.x < panel.x, "left active, right the other list");
     let row: String = (0..160).map(|x| term.backend().buffer()[(x, 0)].symbol().to_string()).collect();
-    let jump = row.find("Go to · left list").map(|b| row[..b].chars().count()).expect("jump list drawn") as u16;
+    let jump = row.find("Go to").map(|b| row[..b].chars().count()).expect("jump list drawn") as u16;
     assert!(jump < list.x && jump < panel.x, "left of both lists: {text}");
 }
 

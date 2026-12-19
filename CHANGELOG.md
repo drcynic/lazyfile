@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The jump list ("Go to"): an orange frame while it has the focus, a search row with what you
+  type, and an empty line before each section. It matches folders by their name only, so
+  every row it keeps shows the letters you typed (a match in the folders above, hidden
+  behind `~`, no longer counts; the current folder goes too when it doesn't match).
 - The command panel: one line per command, and a box at its bottom with the chosen
   command's full description, keys and arguments (the list no longer shifts while you move).
   Names show the `:` you type them after. It scrolls before the chosen row reaches an

@@ -234,29 +234,33 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let accent = match sending {
         Some(true) => PEACH,
         Some(false) => GREEN,
-        None => LAVENDER,
+        // (focused: orange, as the command panel)
+        None => PEACH,
     };
     let line_c = blend(accent, BASE, 0.55);
     // framed like the lists, the title (and the filter) in the top line
     let w0 = area.width.saturating_sub(6) as usize;
-    // what Enter does, and with two panels which list it acts for
-    let verb = match (app.panel.is_some(), app.active_left) {
-        _ if h.send.is_some() => h.send.as_ref().map(|s| s.title()).unwrap_or_default(),
-        (false, _) => "Go to".to_string(),
-        (true, true) => "Go to · left list".to_string(),
-        (true, false) => "Go to · right list".to_string(),
-    };
-    let mut title = vec![Span::raw(" "), Span::styled(trunc(&verb, w0), fg(accent).bold())];
-    if !filter.is_empty() {
-        title.push(Span::styled(trunc(&format!(" {filter}"), w0.saturating_sub(4)), fg(if rows.is_empty() { RED } else { PEACH }).bold()));
-    }
-    title.push(Span::raw(" "));
+    // what Enter does (the list it acts for is the one whose frame is lit)
+    let verb = h.send.as_ref().map_or_else(|| "Go to".to_string(), |s| s.title());
+    let title = vec![Span::raw(" "), Span::styled(trunc(&verb, w0), fg(accent).bold()), Span::raw(" ")];
     let block = panel_block(line_c).title(Line::from(title));
     let framed = block.inner(area);
     f.render_widget(block, area);
     let inner = Rect { x: framed.x + 1, width: framed.width.saturating_sub(2), ..framed };
     let w = inner.width as usize;
-    let area_rows = inner;
+    // the search row: what's typed (it filters the rows, or is a path to go to)
+    let ic = icons();
+    let mut search = vec![Span::styled(format!("{} ", ic.search), fg(accent))];
+    if filter.is_empty() {
+        search.push(Span::styled(" ", Style::default().bg(SUBTEXT)));
+        search.push(Span::styled(" a name, or a path", fg(blend(OVERLAY0, BASE, 0.7)).italic()));
+    } else {
+        let room = w.saturating_sub(3 + ic.search.width());
+        search.push(Span::styled(trunc_start(&filter, room), fg(if rows.is_empty() { RED } else { TEXT }).bold()));
+        search.push(Span::styled(" ", Style::default().bg(SUBTEXT)));
+    }
+    f.render_widget(Paragraph::new(Line::from(search)), Rect { height: 1, ..inner });
+    let area_rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
     if rows.is_empty() {
         f.render_widget(Paragraph::new(Line::styled("no match", fg(OVERLAY0))), area_rows);
         return;
@@ -280,6 +284,10 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             && last != Some(s)
         {
             last = Some(s);
+            // (an empty line before each section but the first)
+            if !lines.is_empty() {
+                lines.push((None, Line::raw("")));
+            }
             let head = format!("{s} ");
             lines.push((None, Line::from(vec![Span::styled(head.clone(), fg(blend(accent, BASE, 0.7))), Span::styled("─".repeat(w.saturating_sub(head.width())), fg(blend(accent, BASE, 0.25)))])));
         }
@@ -343,8 +351,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             let low = drive.filter(|d| !d.read_only).map(|d| free_color(d.free_share(), app.cfg.drive_low_free)).filter(|c| *c != OVERLAY0);
             mark(&parent, low.map_or(dim, |c| dim.fg(c)), &[], 0, &mut spans);
         } else {
-            let full = format!("{parent_full}{name}");
-            let rg = ranges(&full);
+            // (matched by the name only: underlined there)
+            let pl = parent_full.chars().count();
+            let rg: Vec<(usize, usize)> = ranges(&name).into_iter().map(|(a, b)| (a + pl, b + pl)).collect();
             let cut = parent_full.chars().count() - parent.chars().count();
             // a cut parent starts with "…": its first character matches nothing
             let skip_first = if cut > 0 { usize::MAX / 2 } else { 0 };
@@ -362,6 +371,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let at = lines.iter().position(|(i, _)| *i == Some(cursor)).unwrap_or(0);
     // the heading above the cursor's row stays in sight when it can
     let at_top = if at > 0 && lines[at - 1].0.is_none() { at - 1 } else { at };
+    let h = h.max(1);
     let offset = at.saturating_sub(h - 1).min(at_top);
     let shown: Vec<Line> = lines.into_iter().skip(offset).take(h).map(|(_, l)| l).collect();
     f.render_widget(Paragraph::new(shown), area_rows);
