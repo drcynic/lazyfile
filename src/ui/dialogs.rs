@@ -1,18 +1,27 @@
 //! Renaming several, conflicts, quitting while busy, toasts, the help.
 use super::*;
 
-pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, app: &mut App) {
+/// The narrowest list the rename dialog takes the place of (narrower: it covers all).
+pub(crate) const DOCK_W: u16 = 90;
+
+/// Renaming several: the fields on the left, every item old → new on the right. `docked`:
+/// it fills `area`, the list's place; else centered over `area`.
+pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, docked: bool, app: &mut App) {
     let Mode::MultiRename(d) = &mut app.mode else { return };
     use crate::rename::Seg;
-    let w = area.width.saturating_sub(4).min(130);
-    let max_h = (area.height.saturating_sub(2) as u32 * 4 / 5) as u16;
-    let h = (d.items.len() as u16 + 4).clamp(24, max_h.max(24)).min(area.height.saturating_sub(2));
-    let r = centered(area, w, h);
+    let r = if docked {
+        area
+    } else {
+        let w = area.width.saturating_sub(4).min(130);
+        let max_h = (area.height.saturating_sub(2) as u32 * 4 / 5) as u16;
+        let h = (d.items.len() as u16 + 4).clamp(24, max_h.max(24)).min(area.height.saturating_sub(2));
+        centered(area, w, h)
+    };
     f.render_widget(Clear, r);
     let block = panel_block(LAVENDER).style(Style::default().bg(BASE)).title(Span::styled(format!(" Rename {} items ", d.items.len()), fg(BLUE).bold()));
     let inner = block.inner(r);
     f.render_widget(block, r);
-    let form_w = (inner.width * 2 / 5).clamp(40, 52).min(inner.width);
+    let form_w = (inner.width * 2 / 5).clamp(44, 52).min(inner.width);
     let cols = Layout::horizontal([Constraint::Length(form_w), Constraint::Length(1), Constraint::Min(10)]).split(inner);
 
     // left: fields, the color legend, switches, keys

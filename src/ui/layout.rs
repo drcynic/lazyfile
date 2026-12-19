@@ -45,6 +45,9 @@ pub struct LayoutInput {
     pub cmd_output: bool,
     /// Rows the selection box takes below the active list (0: none).
     pub selection_rows: u16,
+    /// Renaming several: the dialog takes the list's place, and the preview gives way
+    /// (its old → new names need the room; the command panel still comes).
+    pub renaming: bool,
 }
 
 impl LayoutInput {
@@ -63,6 +66,7 @@ impl LayoutInput {
             wide,
             cmd_output: app.cmd_output_shown(),
             selection_rows,
+            renaming: matches!(app.mode, Mode::MultiRename(_)),
         }
     }
 
@@ -92,7 +96,7 @@ pub fn layout(s: &LayoutInput, main: Rect) -> Vec<(PanelId, Rect)> {
     // (the command panel a little wider: its rows say what each command does)
     let cmd_w = (main.width * 2 / 5).clamp(40, 72);
     let jump_w = (main.width / 3).clamp(32, 56);
-    let mut show_preview = main.width >= 100;
+    let mut show_preview = main.width >= 100 && !s.renaming;
     // the left column: the jump list, or while searching the sidebar (the summary and its
     // filters)
     let side = if s.searching { (main.width / 5).clamp(22, 34) } else if jump { jump_w } else { 0 };
@@ -311,7 +315,7 @@ mod tests {
     use PanelId::*;
 
     fn base() -> LayoutInput {
-        LayoutInput { two: false, active_left: true, jump: false, commands: false, searching: false, wide: false, cmd_output: false, selection_rows: 0 }
+        LayoutInput { two: false, active_left: true, jump: false, commands: false, searching: false, wide: false, cmd_output: false, selection_rows: 0, renaming: false }
     }
     const MAIN: Rect = Rect { x: 0, y: 0, width: 160, height: 40 };
 
@@ -397,6 +401,15 @@ mod tests {
         // not while searching
         let p = layout(&LayoutInput { jump: true, searching: true, ..base() }, MAIN);
         assert_eq!(ids(&p), [Sidebar, ListLeft, Preview]);
+    }
+
+    #[test]
+    fn renaming_several_takes_the_previews_room() {
+        let p = layout(&LayoutInput { renaming: true, ..base() }, MAIN);
+        assert_eq!(ids(&p), [ListLeft]);
+        // the command panel still comes
+        let p = layout(&LayoutInput { renaming: true, commands: true, ..base() }, MAIN);
+        assert_eq!(ids(&p), [ListLeft, Commands]);
     }
 
     #[test]

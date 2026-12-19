@@ -30,7 +30,13 @@ stage 6 of [commands.md](commands.md).
       input on a lighter ground from where the name starts to the row's end. Falls back
       to the box when the row is out of view or the list is a search's results. Footer:
       enter rename, esc cancel.
-- [ ] 2. Multi-rename in the list's place; its fields in rows above the old → new list.
+- [x] 2. Multi-rename in the list's place; its fields in rows above the old → new list.
+      Built: `draw_multi_rename(f, area, docked, app)` fills the active list's rect when
+      it is at least `DOCK_W` (90) wide, else it is centered over everything as before.
+      The preview gives way while renaming several (`LayoutInput::renaming`): the old →
+      new names need the room; the command panel still comes. Assumption: the fields stay
+      in a column left of the names rather than rows above them; at 90+ columns side by
+      side reads better, and stacking would push the names below the fold.
 - [ ] 3. Confirmations and conflicts as a few rows at the list's bottom.
 - [ ] 4. Input prompts (new folder, go to, bookmark name) the same way.
 - [ ] 5. Each one as a context for the command panel.

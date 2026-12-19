@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The rename dialog for several items takes the list's place instead of covering the screen.
 - Renaming one item edits the name right in its row: the list around it stays visible.
 - In the jump list `→` goes into the folder under the cursor (its subfolders; `←` back out)
   and `F7` / `Ctrl+N` makes a folder there. Opening a folder as the other list moved from

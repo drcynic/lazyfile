@@ -268,7 +268,9 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         _ => {}
     }
     if matches!(app.mode, Mode::MultiRename(_)) {
-        draw_multi_rename(f, main, app);
+        // in the list's place when it has the room (the right column stays), else over all
+        let docked = list_full.width >= crate::ui::dialogs::DOCK_W;
+        draw_multi_rename(f, if docked { list_full } else { main }, docked, app);
     }
     draw_toast(f, main, app);
     // a directly placed image would cover popups

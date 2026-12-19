@@ -809,7 +809,8 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 
 ### Renaming many files
 
-`R` with several items selected opens a dialog in the style of Figma's: the fields on
+`R` with several items selected opens a dialog in the style of Figma's, in the list's place
+(the preview makes room; on a narrow screen it covers everything): the fields on
 the left, every item on the right (old name muted, then the new one; it scrolls with the
 mouse wheel or `PgUp`/`PgDn`). Click a field to type in it (the cursor goes where you
 click), or a switch to flip it.
