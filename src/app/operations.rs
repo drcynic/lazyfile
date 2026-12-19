@@ -697,6 +697,10 @@ impl App {
     }
 
     pub(super) fn on_mode_key(&mut self, k: KeyEvent) {
+        // F1 in a mode: the command panel with its keys first
+        if k.code == KeyCode::F(1) && !matches!(self.mode, Mode::Normal | Mode::Command | Mode::Confirm { .. } | Mode::QuitBusy) {
+            return self.open_mode_help();
+        }
         match &mut self.mode {
             Mode::Normal => {}
             Mode::MultiRename(_) => self.on_multi_rename_key(k),

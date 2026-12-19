@@ -440,6 +440,14 @@ impl App {
     fn panel_rows(&self) -> Vec<CmdRow> {
         use crate::keymap::{ACTIONS, Area, NOTES};
         let mut rows = Vec::new();
+        // F1 from a mode: its keys and its page first
+        if let Some(m) = self.mode_help {
+            rows.push(CmdRow::Head(m.title));
+            rows.extend(m.keys.iter().map(|(k, w)| CmdRow::Key(k, w)));
+            if let Some(t) = m.topic.and_then(|n| crate::help::TOPICS.iter().find(|t| t.name == n)) {
+                rows.push(CmdRow::Topic(t));
+            }
+        }
         let used: Vec<_> = self.cmd.recent(RECENT, crate::command::now_secs()).iter().filter_map(|n| ACTIONS.iter().find(|a| a.name == n)).collect();
         if !used.is_empty() {
             rows.push(CmdRow::Head("recent"));
@@ -820,6 +828,8 @@ pub enum CmdRow {
     Cmd(&'static crate::keymap::Action),
     /// Help that is no command (a key in one place, a fact).
     Note(&'static crate::keymap::Note),
+    /// A key of the mode F1 came from, and what it does there.
+    Key(&'static str, &'static str),
     /// A help topic: `→` (or Enter) opens its page in the panel.
     Topic(&'static crate::help::Topic),
 }

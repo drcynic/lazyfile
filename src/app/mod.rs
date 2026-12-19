@@ -497,6 +497,15 @@ pub struct Drill {
     pub cursor: usize,
 }
 
+/// The command panel opened by F1 in a mode: that mode's name, its keys (the footer's)
+/// and its help page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModeHelp {
+    pub title: &'static str,
+    pub keys: &'static [(&'static str, &'static str)],
+    pub topic: Option<&'static str>,
+}
+
 /// What the jump list sends where Enter is pressed (`M` / `C` with one panel).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Send {
@@ -984,6 +993,11 @@ pub struct App {
     pub parked_search: Option<Box<crate::search::Search>>,
     /// The jump list while F7 asks for a new folder's name.
     pub(crate) jump_parked: Option<Box<History>>,
+    /// F1 in a mode: the mode (and whether the command row showed) while the command panel
+    /// shows its keys; Esc brings it back.
+    pub(crate) mode_parked: Option<(Box<Mode>, bool)>,
+    /// What the command panel shows first for the parked mode.
+    pub(crate) mode_help: Option<ModeHelp>,
     /// Asked for a preview that hasn't come yet.
     pub preview_waiting: bool,
     /// The folder whose stats were last asked of the size scanner.
@@ -1056,6 +1070,8 @@ impl App {
             arrived: Instant::now(),
             parked_search: None,
             jump_parked: None,
+            mode_parked: None,
+            mode_help: None,
             listed: None,
             watcher: None,
             watch: env.watch,

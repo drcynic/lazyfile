@@ -133,6 +133,11 @@ pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
                     lines.push((Some(a.name), Line::from(spans)));
                 }
             }
+            CmdRow::Key(k, what) => {
+                // a key of the mode F1 came from: as a note, brighter
+                let kw = (name_w + key_w).max(k.width() + 2);
+                lines.push((None, Line::from(vec![Span::raw(" "), Span::styled(format!("{:<kw$}", trunc(k, kw - 2)), fg(LAVENDER)), Span::styled(trunc(what, w.saturating_sub(1 + kw)), fg(SUBTEXT))])));
+            }
             CmdRow::Note(note) => {
                 // no name: the key where the name goes, what it says after it
                 let k = note_key(note);

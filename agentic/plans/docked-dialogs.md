@@ -47,7 +47,9 @@ stage 6 of [commands.md](commands.md).
       top or the bottom, whichever is away from the cursor. Not done: while the jump
       list asks for a new folder's name (`F7`) the jump panel hides (it is drawn from
       `Mode::History`; the list waits in `jump_parked`).
-- [ ] 5. Each one as a context for the command panel.
+- [x] 5. Each one as a context for the command panel.
+      Built with [commands.md](commands.md) stage 6: `F1` in a dialog parks it
+      (`App::mode_parked`) and opens the panel with its keys and help page first.
 
 ## Open questions
 

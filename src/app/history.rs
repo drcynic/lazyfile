@@ -266,8 +266,46 @@ impl App {
 
     /// `:`: into the command line (shown from now on, until Esc hides it).
     pub fn open_command(&mut self) {
+        // (opened anew: nothing parked from an earlier F1 comes back)
+        self.mode_parked = None;
+        self.mode_help = None;
         self.cmd_shown = true;
         self.mode = Mode::Command;
+    }
+
+    /// F1 in a mode (the jump list, search, rename, quick edit, compare, a prompt): the
+    /// command panel with that mode's keys and help page first; Esc goes back to it.
+    pub(super) fn open_mode_help(&mut self) {
+        let (title, topic) = match &self.mode {
+            Mode::History(h) if h.send.is_some() => ("move or copy to", Some("jump-list")),
+            Mode::History(_) => ("jump list", Some("jump-list")),
+            Mode::Search(_) => ("search", None),
+            Mode::Input { kind: InputKind::Rename, .. } => ("rename", Some("renaming")),
+            Mode::Input { .. } => ("prompt", None),
+            Mode::MultiRename(_) => ("rename several", Some("renaming")),
+            Mode::Edit(_) => ("quick edit", None),
+            Mode::Compare(_) => ("compare", Some("compare")),
+            Mode::Conflict { .. } => ("names taken", None),
+            _ => return self.open_help(),
+        };
+        let keys = crate::ui::mode_hints(self);
+        let shown = self.cmd_shown;
+        let m = std::mem::replace(&mut self.mode, Mode::Normal);
+        self.open_help();
+        self.mode_parked = Some((Box::new(m), shown));
+        self.mode_help = Some(ModeHelp { title, keys, topic });
+    }
+
+    /// Esc in the command panel: back to the mode F1 came from, else to the list.
+    fn close_command(&mut self) {
+        self.mode_help = None;
+        match self.mode_parked.take() {
+            Some((m, shown)) => {
+                self.mode = *m;
+                self.cmd_shown = shown;
+            }
+            None => self.mode = Mode::Normal,
+        }
     }
 
     /// `?` and F1: the command panel, which is the help, choosing from it at once (also
@@ -312,7 +350,7 @@ impl App {
             return;
         }
         match k.code {
-            KeyCode::Esc => self.mode = Mode::Normal,
+            KeyCode::Esc => self.close_command(),
             KeyCode::Char('c') if ctrl => {
                 if self.cmd.running() {
                     self.cmd.stop();
@@ -322,7 +360,7 @@ impl App {
                     self.cmd.input.set("");
                     self.cmd.back = None;
                 } else {
-                    self.mode = Mode::Normal;
+                    self.close_command();
                 }
             }
             KeyCode::Enter => {
@@ -349,6 +387,9 @@ impl App {
                                 _ => return self.fail(format!("No command \"{name}\" (! runs a shell command)")),
                             },
                         };
+                        // (a command runs on the list: a parked mode is left)
+                        self.mode_parked = None;
+                        self.mode_help = None;
                         self.mode = Mode::Normal;
                         match self.run_named(action, &args) {
                             Ok(()) => {

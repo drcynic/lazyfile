@@ -978,7 +978,9 @@ more than a row: `→` (or `Enter`, or a click) opens one in the panel, `↑↓`
 goes back. They are the files in [`docs/help/`](docs/help/): [two panels](docs/help/two-panels.md),
 [the jump list](docs/help/jump-list.md), [archives](docs/help/archives.md),
 [renaming](docs/help/renaming.md), [comparing and syncing](docs/help/compare.md),
-[snapshots](docs/help/snapshots.md). While you type, it lists the matching
+[snapshots](docs/help/snapshots.md). **`F1` in a mode** (the jump list, a search, renaming,
+quick edit, comparing, a prompt) opens the panel with that mode's keys and its page first;
+`Esc` goes back to the mode as it was. While you type, it lists the matching
 commands (`nf` finds `new_folder`), then the notes that say what you typed (`eject`);
 `↑↓` choose, `Tab` completes, `Enter` runs the chosen one, whose row says in full what it
 does. A click on a command runs it (one taking arguments is typed, to add them). On an

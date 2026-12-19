@@ -90,9 +90,17 @@ separate palette, `?` stays help" in [command-line.md](command-line.md#named-com
       Assumption: the README keeps its full sections (GitHub readers need them) and links
       the pages from the command line section; the pages are short summaries. Sync and
       snapshots got pages; "sync" is in the compare page.
-- [ ] 6. Modes as context: the jump list, search, rename and quick edit open the panel
+- [x] 6. Modes as context: the jump list, search, rename and quick edit open the panel
       with their commands first (needs [docked-dialogs.md](docked-dialogs.md) for the
       dialogs that are popups now).
+      Built: `F1` in a mode (`open_mode_help`) parks the mode with whether the command row
+      showed (`App::mode_parked`), and sets `App::mode_help {title, keys, topic}`. The
+      panel then starts with a section named for the mode: its keys (`CmdRow::Key`, the
+      footer's hints, now `ui::mode_hints`) and its help page as the first choice. `Esc`
+      (and `Ctrl+C` on an empty line) bring the mode back as it was; running a command
+      leaves it (commands act on the list). `:` itself stays a key the modes type (a
+      filter, a name), so F1 is the way in; opening the panel anew clears what was
+      parked. The panel replaces the mode while it shows: the jump list hides meanwhile.
 
 ## Open questions
 

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `F1` in the jump list, a search, renaming, quick edit, comparing or a prompt opens the
+  command panel with that mode's keys and help page first; `Esc` goes back to it.
 - Prompts (new folder, new file, go to, a bookmark's name) dock across the list, at its top
   or bottom, away from the cursor.
 - The "names taken" and "quit while working" questions dock at the bottom of the list

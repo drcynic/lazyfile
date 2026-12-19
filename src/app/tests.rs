@@ -4650,3 +4650,45 @@ fn input_prompts_dock_on_the_lists_side_away_from_the_cursor() {
     assert!(y > app.hits.list.y + app.hits.list.height / 2, "at the bottom: {y}");
     assert!(app.hits.list.x > 0 && y > app.hits.list.y + 1);
 }
+
+#[test]
+fn f1_in_a_mode_shows_its_keys_and_page_first_and_esc_goes_back() {
+    let (_d, mut app) = fixture();
+    backtick(&mut app);
+    type_text(&mut app, "ro");
+    app.on_key(key(KeyCode::F(1)));
+    assert!(matches!(app.mode, Mode::Command));
+    let rows = app.cmd_rows();
+    assert!(matches!(rows[0], CmdRow::Head("jump list")));
+    assert!(rows.iter().take_while(|r| !matches!(r, CmdRow::Topic(_))).any(|r| matches!(r, CmdRow::Key("enter", "stay"))));
+    // its page is the first choice
+    assert!(matches!(app.cmd_chosen(), Some(CmdRow::Topic(t)) if t.name == "jump-list"));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("jump list") && screen.contains("into / out"), "{screen}");
+    // Esc: the jump list again, as it was
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(&app.mode, Mode::History(h) if h.filter == "ro"));
+    assert!(app.mode_help.is_none() && app.mode_parked.is_none());
+    // `:` later opens the panel as usual, nothing parked comes back
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    app.open_command();
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+}
+
+#[test]
+fn f1_while_renaming_offers_the_renaming_page() {
+    let (_d, mut app) = fixture();
+    type_text(&mut app, "beta");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('R'));
+    type_text(&mut app, "x");
+    app.on_key(key(KeyCode::F(1)));
+    assert!(matches!(app.cmd_rows()[0], CmdRow::Head("rename")));
+    assert!(matches!(app.cmd_chosen(), Some(CmdRow::Topic(t)) if t.name == "renaming"));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(&app.mode, Mode::Input { kind: InputKind::Rename, input, .. } if input.text().contains('x')));
+}

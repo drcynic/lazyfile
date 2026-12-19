@@ -66,73 +66,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else {
         Line::raw("")
     };
-    let sending = matches!(&app.mode, Mode::History(h) if h.send.as_ref().is_some_and(|s| s.moving)) as u8 + matches!(&app.mode, Mode::History(h) if h.send.is_some()) as u8;
-    // (inside a folder gone into digits filter)
-    let drilled = matches!(&app.mode, Mode::History(h) if !h.drill.is_empty());
-    let jump = if let Mode::History(h) = &app.mode { Some(crate::app::is_typed_path(&h.filter)) } else { None };
-    let hints: &[(&str, &str)] = if jump == Some(true) {
-        &[(".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "go"), ("ctrl-→", "other list"), ("esc", "clear")]
-    } else if sending == 2 && drilled {
-        &[("type", "filter"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "move here"), ("esc", "cancel")]
-    } else if sending == 1 && drilled {
-        &[("type", "filter"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "copy here"), ("esc", "cancel")]
-    } else if drilled {
-        &[("type", "filter"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("esc", "back")]
-    } else if sending == 2 {
-        &[("type", "filter"), ("1-9", "move there"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "move here"), ("esc", "cancel")]
-    } else if sending == 1 {
-        &[("type", "filter"), ("1-9", "copy there"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "copy here"), ("esc", "cancel")]
-    } else if jump.is_some() {
-        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("del", "remove / eject"), ("esc", "back")]
-    } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
-        // what ↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
-        match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
-            Some(crate::theme::Kind::Video) => &[("↑↓ pgup pgdn", "seek"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
-            Some(_) => &[("↑↓ pgup pgdn", "turn pages"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
-            None if app.cfg.external_editor() => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→ E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
-            None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
-        }
-    } else if let Mode::Compare(_) = app.mode {
-        match &app.mode {
-            Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("w", "wrap"), ("← esc", "back to the list")],
-            Mode::Compare(c) if c.other_half().is_some() => &[("↑↓", "move"), ("tab", "other half"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("b", "content / quick"), ("F5", "again"), ("ctrl-x", "swap"), ("esc", "back")],
-            _ => &[("↑↓", "move"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("b", "content / quick"), ("F5", "again"), ("w", "wrap"), ("ctrl-x", "swap"), ("esc", "back")],
-        }
-    } else if let Mode::Edit(_) = app.mode {
-        &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
-    } else if let Mode::Search(_) = app.mode {
-        &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
-    } else if let Mode::MultiRename(_) = app.mode {
-        &[("enter", "rename"), ("tab", "field"), ("↑↓", "earlier"), ("pgup pgdn", "scroll"), ("alt-e", "extension"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
-    } else if let Mode::Command = app.mode {
-        if app.cmd.running() {
-            &[("ctrl-c", "stop"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("alt-enter", "in the terminal"), ("esc", "back to the list")]
-        } else if app.cmd_list_shown() && (app.cmd.listing || !app.cmd_matches().is_empty()) {
-            &[("enter", "run"), ("tab", "complete"), ("↑↓", "choose"), ("!", "shell command"), ("esc", "back to the list")]
-        } else if app.cmd_list_shown() {
-            &[("enter", "run"), ("↑↓", "history"), ("!", "shell command"), ("esc", "back to the list")]
-        } else {
-            &[("enter", "run here"), ("alt-enter", "in the terminal"), ("↑↓", "history"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("esc", "back to the list")]
-        }
-    } else if let Mode::Input { kind: InputKind::Rename, .. } = app.mode {
-        &[("enter", "rename"), ("esc", "cancel"), ("ctrl-u", "clear")]
-    } else if let Mode::Input { .. } = app.mode {
-        &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
-    } else if let Mode::Conflict { .. } = app.mode {
-        &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
-    } else if app.filtering {
-        &[("type", "filter"), ("↑↓", "matches"), ("enter →", "open"), ("esc", "clear"), ("bksp", "delete")]
-    } else if !app.filter.is_empty() {
-        &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
-    // the list: a few hints for the moment, the rest is in the command panel (`:`)
-    } else if !app.selection.is_empty() && app.selection_dirs().iter().all(|d| *d == app.cwd) {
-        // everything selected is here: two panels to move it elsewhere
-        &[("tab", "two panels"), ("D", "trash"), ("esc", "clear selection"), (":", "commands")]
-    } else if !app.selection.is_empty() {
-        &[("M", "move here"), ("C", "copy here"), ("esc", "clear selection"), (":", "commands")]
-    } else {
-        &[("type", "filter"), ("→", "enter/read"), ("tab", "two panels"), (":", "commands")]
-    };
+    let hints = mode_hints(app);
     let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
     // keys = "vim": / filters, h and l move, commands without Shift
     if app.cfg.vim_keys() && matches!(app.mode, Mode::Normal) && !app.filtering {
@@ -370,4 +304,76 @@ pub(super) fn fit_parts(parts: Vec<(String, Style)>, width: usize) -> Vec<Span<'
     }
     out.push(Span::styled("…", fg(OVERLAY0)));
     out
+}
+
+/// The footer's keys for what is open now (a mode, a dialog, the list); the command
+/// panel shows them first when F1 opens it from a mode.
+pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
+    let sending = matches!(&app.mode, Mode::History(h) if h.send.as_ref().is_some_and(|s| s.moving)) as u8 + matches!(&app.mode, Mode::History(h) if h.send.is_some()) as u8;
+    // (inside a folder gone into digits filter)
+    let drilled = matches!(&app.mode, Mode::History(h) if !h.drill.is_empty());
+    let jump = if let Mode::History(h) = &app.mode { Some(crate::app::is_typed_path(&h.filter)) } else { None };
+    if jump == Some(true) {
+        &[(".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "go"), ("ctrl-→", "other list"), ("esc", "clear")]
+    } else if sending == 2 && drilled {
+        &[("type", "filter"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "move here"), ("esc", "cancel")]
+    } else if sending == 1 && drilled {
+        &[("type", "filter"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "copy here"), ("esc", "cancel")]
+    } else if drilled {
+        &[("type", "filter"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("esc", "back")]
+    } else if sending == 2 {
+        &[("type", "filter"), ("1-9", "move there"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "move here"), ("esc", "cancel")]
+    } else if sending == 1 {
+        &[("type", "filter"), ("1-9", "copy there"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "copy here"), ("esc", "cancel")]
+    } else if jump.is_some() {
+        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("del", "remove / eject"), ("esc", "back")]
+    } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
+        // what ↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
+        match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
+            Some(crate::theme::Kind::Video) => &[("↑↓ pgup pgdn", "seek"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
+            Some(_) => &[("↑↓ pgup pgdn", "turn pages"), ("⇧↑↓", "other file"), ("←", "back to the list"), ("enter", "open")],
+            None if app.cfg.external_editor() => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→ E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
+            None => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other file"), ("→", "edit"), ("E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
+        }
+    } else if let Mode::Compare(_) = app.mode {
+        match &app.mode {
+            Mode::Compare(c) if c.reading => &[("↑↓ pgup pgdn", "scroll"), ("⇧↑↓", "other pair"), ("w", "wrap"), ("← esc", "back to the list")],
+            Mode::Compare(c) if c.other_half().is_some() => &[("↑↓", "move"), ("tab", "other half"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("b", "content / quick"), ("F5", "again"), ("ctrl-x", "swap"), ("esc", "back")],
+            _ => &[("↑↓", "move"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("b", "content / quick"), ("F5", "again"), ("w", "wrap"), ("ctrl-x", "swap"), ("esc", "back")],
+        }
+    } else if let Mode::Edit(_) = app.mode {
+        &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
+    } else if let Mode::Search(_) = app.mode {
+        &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), ("bksp", "back")]
+    } else if let Mode::MultiRename(_) = app.mode {
+        &[("enter", "rename"), ("tab", "field"), ("↑↓", "earlier"), ("pgup pgdn", "scroll"), ("alt-e", "extension"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
+    } else if let Mode::Command = app.mode {
+        if app.cmd.running() {
+            &[("ctrl-c", "stop"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("alt-enter", "in the terminal"), ("esc", "back to the list")]
+        } else if app.cmd_list_shown() && (app.cmd.listing || !app.cmd_matches().is_empty()) {
+            &[("enter", "run"), ("tab", "complete"), ("↑↓", "choose"), ("!", "shell command"), ("esc", "back to the list")]
+        } else if app.cmd_list_shown() {
+            &[("enter", "run"), ("↑↓", "history"), ("!", "shell command"), ("esc", "back to the list")]
+        } else {
+            &[("enter", "run here"), ("alt-enter", "in the terminal"), ("↑↓", "history"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("esc", "back to the list")]
+        }
+    } else if let Mode::Input { kind: InputKind::Rename, .. } = app.mode {
+        &[("enter", "rename"), ("esc", "cancel"), ("ctrl-u", "clear")]
+    } else if let Mode::Input { .. } = app.mode {
+        &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
+    } else if let Mode::Conflict { .. } = app.mode {
+        &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
+    } else if app.filtering {
+        &[("type", "filter"), ("↑↓", "matches"), ("enter →", "open"), ("esc", "clear"), ("bksp", "delete")]
+    } else if !app.filter.is_empty() {
+        &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
+    // the list: a few hints for the moment, the rest is in the command panel (`:`)
+    } else if !app.selection.is_empty() && app.selection_dirs().iter().all(|d| *d == app.cwd) {
+        // everything selected is here: two panels to move it elsewhere
+        &[("tab", "two panels"), ("D", "trash"), ("esc", "clear selection"), (":", "commands")]
+    } else if !app.selection.is_empty() {
+        &[("M", "move here"), ("C", "copy here"), ("esc", "clear selection"), (":", "commands")]
+    } else {
+        &[("type", "filter"), ("→", "enter/read"), ("tab", "two panels"), (":", "commands")]
+    }
 }

@@ -56,11 +56,11 @@ should make clear where each panel comes from and goes: see [layout.md](layout.m
         the old default). Tests that relied on vim as the default now set it.
 - [x] 2. **Layout manager and transitions:** [layout.md](layout.md). Everything after it
       adds or moves panels.
-- [ ] 3. **Command panel** (help, palette, context): [commands.md](commands.md). Fixes the
+- [x] 3. **Command panel** (help, palette, context): [commands.md](commands.md). Fixes the
       tester's complaint and makes the commander default discoverable.
-      Stages 1 to 5 built; stage 6 (modes as context) waits for the docked dialogs.
+      All six stages built (stage 6 with the docked dialogs).
 - [x] 4. **Navigation panel, folder index, move picker:** [navigation.md](navigation.md).
-- [ ] 5. **Docked dialogs,** rename first: [docked-dialogs.md](docked-dialogs.md).
+- [x] 5. **Docked dialogs,** rename first: [docked-dialogs.md](docked-dialogs.md).
 - [ ] 6. **Duplicates:** [duplicates.md](duplicates.md). Reuses the folder walker from 4.
 - [ ] 7. **Collections:** [collections.md](collections.md).
 
