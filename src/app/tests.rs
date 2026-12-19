@@ -64,6 +64,7 @@ pub fn test_env(tmp: &Path) -> Env {
         config: Some(side.join("config.toml")),
         session: Some(side.join("session.json")),
         folders: None,
+        hashes: None,
     }
 }
 
@@ -4691,4 +4692,48 @@ fn f1_while_renaming_offers_the_renaming_page() {
     assert!(matches!(app.cmd_chosen(), Some(CmdRow::Topic(t)) if t.name == "renaming"));
     app.on_key(key(KeyCode::Esc));
     assert!(matches!(&app.mode, Mode::Input { kind: InputKind::Rename, input, .. } if input.text().contains('x')));
+}
+
+#[test]
+fn a_previewed_file_says_where_its_copies_are() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::create_dir_all(r.join("inbox")).unwrap();
+    std::fs::create_dir_all(r.join("sorted/2024")).unwrap();
+    std::fs::write(r.join("inbox/photo-001.jpg"), "same bytes").unwrap();
+    std::fs::write(r.join("sorted/2024/photo-001.jpg"), "same bytes").unwrap();
+    std::fs::write(r.join("inbox/photo-002.jpg"), "other byte").unwrap();
+    let wait_copies = |app: &mut App, path: &Path| {
+        let t = Instant::now();
+        while app.copies.as_ref().is_none_or(|(p, _)| p != path) && t.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+    };
+    // seen once (previewed) in its sorted place
+    app.go_to(&r.join("sorted/2024"));
+    settle(&mut app);
+    app.ask_preview();
+    wait_copies(&mut app, &r.join("sorted/2024/photo-001.jpg"));
+    // the one in the inbox: also in sorted/2024
+    app.go_to(&r.join("inbox"));
+    settle(&mut app);
+    type_text(&mut app, "001");
+    app.ask_preview();
+    let me = r.join("inbox/photo-001.jpg");
+    wait_copies(&mut app, &me);
+    assert_eq!(app.copies, Some((me.clone(), vec![r.join("sorted/2024/photo-001.jpg")])));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("Also in") && screen.contains("sorted/2024") && screen.contains("same content"), "{screen}");
+    assert!(screen.contains("photo-001.jpg ≡"), "the row is marked");
+    // the other one (same size, other bytes): nothing
+    app.on_key(key(KeyCode::Esc));
+    type_text(&mut app, "002");
+    app.ask_preview();
+    let other = r.join("inbox/photo-002.jpg");
+    wait_copies(&mut app, &other);
+    assert_eq!(app.copies, Some((other, vec![])));
 }

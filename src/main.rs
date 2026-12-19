@@ -8,6 +8,7 @@ mod docs;
 mod drives;
 mod editor;
 mod help;
+mod dupes;
 mod folders;
 mod markdown;
 mod rank;
@@ -201,6 +202,7 @@ fn main() -> Result<()> {
     restore_terminal();
     app.sizes.save();
     app.save_folders();
+    app.save_dupes();
     app.save_session();
     if let Some(f) = &cli.cwd_file {
         write_cwd(f, &app.cwd);

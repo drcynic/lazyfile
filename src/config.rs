@@ -68,6 +68,9 @@ pub struct Config {
     pub folder_index: bool,
     /// Folder names the folder index never walks into (hidden folders never either).
     pub folder_index_skip: Vec<String>,
+    /// Say when a previewed file's content is in another folder too (`dupes.rs`): files
+    /// previewed, copied or moved are hashed in the background.
+    pub duplicates: bool,
     /// When the trash asks first: "folders" (a folder, several items or items not in
     /// view), "multiple" (several or not in view), "always".
     pub confirm_trash: String,
@@ -123,6 +126,7 @@ impl Default for Config {
             search_skip: crate::search::SKIP.iter().map(|s| s.to_string()).collect(),
             folder_index: true,
             folder_index_skip: crate::folders::SKIP.iter().map(|s| s.to_string()).collect(),
+            duplicates: true,
             confirm_trash: "folders".into(),
             edit_max_bytes: 1024 * 1024,
             wrap: true,

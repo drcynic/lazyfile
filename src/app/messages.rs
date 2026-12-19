@@ -597,6 +597,17 @@ impl App {
         if self.preview_asked.as_ref() == Some(&key) {
             return;
         }
+        // a file: the duplicate index looks for its copies (not in archives, not over a
+        // network)
+        if !e.is_dir
+            && self.archive.is_none()
+            && self.copies.as_ref().is_none_or(|(p, _)| *p != e.path)
+            && let Some(d) = &self.dupes
+            && !crate::sizes::is_remote(&e.path)
+        {
+            self.copies = None;
+            let _ = d.send(crate::dupes::Job::Look(e.path.clone()));
+        }
         let mut prefetch: Vec<crate::preview::Request> = if matches!(self.mode, Mode::Normal) {
             [self.cursor + 1, self.cursor.wrapping_sub(1)].into_iter().filter_map(|r| self.row(r)).map(|n| self.preview_request(n)).collect()
         } else {
@@ -672,6 +683,16 @@ impl App {
         });
     }
 
+    /// The duplicate index saved (on quit), waiting a moment at most for the worker.
+    pub fn save_dupes(&self) {
+        if let Some(d) = &self.dupes {
+            let (tx, rx) = std::sync::mpsc::channel();
+            if d.send(crate::dupes::Job::Save(tx)).is_ok() {
+                let _ = rx.recv_timeout(Duration::from_secs(2));
+            }
+        }
+    }
+
     /// The folder index kept, if a listing corrected it since it was read (on quit).
     pub fn save_folders(&mut self) {
         if let Some(stop) = &self.folders_walk {
@@ -688,6 +709,14 @@ impl App {
 
     pub fn on_msg(&mut self, m: Msg) {
         match m {
+            Msg::Copies(p, c) => {
+                if c.is_empty() {
+                    self.has_copies.remove(&p);
+                } else {
+                    self.has_copies.insert(p.clone());
+                }
+                self.copies = Some((p, c));
+            }
             Msg::Folders(ix, walked) => {
                 // walked: fresher than anything corrected meanwhile; read: only if nothing
                 // came yet

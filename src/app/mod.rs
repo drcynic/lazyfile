@@ -25,6 +25,8 @@ mod panels;
 pub enum Msg {
     /// Something changed in a watched folder.
     FsChanged(PathBuf),
+    /// The duplicate index's answer: a previewed file and its copies elsewhere.
+    Copies(PathBuf, Vec<PathBuf>),
     /// The folder index, read from its file (false) or walked (true).
     Folders(crate::folders::FolderIndex, bool),
     /// From the file operation worker.
@@ -90,11 +92,13 @@ pub struct Env {
     pub session: Option<PathBuf>,
     /// The folder index (None: none, as in the tests: it would walk home).
     pub folders: Option<PathBuf>,
+    /// The duplicate index (None: kept in memory only, as in the tests).
+    pub hashes: Option<PathBuf>,
 }
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path(), folders: crate::folders::FolderIndex::default_path() }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path(), folders: crate::folders::FolderIndex::default_path(), hashes: crate::dupes::HashIndex::default_path() }
     }
 }
 
@@ -991,6 +995,12 @@ pub struct App {
     compare_show: Show,
     /// A search set aside while renaming one of its hits (it comes back after).
     pub parked_search: Option<Box<crate::search::Search>>,
+    /// The duplicate index's worker (None: `duplicates = false`).
+    pub(crate) dupes: Option<Sender<crate::dupes::Job>>,
+    /// The previewed file's copies elsewhere, once the worker found them (same content).
+    pub copies: Option<(PathBuf, Vec<PathBuf>)>,
+    /// Files the duplicate index found a copy of (marked in the list).
+    pub has_copies: std::collections::HashSet<PathBuf>,
     /// The jump list while F7 asks for a new folder's name.
     pub(crate) jump_parked: Option<Box<History>>,
     /// F1 in a mode: the mode (and whether the command row showed) while the command panel
@@ -1070,6 +1080,14 @@ impl App {
             arrived: Instant::now(),
             parked_search: None,
             jump_parked: None,
+            dupes: cfg.duplicates.then(|| {
+                let dtx = tx.clone();
+                crate::dupes::spawn(env.hashes.clone(), move |p, c| {
+                    let _ = dtx.send(Msg::Copies(p, c));
+                })
+            }),
+            copies: None,
+            has_copies: Default::default(),
             mode_parked: None,
             mode_help: None,
             listed: None,

@@ -1025,6 +1025,12 @@ the row.
 
 ## Preview
 
+- **Copies elsewhere:** when a file's content is in another folder too, the facts say
+  "Also in ~/Pictures/2024" (three at most, then how many more), and its row in the list
+  gets a `≡`. lazyfile knows the files you previewed, copied or moved: their sizes and
+  hashes (xxh3) are kept in the state folder (`hashes.txt`), checked in the background
+  (size first, then the first and last 64 KB, then everything), never over a network.
+  Hard links and links are never copies. `duplicates = false` turns it off.
 - **Archives** (zip and what's built on it, like `.jar`, `.nupkg`, recognized by
   content; tar; `.tar.gz`): format, file count, unpacked size and how much it's packed,
   the extensions and sizes inside (like a folder), and its first level. A tar bigger
@@ -1132,6 +1138,7 @@ contents are kept for a month in lazyfile's state folder (`saved/`).
 | `~/.local/state/lazyfile/bookmarks.json` | The bookmarks (made once from `spaces.json` of earlier versions) |
 | `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders (the last 300; several lazyfiles quitting add theirs to it), the commands run last and the command line's history (merged like the folders), what the compare view lists, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
 | `~/.local/state/lazyfile/folders.txt` | The folder index: every folder below your home and bookmarks (names and dates, to a depth of 8), for the jump list to find folders by name. Walked in the background when older than six hours, corrected by every folder lazyfile lists; `folder_index = false` turns it off |
+| `~/.local/state/lazyfile/hashes.txt` | The duplicate index: files you previewed, copied or moved, with their size, date and hashes, to say where the same content is too |
 | `~/.cache/lazyfile/sizes.json` | Folder sizes |
 
 (On macOS and Windows these live in the platform's usual folders.)
@@ -1167,6 +1174,7 @@ search_hide = []          # hidden in every search, counted: "obj/" (everywhere)
 search_skip = [".git", "node_modules"]  # folder names the search never reads (no counts)
 folder_index = true       # the jump list finds folders by name, from an index of home and the bookmarks
 folder_index_skip = ["node_modules", "target", "obj", "build", "dist", "__pycache__", "venv", "AppData", "Library"]  # never walked into (nor hidden folders)
+duplicates = true         # say when a previewed file's content is in another folder too (hashes kept in the state folder)
 confirm_trash = "folders" # the trash asks first for: "folders" (and several items), "multiple", "always"
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
 wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)

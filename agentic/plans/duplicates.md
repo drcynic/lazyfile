@@ -28,10 +28,27 @@ knows") saves a lot of work.
 
 ## Stages
 
-- [ ] 1. The hash index: model, staged hashing, staleness by size and mtime, saved in the
+- [x] 1. The hash index: model, staged hashing, staleness by size and mtime, saved in the
       state folder. Tests in a temp dir (copies, a changed file, same size with different content).
-- [ ] 2. Hashing in the background for files copied, moved or previewed.
-- [ ] 3. The preview's "also in…" fact and the row mark.
+      Built: `src/dupes.rs`, `HashIndex` (path → size, mtime in ns, quick xxh3-64 of the
+      first and last 64 KB with the size, full xxh3-128 computed only when size and quick
+      match). Answers to the open questions: xxh3 (already a dependency for snapshots);
+      at most 500 000 files, the ones seen longest ago go first; empty files and symlinks
+      are never indexed; a hard link is never a copy (Unix: device and inode; Windows:
+      the same canonical path). Text file `hashes.txt` in the state folder.
+- [x] 2. Hashing in the background for files copied, moved or previewed.
+      Built: `dupes::spawn`, a worker with `Job::{Seen, Moved, Gone, Look, Save}`. Of
+      several previews waiting only the last is looked up. `op_done` sends what moved
+      (entries follow, a folder's too), was copied (files) or trashed. Saved every two
+      minutes when changed, and on quit (waiting two seconds at most). Not over a network
+      (`sizes::is_remote`, and `\\\\server` paths). Config `duplicates = true`. Tests keep
+      the index in memory (`Env::hashes: None`).
+- [x] 3. The preview's "also in…" fact and the row mark.
+      Built: `App::copies` (the previewed file's copies, from `Msg::Copies`) shows as
+      "Also in" with up to three folders (cut at the start; " as other-name.jpg" when the
+      name differs), then "same content" or "and N more". `App::has_copies` marks rows
+      with ` ≡`. Only files the index has seen are known: a copy never previewed, copied
+      or moved isn't found until stage 4 runs over its folder.
 - [ ] 4. "Find duplicates" for chosen folders, as a named command, with progress; the result
       as a list of groups.
 - [ ] 5. README and CHANGELOG.

@@ -371,6 +371,20 @@ impl App {
                 }
             }
         }
+        // the duplicate index follows what moved, was copied, went to the trash
+        if let Some(d) = &self.dupes {
+            for s in &batch.steps {
+                let job = match s {
+                    ops::Step::Moved { from, to } => crate::dupes::Job::Moved(from.clone(), to.clone()),
+                    ops::Step::Copied { to, .. } if to.is_file() => crate::dupes::Job::Seen(vec![to.clone()]),
+                    ops::Step::Trashed { path } | ops::Step::Deleted { path, .. } | ops::Step::Uncopied { to: path, .. } => crate::dupes::Job::Gone(path.clone()),
+                    _ => continue,
+                };
+                let _ = d.send(job);
+            }
+            // the preview's copies asked again (one may have just gone or come)
+            self.copies = None;
+        }
         if self.quit_when_idle {
             // stopping: keep cancelling what was queued behind it
             if self.pending > 0 {

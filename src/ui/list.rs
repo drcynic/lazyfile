@@ -845,8 +845,10 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     }
     let hint_w = if words.is_empty() { 0 } else { 4 + words.iter().map(|(w, _)| w.width()).sum::<usize>() + 2 * (words.len() - 1) };
     let busy = app.busy(&e.path);
+    // the same content is in another folder too (the duplicate index said so)
+    let copied = app.has_copies.contains(&e.path);
     // narrow: the notes go before the name gets short (at least 10 of its characters stay)
-    let room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 });
+    let room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 } + 2 * usize::from(copied));
     let name_w = e.name.width() + usize::from(e.is_dir);
     let hint_w = if hint_w > 0 && room < hint_w + name_w.min(10) {
         words.clear();
@@ -854,7 +856,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     } else {
         hint_w
     };
-    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint_w + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 });
+    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint_w + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 } + 2 * usize::from(copied));
     let shown = trunc_middle(&name, name_room);
     let mut style = fg(name_color);
     if e.is_dir {
@@ -891,6 +893,9 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     }
     if e.is_symlink {
         spans.push(Span::styled(format!(" {}", icons().link), fg(shade(OVERLAY0))));
+    }
+    if copied {
+        spans.push(Span::styled(" ≡", fg(shade(blend(TEAL, bg, 0.75)))));
     }
     if !words.is_empty() {
         // over the row's own background (the cursor's, a selection's), so it reads on any

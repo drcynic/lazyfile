@@ -593,6 +593,11 @@ fn hard_link_key(_m: &std::fs::Metadata) -> Option<(u64, u64)> {
     None
 }
 
+/// On a network or FUSE mount (or a Windows share): not read in the background.
+pub fn is_remote(p: &Path) -> bool {
+    p.to_string_lossy().starts_with(r"\\") || Mounts::read().is_remote(p)
+}
+
 /// Mount points and their file system types (Linux: /proc/mounts).
 struct Mounts(Vec<(PathBuf, String)>);
 

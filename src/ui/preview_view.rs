@@ -125,6 +125,30 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         let target = std::fs::read_link(&e.path).map(|t| t.display().to_string()).unwrap_or_default();
         lines.push(kv(if e.broken { "Broken" } else { "Link to" }, target));
     }
+    // the same content elsewhere (the duplicate index): where, a row each (three at most)
+    if let Some((_, copies)) = app.copies.as_ref().filter(|(p, c)| *p == e.path && !c.is_empty()) {
+        let n = copies.len();
+        for (i, c) in copies.iter().take(3).enumerate() {
+            let k = if i == 0 { "Also in" } else { "" };
+            // (cut at the start: the end of the path says where)
+            let folder = crate::ui::tilde(c.parent().unwrap_or(c));
+            let mut l = Line::from(vec![Span::styled(format!("{k:<10}"), fg(OVERLAY0)), Span::styled(trunc_start(&folder, width.saturating_sub(10)), fg(SUBTEXT))]);
+            if c.file_name() != e.path.file_name() {
+                l.spans.push(Span::styled(format!(" as {}", c.file_name().unwrap_or_default().to_string_lossy()), fg(OVERLAY0)));
+            }
+            for s in l.spans.iter_mut().skip(1) {
+                if s.style.fg != Some(OVERLAY0) {
+                    s.style = s.style.fg(TEAL);
+                }
+            }
+            lines.push(l);
+        }
+        if n > 3 {
+            lines.push(kv("", format!("and {} more (same content)", n - 3)));
+        } else {
+            lines.push(Line::styled(format!("{:10}same content", ""), fg(OVERLAY0)));
+        }
+    }
     let preview = app.preview.clone().filter(|p| p.path == e.path);
     if let Some(p) = &preview {
         for (k, v) in &p.facts {

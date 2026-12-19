@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Copies elsewhere: when a previewed file's content is in another folder too, the preview
+  says "Also in …" and its row gets a `≡`. Files you preview, copy or move are hashed in
+  the background (never over a network); `duplicates = false` turns it off.
 - `F1` in the jump list, a search, renaming, quick edit, comparing or a prompt opens the
   command panel with that mode's keys and help page first; `Esc` goes back to it.
 - Prompts (new folder, new file, go to, a bookmark's name) dock across the list, at its top
