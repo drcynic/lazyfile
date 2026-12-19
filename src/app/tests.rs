@@ -4102,3 +4102,45 @@ fn jump_down_to(app: &mut App, kind: JumpKind) {
     }
     panic!("no {kind:?} row");
 }
+
+#[test]
+fn the_selection_box_shows_what_is_out_of_sight() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let draw = |app: &mut App| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content().iter().map(|c| c.symbol()).collect::<String>()
+    };
+    // selected here: the list is the selection, no box
+    app.selection.insert(r.join("alpha.txt"));
+    app.selection.insert(r.join("beta.rs"));
+    assert!(!draw(&mut app).contains("Selection"));
+    // elsewhere: the box, one row per item
+    app.go_to(&r.join("src"));
+    let s = draw(&mut app);
+    assert!(s.contains("Selection") && s.contains("2 items") && s.contains("alpha.txt") && s.contains("beta.rs"), "{s}");
+    // two panels with the other list on that folder: in sight again
+    app.open_panel(&r);
+    app.slide = None;
+    assert!(!draw(&mut app).contains("Selection"));
+    app.close_panel();
+    // more than fit: one row per folder, with counts
+    for i in 0..10 {
+        let p = r.join(format!("src/f{i}.txt"));
+        std::fs::write(&p, "x").unwrap();
+        app.selection.insert(p);
+    }
+    app.go_to(&r);
+    let s = draw(&mut app);
+    assert!(s.contains("12 items") && s.contains("src/") && !s.contains("f3.txt"), "{s}");
+    // a click on an item row: its folder, on it
+    app.selection.retain(|p| !p.starts_with(r.join("src")));
+    app.go_to(&r.join("src"));
+    draw(&mut app);
+    let (row, _) = app.hits.folders.iter().find(|(_, p)| p.ends_with("beta.rs")).cloned().unwrap();
+    app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: row.x + 2, row: row.y, modifiers: KeyModifiers::NONE });
+    settle(&mut app);
+    assert_eq!(app.cwd, r);
+    assert_eq!(app.focused().unwrap().name, "beta.rs");
+}

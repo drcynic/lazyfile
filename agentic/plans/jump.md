@@ -5,7 +5,7 @@ places quickly) and drop what didn't work. In their place: bookmarks you number
 yourself, a jump popup that you filter by typing (like Total Commander's Ctrl+D hotlist), and
 no sidebar.
 
-Written 2026-12-18 from a design talk with the user. Stages 1 to 4 built, most of 6 with 4.
+Written 2026-12-18 from a design talk with the user. Stages 1 to 5 built, most of 6 with 4.
 
 ## Why spaces go
 
@@ -109,8 +109,19 @@ and move targets. What happened in daily use:
       `W` bookmarks (at the end, no number). Keymap: `pin` → `bookmark`, `history` → `jump`
       (old names mapped), `spaces` dropped. `spaces_recent` is read and ignored so old
       configs still load.
-- [ ] 5. Selection box below the active list, with the out-of-sight rule, the row per
+- [x] 5. Selection box below the active list, with the out-of-sight rule, the row per
       folder, the height limit.
+      Built: `ui/sidebar.rs` (`selection_out_of_sight`, `selection_box_height`,
+      `draw_selection_box`). Out of sight = a selected item whose folder is neither the
+      shown one nor the other list's (while two panels show); folder-level, so items
+      scrolled off in the shown folder don't count. A yellow frame, ` Selection ` on the
+      left of the top line, `N items · size` on the right. One row per item (name, folder
+      dimmed on the right) when all fit, else one per folder with its count, `… N more
+      folders` last. At most 8 rows inside (10 with the frame), at most a third of the
+      column, none below 12 rows or while reading or searching (the search's sidebar
+      keeps its own selection list). A click on an item row goes to its folder, on it;
+      on a folder row, there. The list's height changes when the box comes and goes
+      (only when changing folders or selecting): kept that way until it bothers.
 - [ ] 6. Remove spaces: done with stage 4 in the code, README and CHANGELOG. Left: the plans that
       mention spaces (`drives.md`, `two-panels.md`, `target-panel.md`, `keymap.md`,
       `lazyfile.md`).

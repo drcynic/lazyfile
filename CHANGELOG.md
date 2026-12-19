@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Selection box** below the active list, while something selected is out of sight (in a
+  folder no list on screen shows): `Selection`, the count and the total size in its
+  frame, then each item with its folder, or each folder with its count when they don't
+  all fit (8 rows at most). Click a row to go there. Where you selected, the list is the
+  selection and the box stays away.
+
 - **No sidebar, no spaces.** The list, two panels and the preview take the whole width.
   The drives are in the jump list (with their free space, colored as it runs low); `Del`
   on a drive there ejects it, and a message says when one is plugged in. The free space

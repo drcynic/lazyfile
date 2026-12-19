@@ -255,8 +255,13 @@ impl App {
                     return;
                 }
                 if let Some((_, p)) = self.hits.folders.iter().find(|(r, _)| inside(*r)) {
+                    // an item of the selection box: its folder, on it; a folder row: there
                     let p = p.clone();
-                    self.go_to(&p);
+                    if self.selection.contains(&p) {
+                        self.go_to_item(&p);
+                    } else {
+                        self.go_to(&p);
+                    }
                 }
             }
             MouseEventKind::Down(MouseButton::Right)

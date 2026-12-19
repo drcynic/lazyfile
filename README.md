@@ -166,18 +166,20 @@ end
 │  target/                   ~1903217664  4m ago        ││                              │
 │  Cargo.toml                        942  10:12         ││ Size      942 bytes          │
 │  README.md (faded)                2104  2024-03-02    ││ Modified  2026-12-12 10:12   │
-│                                                       ││                              │
-│                                                       ││ [package]                    │
-│                                                       ││ name = "project"             │
-│                                                       ││ …                            │
-╰─ 212G free ──────────────── 3 selected in 2 folders ──╯╰──────────────────────────────╯
+╰─ 212G free ──────────────── 3 selected in 2 folders ──╯│ [package]                    │
+╭ Selection ──────────────────────────── 3 items · 1.2M ╮│ name = "project"             │
+│ IMG_0412.jpg                          ~/Pictures/2024 ││ …                            │
+│ IMG_0413.jpg                          ~/Pictures/2024 ││                              │
+│ notes.md                                    ~/project ││                              │
+╰───────────────────────────────────────────────────────╯╰──────────────────────────────╯
  m move here  c copy here  p copy paths  spc select  esc clear selection  ? help
 ```
 
 - **Center:** the folder: folders first, then files, with icon, size and date.
   The frame turns yellow while anything is selected. Bottom left: the free space of
   the drive the folder is on (also the system drive), orange and then red when it runs
-  low (`drive_low_free`); bottom right: the order, hidden files, the count.
+  low (`drive_low_free`); bottom right: the order, hidden files, the count. Below it,
+  while something selected is elsewhere, the [selection box](#selection-across-folders).
 - **Right:** the [preview](#preview) of the focused item.
 - **Footer:** the keys that matter right now, and the last undoable action or the
   progress of a running copy: a bar, the item being copied (after a few seconds the time left instead, `~20 min left`), and `ctrl-c stop`. In the lists, items still waiting in an operation carry a quiet dot `·`, the one worked on a spinner; done ones lose it (press it
@@ -235,6 +237,13 @@ scheme, goes up a folder when it is empty).
 change folders**: select a few files here, a few there, then act on all of them. Folders
 that hold selected items get a yellow dot in the list; the bottom of the list says "N selected in M folders". `Esc` clears the filter first, then
 the selection. Actions use the selection, or the focused item when nothing is selected.
+
+While something selected is **out of sight** (in a folder no list on screen shows), the
+**selection box** sits below the active list: `Selection`, the count and the total size in
+its frame, then each item with its folder, or, when they don't all fit, each folder with
+how many are selected in it (8 rows at most, a third of the column). Click a row to go
+there (on an item: its folder, the cursor on it). Where you selected, the list is the
+selection, so the box stays away.
 
 ### Moving and copying with one panel
 
@@ -971,7 +980,7 @@ the row.
 | | |
 |---|---|
 | wheel | Scroll (the focused item stays; the next key brings it back into view) |
-| click | Focus; double click opens; on a selection folder (while searching): go there |
+| click | Focus; double click opens; on a row of the selection box: go there |
 | Ctrl+click, right click | Toggle selection |
 | Shift+click | Select a range |
 | click on the narrow list (two panels) | Switch to it; the wheel scrolls it |

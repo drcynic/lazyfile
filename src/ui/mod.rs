@@ -309,7 +309,14 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     if app.search().is_some() {
         draw_search(f, cols[1], app);
     } else {
-        draw_list(f, cols[1], app);
+        // below the active list: the selection, while some of it is out of sight (not
+        // while reading: the list is narrow then)
+        let boxed = if app.reading { 0 } else { selection_box_height(app, cols[1].height) };
+        let list = Rect { height: cols[1].height - boxed, ..cols[1] };
+        draw_list(f, list, app);
+        if boxed > 0 {
+            draw_selection_box(f, Rect { y: list.y + list.height, height: boxed, ..cols[1] }, app);
+        }
     }
     if show_preview {
         draw_preview(f, cols[2], app);
