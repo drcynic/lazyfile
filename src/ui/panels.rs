@@ -115,13 +115,11 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
 }
 
 /// The narrowest the names get while the size and date still show in a leaving row.
-const LEAVING_NAMES: usize = 16;
-
 /// A row of the list that was active, as last drawn, `k` of the way (0…1) into being a row
 /// of the other list, `w` wide:
 /// - the right columns (size, bar, date; `fixed` wide) stay at the right and fade into the
-///   row's own background: gone by the time the names would get narrower than
-///   [`LEAVING_NAMES`], and by the end in any case;
+///   row's own background; they never cut the name: as the row narrows they get only the
+///   room beside it, losing their left part first and fading the more of them is gone;
 /// - the notes after a name (`(empty)`, …, in italics) and the cursor's or a selection's
 ///   mark at the left fade out;
 /// - the names fade to the other list's quieter look; the cursor bar to its faint bar, the
@@ -140,10 +138,12 @@ pub(super) fn leaving_row(line: &Line<'static>, fixed: usize, w: usize, k: f32, 
         if at < left_w { left.push(s.clone()) } else { right.push(s.clone()) }
         at += s.width();
     }
-    // how much of the right columns shows: all at the start, none once the names would be
-    // squeezed (so they never vanish while still visible)
-    let room = |w: usize| w.saturating_sub(fixed + LEAVING_NAMES) as f32;
-    let alpha = if fixed == 0 || room(w) <= 0.0 { 0.0 } else { (room(w) / room(total).max(1.0)).min(1.0).min(1.0 - k) };
+    // the name (and its notes) as wide as it is, the right columns in the room beside it
+    // (a space between): their right part shows, fainter the less of them is left
+    let text: String = left.iter().map(|s| s.content.as_ref()).collect();
+    let name_w = text.trim_end().width();
+    let shown = fixed.min(w.saturating_sub(name_w + 1));
+    let alpha = if fixed == 0 { 0.0 } else { (1.0 - k) * shown as f32 / fixed as f32 };
     // the cursor row was lifted: back down on the way (before the fades, which blend)
     if focus {
         for s in left.iter_mut().chain(right.iter_mut()) {
@@ -158,13 +158,38 @@ pub(super) fn leaving_row(line: &Line<'static>, fixed: usize, w: usize, k: f32, 
         }
     }
     fade_spans(&mut left, bg, 1.0 - 0.15 * k);
-    let names_w = if alpha > 0.0 { w - fixed } else { w };
+    let names_w = if alpha > 0.0 { w - shown } else { w };
     let mut spans = clip_spans(left, names_w);
     if alpha > 0.0 {
+        let mut right = skip_spans(right, fixed - shown);
         fade_spans(&mut right, bg, alpha);
         spans.extend(right);
     }
     Line::from(spans).style(Style::default().bg(bg))
+}
+
+/// Spans without their first `n` columns.
+fn skip_spans(spans: Vec<Span<'static>>, n: usize) -> Vec<Span<'static>> {
+    let mut out = Vec::with_capacity(spans.len());
+    let mut skipped = 0;
+    for s in spans {
+        if skipped >= n {
+            out.push(s);
+            continue;
+        }
+        let mut text = String::new();
+        for c in s.content.chars() {
+            if skipped < n {
+                skipped += c.width().unwrap_or(0);
+            } else {
+                text.push(c);
+            }
+        }
+        if !text.is_empty() {
+            out.push(Span::styled(text, s.style));
+        }
+    }
+    out
 }
 
 /// Spans cut (or padded with spaces) to `w` columns.

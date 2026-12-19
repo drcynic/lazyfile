@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Tab: in the list that becomes the other one, the fading size and date columns no longer cut
+  the names short until the end of the transition; they give way to the names instead.
 - No more torn frames during transitions in terminals that support synchronized output
   (WezTerm, kitty, Ghostty, foot, iTerm2, Alacritty, recent Windows Terminal): each frame is
   shown only once it is complete. Other terminals ignore it.

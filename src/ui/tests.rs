@@ -364,10 +364,21 @@ fn a_leaving_row_fades_into_its_own_ground() {
     let date = color_of(&mid, "now").unwrap();
     assert!(lum(date) < lum(TEXT) && lum(date) > lum(bg), "{date:?} between {TEXT:?} and the ground {bg:?}");
     assert_eq!(text(&mid).width(), total - 4);
-    // too narrow for the columns: names only, cut to the width
-    let narrow = leaving_row(&line, fixed, fixed + 10, 0.5, true);
-    assert!(!text(&narrow).contains("now"));
+    // narrower: the name stays whole, the columns lose their left part first (the folder
+    // count goes, the date stays), fainter
+    let narrow = leaving_row(&line, fixed, fixed + 10, 0.3, true);
+    assert!(text(&narrow).starts_with("▌ src/  (empty)") && text(&narrow).contains("now") && !text(&narrow).contains("(12)"), "{:?}", text(&narrow));
     assert_eq!(text(&narrow).width(), fixed + 10);
+    assert!(lum(color_of(&narrow, "now").unwrap()) < lum(date), "fainter with less of it left");
+    // at any width the name is never cut while some column still shows
+    for w in 1..=total {
+        let t = text(&leaving_row(&line, fixed, w, 0.3, true));
+        assert_eq!(t.width(), w);
+        assert!(!t.contains("now") || t.starts_with("▌ src/  (empty)"), "{w}: {t:?}");
+    }
+    // too narrow for the columns: the name only, cut to the width
+    let tiny = leaving_row(&line, fixed, 12, 0.5, true);
+    assert_eq!(text(&tiny), "▌ src/  (emp");
     // at the end: the note and the mark faded into the quiet bar
     let end = leaving_row(&line, fixed, 20, 1.0, true);
     assert_eq!(end.style.bg, Some(other_cursor_bg()));
