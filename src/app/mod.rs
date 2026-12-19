@@ -816,6 +816,11 @@ pub struct App {
     pub flash: HashMap<PathBuf, Instant>,
     /// The list's rows as last drawn (what a [`Turn`] fades out).
     pub list_shot: Vec<ratatui::text::Line<'static>>,
+    /// The width of each of those rows' right columns (size, bar, date).
+    pub list_fixed: Vec<usize>,
+    /// Tab: the list that was active as last drawn (rows, right-column widths); it is
+    /// drawn from this while it narrows into the other list.
+    pub across_shot: Option<(Vec<ratatui::text::Line<'static>>, Vec<usize>)>,
     /// Into or out of a folder: the transition running.
     pub turn: Option<Turn>,
     /// A transition waiting for the new folder's listing: which way, the old rows.
@@ -973,6 +978,8 @@ impl App {
             rename_history: Vec::new(),
             flash: HashMap::new(),
             list_shot: Vec::new(),
+            list_fixed: Vec::new(),
+            across_shot: None,
             turn: None,
             turn_from: None,
             preview_scroll: None,

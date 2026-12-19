@@ -73,6 +73,11 @@ to where it goes.
       can't always be drawn any more: the jump list's mode or the other list is gone).
       Ctrl+←/→ opening the other list on the active one's side moves the active list to
       the other side, and since lists are followed by side, its content jumps there.
+      After: on Tab the list that narrows is drawn from its last frame as the active list
+      (`App::across_shot`, `ui::panels::leaving_row`): the right columns keep their place,
+      width and shading and fade into each row's ground by the time they no longer fit;
+      notes and the cursor mark fade; the ground and names blend into the other list's look.
+      Left for stage 3: the widening list's size bar still pops in once there is room.
 - [ ] 3. Width-driven content: list columns drop by width and state; check every panel
       at narrow widths.
 - [ ] 4. Fades for columns and frame colors (truecolor only); with `transitions` / `transition_ms`.

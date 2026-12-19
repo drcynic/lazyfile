@@ -187,6 +187,7 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         fixed_w.push(fixed);
     }
     app.list_shot = lines.clone();
+    app.list_fixed = fixed_w.clone();
     let turn = app.turn.as_ref().map(|t| (t.start.elapsed().as_secs_f32() / app.turn_len().as_secs_f32(), t.deeper));
     match turn {
         Some((t, deeper)) if t < 1.0 => draw_turn(f, list, app, lines, &fixed_w, t, deeper),

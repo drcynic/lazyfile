@@ -38,6 +38,18 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         }
     }
     let fade_out = across(app);
+    // Tab: this list was the active one; while it narrows it is drawn as it last was, and
+    // changes into the other list's look on the way
+    if fade_out.is_none() {
+        app.across_shot = None;
+    }
+    if let (Some(k), Some((shot, fixed))) = (fade_out, app.across_shot.as_ref()) {
+        let focus_row = focus_at.and_then(|a| a.checked_sub(offset));
+        let lines: Vec<Line> = shot.iter().take(h).enumerate().map(|(i, l)| leaving_row(l, fixed.get(i).copied().unwrap_or(0), w, k, Some(i) == focus_row)).collect();
+        f.render_widget(Paragraph::new(lines), rows);
+        scrollbar(f, Rect { y: rows.y, height: rows.height, ..area }, shown.len(), h, offset, line_c);
+        return;
+    }
     let now = SystemTime::now();
     let lines: Vec<Line> = shown
         .iter()
@@ -88,7 +100,7 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 let mut right = b.map_or_else(|| vec![Span::raw(" ".repeat(9))], |b| size_cell(&app.cfg, b, false, e.is_dir, 9, |c| c));
                 right.push(Span::raw("  "));
                 right.push(Span::styled(format!("{:>16}", e.modified.map(|t| dates::list(t, now)).unwrap_or_default()), fg(blend(TEXT, BASE, 0.5))));
-                fade_spans(&mut right, BASE, 1.0 - k);
+                fade_spans(&mut right, bg, 1.0 - k);
                 row = lead(w - icon_w - 9 - 2 - 16);
                 row.extend(right);
             }
@@ -97,6 +109,79 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         .collect();
     f.render_widget(Paragraph::new(lines), rows);
     scrollbar(f, Rect { y: rows.y, height: rows.height, ..area }, shown.len(), h, offset, line_c);
+}
+
+/// The narrowest the names get while the size and date still show in a leaving row.
+const LEAVING_NAMES: usize = 16;
+
+/// A row of the list that was active, as last drawn, `k` of the way (0…1) into being a row
+/// of the other list, `w` wide:
+/// - the right columns (size, bar, date; `fixed` wide) stay at the right and fade into the
+///   row's own background: gone by the time the names would get narrower than
+///   [`LEAVING_NAMES`], and by the end in any case;
+/// - the notes after a name (`(empty)`, …, in italics) and the cursor's or a selection's
+///   mark at the left fade out;
+/// - the names fade to the other list's quieter look; the cursor bar to its quiet bar, the
+///   other rows' ground (a selection) to the plain one;
+/// - what doesn't fit is cut at the right.
+pub(super) fn leaving_row(line: &Line<'static>, fixed: usize, w: usize, k: f32, focus: bool) -> Line<'static> {
+    let bg0 = line.style.bg.unwrap_or(BASE);
+    let bg = blend(if focus { blend(SURFACE1, BASE, 0.6) } else { BASE }, bg0, k);
+    let total: usize = line.spans.iter().map(|s| s.width()).sum();
+    let left_w = total.saturating_sub(fixed);
+    // split where the right columns begin (they are spans of their own)
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    let mut at = 0;
+    for s in &line.spans {
+        if at < left_w { left.push(s.clone()) } else { right.push(s.clone()) }
+        at += s.width();
+    }
+    // how much of the right columns shows: all at the start, none once the names would be
+    // squeezed (so they never vanish while still visible)
+    let room = |w: usize| w.saturating_sub(fixed + LEAVING_NAMES) as f32;
+    let alpha = if fixed == 0 || room(w) <= 0.0 { 0.0 } else { (room(w) / room(total).max(1.0)).min(1.0).min(1.0 - k) };
+    for s in left.iter_mut() {
+        if s.style.add_modifier.contains(Modifier::ITALIC) || s.content == "▌" {
+            fade_spans(std::slice::from_mut(s), bg, 1.0 - k);
+        }
+    }
+    fade_spans(&mut left, bg, 1.0 - 0.15 * k);
+    let names_w = if alpha > 0.0 { w - fixed } else { w };
+    let mut spans = clip_spans(left, names_w);
+    if alpha > 0.0 {
+        fade_spans(&mut right, bg, alpha);
+        spans.extend(right);
+    }
+    Line::from(spans).style(Style::default().bg(bg))
+}
+
+/// Spans cut (or padded with spaces) to `w` columns.
+fn clip_spans(spans: Vec<Span<'static>>, w: usize) -> Vec<Span<'static>> {
+    let mut out = Vec::with_capacity(spans.len());
+    let mut used = 0;
+    for s in spans {
+        let sw = s.width();
+        if used + sw <= w {
+            used += sw;
+            out.push(s);
+            continue;
+        }
+        let mut text = String::new();
+        for c in s.content.chars() {
+            let cw = c.width().unwrap_or(0);
+            if used + cw > w {
+                break;
+            }
+            used += cw;
+            text.push(c);
+        }
+        out.push(Span::styled(text, s.style));
+        break;
+    }
+    if used < w {
+        out.push(Span::raw(" ".repeat(w - used)));
+    }
+    out
 }
 
 /// `` ` ``: the jump popup, in the other panel's column, one row each: the number (for

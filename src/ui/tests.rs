@@ -337,3 +337,40 @@ fn renders_without_panic() {
     let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 5)).unwrap();
     t.draw(|f| draw(f, &mut app)).unwrap();
 }
+
+#[test]
+fn a_leaving_row_fades_into_its_own_ground() {
+    use crate::theme::*;
+    // a list row: the cursor mark, the name, a note, then size and date (the right columns)
+    let cursor = blend(SURFACE1, BASE, 0.9);
+    let left = vec![Span::styled("▌", fg(LAVENDER)), Span::styled(" src/", fg(TEXT)), Span::styled("  (empty)", fg(SUBTEXT).italic()), Span::raw(" ".repeat(40))];
+    let right = vec![Span::styled("     (12)", fg(TEXT)), Span::styled("  ", Style::default()), Span::styled(format!("{:>16} ", "now"), fg(TEXT))];
+    let fixed: usize = right.iter().map(|s| s.width()).sum();
+    let line = Line::from(left.into_iter().chain(right).collect::<Vec<_>>()).style(Style::default().bg(cursor));
+    let total: usize = line.spans.iter().map(|s| s.width()).sum();
+    let text = |l: &Line| l.spans.iter().map(|s| s.content.to_string()).collect::<String>();
+    let color_of = |l: &Line, what: &str| l.spans.iter().find(|s| s.content.contains(what)).and_then(|s| s.style.fg);
+    // at the start: as it was
+    let start = leaving_row(&line, fixed, total, 0.0, true);
+    assert_eq!(text(&start), text(&line));
+    assert_eq!(color_of(&start, "now"), Some(TEXT));
+    // on the way: the date nearer the row's ground, never darker than it (not to black)
+    let mid = leaving_row(&line, fixed, total - 4, 0.3, true);
+    let bg = mid.style.bg.unwrap();
+    let lum = |c: Color| match c {
+        Color::Rgb(r, g, b) => r as u32 + g as u32 + b as u32,
+        _ => 0,
+    };
+    let date = color_of(&mid, "now").unwrap();
+    assert!(lum(date) < lum(TEXT) && lum(date) > lum(bg), "{date:?} between {TEXT:?} and the ground {bg:?}");
+    assert_eq!(text(&mid).width(), total - 4);
+    // too narrow for the columns: names only, cut to the width
+    let narrow = leaving_row(&line, fixed, fixed + 10, 0.5, true);
+    assert!(!text(&narrow).contains("now"));
+    assert_eq!(text(&narrow).width(), fixed + 10);
+    // at the end: the note and the mark faded into the quiet bar
+    let end = leaving_row(&line, fixed, 20, 1.0, true);
+    assert_eq!(end.style.bg, Some(blend(SURFACE1, BASE, 0.6)));
+    assert_eq!(color_of(&end, "(empty)"), end.style.bg);
+    assert_eq!(color_of(&end, "▌"), end.style.bg);
+}

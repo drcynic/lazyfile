@@ -434,12 +434,14 @@ impl App {
             return;
         }
         let focus = self.focused().map(|e| e.name.clone());
-        let mine = Panel { filter: std::mem::take(&mut self.filter), back: std::mem::take(&mut self.back), forward: std::mem::take(&mut self.forward), focus, ..Panel::at(&self.cwd) };
+        // (its scroll position too: it shows the same rows once it is the other list)
+        let mine = Panel { filter: std::mem::take(&mut self.filter), back: std::mem::take(&mut self.back), forward: std::mem::take(&mut self.forward), focus, offset: self.offset, ..Panel::at(&self.cwd) };
         self.back = p.back;
         self.forward = p.forward;
         // not a visit: each list keeps its own history; and no folder transition: the lists
-        // change sides (the layout eases that), the old rows mustn't fade out in the other column
-        self.list_shot.clear();
+        // change sides (the layout eases that), the old rows mustn't fade out in the other
+        // column. They are kept for the list that narrows: it is drawn from them meanwhile.
+        self.across_shot = Some((std::mem::take(&mut self.list_shot), std::mem::take(&mut self.list_fixed)));
         self.stepping = true;
         self.load_dir(&p.dir, p.focus.as_deref());
         self.stepping = false;
