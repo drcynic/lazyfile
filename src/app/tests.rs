@@ -5069,3 +5069,39 @@ fn copying_from_a_collection_goes_to_the_other_list() {
     assert!(dest.join("alpha.txt").exists() && dest.join("main.rs").exists());
     assert_eq!(crate::collection::read(&c).unwrap().len(), 2);
 }
+
+#[test]
+fn moving_collected_files_keeps_them_in_every_collection() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dest = r.join("sorted");
+    std::fs::create_dir(&dest).unwrap();
+    let side = d.path().join("side/collections");
+    let c = crate::collection::create(&side, "picked", &[r.join("alpha.txt"), r.join("src/main.rs")]).unwrap();
+    let other = crate::collection::create(&side, "also", &[r.join("src/main.rs")]).unwrap();
+    // M from the collection to the other list: the files move, the rows follow them
+    app.go_to(&c);
+    settle(&mut app);
+    app.open_panel(&dest);
+    app.active_left = true;
+    app.select_all();
+    app.on_key(ch('M'));
+    settle(&mut app);
+    assert!(dest.join("alpha.txt").exists() && !r.join("alpha.txt").exists(), "moved, not copied");
+    assert_eq!(crate::collection::read(&c).unwrap(), [dest.join("alpha.txt"), dest.join("main.rs")]);
+    assert_eq!(crate::collection::read(&other).unwrap(), [dest.join("main.rs")], "a collection not shown follows too");
+    assert!(app.entries.iter().all(|e| !e.broken), "nothing shown as gone");
+    // undo: back where they were, and so are the rows
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(r.join("alpha.txt").exists());
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("alpha.txt"), r.join("src/main.rs")]);
+    // the collection in the other list, a file of it moved from a folder list: it follows
+    app.go_to(&r);
+    settle(&mut app);
+    app.open_panel(&c);
+    app.send(Request::Move { sources: vec![r.join("alpha.txt")], dest: dest.clone(), conflict: ops::Conflict::Skip });
+    settle(&mut app);
+    assert_eq!(crate::collection::read(&c).unwrap()[0], dest.join("alpha.txt"));
+    assert!(app.panel.as_ref().unwrap().entries.iter().any(|e| e.path == dest.join("alpha.txt") && !e.broken), "the other list shows it where it is now");
+}

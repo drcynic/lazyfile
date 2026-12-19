@@ -386,14 +386,25 @@ impl App {
                 }
             }
         }
-        // a collection's rows follow what moved; it is reloaded (nothing watches it)
-        if let Some(c) = self.collection.clone() {
-            for s in &batch.steps {
-                if let ops::Step::Moved { from, to } = s {
-                    let _ = crate::collection::moved(&c, from, to);
+        // collections keep their files: rows follow what moved (every collection, the
+        // ones shown in either list too); a list showing one is read again (nothing watches it)
+        if batch.steps.iter().any(|s| matches!(s, ops::Step::Moved { .. })) {
+            let panel_c = self.panel.as_ref().map(|p| p.dir.clone()).filter(|d| crate::collection::is_collection(d));
+            let mut all: Vec<PathBuf> = self.collections_dir.as_deref().map(crate::collection::list).unwrap_or_default();
+            all.extend(self.collection.iter().chain(panel_c.iter()).filter(|c| !all.contains(c)).cloned().collect::<Vec<_>>());
+            for c in &all {
+                for s in &batch.steps {
+                    if let ops::Step::Moved { from, to } = s {
+                        let _ = crate::collection::moved(c, from, to);
+                    }
                 }
             }
-            self.reload();
+            if self.collection.is_some() {
+                self.reload();
+            }
+            if panel_c.is_some() {
+                self.refresh_panel();
+            }
         }
         // the duplicate index follows what moved, was copied, went to the trash
         if let Some(d) = &self.dupes {

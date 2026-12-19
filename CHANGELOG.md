@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Collections keep their files when they move: every collection follows, not only the one
+  in the active list (a collection in the other list, one not open, a move made from a folder list).
 - `:journal`: what lazyfile did to files, read from its journal: each operation with its time,
   every path (from → to; undos say what came back from the trash), and how it ended, a
   failed step and why included.
