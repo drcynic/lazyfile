@@ -215,7 +215,8 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             let body = if find.is_some() { Rect { height: body.height.saturating_sub(1), ..body } } else { body };
             // the wheel over it scrolls
             let h = body.height as usize;
-            let at = app.preview_offset(&e.path).min(t.len().saturating_sub(h));
+            // (wrapping: the rows are counted below, from the line on top)
+            let at = app.preview_offset(&e.path).min(if app.wrap { t.len().saturating_sub(1) } else { t.len().saturating_sub(h) });
             app.hits.preview = body;
             app.hits.preview_lines = t.len();
             // a content search hit: its line marked (or the match found with /)
@@ -224,7 +225,6 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 Some((_, _, current)) => *current,
                 None => grep_mark,
             };
-            let mut shown: Vec<Line> = t.iter().enumerate().skip(at).take(h).map(|(n, l)| if Some(n) == mark { l.clone().style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { l.clone() }).collect();
             // ... and the searched text, wherever it shows, as in the paths
             let grep = match &find {
                 Some((q, _, _)) => Some(q.clone()),
@@ -233,18 +233,49 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             .filter(|g| !g.is_empty());
             // every line with it, for ticks in the scrollbar
             let ticks = grep.as_ref().map(|g| app.find_lines(&e.path, g)).unwrap_or_default();
-            if let Some(re) = grep.as_ref().and_then(|g| regex::RegexBuilder::new(&regex::escape(g)).case_insensitive(true).build().ok()) {
-                shown = shown.into_iter().map(|l| mark_matches(l, &re)).collect();
-            }
-            // Markdown: list items and quotes wrap under their text, rules span the width
-            if p.line_map.is_some() && app.wrap {
-                shown = crate::markdown::hang_wrap(shown, body.width as usize);
-            }
-            // long lines wrap, like in quick edit (Alt+Z switches both)
+            let re = grep.as_ref().and_then(|g| regex::RegexBuilder::new(&regex::escape(g)).case_insensitive(true).build().ok());
+            // a line as shown: the marked line's background, the searched text
+            let decorate = |n: usize| {
+                let l = if Some(n) == mark { t[n].clone().style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { t[n].clone() };
+                match &re {
+                    Some(re) => mark_matches(l, re),
+                    None => l,
+                }
+            };
+            let shown: Vec<Line> = if app.wrap && !t.is_empty() {
+                // long lines wrap, like in quick edit (Alt+Z switches both); Markdown items
+                // hang under their text. The rows are made here, so scrolling goes by rows.
+                let (w, md) = (body.width as usize, p.line_map.is_some());
+                let wrap = |n: usize| crate::markdown::wrap_rows(decorate(n), w, md);
+                let first = wrap(at);
+                let (mut top, mut sub) = (at, app.preview_sub(&e.path).min(first.len().saturating_sub(1)));
+                let mut rows: Vec<Line> = first.into_iter().skip(sub).collect();
+                let mut n = at + 1;
+                while rows.len() < h && n < t.len() {
+                    rows.extend(wrap(n));
+                    n += 1;
+                }
+                // the end reached: the view filled from the end up (scrolled no further)
+                while rows.len() < h && (sub > 0 || top > 0) {
+                    if sub == 0 {
+                        top -= 1;
+                        sub = wrap(top).len();
+                    }
+                    sub -= 1;
+                    rows.insert(0, wrap(top)[sub].clone());
+                }
+                app.hits.preview_end = n >= t.len() && rows.len() <= h;
+                rows.truncate(h);
+                if app.preview_scroll.is_some() && (top, sub) != (app.preview_offset(&e.path), app.preview_sub(&e.path)) {
+                    app.preview_scroll = Some((e.path.clone(), top, sub));
+                }
+                rows
+            } else {
+                app.hits.preview_end = false;
+                (at..t.len().min(at + h)).map(decorate).collect()
+            };
             let widths: Vec<usize> = shown.iter().map(|l| l.width()).collect();
-            let para = Paragraph::new(shown);
-            let para = if app.wrap { para.wrap(ratatui::widgets::Wrap { trim: false }) } else { para };
-            f.render_widget(para, body);
+            f.render_widget(Paragraph::new(shown), body);
             // not wrapping: a faint › where a line goes on past the edge
             if !app.wrap && body.width > 0 {
                 for (i, _) in widths.iter().enumerate().filter(|(i, w)| **w > body.width as usize && (*i as u16) < body.height) {

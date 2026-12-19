@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Wrapped text in the preview (Markdown too) scrolls by the rows you see, not by lines: a
+  long paragraph no longer jumps by its whole height.
 - Going into a folder in the jump list (`→`): the folder is the heading, the search row
   under it, and its subfolders hang from it on tree lines, the cursor on the first one (`↑`
   picks the folder itself). The focused row has an orange mark and says how many folders

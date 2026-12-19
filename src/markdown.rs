@@ -319,6 +319,53 @@ pub fn inline(s: &str, base: Style) -> Vec<Span<'static>> {
     out
 }
 
+/// `line` as the preview shows it wrapped to `width`: Markdown items hang under their text,
+/// then rows break at spaces (a word longer than a row is cut). The preview draws these rows
+/// itself, so it can scroll by them.
+pub fn wrap_rows(line: Line<'static>, width: usize, markdown: bool) -> Vec<Line<'static>> {
+    let parts = if markdown { hang_wrap(vec![line], width) } else { vec![line] };
+    parts.into_iter().flat_map(|l| word_rows(l, width)).collect()
+}
+
+fn word_rows(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
+    use unicode_width::UnicodeWidthChar;
+    if width == 0 || line.width() <= width {
+        return vec![line];
+    }
+    let style = line.style;
+    let cells: Vec<(char, Style)> = line.spans.iter().flat_map(|s| s.content.chars().map(move |c| (c, s.style))).collect();
+    let mut rows = Vec::new();
+    let mut start = 0;
+    while start < cells.len() {
+        let (mut end, mut w) = (start, 0);
+        while end < cells.len() {
+            let cw = cells[end].0.width().unwrap_or(0);
+            if w + cw > width {
+                break;
+            }
+            w += cw;
+            end += 1;
+        }
+        // (a character wider than the row: on a row of its own)
+        end = end.max(start + 1);
+        if end < cells.len()
+            && let Some(sp) = (start + 1..end).rev().find(|&i| cells[i].0 == ' ')
+        {
+            end = sp + 1;
+        }
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        for &(c, st) in &cells[start..end] {
+            match spans.last_mut() {
+                Some(l) if l.style == st => l.content.to_mut().push(c),
+                _ => spans.push(Span::styled(c.to_string(), st)),
+            }
+        }
+        rows.push(Line::from(spans).style(style));
+        start = end;
+    }
+    rows
+}
+
 /// Wrap list items and quotes to `width` with a hanging indent: continuation rows start
 /// under the item's text (quotes repeat their bar). Rules stretch to the width. Other
 /// lines are left to the paragraph's own wrapping.

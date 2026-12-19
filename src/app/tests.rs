@@ -4925,3 +4925,56 @@ fn the_command_panel_scrolls_early_and_with_the_wheel() {
 fn screen_row_of_chosen(screen: &[String]) -> Option<usize> {
     screen.iter().position(|l| l.contains("▌:") || l.contains("→ read"))
 }
+
+#[test]
+fn wrapped_text_scrolls_by_the_rows_shown() {
+    let (d, mut app) = fixture();
+    // a long paragraph (many rows when wrapped) between short lines
+    let long = (0..120).map(|i| format!("word{i}")).collect::<Vec<_>>().join(" ");
+    std::fs::write(root(&d).join("notes.md"), format!("# Title\n\nfirst\n\n{long}\n\nlast\n")).unwrap();
+    app.reload();
+    app.wrap = true;
+    type_text(&mut app, "notes");
+    app.on_key(key(KeyCode::Esc));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 14)).unwrap();
+    for _ in 0..200 {
+        app.ask_preview();
+        while let Ok(m) = app.rx.try_recv() {
+            app.on_msg(m);
+        }
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        if app.hits.preview_lines > 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let r = app.hits.preview;
+    let path = root(&d).join("notes.md");
+    let mut step = |app: &mut App, by: isize| -> Vec<String> {
+        app.scroll_preview_by(by);
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        (r.y..r.y + r.height).map(|y| (r.x..r.x + r.width).map(|x| term.backend().buffer()[(x, y)].symbol().to_string()).collect::<String>()).collect()
+    };
+    // one step at a time: every row moves up by exactly one, also inside the paragraph
+    let mut before = step(&mut app, 0);
+    let mut inside = false;
+    for _ in 0..10 {
+        let after = step(&mut app, 1);
+        assert_eq!(after[..after.len() - 1], before[1..], "scrolled by one row");
+        inside |= app.preview_sub(&path) > 0;
+        before = after;
+    }
+    assert!(inside, "stopped inside the paragraph's rows");
+    // to the end and past it: the last line stays at the bottom
+    let mut end = Vec::new();
+    for _ in 0..50 {
+        end = step(&mut app, 3);
+    }
+    assert!(end.last().is_some_and(|l| l.contains("last")), "{end:?}");
+    // and back to the top
+    let mut top = Vec::new();
+    for _ in 0..60 {
+        top = step(&mut app, -3);
+    }
+    assert!(top[0].contains("Title"), "{top:?}");
+}

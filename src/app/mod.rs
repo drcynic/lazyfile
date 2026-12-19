@@ -616,6 +616,8 @@ pub struct Hits {
     /// The command panel: the line of each row ↑↓ choose from, and (lines, rows shown).
     pub cmd_lines: Vec<usize>,
     pub cmd_view: (usize, usize),
+    /// The preview text's last row is in view (wrapping: scrolling down stops there).
+    pub preview_end: bool,
     /// First visible row of the list.
     pub list_offset: usize,
     /// The target panel's rows (a click swaps, the wheel scrolls it).
@@ -984,7 +986,9 @@ pub struct App {
     preview_asked: Option<PreviewKey>,
     pub preview: Option<Arc<crate::preview::Preview>>,
     /// How far the preview text is scrolled, for the file it was scrolled in.
-    pub preview_scroll: Option<(PathBuf, usize)>,
+    /// How far the preview text is scrolled: the first line shown and, wrapping, how many
+    /// of its rows are above the view.
+    pub preview_scroll: Option<(PathBuf, usize, usize)>,
     /// Reading a file: the preview is wide and ↑↓ scroll it (→ on a file, ← back).
     pub reading: bool,
     /// `/` while reading: what is looked for in the text.

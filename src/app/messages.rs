@@ -262,11 +262,16 @@ impl App {
     /// The entry the preview shows: the search hit while searching, else the focused row.
     /// First shown line of the preview text (0 when another file was scrolled).
     pub fn preview_offset(&self, path: &Path) -> usize {
-        match self.preview_scroll.as_ref().filter(|(p, _)| p == path) {
+        match self.preview_scroll.as_ref().filter(|(p, ..)| p == path) {
             Some(s) => s.1,
             // a content search hit: start a few lines above the match
             None => self.grep_line(path).map_or(0, |l| self.shown_line(path, l.saturating_sub(1) as usize).saturating_sub(3)),
         }
+    }
+
+    /// How many rows of the first line shown are scrolled above the view (wrapping).
+    pub fn preview_sub(&self, path: &Path) -> usize {
+        self.preview_scroll.as_ref().filter(|(p, ..)| p == path).map_or(0, |s| s.2)
     }
 
     /// Where source line `src` of `path` is in its preview (Markdown is rendered: lines
@@ -302,12 +307,47 @@ impl App {
         // a PDF turns pages: one per step
         if let Some(pages) = self.preview.as_ref().filter(|p| p.path == e.path).and_then(|p| p.pages) {
             let at = self.preview_offset(&e.path).saturating_add_signed(delta.signum()).min(pages.saturating_sub(1) as usize);
-            self.preview_scroll = Some((e.path, at));
+            self.preview_scroll = Some((e.path, at, 0));
+            return;
+        }
+        // wrapping: by the rows shown (a long line is several), not by lines
+        let wrapped = self.wrap.then(|| self.preview.as_ref().filter(|p| p.path == e.path)).flatten().and_then(|p| match &p.body {
+            crate::preview::Body::Text(t) if p.hex.is_none() => Some((t.clone(), p.line_map.is_some())),
+            _ => None,
+        });
+        if let Some((t, md)) = wrapped {
+            let w = self.hits.preview.width as usize;
+            let rows_of = |n: usize| t.get(n).map_or(1, |l| crate::markdown::wrap_rows(l.clone(), w, md).len().max(1));
+            let (mut line, mut sub) = (self.preview_offset(&e.path), self.preview_sub(&e.path));
+            if delta > 0 {
+                // (the end in view: no further; the drawing fills the view from the end)
+                if self.hits.preview_end {
+                    return;
+                }
+                for _ in 0..delta {
+                    if sub + 1 < rows_of(line) {
+                        sub += 1;
+                    } else if line + 1 < t.len() {
+                        line += 1;
+                        sub = 0;
+                    }
+                }
+            } else {
+                for _ in 0..delta.unsigned_abs() {
+                    if sub > 0 {
+                        sub -= 1;
+                    } else if line > 0 {
+                        line -= 1;
+                        sub = rows_of(line) - 1;
+                    }
+                }
+            }
+            self.preview_scroll = Some((e.path, line, sub));
             return;
         }
         let max = self.hits.preview_lines.saturating_sub(self.hits.preview.height as usize);
         let at = self.preview_offset(&e.path).saturating_add_signed(delta).min(max);
-        self.preview_scroll = Some((e.path, at));
+        self.preview_scroll = Some((e.path, at, 0));
     }
 
     /// The shown lines of `path`'s preview text that contain `q` (any case).
@@ -398,7 +438,7 @@ impl App {
         };
         // the match a third down the view, with what leads to it above
         let h = self.hits.preview.height as usize;
-        self.preview_scroll = Some((e.path.clone(), pick.saturating_sub(h / 3)));
+        self.preview_scroll = Some((e.path.clone(), pick.saturating_sub(h / 3), 0));
         if let Some(f) = self.read_find.as_mut() {
             f.current = Some((e.path, pick));
         }
@@ -539,7 +579,7 @@ impl App {
         self.unpark_search();
         self.reading = true;
         let shown = self.shown_line(&path, top);
-        self.preview_scroll = Some((path, shown));
+        self.preview_scroll = Some((path, shown, 0));
     }
 
     pub fn preview_entry(&self) -> Option<Entry> {
