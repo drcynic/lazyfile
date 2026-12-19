@@ -83,11 +83,15 @@ pub struct Batch {
     /// Something to say with the result (what an unpacking left out).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Moved out of this collection (with M while it was shown): its rows leave with the
+    /// files, and come back on undo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<PathBuf>,
 }
 
 impl Batch {
     pub fn new(label: impl Into<String>) -> Batch {
-        Batch { label: label.into(), steps: Vec::new(), time: now_secs(), note: None }
+        Batch { label: label.into(), steps: Vec::new(), time: now_secs(), note: None, collection: None }
     }
     pub fn undoable(&self) -> bool {
         !self.steps.is_empty() && !self.steps.iter().any(|s| matches!(s, Step::Deleted { .. }))
@@ -403,6 +407,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
         },
         Request::Undo(b) | Request::Redo(b) => {
             batch.label = b.label.clone();
+            batch.collection = b.collection.clone();
             invert(&b, &mut batch, ctx)
         }
     };

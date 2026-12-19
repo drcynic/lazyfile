@@ -12,6 +12,13 @@ impl App {
             let hint = if d.fs == "hfsplus" { " (Linux mounts journaled Mac drives read-only)" } else { "" };
             return self.fail(format!("{} is read-only ({}): nothing can be changed there{hint}", d.label, d.fs));
         }
+        // moved out of the collection shown: the rows go with the files (see op_done)
+        if let (Request::Move { sources, .. }, Some(c)) = (&req, &self.collection)
+            && !sources.is_empty()
+            && sources.iter().all(|s| self.entries.iter().any(|e| e.path == *s))
+        {
+            self.uncollecting.push((c.clone(), req.label(), sources.clone()));
+        }
         // which lane: what is quick doesn't wait behind a long copy, unless it touches
         // what is queued there; whatever touches what the quick lane has follows it
         let touches = req.touches();
@@ -368,7 +375,7 @@ impl App {
         }
     }
 
-    pub(super) fn op_done(&mut self, batch: Batch, error: Option<String>, kind: DoneKind) {
+    pub(super) fn op_done(&mut self, mut batch: Batch, error: Option<String>, kind: DoneKind) {
         self.pending = self.pending.saturating_sub(1);
         // a sync (or an undo) done or stopped: compared again, so the list shows what's left
         if let Mode::Compare(c) = &mut self.mode
@@ -386,18 +393,38 @@ impl App {
                 }
             }
         }
+        // moved out of the collection shown (M there): the rows leave with the files; the
+        // batch remembers it, so undo brings them back and redo takes them out again
+        let moved_from: Vec<PathBuf> = batch.steps.iter().filter_map(|s| if let ops::Step::Moved { from, .. } = s { Some(from.clone()) } else { None }).collect();
+        if kind == DoneKind::Do
+            && let Some(i) = self.uncollecting.iter().position(|(_, label, sources)| *label == batch.label && (moved_from.is_empty() || moved_from.iter().any(|f| sources.contains(f))))
+        {
+            let (c, _, _) = self.uncollecting.remove(i);
+            if !moved_from.is_empty() {
+                batch.collection = Some(c);
+            }
+        }
         // collections keep their files: rows follow what moved (every collection, the
         // ones shown in either list too); a list showing one is read again (nothing watches it)
-        if batch.steps.iter().any(|s| matches!(s, ops::Step::Moved { .. })) {
+        if !moved_from.is_empty() {
             let panel_c = self.panel.as_ref().map(|p| p.dir.clone()).filter(|d| crate::collection::is_collection(d));
             let mut all: Vec<PathBuf> = self.collections_dir.as_deref().map(crate::collection::list).unwrap_or_default();
             all.extend(self.collection.iter().chain(panel_c.iter()).filter(|c| !all.contains(c)).cloned().collect::<Vec<_>>());
-            for c in &all {
+            let source = batch.collection.clone();
+            for c in all.iter().filter(|c| Some(*c) != source.as_ref()) {
                 for s in &batch.steps {
                     if let ops::Step::Moved { from, to } = s {
                         let _ = crate::collection::moved(c, from, to);
                     }
                 }
+            }
+            if let Some(c) = &source {
+                let pairs = batch.steps.iter().filter_map(|s| if let ops::Step::Moved { from, to } = s { Some((from.clone(), to.clone())) } else { None });
+                let _ = match kind {
+                    // undone: the files are back where they were (the steps run backwards)
+                    DoneKind::Undo => crate::collection::add(c, &pairs.rev().map(|(_, to)| to).collect::<Vec<_>>()),
+                    _ => crate::collection::remove(c, &pairs.map(|(from, _)| from).collect::<Vec<_>>()),
+                };
             }
             if self.collection.is_some() {
                 self.reload();

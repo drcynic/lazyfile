@@ -1001,6 +1001,9 @@ pub struct App {
     pub collection: Option<PathBuf>,
     /// Where collections are made.
     pub(crate) collections_dir: Option<PathBuf>,
+    /// Moves sent from the collection shown (collection, the label, the items): their rows
+    /// leave it once moved.
+    pub(crate) uncollecting: Vec<(PathBuf, String, Vec<PathBuf>)>,
     /// The journal of operations (`:journal` reads it).
     pub(crate) journal_path: Option<PathBuf>,
     /// With two panels: the active list is the left one. Kept when they close: they open
@@ -1101,6 +1104,7 @@ impl App {
             jump_parked: None,
             collection: None,
             collections_dir: env.collections.clone(),
+            uncollecting: Vec::new(),
             journal_path: env.journal.clone(),
             dupes: cfg.duplicates.then(|| {
                 let dtx = tx.clone();

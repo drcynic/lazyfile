@@ -404,10 +404,10 @@ aren't unpacked. Both writing into zips and search come later (see
 A collection is a list of real files and folders from anywhere, browsed like a folder:
 the same columns, filter, preview and keys, and each row says which folder it is in.
 What you do to a row you do to the real file: move, copy, rename, trash (journaled and
-undoable as always). `M` moves the real files, out of the folders they were in. They stay
-in the collection under their new paths (in every collection that has them, also when moved
-from a folder list, and back again on undo). One that is gone (deleted behind lazyfile's
-back, or trashed) shows as "gone" until you take it out.
+undoable as always). `M` moves the real files out of their folders, and their rows out of the
+collection (undo brings both back). Moved any other way (renamed, or from a folder list),
+a file stays in every collection that has it, under its new path. One that is gone
+(deleted behind lazyfile's back, or trashed) shows as "gone" until you take it out.
 
 - **`:collect`** makes one and opens it: of the selection; without one, of a search's
   hits (`F1` in the search, then `collect`); else of the paths in the command output shown

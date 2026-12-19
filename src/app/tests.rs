@@ -4801,7 +4801,7 @@ fn a_collection_of_the_selection_acts_on_the_real_files() {
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("main.rs") && screen.contains("/root/src)"), "{screen}");
-    // moved to a folder with the picker: the row follows the file
+    // moved to a folder with the picker: the row leaves with the file
     let dest = r.join("sorted");
     std::fs::create_dir(&dest).unwrap();
     app.bookmarks.add(&dest);
@@ -4812,7 +4812,7 @@ fn a_collection_of_the_selection_acts_on_the_real_files() {
     settle(&mut app);
     assert!(dest.join("alpha.txt").exists());
     assert_eq!(app.cwd, c, "still in the collection");
-    assert!(crate::collection::read(&c).unwrap().contains(&dest.join("alpha.txt")));
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("src/main.rs")]);
     // trashed: the row stays, gone, until taken out (which leaves files alone)
     app.on_key(key(KeyCode::Esc));
     type_text(&mut app, "main");
@@ -4824,7 +4824,7 @@ fn a_collection_of_the_selection_acts_on_the_real_files() {
     assert!(!r.join("src/main.rs").exists());
     assert!(app.entries.iter().any(|e| e.path == r.join("src/main.rs") && e.broken), "shown as gone");
     app.uncollect();
-    assert_eq!(crate::collection::read(&c).unwrap(), [dest.join("alpha.txt")]);
+    assert!(crate::collection::read(&c).unwrap().is_empty());
     // no new folder in a collection
     app.on_key(key(KeyCode::Esc));
     app.on_key(ch('N'));
@@ -5071,7 +5071,7 @@ fn copying_from_a_collection_goes_to_the_other_list() {
 }
 
 #[test]
-fn moving_collected_files_keeps_them_in_every_collection() {
+fn moving_out_of_a_collection_takes_the_rows_along() {
     let (d, mut app) = fixture();
     let r = root(&d);
     let dest = r.join("sorted");
@@ -5079,7 +5079,7 @@ fn moving_collected_files_keeps_them_in_every_collection() {
     let side = d.path().join("side/collections");
     let c = crate::collection::create(&side, "picked", &[r.join("alpha.txt"), r.join("src/main.rs")]).unwrap();
     let other = crate::collection::create(&side, "also", &[r.join("src/main.rs")]).unwrap();
-    // M from the collection to the other list: the files move, the rows follow them
+    // M from the collection to the other list: the files move, their rows leave it
     app.go_to(&c);
     settle(&mut app);
     app.open_panel(&dest);
@@ -5088,14 +5088,21 @@ fn moving_collected_files_keeps_them_in_every_collection() {
     app.on_key(ch('M'));
     settle(&mut app);
     assert!(dest.join("alpha.txt").exists() && !r.join("alpha.txt").exists(), "moved, not copied");
-    assert_eq!(crate::collection::read(&c).unwrap(), [dest.join("alpha.txt"), dest.join("main.rs")]);
-    assert_eq!(crate::collection::read(&other).unwrap(), [dest.join("main.rs")], "a collection not shown follows too");
-    assert!(app.entries.iter().all(|e| !e.broken), "nothing shown as gone");
-    // undo: back where they were, and so are the rows
+    assert!(crate::collection::read(&c).unwrap().is_empty());
+    assert!(app.entries.is_empty(), "the list shows it at once");
+    assert_eq!(crate::collection::read(&other).unwrap(), [dest.join("main.rs")], "another collection keeps it, at its new path");
+    // undo: the files back where they were, and their rows
     app.on_key(ch('U'));
     settle(&mut app);
     assert!(r.join("alpha.txt").exists());
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("alpha.txt"), r.join("src/main.rs")]);
+    assert_eq!(crate::collection::read(&other).unwrap(), [r.join("src/main.rs")]);
+    // redo: out again
+    app.on_key(ch('Y'));
+    settle(&mut app);
+    assert!(crate::collection::read(&c).unwrap().is_empty());
+    app.on_key(ch('U'));
+    settle(&mut app);
     // the collection in the other list, a file of it moved from a folder list: it follows
     app.go_to(&r);
     settle(&mut app);
