@@ -157,32 +157,20 @@ pub fn naming(text: &str) -> Option<&str> {
     (!t.is_empty() && !t.starts_with('!') && !t.contains(char::is_whitespace)).then_some(t)
 }
 
-/// The commands matching what's typed, best first: the name itself or an alias, names
-/// starting with it, containing it, containing its letters in order, then descriptions.
+/// The commands matching what's typed, best first, by the shared scorer ([`crate::rank`]):
+/// the name or an alias, then (from three letters) what it does, at half weight.
 pub fn matches(typed: &str) -> Vec<&'static crate::keymap::Action> {
     let t = typed.to_lowercase();
-    let rank = |name: &str| -> Option<u8> {
-        if name == t {
-            Some(0)
-        } else if name.starts_with(&t) {
-            Some(1)
-        } else if name.contains(&t) {
-            Some(2)
-        } else {
-            let mut cs = name.chars();
-            t.chars().all(|c| cs.any(|n| n == c)).then_some(3)
-        }
-    };
-    let mut v: Vec<(u8, usize, &'static crate::keymap::Action)> = crate::keymap::ACTIONS
+    let mut v: Vec<(f64, usize, &'static crate::keymap::Action)> = crate::keymap::ACTIONS
         .iter()
         .enumerate()
         .filter_map(|(i, a)| {
-            let by_alias = ALIASES.iter().filter(|(_, n)| *n == a.name).filter_map(|(al, _)| rank(al)).min();
-            let by_what = (t.len() > 2 && a.what.to_lowercase().contains(&t)).then_some(4);
-            [rank(a.name), by_alias, by_what].into_iter().flatten().min().map(|r| (r, i, a))
+            let by_alias = ALIASES.iter().filter(|(_, n)| *n == a.name).filter_map(|(al, _)| crate::rank::text(al, &t)).fold(None, |m: Option<f64>, s| Some(m.map_or(s, |m| m.max(s))));
+            let by_what = (t.chars().count() > 2 && a.what.to_lowercase().contains(&t)).then_some(crate::rank::LETTERS * 0.5);
+            [crate::rank::text(a.name, &t), by_alias, by_what].into_iter().flatten().reduce(f64::max).map(|s| (s, i, a))
         })
         .collect();
-    v.sort_by_key(|(r, i, _)| (*r, *i));
+    v.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     v.into_iter().map(|(_, _, a)| a).collect()
 }
 

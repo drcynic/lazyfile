@@ -9,6 +9,7 @@ mod drives;
 mod editor;
 mod help;
 mod markdown;
+mod rank;
 mod modes;
 mod filter;
 mod git;

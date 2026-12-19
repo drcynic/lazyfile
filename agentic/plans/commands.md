@@ -62,8 +62,8 @@ separate palette, `?` stays help" in [command-line.md](command-line.md#named-com
       `PanelId::Commands` takes the jump list's column (a little wider: 2/5, 40 to 72),
       in the preview's slot, so it eases in like the jump list. The chosen row wraps its
       explanation in full. `enter`/`open` were dropped from "here": they always fit.
-      Not yet: the shared scorer; typing still ranks with `command::matches` until the
-      folder search's scorer exists ([navigation.md](navigation.md)).
+      The shared scorer came with navigation stage 1: `command::matches` ranks with
+      `rank::text` (name or alias; what it does at half the weight of letters in order).
 - [x] 3. The recent list (saved in the state folder with the command history,
       [command-line.md](command-line.md) stage 2).
       Built: `CmdLine::runs` (`command::Use`: name, count, last run) next to `used`;

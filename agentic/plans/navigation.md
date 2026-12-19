@@ -36,9 +36,16 @@ list from [jump.md](jump.md).
 
 ## Stages
 
-- [ ] 1. Prototype the ranking: the scorer over the existing jump rows plus a one-off walk
+- [x] 1. Prototype the ranking: the scorer over the existing jump rows plus a one-off walk
       of `~` and the bookmarks; try it on real folders and tune the weights before
       building the rest. **Prototype before shipping.**
+      Built: `src/rank.rs`. `text(name, typed)`: equals 8.6, starts 8.5, a word starts
+      8.45 (words split at `-_. ` and small→capital), contains 8.4, initials 4, letters in
+      order 1. `folder(depth, visited, changed_lately, hidden)`: 1/(1 + 0.25·depth below
+      home or a bookmark; 12 when below neither), visited ×3…×6 (newer stronger), changed
+      within a month ×1.2, hidden or `_` ×0.1. The command panel ranks with it already.
+      **Not done: tuning on real folders.** The weights are first guesses, written so each
+      can be changed alone; try them on your folders (stage 3 shows them) and adjust.
 - [ ] 2. The folder index: background walk, skip list (config, defaults), saved and
       refreshed, corrected by reads. Tests in a temp dir.
 - [ ] 3. The panel on the left (needs [layout.md](layout.md) stage 2): the jump list moves
