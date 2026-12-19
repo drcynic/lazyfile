@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- On `Tab` the frames fade between the active color and the quiet one (and the bookmark tab in
+  the title with them) instead of switching at once; leaving a file being read brings the
+  list's frame back up the same way.
 - Columns fade in and out with the room a list has (size and date, the size bar) instead of
   popping, as panels move or the window is resized. On narrow lists, notes like `(empty)` go
   before names get short, and the bottom rule drops the sort and similar before the position.

@@ -5,10 +5,13 @@ use super::*;
 pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let Some(p) = &app.panel else { return };
     let ic = icons();
-    // framed like the active list, in quiet colors; its bookmark as a tab in the title
-    let line_c = SURFACE1;
+    // framed like the active list, in quiet colors; its bookmark as a tab in the title. Tab:
+    // this list was the active one, its frame fades from the active color
+    let leaving = across(app).filter(|_| app.across_shot.is_some());
+    let was = if app.selection.is_empty() { LAVENDER } else { YELLOW };
+    let line_c = leaving.map_or(SURFACE1, |k| blend(SURFACE1, was, k));
     let mut title = vec![Span::raw(" ")];
-    title.extend(path_title_of(app, &p.dir, area.width as usize * 3 / 4, true));
+    title.extend(path_title_of(app, &p.dir, area.width as usize * 3 / 4, leaving.unwrap_or(1.0)));
     title.push(Span::raw(" "));
     let block = panel_block(line_c).title(Line::from(title));
     let rows = block.inner(area);

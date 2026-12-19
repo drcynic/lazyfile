@@ -4276,3 +4276,33 @@ fn columns_fade_in_as_the_list_gets_room() {
     let (faint, full) = (bar_color(&mut app, first), bar_color(&mut app, first + 20));
     assert!(lum(faint) < lum(full), "first {faint:?}, then {full:?}");
 }
+
+#[test]
+fn frames_fade_between_active_and_quiet_on_tab() {
+    use crate::theme::{LAVENDER, SURFACE1};
+    let (d, mut app) = fixture();
+    let out = d.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    app.cfg.transitions = true;
+    let t0 = Instant::now();
+    app.anim.clock = Some(t0);
+    // the top-left corner of the active list's frame and of the other list's
+    let corners = |app: &mut App| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let b = term.backend().buffer().clone();
+        let (list, panel) = (app.hits.list, app.hits.panel);
+        (b[(list.x - 1, list.y - 1)].fg, b[(panel.x, panel.y)].fg)
+    };
+    app.open_panel(&out);
+    corners(&mut app);
+    app.anim.clock = Some(t0 + Duration::from_secs(1));
+    assert_eq!(corners(&mut app), (LAVENDER, SURFACE1), "in place: the active frame lavender, the other quiet");
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(corners(&mut app), (SURFACE1, LAVENDER), "at first each as it was");
+    app.anim.clock = Some(t0 + Duration::from_millis(1040));
+    let (active, other) = corners(&mut app);
+    assert!(active != SURFACE1 && active != LAVENDER && other != SURFACE1 && other != LAVENDER, "on the way: {active:?} {other:?}");
+    app.anim.clock = Some(t0 + Duration::from_secs(2));
+    assert_eq!(corners(&mut app), (LAVENDER, SURFACE1), "then the other way round");
+}

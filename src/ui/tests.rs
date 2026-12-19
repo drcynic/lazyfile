@@ -295,8 +295,8 @@ fn a_drive_root_has_one_slash_and_its_letter_in_capitals() {
     let (_d, mut app) = crate::app::tests::fixture();
     // (only the title: nothing on the drive is read)
     app.drives.clear();
-    assert_eq!(text(path_title_of(&app, Path::new(r"c:\"), 100, false)), "C:/");
-    assert_eq!(text(path_title_of(&app, Path::new(r"c:\Program Files"), 100, false)), "C:/Program Files/");
+    assert_eq!(text(path_title_of(&app, Path::new(r"c:\"), 100, 0.0)), "C:/");
+    assert_eq!(text(path_title_of(&app, Path::new(r"c:\Program Files"), 100, 0.0)), "C:/Program Files/");
 }
 
 #[test]

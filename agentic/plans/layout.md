@@ -92,7 +92,17 @@ to where it goes.
       draws each state (one and two lists, both sides, the jump list, a selection out of
       sight, reading, searching) at sizes from 1×1 to 200×40, at the start, middle and end
       of the transition into it.
-- [ ] 4. Fades for columns and frame colors (truecolor only); with `transitions` / `transition_ms`.
+- [x] 4. Fades for columns and frame colors (truecolor only); with `transitions` / `transition_ms`.
+      Built: columns came with stage 3. Frames: on Tab the list becoming active blends its
+      frame from the quiet `SURFACE1` to its color (lavender, yellow while something is
+      selected, peach in an archive) and its bookmark tab from quiet to lit; the leaving
+      list the other way (`draw_panel`, while drawn from `across_shot`). Both follow the
+      widening progress, so leaving a file being read also brings the frame back up.
+      `path_title_of` takes how muted (0…1) instead of a flag. Truecolor: lazyfile draws in
+      RGB everywhere already (no 256-color fallback), so blending asks nothing new of the
+      terminal; nothing to switch.
+      Not yet: the frame muting when the jump list opens or a file is read still switches
+      at once (only coming back fades).
 - [ ] 5. The path header scrolling.
 
 ## Open questions

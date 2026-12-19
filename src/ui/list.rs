@@ -90,12 +90,18 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     // inside an archive: its own color (it isn't a real folder)
     let base = if app.archive.is_some() { PEACH } else { LAVENDER };
     let border = if selecting { YELLOW } else if muted { SURFACE1 } else { base };
+    // two panels switching: this list's frame comes up from the other list's quiet one
+    let coming = across(app);
+    let border = coming.map_or(border, |k| blend(border, SURFACE1, k));
     let ic = icons();
     let mut title = vec![Span::styled(" ", fg(border))];
     if app.archive.is_some() {
         title.push(Span::styled(format!("{} ", file_icon("a.zip", crate::theme::Kind::Archive)), fg(PEACH)));
     }
-    title.extend(path_title(app, area.width as usize * 3 / 4));
+    title.extend(match coming {
+        Some(k) => path_title_of(app, &app.cwd, area.width as usize * 3 / 4, 1.0 - k),
+        None => path_title(app, area.width as usize * 3 / 4),
+    });
     title.push(Span::raw(" "));
     // in a git repository: its branch, ahead / behind its upstream
     if let Some(g) = app.git.as_deref()
@@ -388,13 +394,14 @@ pub(super) fn size_bar(part: u64, whole: u64, width: usize) -> String {
 /// inside it (`photos ▸ 2024/raw`); elsewhere the path from `~` or `/`. Folders at
 /// 80 %, separators at 50 %, the shown folder bold.
 pub(super) fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
-    let muted = app.reading;
-    path_title_of(app, &app.cwd, max, muted)
+    path_title_of(app, &app.cwd, max, if app.reading { 1.0 } else { 0.0 })
 }
 
 /// The title for a list of `dir`: its bookmark (or drive) as a tab, then the path in it;
 /// `muted`: in quiet colors (the other of two panels, or while reading).
-pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: bool) -> Vec<Span<'static>> {
+/// `muted`: how far toward the other list's quiet look (0: the active list's, 1: quiet; in
+/// between while two panels switch).
+pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: f32) -> Vec<Span<'static>> {
     let dim = |a: f32| blend(TEXT, BASE, a);
     let mut head: Vec<Span<'static>> = Vec::new();
     // the bookmark or drive the folder is in (the deeper one, when a bookmark is on a drive)
@@ -408,7 +415,7 @@ pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: bool) -> V
         Some((root, name)) => {
             let rel: Vec<String> = dir.strip_prefix(&root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
             // the bookmark's name as a tab: dark on its color, with a pointed end
-            let tab = if muted { SURFACE1 } else { blend(LAVENDER, BASE, 0.75) };
+            let tab = blend(SURFACE1, blend(LAVENDER, BASE, 0.75), muted);
             head.push(Span::styled(format!(" {name} "), Style::default().fg(BASE).bg(tab).bold()));
             head.push(Span::styled(icons().point, fg(tab)));
             if !rel.is_empty() {
