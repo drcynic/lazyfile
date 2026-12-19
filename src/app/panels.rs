@@ -50,15 +50,6 @@ impl App {
         self.open_panel(&dir);
     }
 
-    /// Open space or drive `slot` (where you were last in it) as the panel.
-    pub(super) fn open_panel_slot(&mut self, slot: usize) {
-        self.mode = Mode::Normal;
-        let dir = self.spaces.get(slot).map(|s| s.target()).or_else(|| self.slot_root(slot));
-        match dir {
-            Some(d) => self.open_panel(&d),
-            None => self.fail(format!("Space {} is empty", slot + 1)),
-        }
-    }
 
     pub fn open_panel(&mut self, dir: &Path) {
         if self.hits.width > 0 && self.hits.width < 80 {
@@ -516,198 +507,35 @@ impl App {
         p.offset = p.offset.min(p.entries.len().saturating_sub(1));
     }
 
-    /// The space or drive the panel's folder belongs to.
-    pub fn panel_slot(&self) -> Option<usize> {
-        let p = self.panel.as_ref()?;
-        self.spaces.containing(&p.dir).or_else(|| self.drives.iter().find(|d| p.dir.starts_with(&d.root)).and_then(|d| d.slot))
-    }
 
     /// Whether the panel is on screen (it steps aside while reading or searching).
     pub fn panel_shown(&self) -> bool {
         self.panel.is_some() && !self.reading && self.search().is_none()
     }
 
-    /// The panel's name: its space's or drive's, else the folder's.
+    /// The panel's name: its bookmark's or drive's when it shows one's folder, else the
+    /// folder's.
     pub fn panel_name(&self) -> String {
         let Some(p) = &self.panel else { return String::new() };
-        let slot = self.spaces.slot_of(&p.dir).or_else(|| self.drives.iter().find(|d| d.root == p.dir).and_then(|d| d.slot));
-        match slot {
-            Some(s) => self.slot_name(s),
-            None => p.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.dir.display().to_string()),
+        if let Some(i) = self.bookmarks.index_of(&p.dir) {
+            return self.bookmarks.list[i].name();
         }
+        if let Some(d) = self.drives.iter().find(|d| d.root == p.dir) {
+            return d.label.clone();
+        }
+        p.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.dir.display().to_string())
     }
 
-    /// What the picker's cursor goes over: the spaces' numbers, then the drives'.
-    pub fn picker_slots(&self) -> Vec<usize> {
-        let mut v = self.spaces.used();
-        v.extend(self.drives.iter().filter_map(|d| d.slot));
-        v
-    }
-
-    /// The folder of space or drive `slot`.
-    pub(super) fn slot_root(&self, slot: usize) -> Option<PathBuf> {
-        self.spaces.get(slot).map(|s| s.root.clone()).or_else(|| self.drives.iter().find(|d| d.slot == Some(slot)).map(|d| d.root.clone()))
-    }
-
-    pub(super) fn slot_name(&self, slot: usize) -> String {
-        self.spaces.get(slot).map(|s| s.name()).or_else(|| self.drives.iter().find(|d| d.slot == Some(slot)).map(|d| d.label.clone())).unwrap_or_default()
-    }
-
-    /// Give each drive a free space number, counting down from 9 (spaces count up from 1,
-    /// so the two don't interleave): the one it had before when that is free. New ones are
-    /// numbered from the last drive back, so the numbers go up with the list (C: 8, D: 9).
-    pub(super) fn number_drives(&mut self) {
-        let mut taken: Vec<usize> = self.spaces.used();
-        let mut slots: Vec<Option<usize>> = vec![None; self.drives.len()];
-        for (i, d) in self.drives.iter().enumerate() {
-            if let Some(n) = self.drive_memory.get(&d.root).copied().filter(|n| !taken.contains(n)) {
-                taken.push(n);
-                slots[i] = Some(n);
-            }
+    /// W: bookmark the focused folder (on a file: this folder), at the end, without a number.
+    pub(super) fn bookmark_here(&mut self) {
+        let dir = self.focused().filter(|e| e.is_dir && e.name != "..").map_or_else(|| self.cwd.clone(), |e| e.path.clone());
+        if let Some(i) = self.bookmarks.index_of(&dir) {
+            let b = &self.bookmarks.list[i];
+            let n = b.key.map(|k| format!(" {k}")).unwrap_or_default();
+            return self.info(format!("{} is bookmark{n} already", b.name()));
         }
-        let unnumbered: Vec<usize> = (0..self.drives.len()).rev().filter(|&i| slots[i].is_none()).collect();
-        for i in unnumbered {
-            let free = |n: &usize| !taken.contains(n);
-            // not in a gap the user made, while there is another free number
-            let gaps = &self.spaces.gaps;
-            let slot = (0..crate::spaces::SLOTS).rev().find(|n| free(n) && !gaps.contains(n)).or_else(|| (0..crate::spaces::SLOTS).rev().find(free));
-            if let Some(n) = slot {
-                taken.push(n);
-                self.drive_memory.insert(self.drives[i].root.clone(), n);
-            }
-            slots[i] = slot;
-        }
-        for (d, s) in self.drives.iter_mut().zip(slots) {
-            d.slot = s;
-        }
-    }
-
-    /// Go to space `slot`, where you were last in it; already in it: to its root.
-    pub fn activate_space(&mut self, slot: usize) {
-        let here = self.spaces.containing(&self.cwd) == Some(slot);
-        let drive = self.drives.iter().find(|d| d.slot == Some(slot)).map(|d| d.root.clone());
-        match self.spaces.get(slot).map(|s| if here { s.root.clone() } else { s.target() }).or(drive) {
-            Some(p) => {
-                self.mode = Mode::Normal;
-                self.go_to(&p);
-            }
-            None => self.fail(format!("Space {} is empty", slot + 1)),
-        }
-    }
-
-    pub(super) fn open_spaces(&mut self) {
-        let used = self.picker_slots();
-        if used.is_empty() {
-            self.info("No spaces yet: W adds this folder; folders you move or copy into join");
-            return;
-        }
-        // on the one after where you are (a space, or a drive)
-        let here = self.spaces.containing(&self.cwd).or_else(|| self.drives.iter().find(|d| self.cwd.starts_with(&d.root)).and_then(|d| d.slot));
-        let cursor = here.and_then(|a| used.iter().position(|&i| i == a)).map(|p| (p + 1) % used.len()).unwrap_or(0);
-        self.mode = Mode::Spaces { cursor, then: None };
-    }
-
-    pub(super) fn on_spaces_key(&mut self, k: KeyEvent) {
-        // Shift+digit inside the picker: go to that space (the picker goes in a later stage)
-        if let KeyCode::Char(c) = k.code
-            && let Some(n) = self.space_digit(c, k.modifiers.contains(KeyModifiers::SHIFT))
-            && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-            && !c.is_ascii_digit()
-        {
-            self.activate_space(n);
-            return;
-        }
-        // a digit, also with only drives listed
-        if let (KeyCode::Char(d @ '1'..='9'), Mode::Spaces { then, .. }) = (k.code, &mut self.mode) {
-            let n = d as usize - '1' as usize;
-            match then.take() {
-                Some(_) => {
-                    self.mode = Mode::Normal;
-                    self.eject_slot(n);
-                }
-                None => self.activate_space(n),
-            }
-            return;
-        }
-        // the cursor goes over the spaces, then the drives
-        let used = self.picker_slots();
-        let Mode::Spaces { cursor, then } = &mut self.mode else { return };
-        if used.is_empty() {
-            match k.code {
-                KeyCode::Char('e') | KeyCode::Char('E') => *then = Some('e'),
-                _ => self.mode = Mode::Normal,
-            }
-            return;
-        }
-        *cursor = (*cursor).min(used.len() - 1);
-        let slot = used[*cursor];
-        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
-        match k.code {
-            KeyCode::Esc => self.mode = Mode::Normal,
-            // Shift+↑↓ / K J: move the space up or down (its number changes)
-            KeyCode::Up | KeyCode::Down | KeyCode::Char('K') | KeyCode::Char('J') if shift || matches!(k.code, KeyCode::Char(_)) => {
-                if self.spaces.get(slot).is_none() {
-                    return; // a drive: its number isn't the user's to move
-                }
-                let dir = if matches!(k.code, KeyCode::Up | KeyCode::Char('K')) { -1 } else { 1 };
-                if let Some(to) = self.spaces.shift(slot, dir) {
-                    let used = self.spaces.used();
-                    if let Mode::Spaces { cursor, .. } = &mut self.mode {
-                        *cursor = used.iter().position(|&i| i == to).unwrap_or(0);
-                    }
-                }
-            }
-            KeyCode::Char('u') | KeyCode::Char('U') => match self.spaces.undo_remove() {
-                Some(i) => {
-                    let used = self.spaces.used();
-                    if let Mode::Spaces { cursor, .. } = &mut self.mode {
-                        *cursor = used.iter().position(|&u| u == i).unwrap_or(0);
-                    }
-                    self.info(format!("Space {} back", i + 1));
-                }
-                None => self.info("Nothing removed to bring back"),
-            },
-            KeyCode::Tab | KeyCode::Down => *cursor = (*cursor + 1) % used.len(),
-            KeyCode::BackTab | KeyCode::Up => *cursor = (*cursor + used.len() - 1) % used.len(),
-            KeyCode::Enter => self.activate_space(slot),
-            // → (or Ctrl+→): this space beside the list, opening the panel or in its place
-            KeyCode::Right => self.open_panel_slot(slot),
-            // on a drive: eject it; else wait for the drive's number
-            KeyCode::Char('e') | KeyCode::Char('E') if self.spaces.get(slot).is_none() => {
-                self.mode = Mode::Normal;
-                self.eject_slot(slot);
-            }
-            KeyCode::Char('e') | KeyCode::Char('E') => *then = Some('e'),
-            KeyCode::Char('p') | KeyCode::Char('P') => {
-                if let Some(root) = self.spaces.get(slot).map(|s| s.root.clone()) {
-                    self.spaces.toggle_pin(&root);
-                }
-            }
-            KeyCode::Char('x') | KeyCode::Char('X') | KeyCode::Delete if self.spaces.get(slot).is_some() => {
-                let name = self.spaces.get(slot).map(|s| s.name()).unwrap_or_default();
-                self.spaces.remove(slot);
-                self.info(format!("Space {} ({name}) removed · u brings it back", slot + 1));
-                let left = self.picker_slots().len();
-                if left == 0 {
-                    self.mode = Mode::Normal;
-                } else if let Mode::Spaces { cursor, .. } = &mut self.mode {
-                    *cursor = (*cursor).min(left - 1);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// W: make the focused folder (on a file: this folder) a space, or pin / unpin it.
-    pub(super) fn toggle_pin(&mut self) {
-        let dir = self.focused().filter(|e| e.is_dir).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
-        let name = dir.file_name().map_or_else(|| crate::ui::tilde(&dir), |n| n.to_string_lossy().into_owned());
-        let (go, send) = if self.cfg.vim_keys() { ("", "Shift+") } else { ("Shift+", "Ctrl+Shift+") };
-        match self.spaces.toggle_pin(&dir) {
-            PinState::Added(i) => self.info(format!("{name} is space {n} ({go}{n}: go there, {send}{n}: send the selection there)", n = i + 1)),
-            PinState::Pinned(i) => self.info(format!("Space {} pinned: never replaced", i + 1)),
-            PinState::Unpinned(i) => self.info(format!("Space {} unpinned", i + 1)),
-            PinState::Full => self.fail("All nine spaces are pinned: unpin one first (Shift+Tab, p)"),
-        }
+        let i = self.bookmarks.add(&dir);
+        let k = self.jump_key;
+        self.info(format!("Bookmarked {} ({k} lists it; there, ⇧1-9 gives it a number)", self.bookmarks.list[i].name()));
     }
 }

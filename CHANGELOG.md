@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- **No sidebar, no spaces.** The list, two panels and the preview take the whole width.
+  The drives are in the jump list (with their free space, colored as it runs low); `Del`
+  on a drive there ejects it, and a message says when one is plugged in. The free space
+  of the drive you're on stays on the bottom of the list's frame. The spaces picker
+  (`Shift+Tab`) is gone, and so are the drives' borrowed numbers and the folders that
+  became spaces by themselves. `W` bookmarks the focused folder (at the end, without a
+  number). While searching, the sidebar still shows the search's filters and the
+  selection. In key bindings `pin` is now `bookmark` and `history` is now `jump` (the old
+  names still work); `spaces` is gone. `spaces_recent` in the config is ignored.
+
 - `LAZYFILE_KEYLOG=<file>` writes every key event as the terminal sends it to that file,
   for finding out what a keyboard layout or terminal really sends (dead keys, AltGr,
   Shift+digit). Off unless set.
@@ -16,13 +26,13 @@
 - `-` (vim scheme) goes back to the folder you were in before, and again back (as `cd -`).
 
 - **Jump list** (`` ` ``, the key above Tab): where you are, your **bookmarks**, the drives
-  and the recent folders, in the column beside the list. Typing filters, `1`…`9` go to a
+  and the recent folders, in a column left of the list. Typing filters, `1`…`9` go to a
   bookmark (back to where you were in it), `→` opens a folder as the other list. Bookmarks
   are yours only: `Insert` adds the folder under the cursor, `Shift+1`…`9` gives it a
   number, `Shift+↑↓` reorders, `F2` names it, `Del` removes it (`Ctrl+Z` brings it back).
   The first start reads your spaces once: pinned ones become bookmarks with their
   numbers, the others go into the history. Replaces the `Alt+↓` history list (typed paths
-  work there as before). Spaces and the sidebar stay for now; they go in a later version.
+  work there as before).
   A doubled backtick (a dead key on US-International, pressed twice) counts as one press;
   `` ` `` then Space works too.
   The key follows `keyboard_layout`: the key above Tab, `^` on a German layout, `§` on a

@@ -101,12 +101,6 @@ impl App {
     }
 
     pub(super) fn start_transfer(&mut self, request: Request) {
-        // the target folder becomes a space (not the target panel's: that is a view)
-        if let Request::Copy { dest, .. } | Request::Move { dest, .. } = &request
-            && self.panel.as_ref().is_none_or(|p| p.dir != *dest)
-        {
-            self.touch_after = Some(dest.clone());
-        }
         self.selection.clear();
         self.send(request);
     }
@@ -408,17 +402,6 @@ impl App {
             }
             ops::save_undo(self.undo_path.as_deref(), &self.undo);
         }
-        if kind == DoneKind::Do
-            && let Some(dir) = self.touch_after.take()
-            && dir.is_dir()
-            && !self.drives.iter().any(|d| !d.internal && dir.starts_with(&d.root))
-        {
-            let new = self.spaces.slot_of(&dir).is_none();
-            self.spaces.touch(&dir);
-            if new && let Some(slot) = self.spaces.slot_of(&dir) {
-                self.space_born = Some((slot, Instant::now()));
-            }
-        }
         // a quick edit saved (or not)
         if let Mode::Edit(ed) = &mut self.mode {
             let saved = batch.steps.iter().find_map(|s| match s {
@@ -437,7 +420,6 @@ impl App {
         }
         for s in &batch.steps {
             if let ops::Step::Moved { from, to } = s {
-                self.spaces.moved(from, to);
                 self.bookmarks.moved(from, to);
             }
             match s {
@@ -671,9 +653,6 @@ impl App {
                 let first = text.split('/').next().unwrap_or(text);
                 let path = self.cwd.join(first);
                 self.focus_after = Some(path.clone());
-                if kind == InputKind::NewFolder {
-                    self.touch_after = Some(path.clone());
-                }
                 self.send(Request::Create { path: path.clone(), dir: kind == InputKind::NewFolder });
                 if let Some(rest) = text.split_once('/').map(|(_, r)| r).filter(|r| !r.is_empty()) {
                     let _ = std::fs::create_dir_all(path.join(rest));
@@ -719,7 +698,6 @@ impl App {
             Mode::Normal => {}
             Mode::MultiRename(_) => self.on_multi_rename_key(k),
             Mode::Search(_) => self.on_search_key(k),
-            Mode::Spaces { .. } => self.on_spaces_key(k),
             Mode::Edit(_) => self.on_edit_key(k),
             Mode::History(_) => self.on_history_key(k),
             Mode::Command => self.on_command_key(k),

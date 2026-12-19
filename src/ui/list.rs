@@ -54,7 +54,7 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
     // reading a file: the focus is in the preview
     // muted while the focus is elsewhere: reading a file, picking a space, in the history
-    let muted = app.reading || matches!(app.mode, Mode::Spaces { .. } | Mode::History(_));
+    let muted = app.reading || matches!(app.mode, Mode::History(_));
     // inside an archive: its own color (it isn't a real folder)
     let base = if app.archive.is_some() { PEACH } else { LAVENDER };
     let border = if selecting { YELLOW } else if muted { SURFACE1 } else { base };
@@ -117,20 +117,13 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     bottom.push((if app.view.is_empty() { "empty".into() } else { count }, lit_color(app, Lit::Hidden, OVERLAY0)));
     let mut block = panel_block(border).title(Line::from(title)).title_bottom(segs(&bottom, border));
     // bottom left: the free space of the drive this folder is on (colored as it runs low,
-    // like the drives in the sidebar); left out when the frame is too narrow for both
+    // like the drives in the jump list); left out when the frame is too narrow for both
     if let Some((free, total)) = app.free_space() {
         let text = format!("{} free", crate::listing::rough_size(free));
         let used: usize = bottom.iter().map(|(t, _)| t.width() + 3).sum::<usize>() + 3;
         if (area.width as usize) > used + text.width() + 6 {
             let share = if total == 0 { 1.0 } else { free as f64 / total as f64 };
-            let low = app.cfg.drive_low_free;
-            let c = if share < low / 3.0 {
-                RED
-            } else if share < low {
-                PEACH
-            } else {
-                OVERLAY0
-            };
+            let c = free_color(share, app.cfg.drive_low_free);
             block = block.title_bottom(Line::from(vec![Span::styled("─ ", fg(border)), Span::styled(text, fg(c)), Span::raw(" ")]).left_aligned());
         }
     }
@@ -347,21 +340,21 @@ pub(super) fn size_bar(part: u64, whole: u64, width: usize) -> String {
     format!("{s:<width$}")
 }
 
-/// The list's title: where you are. In a space: its keycap and name, then the folders
-/// inside it (`3 photos ▸ 2024/raw`); elsewhere the path from `~` or `/`. Folders at
+/// The list's title: where you are. In a bookmark: its name as a tab, then the folders
+/// inside it (`photos ▸ 2024/raw`); elsewhere the path from `~` or `/`. Folders at
 /// 80 %, separators at 50 %, the shown folder bold.
 pub(super) fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
-    let muted = app.reading || matches!(app.mode, Mode::Spaces { .. });
+    let muted = app.reading;
     path_title_of(app, &app.cwd, max, muted)
 }
 
-/// The title for a list of `dir`: its space (or drive) as a tab, then the path in it;
+/// The title for a list of `dir`: its bookmark (or drive) as a tab, then the path in it;
 /// `muted`: in quiet colors (the other of two panels, or while reading).
 pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: bool) -> Vec<Span<'static>> {
     let dim = |a: f32| blend(TEXT, BASE, a);
     let mut head: Vec<Span<'static>> = Vec::new();
-    // the space or drive the folder is in (the deeper one, when a space is on a drive)
-    let space = app.spaces.containing(dir).and_then(|i| app.spaces.get(i)).map(|s| (s.root.clone(), s.name()));
+    // the bookmark or drive the folder is in (the deeper one, when a bookmark is on a drive)
+    let space = app.bookmarks.containing(dir).map(|i| &app.bookmarks.list[i]).map(|b| (b.root.clone(), b.name()));
     let drive = app.drives.iter().filter(|d| dir.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len()).map(|d| (d.root.clone(), d.label.clone()));
     let place = match (space, drive) {
         (Some(s), Some(d)) => Some(if d.0.as_os_str().len() > s.0.as_os_str().len() { d } else { s }),
@@ -370,8 +363,7 @@ pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: bool) -> V
     let (parts, last_is_head): (Vec<String>, bool) = match place {
         Some((root, name)) => {
             let rel: Vec<String> = dir.strip_prefix(&root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
-            // the space's name as a tab: dark on its color, with a pointed end (its
-            // number is in the sidebar, joined to this panel by a line)
+            // the bookmark's name as a tab: dark on its color, with a pointed end
             let tab = if muted { SURFACE1 } else { blend(LAVENDER, BASE, 0.75) };
             head.push(Span::styled(format!(" {name} "), Style::default().fg(BASE).bg(tab).bold()));
             head.push(Span::styled(icons().point, fg(tab)));
@@ -799,5 +791,17 @@ pub(super) fn busy_mark(now: bool, bg: Color) -> Span<'static> {
         Span::styled(format!(" {}", SPIN[(ms / 100 % 8) as usize]), fg(YELLOW))
     } else {
         Span::styled(" ·", fg(blend(YELLOW, bg, 0.6)).bold())
+    }
+}
+
+/// The color of a drive's free space, `share` of it free: orange below `low`, red below a
+/// third of that.
+pub(super) fn free_color(share: f64, low: f64) -> Color {
+    if share < low / 3.0 {
+        RED
+    } else if share < low {
+        PEACH
+    } else {
+        OVERLAY0
     }
 }

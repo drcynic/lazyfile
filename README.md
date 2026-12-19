@@ -51,7 +51,6 @@ commands, and undo for everything.
   - [Selection across folders](#selection-across-folders)
   - [Moving and copying with one panel](#moving-and-copying-with-one-panel)
   - [Jump list](#jump-list)
-  - [Spaces](#spaces)
   - [Drives](#drives)
   - [Archives](#archives)
   - [Two panels](#two-panels)
@@ -162,23 +161,19 @@ end
 ## Layout
 
 ```
- lazyfile 0.1.0      ╭ 1 project ▸ car ───────────────────╮╭──────────────────────────╮
-                     │  src/               2148903  10:31 ││  Cargo.toml              │
- Spaces ──────────── │  target/        ~1903217664  4m ago││                          │
- ▌project ▸ car    1 │  Cargo.toml             942  10:12 ││ Size      942 bytes      │
-  Pictures 📌 ●    2 │  README.md (faded)     2104  2024… ││ Modified  2026-12-12 …   │
-  exports          3 │                                    ││                          │
-                     │                                    ││ [package]                │
- Selection ─── 4.2M  │                                    ││ name = "project"         │
- ▌car              2 │                                    ││ …                        │
-  Pictures         1 │                                    ││                          │
-                     ╰──────── 3 selected in 2 folders ───╯╰──────────────────────────╯
+╭ project ▸ car ────────────────────────────────────────╮╭──────────────────────────────╮
+│  src/                          2148903  10:31         ││  Cargo.toml                  │
+│  target/                   ~1903217664  4m ago        ││                              │
+│  Cargo.toml                        942  10:12         ││ Size      942 bytes          │
+│  README.md (faded)                2104  2024-03-02    ││ Modified  2026-12-12 10:12   │
+│                                                       ││                              │
+│                                                       ││ [package]                    │
+│                                                       ││ name = "project"             │
+│                                                       ││ …                            │
+╰─ 212G free ──────────────── 3 selected in 2 folders ──╯╰──────────────────────────────╯
  m move here  c copy here  p copy paths  spc select  esc clear selection  ? help
 ```
 
-- **Left:** the [spaces](#spaces), and below them, while anything is selected, the
-  selection: each folder holding selected items with their count, and the total size
-  (click a folder to go there).
 - **Center:** the folder: folders first, then files, with icon, size and date.
   The frame turns yellow while anything is selected. Bottom left: the free space of
   the drive the folder is on (also the system drive), orange and then red when it runs
@@ -215,7 +210,7 @@ show the keys of the scheme in use.
   moves, …), for those who want them there. `.` shows hidden files; go to a
   path is `Ctrl+L`; `Shift+1`…`9` go to a [bookmark](#jump-list) (digits alone do nothing),
   `-` back to the folder before (and again back, as `cd -`). `!` is `Shift+1` on many
-  keyboards, so a shell command is `:!`. In the spaces picker `j` `k` move too.
+  keyboards, so a shell command is `:!`.
 - **Keyboard guard.** Mashed keys or a cat on the keyboard shouldn't empty a folder.
   When two *different* weighty commands (trash, delete, move, copy, undo, redo) come
   within half a second, the second is held back with a note ("Cat on the keyboard?
@@ -238,8 +233,7 @@ scheme, goes up a folder when it is empty).
 
 `Space` (or `Insert`) selects. The selection is a set of paths and **stays when you
 change folders**: select a few files here, a few there, then act on all of them. Folders
-that hold selected items get a yellow dot in the list and in the spaces; the selection
-panel at the bottom left lists them with their counts; the bottom of the list says "N selected in M folders". `Esc` clears the filter first, then
+that hold selected items get a yellow dot in the list; the bottom of the list says "N selected in M folders". `Esc` clears the filter first, then
 the selection. Actions use the selection, or the focused item when nothing is selected.
 
 ### Moving and copying with one panel
@@ -259,12 +253,11 @@ overwrite (the old files go to the trash) or skip.
 
 ### Jump list
 
-`` ` `` (the key above `Tab`, left of `1`) opens the **jump list**
-(the key above `Tab` on your layout: `^` with `keyboard_layout = "de"`, `§` with `"ch"`, `²`
-with `"fr"`) (on US-International, where
-`` ` `` is a dead key: press it twice, or `` ` `` then Space; the doubled one counts once), in the column beside
-the list: where you are, then your **bookmarks** (in your order), the **drives**, and the
-**recent** folders (the history, newest first; folders you just made lead). It acts on
+`` ` `` (the key above `Tab`, left of `1`) opens the **jump list** in a column left of the
+list (on other layouts the key above `Tab`: `^` with `keyboard_layout = "de"`, `§` with
+`"ch"`, `²` with `"fr"`; on US-International, where `` ` `` is a dead key, press it twice or
+`` ` `` then Space: the doubled one counts once): where you are, then your **bookmarks**
+(in your order), the **drives**, and the **recent** folders (the history, newest first; folders you just made lead). It acts on
 the active list.
 
 - **Type to filter** (the name shown and the path); `↑↓` show each folder in the list at
@@ -281,6 +274,9 @@ the active list.
   - `Shift+↑↓` moves a bookmark up or down (its number goes along);
   - `F2` gives it a name of its own (empty: the folder's name again);
   - `Del` removes it, `Ctrl+Z` brings it back.
+- **`Del` on a drive** ejects it (see [Drives](#drives)).
+- `W` in the list bookmarks the focused folder (on a file: the one shown), at the end,
+  without a number.
 
 **A typed path.** Text that starts with `.`, `~` or `/`, or holds a `/`, is a path from the
 folder you're in: `..` up one, `../archive` beside it, `sub/dir` below it, `~/Pictures` or
@@ -289,47 +285,17 @@ go on to; `Tab` completes the name (the row under the cursor, or as much as they
 `Enter` goes there, `→` opens it as the other list. In a path, digits are just digits.
 
 Bookmarks are kept in `bookmarks.json` in lazyfile's state folder. The first time, it is
-made from your [spaces](#spaces): pinned ones become bookmarks with their numbers, the
-others go into the history.
-
-### Spaces
-
-Up to nine folders you work in, each with a number key (the keycap on the right). They
-come from use: a folder becomes a space when you create it or move or copy something
-into it; `W` makes the focused folder one (on a file: the shown folder; pinned) or pins/unpins it. Numbers stay put: a
-new space takes a free slot or the one of the least recently used unpinned space; pinned
-spaces are never replaced. A gap you make (removing a space, moving one away) stays
-free: spaces from use skip it; `W` (which takes the lowest free number) or moving a space
-there fills it.
-
-A space is like a tab: it remembers where you were inside it. The space you are in is
-the active one (bar on the left, highlighted keycap); the list title then starts at the
-space's folder, as a tab (`project▶ car/`), and a line joins the space's row to the list.
-
-- `Shift+1…9` no longer goes to a space: it goes to a [bookmark](#jump-list) (your pinned
-  spaces became bookmarks with their numbers). Spaces are on their way out.
-- `Shift+Tab` opens the spaces picker:
-  - `1…9` goes to that space, back to where you were in it;
-  - `e` then a digit ejects that [drive](#drives) (with the cursor on a drive, `e`
-    alone);
-  - `↑↓`/`Tab` and `Enter` pick by cursor (spaces, then drives), `p` pins, `Esc` closes;
-  - `Shift+↑↓` (or `K`/`J`) moves the space under the cursor up or down: it swaps with
-    the slot there, also an empty one, so its number changes (an empty slot it leaves
-    stays a gap);
-  - `→` opens it as the other list of [two panels](#two-panels);
-  - `x` removes it (its number stays a gap), `u` brings it back (this session).
-- Click a space to go there.
+made from the spaces of earlier versions (`spaces.json`): pinned ones become bookmarks with
+their numbers, the others go into the history.
 
 ### Drives
 
 USB sticks, SD cards and external disks that your desktop mounts show up by themselves
-in a **Drives** section below the spaces, and leave it when they're unmounted. Each
-shows its name and its free space; the free space turns peach when less than 15 % is
-left and red below 5 % (`drive_low_free`). Click a drive to go there.
-
-While plugged in, a drive borrows a free space number, counting down from 9 (spaces
-count up from 1, so a stick is usually 9): `Shift+Tab` and that digit go there. A drive never becomes a space, and plugged in again it gets the
-same number back (while lazyfile runs, if that number is still free).
+in the **drives** section of the [jump list](#jump-list), and leave it when they're
+unmounted; a message says when one is plugged in. Each shows its name and its free
+space; the free space turns peach when less than 15 % is left and red below 5 %
+(`drive_low_free`), in the jump list as on the bottom of the list's frame (for the
+drive you're on). A drive you use often can be a bookmark with a number like any folder.
 
 Before copying onto another disk, lazyfile checks, and refuses before writing anything:
 - that it fits in the free space;
@@ -340,7 +306,7 @@ Before copying onto another disk, lazyfile checks, and refuses before writing an
 The message names the first files in the way; deselect them, rename them (`R`) or
 pack them, and send again.
 
-**Eject:** `Shift+Tab`, `e`, the drive's number (or `e` with the picker's cursor on it). lazyfile waits until running copies are
+**Eject:** `Del` on the drive in the [jump list](#jump-list). lazyfile waits until running copies are
 done, leaves the drive if you're on it, unmounts it (which writes out what's still
 cached) and powers the stick off, through `udisksctl` when installed (else `gio` or
 `umount`). The message tells you when it's safe to pull out.
@@ -350,8 +316,8 @@ lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/med
 
 **Windows:** the drive letters are the drives: built-in disks (`C: Windows`, `D:`) as
 well as sticks and card readers with a card in, each with its label (built-in disks
-without the stick's icon). Their numbers go up with the letters (`C:` 8, `D:` 9).
-Built-in disks are never ejected, and folders on them can become spaces as anywhere else. lazyfile
+without the stick's icon).
+Built-in disks are never ejected. lazyfile
 can't eject a stick on Windows yet: use Safely Remove Hardware. Network drives aren't
 listed (`drive_roots` has no effect).
 
@@ -416,16 +382,15 @@ still the active one (`Ctrl+→`: the folder on the right). On a file they open 
 were last (or here); with two panels open, `Ctrl+←`/`Ctrl+→` on a file put the other
 list on that side (toward it they only say that `M` moves and `C` copies). Neither ever
 changes which list is active. The narrow list is framed like the active one, in quiet
-colors, with its space as a tab in the title; the line from a space in the sidebar
-joins whichever list is beside it. In the spaces picker, `→` on a space
-or drive opens it as the other list. The sidebar and the preview narrow to 70% of their
-width; on a narrow screen the preview gives way first, then the sidebar.
+colors, with its bookmark as a tab in the title. In the [jump list](#jump-list), `→`
+opens the folder under the cursor as the other list. The preview narrows to 70% of its
+width, and gives way on a narrow screen.
 
 - **`Tab` switches:** the other list becomes the active one, wide, with its own folder,
   cursor, filter and history; this one becomes the narrow one. Each list keeps its
   place in its column; the divider slides across (as it slides open when two panels
-  open), and the sizes and dates fade over to the list becoming wide. `Shift+Tab` opens the spaces picker, and
-  digits jump the active list to a space.
+  open), and the sizes and dates fade over to the list becoming wide. The [jump list](#jump-list) and `Shift+1…9`
+  act on the active list.
 - **`M` and `C` go to the other list:** the selection, or else the focused item, moves
   or copies into its folder, and what arrives glows there. The footer says where
   (`M move → exports`). A selection made elsewhere (on the other side, or before you
@@ -789,8 +754,7 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 | `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
 | `Shift+1…9` | Go to [bookmark](#jump-list) 1…9, back to where you were in it (again: to its own folder). `keyboard_layout` in the config says which characters Shift+digit makes on your keyboard |
 | `-` (vim) | The folder before, and again back (as `cd -`) |
-| `Shift+Tab` | Spaces: `1…9` go there |
-| `W` | Make the focused folder (on a file: this folder) a space; on a space: pin / unpin |
+| `W` | [Bookmark](#jump-list) the focused folder (on a file: this folder), at the end, without a number |
 | `R` `F2` | Rename (several items: the rename dialog) |
 | `N` `F7` | New folder (`a/b/c` makes nested folders) |
 | `T` | New file |
@@ -915,15 +879,14 @@ a file (not in the dialogs, the search or quick edit).
 | `home_folder` | `~` | `~` | Home folder |
 | `back` | `alt-left` | `H` | Back through the folders visited |
 | `forward` | `alt-right` | `L` | Forward through the folders visited |
-| `history` | `alt-down` | `alt-j` | The folders visited: pick one |
+| `jump` | | | The jump list: bookmarks, drives, recent folders (its key: the one above `Tab` on your layout) |
 | `filter` |  | `/` | Start typing into the quick filter |
 | `search` | `ctrl-f` | `ctrl-f` | Search below this folder |
 | `goto` | `G` | `ctrl-l` | Go to a path |
 | `command_line` | `:` | `:` | Command line |
 | `help` | `?` | `?` | Help |
-| `spaces` | `shift-tab` | `shift-tab` | The spaces picker |
 | `bookmark_1` … `bookmark_9` | | | Go to bookmark 1 … 9 (`Shift+1…9` in both schemes) |
-| `pin` | `W` | `W` | Make the focused folder (on a file: this folder) a space; on a space: pin / unpin |
+| `bookmark` | `W` | `W` | Bookmark the focused folder (on a file: this folder) |
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
 | `move` | `M` | `M` | Move the selection here (or to the other of two panels) |
@@ -1008,7 +971,7 @@ the row.
 | | |
 |---|---|
 | wheel | Scroll (the focused item stays; the next key brings it back into view) |
-| click | Focus; double click opens; on a space or a selection folder: go there |
+| click | Focus; double click opens; on a selection folder (while searching): go there |
 | Ctrl+click, right click | Toggle selection |
 | Shift+click | Select a range |
 | click on the narrow list (two panels) | Switch to it; the wheel scrolls it |
@@ -1119,7 +1082,7 @@ contents are kept for a month in lazyfile's state folder (`saved/`).
 | `~/.config/lazyfile/config.toml` | Settings (optional) |
 | `~/.local/state/lazyfile/undo.json` | The undo stack |
 | `~/.local/state/lazyfile/journal.jsonl` | Every file operation, written before it runs |
-| `~/.local/state/lazyfile/spaces.json` | The spaces |
+| `~/.local/state/lazyfile/bookmarks.json` | The bookmarks (made once from `spaces.json` of earlier versions) |
 | `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders (the last 300; several lazyfiles quitting add theirs to it), the commands run last and the command line's history (merged like the folders), what the compare view lists, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
 | `~/.cache/lazyfile/sizes.json` | Folder sizes |
 
@@ -1143,7 +1106,6 @@ show_hidden = true
 keyboard_layout = "us"    # what Shift+1…9 and the key above Tab type: "us", "uk", "de", "ch", "fr", or nine characters
 folder_sizes = true
 scan_network = false      # also count folders on network and FUSE mounts
-spaces_recent = 6         # unpinned spaces kept
 preview_max_bytes = 262144
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
 size_format = "magnitude" # or "bytes"
@@ -1204,7 +1166,7 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | `src/ui/mod.rs` | Rendering: the layout, the frame, shared helpers |
 | `src/ui/list.rs` | The list: rows, names, sizes, size bars, the folder transition |
 | `src/ui/preview_view.rs`, `stats.rs` | The preview; extension and size charts |
-| `src/ui/sidebar.rs`, `panels.rs` | Spaces and drives; the other list, the jump list |
+| `src/ui/sidebar.rs`, `panels.rs` | The selection beside a search; the other list, the jump list |
 | `src/ui/compare_view.rs`, `search_view.rs`, `editor_view.rs` | Compare, search, quick edit |
 | `src/ui/footer.rs`, `command_line.rs`, `dialogs.rs` | The footer and inputs; the command line; dialogs, toasts, help |
 | `src/ops.rs` | File operations, journal, undo (the trash behind a trait) |
@@ -1212,7 +1174,6 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | `src/filter.rs` | The quick filter |
 | `src/search.rs` | Recursive search |
 | `src/rename.rs` | Multi-rename rules |
-| `src/spaces.rs` | Spaces |
 | `src/bookmarks.rs` | Bookmarks: your order, your numbers, the place inside |
 | `src/sizes.rs` | Folder size scanner and cache |
 | `src/preview.rs` | Preview worker |

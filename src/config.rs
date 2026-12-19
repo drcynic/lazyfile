@@ -16,8 +16,9 @@ pub struct Config {
     pub folder_sizes: bool,
     /// Also scan network and FUSE mounts (slow).
     pub scan_network: bool,
-    /// At most this many unpinned spaces (the others are replaced by newer ones).
-    #[serde(alias = "worklist_recent")]
+    /// Read and ignored: the spaces are gone (a config from before still loads).
+    #[serde(alias = "worklist_recent", skip_serializing)]
+    #[allow(dead_code)]
     pub spaces_recent: usize,
     /// Text previews read at most this many bytes.
     pub preview_max_bytes: u64,

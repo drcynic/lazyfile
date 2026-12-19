@@ -449,12 +449,23 @@ impl App {
                 }
                 return;
             }
-            // Delete: remove the bookmark (Ctrl+Z brings it back)
+            // Delete: remove the bookmark (Ctrl+Z brings it back); on a drive: eject it
             KeyCode::Delete => {
-                if let Some(JumpRow { kind: JumpKind::Bookmark(i), label, .. }) = self.jump_focused() {
-                    self.bookmarks.remove(i);
-                    self.history_clamp();
-                    self.info(format!("Removed the bookmark {label} (ctrl-z brings it back)"));
+                match self.jump_focused() {
+                    Some(JumpRow { kind: JumpKind::Bookmark(i), label, .. }) => {
+                        self.bookmarks.remove(i);
+                        self.history_clamp();
+                        self.info(format!("Removed the bookmark {label} (ctrl-z brings it back)"));
+                    }
+                    Some(JumpRow { kind: JumpKind::Drive, path, .. }) => {
+                        // back where the list was opened: the drive may be left
+                        let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+                        if self.cwd != h.origin {
+                            self.look_at(&h.origin);
+                        }
+                        self.eject_drive(&path);
+                    }
+                    _ => {}
                 }
                 return;
             }

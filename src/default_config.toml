@@ -5,7 +5,6 @@ show_hidden = true
 keyboard_layout = "us"    # what Shift+1…9 and the key above Tab type: "us", "uk", "de", "ch", "fr", or nine characters
 folder_sizes = true
 scan_network = false      # also count folders on network and FUSE mounts
-spaces_recent = 6         # unpinned spaces kept
 preview_max_bytes = 262144
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
 size_format = "magnitude" # or "bytes"

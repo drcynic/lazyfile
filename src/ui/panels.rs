@@ -1,13 +1,11 @@
-//! The other list (two panels), the jump list, the sidebar's frame.
+//! The other list (two panels), the jump list, the sidebar (while searching).
 use super::*;
 
-/// The other list of two panels (narrow): the folder M and C send to, names only. No frame: a
-/// line on its left, joined to its space's row in the sidebar.
+/// The other list of two panels (narrow): the folder M and C send to, names only.
 pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
-    let slot = app.panel_slot();
     let Some(p) = &app.panel else { return };
     let ic = icons();
-    // framed like the active list, in quiet colors; its space as a tab in the title
+    // framed like the active list, in quiet colors; its bookmark as a tab in the title
     let line_c = SURFACE1;
     let mut title = vec![Span::raw(" ")];
     title.extend(path_title_of(app, &p.dir, area.width as usize * 3 / 4, true));
@@ -16,25 +14,6 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let rows = block.inner(area);
     f.render_widget(block, area);
     app.hits.panel_close = Rect::default();
-    // the connection: from the space's (or drive's) number to the frame, when it's the
-    // column beside the sidebar
-    let row = slot.filter(|_| !app.active_left).and_then(|s| {
-        app.hits.spaces.iter().find(|(_, n)| *n == s).map(|(r, _)| *r).or_else(|| {
-            let d = app.drives.iter().position(|d| d.slot == Some(s))?;
-            app.hits.drives.iter().find(|(_, i)| *i == d).map(|(r, _)| *r)
-        })
-    });
-    if let Some(r) = row.filter(|r| r.y > area.y && r.y + 1 < area.y + area.height) {
-        let buf = f.buffer_mut();
-        for x in r.x + r.width..area.x {
-            if let Some(c) = buf.cell_mut((x, r.y)) {
-                c.set_symbol("─").set_fg(line_c);
-            }
-        }
-        if let Some(c) = buf.cell_mut((area.x, r.y)) {
-            c.set_symbol("┤").set_fg(line_c);
-        }
-    }
     let w = rows.width as usize;
     app.hits.panel = area;
     if let Some(e) = &p.error {
@@ -183,7 +162,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         // the name ends in `/` when it's the folder's own; a bookmark's own name or a
         // drive's label doesn't
         let folder = r.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| r.path.display().to_string());
-        let own = r.label != folder;
+        let drive = if r.kind == JumpKind::Drive { app.drives.iter().find(|d| d.root == r.path) } else { None };
+        let own = r.label != folder || drive.is_some();
         let name = if own { r.label.clone() } else { format!("{folder}/") };
         let here = if r.kind == JumpKind::Here || (r.path == origin && !typed) {
             " here"
@@ -194,7 +174,10 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         };
         let name = trunc(&name, w.saturating_sub(here.width()));
         // where it is: the parent for a folder's name, the whole path for an own name
-        let parent_full = if own { format!("  {}", crate::ui::tilde(&r.path)) } else { crate::app::history_parent(&r.path) };
+        // (a drive: its free space, colored as it runs low; read-only: that)
+        let parent_full = if let Some(d) = drive {
+            if d.read_only { "  read-only".to_string() } else { format!("  {} free", crate::listing::rough_size(d.free)) }
+        } else if own { format!("  {}", crate::ui::tilde(&r.path)) } else { crate::app::history_parent(&r.path) };
         let room = w.saturating_sub(name.width() + here.width());
         let parent = if room > 2 { trunc_start(&parent_full, room) } else { String::new() };
         let pad = w.saturating_sub(parent.width() + name.width() + here.width());
@@ -215,7 +198,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             mark(&name, bright, &ranges(&r.label), 0, &mut spans);
             spans.push(Span::styled(here, dim.italic()));
             spans.push(Span::raw(" ".repeat(pad)));
-            mark(&parent, dim, &[], 0, &mut spans);
+            let low = drive.filter(|d| !d.read_only).map(|d| free_color(d.free_share(), app.cfg.drive_low_free)).filter(|c| *c != OVERLAY0);
+            mark(&parent, low.map_or(dim, |c| dim.fg(c)), &[], 0, &mut spans);
         } else {
             let full = format!("{parent_full}{name}");
             let rg = ranges(&full);
@@ -243,35 +227,16 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
 
 // ----- left: path -----
 
+
+/// The sidebar, only while searching: the search's summary (its filters, clickable), then
+/// the selection.
 pub(super) fn draw_sidebar(f: &mut Frame, area: Rect, app: &mut App) {
-    let ic = icons();
-    let inner = Rect { x: area.x + 1, width: area.width.saturating_sub(2), ..area };
-    let header = Line::from(vec![
-        Span::styled(format!("{} ", ic.app), fg(BLUE)),
-        Span::styled("lazyfile", fg(BLUE).bold()),
-        Span::styled(format!(" {}", crate::VERSION), fg(SURFACE1)),
-    ]);
-    f.render_widget(Paragraph::new(header), Rect { height: 1, ..inner });
-    let body = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
-    // spaces on top, then the summary of a search, then the selection
-    let used = app.spaces.used().len() as u16;
-    let searching = app.search().is_some();
-    // drives below the spaces: a gap, the heading, one row each
-    let drives_h = if app.drives.is_empty() { 0 } else { (app.drives.len() as u16 + 2).min(body.height / 3) };
-    let spaces_h = if app.selection.is_empty() && !searching { body.height - drives_h } else { (used.max(2) + 1).min(body.height / 3) };
-    draw_spaces(f, Rect { height: spaces_h, ..body }, app);
-    app.hits.drives.clear();
-    if drives_h > 0 {
-        let used_h = (used.max(if used == 0 { 2 } else { 0 }) + 1).min(spaces_h);
-        let y = body.y + used_h + 1;
-        let h = drives_h.min((body.y + body.height).saturating_sub(y));
-        draw_drives(f, Rect { y, height: h, ..body }, app);
-    }
-    let mut y = body.y + spaces_h + drives_h + 1;
+    let body = Rect { x: area.x + 1, width: area.width.saturating_sub(2), ..area };
     let bottom = body.y + body.height;
-    if searching && y < bottom {
-        let sel_h = if app.selection.is_empty() { 0 } else { (app.selection_dirs().len() as u16 + 2).min((bottom - y) / 3) };
-        let h = bottom - y - sel_h;
+    let mut y = body.y;
+    if app.search().is_some() {
+        let sel_h = if app.selection.is_empty() { 0 } else { (app.selection_dirs().len() as u16 + 2).min(body.height / 3) };
+        let h = bottom.saturating_sub(y + sel_h);
         let used = draw_search_summary(f, Rect { y, height: h, ..body }, app);
         app.hits.summary = Rect { y, height: used, ..body };
         y += used + 1;

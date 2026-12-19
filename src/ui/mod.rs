@@ -206,8 +206,8 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     let (main, cmd_row, footer) = (rows[0], rows[1], rows[2]);
     app.hits.width = area.width;
     app.hits.panel = Rect::default();
-    // the jump list (`) takes its own column beside the sidebar; with two panels,
-    // the other list's column
+    // the jump list takes its own column left of the list; with two panels, the other
+    // list's column
     let history = matches!(app.mode, Mode::History(_));
     // two panels (not while reading a file or searching): the active list wide, the
     // other narrow; the sidebar and the preview at 70% of their width, the preview
@@ -217,7 +217,8 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     let mut show_preview = main.width >= 100;
     // the command output takes the room a file being read gets
     let wide = app.reading || app.cmd_output_shown();
-    let side = (main.width / 5).clamp(22, 34);
+    // the sidebar only while searching (the summary and its filters)
+    let side = if app.search().is_some() { (main.width / 5).clamp(22, 34) } else { 0 };
     let preview = if show_preview && !wide { main.width as u32 * 30 / 100 + 6 } else { 0 } as u16;
     let mut cons = vec![];
     // which split index holds the list, the other column (panel or history), the preview
@@ -260,11 +261,9 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         preview_at = 3;
     } else {
         if panel {
-            // the history: the sidebar gives it all, the list a fifth
-            let list = main.width.saturating_sub(side + preview);
-            let list4 = list * 4 / 5;
+            // the jump list: a column of its own, the list keeps the rest
             cons.push(Constraint::Length(0));
-            cons.push(Constraint::Length(main.width - list4 - preview));
+            cons.push(Constraint::Length((main.width / 3).clamp(32, 64)));
         } else {
             cons.push(Constraint::Length(side));
         }
@@ -297,7 +296,6 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     let split = Layout::horizontal(cons).split(main);
     let cols = [split[0], split[list_at], split.get(preview_at).copied().unwrap_or_default()];
     app.hits.folders.clear();
-    app.hits.spaces.clear();
     app.hits.facets.clear();
     app.hits.summary = Rect::default();
     if cols[0].width > 0 {
@@ -312,28 +310,6 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         draw_search(f, cols[1], app);
     } else {
         draw_list(f, cols[1], app);
-    }
-    // the active space's (or drive's) row is joined to the list by a line (with two
-    // panels: when the active list is the one beside the sidebar)
-    if (!panel || (two && app.active_left && !history)) && app.search().is_none() && cols[1].width > 0 && cols[0].width > 0 {
-        let here = app.spaces.containing(&app.cwd);
-        let row = match here {
-            Some(s) => app.hits.spaces.iter().find(|(_, n)| *n == s).map(|(r, _)| *r),
-            None => app.drives.iter().position(|d| app.cwd.starts_with(&d.root)).and_then(|d| app.hits.drives.iter().find(|(_, i)| *i == d).map(|(r, _)| *r)),
-        };
-        let muted = app.reading || matches!(app.mode, Mode::Spaces { .. });
-        let border = if !app.selection.is_empty() { YELLOW } else if muted { SURFACE1 } else { LAVENDER };
-        if let Some(r) = row {
-            let buf = f.buffer_mut();
-            for x in r.x + r.width..cols[1].x {
-                if let Some(c) = buf.cell_mut((x, r.y)) {
-                    c.set_symbol("─").set_fg(border);
-                }
-            }
-            if let Some(c) = buf.cell_mut((cols[1].x, r.y)) {
-                c.set_symbol("┤").set_fg(border);
-            }
-        }
     }
     if show_preview {
         draw_preview(f, cols[2], app);

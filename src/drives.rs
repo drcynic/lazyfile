@@ -16,12 +16,10 @@ pub struct Drive {
     pub dev: String,
     pub free: u64,
     pub total: u64,
-    /// The space number it borrows (0-based) while plugged in: set by the app.
-    pub slot: Option<usize>,
     /// Mounted read-only (`ro`): nothing can be written there.
     pub read_only: bool,
     /// A disk that stays (Windows' built-in drives, `C:`): listed, never ejected, and its
-    /// folders can become spaces.
+    /// folders can be bookmarked.
     pub internal: bool,
 }
 
@@ -280,7 +278,7 @@ pub fn scan(roots: &[PathBuf]) -> Vec<Drive> {
         .filter_map(|(root, fs, dev, read_only)| {
             let (free, total) = space(&root)?;
             let label = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.display().to_string());
-            Some(Drive { root, label, fs, dev, free, total, slot: None, read_only, internal: false })
+            Some(Drive { root, label, fs, dev, free, total, read_only, internal: false })
         })
         .collect()
 }
@@ -304,7 +302,7 @@ pub fn scan(_roots: &[PathBuf]) -> Vec<Drive> {
             let (free, total) = space(&root)?;
             let label = if v.label.is_empty() { format!("{c}:") } else { format!("{c}: {}", v.label) };
             let dev = root.display().to_string();
-            Some(Drive { root, label, fs: v.fs.to_lowercase(), dev, free, total, slot: None, read_only: v.read_only, internal })
+            Some(Drive { root, label, fs: v.fs.to_lowercase(), dev, free, total, read_only: v.read_only, internal })
         })
         .collect()
 }
@@ -456,7 +454,7 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
             "block devices below a root, and phones wherever they are"
         );
         // a phone comes off with fusermount, never udisks
-        let phone = Drive { root: PathBuf::from("/x/Phone"), label: "Phone".into(), fs: "fuse.ifuse".into(), dev: "ifuse".into(), free: 1, total: 2, slot: None, read_only: false, internal: false };
+        let phone = Drive { root: PathBuf::from("/x/Phone"), label: "Phone".into(), fs: "fuse.ifuse".into(), dev: "ifuse".into(), free: 1, total: 2, read_only: false, internal: false };
         let cmds = eject_commands(&phone, |t| t != "fusermount");
         assert_eq!(cmds.iter().map(|c| c[0].as_str()).collect::<Vec<_>>(), ["fusermount3", "umount"]);
     }
@@ -478,7 +476,7 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
 
     #[test]
     fn eject_tries_udisks_then_gio_then_umount() {
-        let d = Drive { root: PathBuf::from("/run/media/me/STICK"), label: "STICK".into(), fs: "vfat".into(), dev: "/dev/sdb1".into(), free: 0, total: 0, slot: None, read_only: false, internal: false };
+        let d = Drive { root: PathBuf::from("/run/media/me/STICK"), label: "STICK".into(), fs: "vfat".into(), dev: "/dev/sdb1".into(), free: 0, total: 0, read_only: false, internal: false };
         let all = eject_commands(&d, |_| true);
         assert_eq!(all.iter().map(|c| c[0].as_str()).collect::<Vec<_>>(), ["udisksctl", "gio", "umount"]);
         assert!(all[0].contains(&"/dev/sdb1".to_string()));
@@ -501,7 +499,7 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
 
     #[test]
     fn built_in_disks_are_not_ejected() {
-        let d = Drive { root: PathBuf::from("/"), label: "C:".into(), fs: "ntfs".into(), dev: String::new(), free: 0, total: 0, slot: None, read_only: false, internal: true };
+        let d = Drive { root: PathBuf::from("/"), label: "C:".into(), fs: "ntfs".into(), dev: String::new(), free: 0, total: 0, read_only: false, internal: true };
         assert!(cant_eject(&d).unwrap().contains("built-in"));
         assert_eq!(cant_eject(&Drive { internal: false, ..d }), None);
     }

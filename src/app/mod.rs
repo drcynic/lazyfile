@@ -4,7 +4,6 @@ use crate::filter;
 use crate::input::TextInput;
 use crate::listing::{self, Entry, Sort};
 use crate::ops::{self, Batch, Conflict, DoneKind, Request, TrashBin};
-use crate::spaces::{PinState, Spaces};
 use std::sync::Arc;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
@@ -77,7 +76,6 @@ pub struct Env {
     pub trash: Arc<dyn TrashBin>,
     pub journal: Option<PathBuf>,
     pub undo: Option<PathBuf>,
-    pub spaces: Option<PathBuf>,
     pub bookmarks: Option<PathBuf>,
     pub sizes: Option<PathBuf>,
     /// Where drive indexes are kept (one file per file system).
@@ -92,7 +90,7 @@ pub struct Env {
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), spaces: Spaces::default_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path() }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path() }
     }
 }
 
@@ -131,8 +129,6 @@ pub enum Mode {
     MultiRename(Box<crate::rename::Dialog>),
     /// Searching below the shown folder.
     Search(Box<crate::search::Search>),
-    /// Tab: pick a space. `then` is a pending m (move) or c (copy) waiting for a digit.
-    Spaces { cursor: usize, then: Option<char> },
     /// Quick edit of a text file in the preview.
     Edit(Box<crate::editor::Editor>),
     /// `` ` ``: the jump list (bookmarks, drives, history) in the panel column; typing filters,
@@ -578,10 +574,6 @@ pub struct Hits {
     /// (row rect, folder) in the path panel.
     /// Folder rows of the selection panel.
     pub folders: Vec<(Rect, PathBuf)>,
-    /// (row rect, slot) of the spaces panel.
-    pub spaces: Vec<(Rect, usize)>,
-    /// Rows of the Drives section: (row, drive index).
-    pub drives: Vec<(Rect, usize)>,
     /// Clickable rows of the search summary.
     pub facets: Vec<(Rect, Facet)>,
     /// The search summary in the sidebar (the wheel there scrolls its extensions).
@@ -699,8 +691,6 @@ fn is_archive(e: &Entry) -> bool {
 }
 /// Staying this long in a folder makes it a visit, also when only passing through.
 const DWELL: Duration = Duration::from_millis(700);
-/// How long a new space's row pulses.
-pub const BORN: Duration = Duration::from_millis(1800);
 /// The last free-space reading: the folder, and its drive's (free, total) bytes.
 type FreeHere = Arc<std::sync::Mutex<Option<(PathBuf, Option<(u64, u64)>)>>>;
 
@@ -841,9 +831,6 @@ pub struct App {
     pub turn: Option<Turn>,
     /// A transition waiting for the new folder's listing: which way, the old rows.
     turn_from: Option<(bool, Vec<ratatui::text::Line<'static>>)>,
-    /// A space that just came to be (a new folder, a folder moved into): its number and
-    /// since when; its row pulses so it's noticed.
-    pub space_born: Option<(usize, Instant)>,
     /// The folder `entries` were read from (None before the first listing).
     listed: Option<PathBuf>,
     watcher: Option<notify::RecommendedWatcher>,
@@ -911,18 +898,15 @@ pub struct App {
     pub shell: Option<(String, PathBuf)>,
     /// Name to focus when the next operation finishes.
     focus_after: Option<PathBuf>,
-    pub spaces: Spaces,
     pub bookmarks: crate::bookmarks::Bookmarks,
     /// Removable drives mounted now (from the drives watcher).
     pub drives: Vec<crate::drives::Drive>,
-    /// The number each drive had (by mount point), so a stick plugged in again gets it back.
-    drive_memory: HashMap<PathBuf, usize>,
+    /// The first list of drives came (later ones say what was plugged in).
+    drives_seen: bool,
     /// Eject this drive when the running operations are done.
     eject_after: Option<PathBuf>,
     /// Long lines wrap in the preview and in quick edit (Alt+Z, for this session).
     pub wrap: bool,
-    /// Folder to make a space when the next operation finishes.
-    touch_after: Option<PathBuf>,
     preview_tx: Sender<crate::preview::Job>,
     /// What was last asked of the preview worker (path, mtime, pixel size).
     preview_asked: Option<PreviewKey>,
@@ -1001,7 +985,6 @@ impl App {
             list_shot: Vec::new(),
             turn: None,
             turn_from: None,
-            space_born: None,
             preview_scroll: None,
             reading: false,
             read_find: None,
@@ -1053,13 +1036,11 @@ impl App {
             cmd_shown: false,
             shell: None,
             focus_after: None,
-            spaces: Spaces::load(env.spaces.clone(), cfg.spaces_recent),
             bookmarks: crate::bookmarks::Bookmarks::load(env.bookmarks.clone()),
             drives: Vec::new(),
-            drive_memory: HashMap::new(),
+            drives_seen: false,
             eject_after: None,
             wrap: cfg.wrap,
-            touch_after: None,
             preview_tx: {
                 let ptx = tx.clone();
                 crate::preview::spawn(move |p: Arc<crate::preview::Preview>| {

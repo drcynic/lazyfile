@@ -57,7 +57,6 @@ pub fn test_env(tmp: &Path) -> Env {
         trash: Arc::new(ops::FolderTrash::new(side.join("trash"))),
         journal: Some(side.join("journal.jsonl")),
         undo: Some(side.join("undo.json")),
-        spaces: Some(side.join("spaces.json")),
         bookmarks: Some(side.join("bookmarks.json")),
         sizes: Some(side.join("sizes.json")),
         index_dir: Some(side.join("index")),
@@ -640,7 +639,7 @@ fn the_command_list_is_drawn_while_typing_a_name() {
 fn a_folder_on_a_drive_has_the_drive_as_tab_in_its_title() {
     let (d, mut app) = fixture();
     let r = root(&d);
-    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false, internal: false }]));
+    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: false }]));
     app.go_to(&r.join("src"));
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 20)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
@@ -902,7 +901,7 @@ fn two_weighty_commands_in_a_blink_the_second_is_held_back() {
 }
 
 #[test]
-fn vim_w_wraps_and_shift_w_pins() {
+fn vim_w_wraps_and_shift_w_bookmarks() {
     let (_d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
     let was = app.wrap;
     app.on_key(ch('w'));
@@ -910,11 +909,10 @@ fn vim_w_wraps_and_shift_w_pins() {
     // on a folder: that folder; on a file: this one
     app.go_to_item(&app.cwd.join("src"));
     app.on_key(ch('W'));
-    assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("src is space 1 (1: go there, Shift+1:")), "W: a space: {:?}", app.message);
-    assert_eq!(app.spaces.slot_of(&app.cwd.join("src")), Some(0));
+    assert_eq!(app.bookmarks.index_of(&app.cwd.join("src")), Some(0));
     app.go_to_item(&app.cwd.join("alpha.txt"));
     app.on_key(ch('W'));
-    assert_eq!(app.spaces.slot_of(&app.cwd.clone()), Some(1));
+    assert_eq!(app.bookmarks.index_of(&app.cwd.clone()), Some(1));
 }
 
 #[test]
@@ -1724,8 +1722,9 @@ fn sidebar_filters_narrow_the_search() {
 #[test]
 fn wheel_over_the_sidebar_scrolls_the_extensions() {
     let (d, mut app) = fixture();
-    for e in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"] {
-        std::fs::write(root(&d).join(format!("file.{e}")), "x").unwrap();
+    // more extensions than the sidebar has rows
+    for e in 'a'..='z' {
+        std::fs::write(root(&d).join(format!("file.{e}{e}")), "x").unwrap();
     }
     app.on_key(ch('/'));
     wait_search(&mut app);
@@ -2034,88 +2033,59 @@ fn scrolling_a_pdf_turns_pages() {
 }
 
 #[test]
-fn drives_in_the_sidebar() {
+fn drives_in_the_jump_list() {
     let (d, mut app) = fixture();
     let r = root(&d);
     // a "drive" that is just a folder of the fixture; low on space
-    app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1_000_000, total: 100_000_000, slot: None, read_only: false, internal: false }];
+    app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1_000_000, total: 100_000_000, read_only: false, internal: false }];
+    backtick(&mut app);
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-    let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(text.contains("Drives"), "section shown");
-    assert!(text.contains("1.0M free"), "free space shown");
-    let row = app.hits.drives[0].0;
-    let cell = term.backend().buffer()[(row.x + row.width - 2, row.y)].clone();
-    assert_eq!(cell.fg, crate::theme::RED, "critical free space is red");
-    // a click goes there
-    app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: row.x + 3, row: row.y, modifiers: KeyModifiers::NONE });
+    let buf = term.backend().buffer();
+    let text: String = buf.content().iter().map(|c| c.symbol()).collect();
+    assert!(text.contains("drives") && text.contains("STICK"), "section shown");
+    let row = (0..30).find(|&y| (0..120).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>().contains("1.0M free")).expect("free space shown");
+    let line: String = (0..120).map(|x| buf[(x, row)].symbol().to_string()).collect();
+    let x = line.find("1.0M").map(|b| line[..b].chars().count()).unwrap() as u16;
+    assert_eq!(buf[(x, row)].fg, crate::theme::RED, "critical free space is red");
+    // Enter goes there
+    jump_down_to(&mut app, JumpKind::Drive);
+    app.on_key(key(KeyCode::Enter));
     assert_eq!(app.cwd, r.join("src"));
 }
 
 #[test]
-fn drive_numbers_go_up_with_the_list() {
+fn a_plugged_in_drive_is_said() {
     let (d, mut app) = fixture();
-    let disk = |name: &str| crate::drives::Drive { root: d.path().join(name), label: name.into(), fs: "ntfs".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false, internal: true };
-    app.on_msg(Msg::Drives(vec![disk("C"), disk("D")]));
-    assert_eq!(app.drives.iter().map(|d| d.slot).collect::<Vec<_>>(), [Some(7), Some(8)], "C: 8, D: 9");
-    // one plugged in later takes the next free number; the others keep theirs
-    app.on_msg(Msg::Drives(vec![disk("C"), disk("D"), disk("E")]));
-    assert_eq!(app.drives.iter().map(|d| d.slot).collect::<Vec<_>>(), [Some(7), Some(8), Some(6)]);
+    let disk = |name: &str, internal| crate::drives::Drive { root: d.path().join(name), label: name.into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal };
+    // the drives there at the start are not news
+    app.on_msg(Msg::Drives(vec![disk("C", true), disk("OLD", false)]));
+    assert!(app.message.is_none());
+    app.on_msg(Msg::Drives(vec![disk("C", true), disk("OLD", false), disk("STICK", false)]));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("STICK plugged in")), "{:?}", app.message);
 }
+
 
 #[test]
 fn eject_waits_for_running_copies() {
     let (d, mut app) = fixture();
     let stick = d.path().join("stick");
     std::fs::create_dir(&stick).unwrap();
-    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false, internal: false }]));
-    app.spaces.toggle_pin(&app.cwd.clone()); // a space, so the cursor can be off the drive
+    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: false }]));
     // a copy still running: ejecting only notes it (no unmount command runs here)
     app.pending = 1;
-    // the cursor on a space: e waits for the number
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    app.on_key(key(KeyCode::Down));
-    app.on_key(ch('e'));
-    app.on_key(ch('9'));
+    // Delete on the drive in the jump list ejects it; the list closes
+    backtick(&mut app);
+    jump_down_to(&mut app, JumpKind::Drive);
+    app.on_key(key(KeyCode::Delete));
     assert_eq!(app.eject_after.as_deref(), Some(stick.as_path()));
     assert!(app.message.as_ref().is_some_and(|m| m.0.contains("when the copying is done")));
-    app.eject_after = None;
-    // the cursor on the drive (it starts there): e alone
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    app.on_key(ch('e'));
-    assert_eq!(app.eject_after.as_deref(), Some(stick.as_path()));
-    app.eject_after = None;
-    // a number that is no drive
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    app.on_key(key(KeyCode::Down));
-    app.on_key(ch('e'));
-    app.on_key(ch('5'));
-    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("isn't a drive")));
+    assert!(matches!(app.mode, Mode::Normal));
     // ejected: gone from the list at once
     app.on_msg(Msg::Ejected("STICK".into(), stick.clone(), Ok(true)));
     assert!(app.drives.is_empty());
 }
 
-#[test]
-fn picker_cursor_reaches_drives() {
-    let (d, mut app) = fixture();
-    let stick = d.path().join("stick");
-    std::fs::create_dir(&stick).unwrap();
-    app.spaces.toggle_pin(&app.cwd.clone()); // one space
-    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false, internal: false }]));
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    // from the space we're in, the cursor starts on the next: the drive
-    assert_eq!(app.picker_slots(), vec![0, 8]);
-    assert!(matches!(app.mode, Mode::Spaces { cursor: 1, .. }));
-    app.on_key(key(KeyCode::Down));
-    assert!(matches!(app.mode, Mode::Spaces { cursor: 0, .. }), "wraps to the space");
-    app.on_key(key(KeyCode::Up));
-    // x doesn't remove a drive
-    app.on_key(ch('x'));
-    assert_eq!(app.drives.len(), 1);
-    app.on_key(key(KeyCode::Enter));
-    assert_eq!(app.cwd, stick);
-}
 
 #[test]
 fn trash_folders_are_not_trashed() {
@@ -2273,7 +2243,6 @@ fn history_back_forward_and_list() {
     let x = line.find("root/").map(|b| line[..b].chars().count()).unwrap() as u16;
     assert_eq!(buf[(x, row)].fg, crate::theme::PEACH);
     assert_ne!(buf[(x + 3, row)].fg, crate::theme::PEACH, "t isn't part of the match");
-    assert!(!screen.contains("Spaces"), "the sidebar steps aside");
     // Esc (twice: the filter, then the list): back where it was opened
     app.on_key(key(KeyCode::Esc));
     app.on_key(key(KeyCode::Esc));
@@ -2310,20 +2279,6 @@ fn passing_through_folders_quickly_is_not_history() {
     assert_eq!(app.back, [r]);
 }
 
-#[test]
-fn right_in_the_picker_opens_the_space_as_the_panel() {
-    let (d, mut app) = fixture();
-    let out = d.path().join("out");
-    std::fs::create_dir(&out).unwrap();
-    app.spaces.toggle_pin(&out);
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    app.on_key(key(KeyCode::Left));
-    assert!(app.panel.is_none(), "← doesn't");
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    app.on_key(key(KeyCode::Right));
-    assert_eq!(app.panel.as_ref().unwrap().dir, out);
-    assert!(matches!(app.mode, Mode::Normal));
-}
 
 #[test]
 fn copies_show_up_in_the_target_panel_one_by_one() {
@@ -2378,7 +2333,7 @@ fn a_rename_that_fails_says_so() {
 fn nothing_is_tried_on_a_read_only_drive() {
     let (d, mut app) = fixture();
     let r = root(&d);
-    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "OLD".into(), fs: "hfsplus".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: true, internal: false }]));
+    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.clone(), label: "OLD".into(), fs: "hfsplus".into(), dev: String::new(), free: 1, total: 2, read_only: true, internal: false }]));
     type_text(&mut app, "alpha");
     app.on_key(key(KeyCode::Esc));
     app.on_key(ch('D'));
@@ -2792,14 +2747,10 @@ fn tab_opens_two_panels_with_this_list_on_the_left() {
     assert_eq!(app.panel.as_ref().map(|p| p.dir.clone()), Some(r.clone()));
     assert!(app.active_left);
     assert_eq!(app.cwd, r);
-    // with two: Tab switches; Shift+Tab is the spaces picker
+    // with two: Tab switches
     app.go_to(&r.join("src"));
     app.on_key(key(KeyCode::Tab));
     assert_eq!((app.cwd.clone(), app.panel.as_ref().unwrap().dir.clone()), (r.clone(), r.join("src")));
-    app.spaces.toggle_pin(&r);
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    assert!(matches!(app.mode, Mode::Spaces { .. }));
-    app.on_key(key(KeyCode::Esc));
     // back to one list (Esc); on a folder: Tab opens that folder as the other list
     app.on_key(key(KeyCode::Esc));
     assert!(app.panel.is_none());
@@ -2808,10 +2759,6 @@ fn tab_opens_two_panels_with_this_list_on_the_left() {
     app.on_key(key(KeyCode::Tab));
     assert_eq!(app.panel.as_ref().map(|p| p.dir.clone()), Some(r.join("src")));
     assert_eq!(app.cwd, r);
-    // one list, Shift+Tab: the picker too
-    app.on_key(key(KeyCode::Esc));
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    assert!(matches!(app.mode, Mode::Spaces { .. }));
 }
 
 #[test]
@@ -2875,9 +2822,7 @@ fn two_panels_tab_switches_and_each_keeps_its_own_state() {
     assert_eq!(app.filter, "beta");
     assert_eq!(app.focused().unwrap().name, "beta.rs");
     assert!(!app.back.contains(&out), "each list keeps its own history");
-    // Shift+Tab: the spaces (none here: it says so); Esc: the filter, then the panels
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("No spaces yet")));
+    // Esc: the filter, then the panels
     app.on_key(key(KeyCode::Esc));
     assert!(app.filter.is_empty() && app.panel.is_some());
     app.on_key(key(KeyCode::Esc));
@@ -2899,6 +2844,8 @@ fn the_divider_slides_into_place() {
     // opening: at first as with one panel, the other list hardly there
     app.open_panel(&out);
     assert!(matches!(app.slide, Some((_, Slide::Open))) && app.animating());
+    // (held at its start: a slow test run would be further along)
+    app.slide = Some((Instant::now() + Duration::from_secs(5), Slide::Open));
     let (list, panel) = cols(&mut app);
     assert!(list.x <= one.x + 1 && panel.width <= 2, "starts from one panel: {list:?} {panel:?}");
     app.slide = Some((done(), Slide::Open));
@@ -2949,35 +2896,6 @@ fn sizes_and_dates_fade_across_when_panels_switch() {
     assert!(lum(start) < lum(end), "the wide one's dates come in: {start:?} → {end:?}");
 }
 
-#[test]
-fn the_space_line_joins_the_list_beside_the_sidebar() {
-    let (d, mut app) = fixture();
-    let r = root(&d);
-    let out = d.path().join("out");
-    std::fs::create_dir(&out).unwrap();
-    // both folders are spaces
-    app.spaces.toggle_pin(&r);
-    app.spaces.toggle_pin(&out);
-    let joined = |app: &mut App| {
-        // the layout in place (a slide's timing depends on the machine's load)
-        app.slide = None;
-        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
-        term.draw(|f| crate::ui::draw(f, app)).unwrap();
-        let b = term.backend().buffer().clone();
-        // the column beside the sidebar: its frame's left edge
-        let x = if app.active_left { app.hits.list.x - 1 } else { app.hits.panel.x };
-        (0..30).any(|y| b[(x, y)].symbol() == "┤")
-    };
-    // the active list on the left: joined to its space
-    app.open_panel(&out);
-    assert!(app.active_left && joined(&mut app), "active list beside the sidebar");
-    // Ctrl+← on a file: the other list on the left, joined to its space; still active here
-    type_text(&mut app, "alpha");
-    app.on_key(key(KeyCode::Esc));
-    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL));
-    assert!(!app.active_left && app.cwd == r);
-    assert!(joined(&mut app), "the other list beside the sidebar");
-}
 
 #[test]
 fn target_panel_takes_moves_and_swaps() {
@@ -3054,7 +2972,6 @@ fn target_panel_takes_moves_and_swaps() {
     app.on_key(ctrl(KeyCode::Left));
     settle(&mut app);
     assert!(r.join("Cargo.toml").exists() && !app.active_left && app.cwd == r);
-    assert!(app.spaces.slot_of(&out).is_none(), "moving into the panel makes no space");
     // on a folder with the panel open: the folder goes there instead (nothing moves)
     app.on_key(key(KeyCode::Home));
     assert!(app.focused().unwrap().is_dir);
@@ -3116,17 +3033,6 @@ fn shift_s_sorts_search_hits() {
     assert_eq!(s.sort_label(), "best match", "round again");
 }
 
-#[test]
-fn a_new_folder_becomes_a_space_and_pulses() {
-    let (_d, mut app) = fixture();
-    app.on_key(ch('N'));
-    type_text(&mut app, "fresh");
-    app.on_key(key(KeyCode::Enter));
-    settle(&mut app);
-    let (slot, _) = app.space_born.expect("a new space");
-    assert_eq!(app.spaces.get(slot).unwrap().name(), "fresh");
-    assert!(app.animating());
-}
 
 #[test]
 fn quick_edit_find_bar_is_drawn() {
@@ -3316,7 +3222,7 @@ fn sending_to_another_disk_copies() {
         return;
     }
     let stick = other.path().to_path_buf();
-    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), dev: String::new(), free: 1, total: 2, slot: None, read_only: false, internal: false }]));
+    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: false }]));
     type_text(&mut app, "alpha");
     app.on_key(KeyEvent::new(KeyCode::Char('('), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
     app.on_key(ch('y'));
@@ -3345,40 +3251,7 @@ fn right_reads_in_the_search_too() {
     assert!(matches!(app.mode, Mode::Search(_)));
 }
 
-#[test]
-fn spaces_reorder_and_remove_in_picker() {
-    let (d, mut app) = fixture();
-    let r = root(&d);
-    app.spaces.touch(&r.join("src"));
-    app.spaces.touch(&r);
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    if let Mode::Spaces { cursor, .. } = &mut app.mode {
-        *cursor = 0;
-    }
-    // Shift+Down: src moves from 1 to 2
-    let mut down = key(KeyCode::Down);
-    down.modifiers = KeyModifiers::SHIFT;
-    app.on_key(down);
-    assert_eq!(app.spaces.slot_of(&r.join("src")), Some(1));
-    // K moves it back
-    app.on_key(ch('K'));
-    assert_eq!(app.spaces.slot_of(&r.join("src")), Some(0));
-    // x removes, u brings back
-    app.on_key(ch('x'));
-    assert_eq!(app.spaces.slot_of(&r.join("src")), None);
-    app.on_key(ch('u'));
-    assert_eq!(app.spaces.slot_of(&r.join("src")), Some(0));
-}
 
-#[test]
-fn targets_become_spaces() {
-    let (d, mut app) = fixture();
-    app.on_key(ch('N'));
-    type_text(&mut app, "out");
-    app.on_key(key(KeyCode::Enter));
-    settle(&mut app);
-    assert_eq!(app.spaces.slot_of(&root(&d).join("out")), Some(0));
-}
 
 #[test]
 fn multi_rename_numbers() {
@@ -3998,7 +3871,7 @@ fn jump_list_bookmarks_numbers_and_digits() {
     app.on_key(ch('#'));
     assert_eq!(app.bookmarks.by_key(3), Some(0));
     let s = screen_text(&mut app);
-    assert!(s.contains("bookmarks ─") && s.contains("│ 3 ~/"), "a heading and the number: {s}");
+    assert!(s.contains("bookmarks ─") && s.contains("│ 3 ") && s.contains("photos/"), "a heading and the number: {s}");
     // ` again: closed, back where it was opened
     backtick(&mut app);
     assert!(matches!(app.mode, Mode::Normal));
@@ -4126,42 +3999,26 @@ fn a_doubled_backtick_is_one_press() {
     assert!(matches!(app.mode, Mode::Normal), "closed, not opened again");
 }
 
-#[test]
-fn drives_borrow_space_numbers() {
-    let (d, mut app) = fixture();
-    let stick = d.path().join("stick");
-    std::fs::create_dir(&stick).unwrap();
-    // a space in slot 1; the drive takes a free number from 9 down
-    app.on_key(ch('W'));
-    let drive = |slot| crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, slot, read_only: false, internal: false };
-    app.on_msg(Msg::Drives(vec![drive(None)]));
-    assert_eq!(app.drives[0].slot, Some(8), "from 9 down");
-    // the picker's 9 goes there
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    app.on_key(ch('9'));
-    assert_eq!(app.cwd, stick);
-    assert_eq!(app.spaces.used(), vec![0], "a drive never becomes a space");
-    // unplugged and back: the same number
-    app.on_msg(Msg::Drives(vec![]));
-    app.on_msg(Msg::Drives(vec![drive(None)]));
-    assert_eq!(app.drives[0].slot, Some(8));
-}
 
 #[test]
-fn spaces_remember_the_place_inside() {
+fn bookmarks_remember_the_place_inside() {
     let (d, mut app) = fixture();
     let r = root(&d);
-    // W makes src a space; going deeper is remembered
+    // W bookmarks src (at the end, no number); going deeper is remembered
     app.go_to(&r.join("src"));
     app.on_key(ch('W'));
-    assert_eq!(app.spaces.slot_of(&r.join("src")), Some(0));
+    assert_eq!(app.bookmarks.index_of(&r.join("src")), Some(0));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("Bookmarked src")), "{:?}", app.message);
+    app.on_key(ch('W'));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("already")), "{:?}", app.message);
+    assert_eq!(app.bookmarks.list.len(), 1);
     std::fs::create_dir(r.join("src/deep")).unwrap();
     app.go_to(&r.join("src/deep"));
     app.go_to(&r);
-    // Shift+Tab, 1: back where we were in it
-    app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    assert!(matches!(app.mode, Mode::Spaces { .. }));
-    app.on_key(ch('1'));
+    // the jump list, Enter on it: back where we were in it
+    backtick(&mut app);
+    jump_down_to(&mut app, JumpKind::Bookmark(0));
+    app.on_key(key(KeyCode::Enter));
     assert_eq!(app.cwd, r.join("src/deep"));
     assert!(matches!(app.mode, Mode::Normal));
 }
@@ -4233,4 +4090,15 @@ fn the_jump_key_is_the_key_above_tab_of_the_layout() {
     // a dead key pressed twice: ^^ is one press
     app.on_key(ch('^'));
     assert!(matches!(app.mode, Mode::History(_)));
+}
+
+/// In the jump list: ↓ until the focused row is `kind` (looking at each on the way).
+fn jump_down_to(app: &mut App, kind: JumpKind) {
+    for _ in 0..20 {
+        if app.jump_focused().is_some_and(|r| r.kind == kind) {
+            return;
+        }
+        app.on_key(key(KeyCode::Down));
+    }
+    panic!("no {kind:?} row");
 }

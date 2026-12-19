@@ -12,13 +12,8 @@ impl App {
 
     /// Called every frame.
     pub fn tick(&mut self) {
-        // spaces may have taken a drive's number
-        self.number_drives();
         if let Mode::MultiRename(d) = &mut self.mode {
             d.poll();
-        }
-        if self.space_born.is_some_and(|(_, t)| t.elapsed() >= BORN) {
-            self.space_born = None;
         }
         if let Some((_, err, t)) = &self.message
             && t.elapsed() > Duration::from_secs(if *err { 8 } else { 3 })
@@ -627,7 +622,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || self.space_born.is_some() || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
+        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.slide.is_some_and(|(t, _)| t.elapsed() < SLIDE)
     }
 
     pub fn on_msg(&mut self, m: Msg) {
@@ -638,8 +633,15 @@ impl App {
                 }
             }
             Msg::Drives(d) => {
+                // one plugged in (not the drives there at the start): said, as the sidebar showed it
+                if self.drives_seen {
+                    let new: Vec<String> = d.iter().filter(|n| !n.internal && !self.drives.iter().any(|o| o.root == n.root)).map(|n| n.label.clone()).collect();
+                    if !new.is_empty() {
+                        self.info(format!("{} plugged in ({} lists it)", new.join(", "), self.jump_key));
+                    }
+                }
+                self.drives_seen = true;
                 self.drives = d;
-                self.number_drives();
                 self.attach_indexes();
             }
             Msg::Listed(dir) => self.finish_loading(&dir),

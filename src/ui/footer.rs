@@ -70,9 +70,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     let hints: &[(&str, &str)] = if jump == Some(true) {
         &[(".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "go"), ("→", "other list"), ("esc", "clear")]
     } else if jump.is_some() {
-        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→", "other list"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("del", "remove"), ("esc", "back")]
-    } else if let Mode::Spaces { .. } = app.mode {
-        &[("1-9", "go"), ("↑↓ enter", "pick"), ("→", "other panel"), ("⇧↑↓ J K", "reorder"), ("p", "pin"), ("x", "remove"), ("u", "undo remove"), ("esc", "close")]
+        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→", "other list"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("del", "remove / eject"), ("esc", "back")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         // what ↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
@@ -131,13 +129,13 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
             };
         }
     }
-    // two panels: M and C go to the other list, Tab switches, Shift+Tab the spaces
+    // two panels: M and C go to the other list, Tab switches
     if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
         // (a selection made elsewhere comes here)
         let to = if app.selection_elsewhere() { "here".to_string() } else { format!("→ {}", app.panel_name()) };
         let (m, c) = if app.cfg.direct_keys() { ("m", "c") } else { ("M", "C") };
         hints.retain(|(k, _)| !k.eq_ignore_ascii_case("M") && !k.eq_ignore_ascii_case("C") && k != "tab");
-        hints.splice(0..0, [(m.into(), format!("move {to}")), (c.into(), format!("copy {to}")), ("tab".into(), "switch".into()), ("^x".into(), "swap sides".into()), ("⇧tab".into(), "spaces".into()), ("esc".into(), "one panel".into())]);
+        hints.splice(0..0, [(m.into(), format!("move {to}")), (c.into(), format!("copy {to}")), ("tab".into(), "switch".into()), ("^x".into(), "swap sides".into()), ("esc".into(), "one panel".into())]);
         if !app.selection.is_empty() {
             // Esc clears the selection first
             hints.retain(|(k, d)| !(k == "esc" && d == "one panel"));

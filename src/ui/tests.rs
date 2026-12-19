@@ -277,8 +277,8 @@ fn path_title_parts() {
     // (C:/… on Windows)
     assert!(t.ends_with("/root/src/deep/") && (t.starts_with('/') || cfg!(windows)), "{t}");
     assert_eq!(text(path_title(&app, 13)), "…/src/deep/");
-    app.spaces.touch(&r.join("src"));
-    // a space: its name as a tab (dark on its color, a pointed end), no number
+    app.bookmarks.add(&r.join("src"));
+    // a bookmark: its name as a tab (dark on its color, a pointed end), no number
     let pt = icons().point;
     let sp = path_title(&app, 100);
     assert_eq!(text(sp.clone()), format!(" src {pt} deep/"));
@@ -333,7 +333,6 @@ fn renders_without_panic() {
     let buf = t.backend().buffer().clone();
     let text: String = buf.content().iter().map(|c| c.symbol()).collect();
     assert!(text.contains("Cargo.toml"));
-    assert!(text.contains("lazyfile"));
     // tiny terminal
     let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 5)).unwrap();
     t.draw(|f| draw(f, &mut app)).unwrap();

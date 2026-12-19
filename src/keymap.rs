@@ -21,7 +21,8 @@ const fn a(name: &'static str, key: &'static str, vim: &'static str, what: &'sta
 }
 
 /// Every action a key can be bound to. `filter` has no key of its own in the commander
-/// scheme, `bookmark_1`…`bookmark_9` in neither (`Shift+1…9`): they are done directly.
+/// scheme, `jump` (the key above Tab) and `bookmark_1`…`bookmark_9` (`Shift+1…9`) in
+/// neither: they are done directly.
 pub const ACTIONS: &[Action] = &[
     a("up", "up", "k", "Move up"),
     a("down", "down", "j", "Move down"),
@@ -37,13 +38,12 @@ pub const ACTIONS: &[Action] = &[
     a("home_folder", "~", "", "Home folder"),
     a("back", "alt-left", "H", "Back through the folders visited"),
     a("forward", "alt-right", "L", "Forward through the folders visited"),
-    a("history", "alt-down", "alt-j", "The folders visited: pick one"),
+    a("jump", "", "", "The jump list: bookmarks, drives, recent folders"),
     a("filter", "", "/", "Start typing into the quick filter"),
     a("search", "ctrl-f", "", "Search below this folder"),
     a("goto", "G", "ctrl-l", "Go to a path"),
     a("command_line", ":", "", "Command line"),
     a("help", "?", "", "Help"),
-    a("spaces", "shift-tab", "", "The spaces picker"),
     a("bookmark_1", "", "", "Go to bookmark 1"),
     a("bookmark_2", "", "", "Go to bookmark 2"),
     a("bookmark_3", "", "", "Go to bookmark 3"),
@@ -53,7 +53,7 @@ pub const ACTIONS: &[Action] = &[
     a("bookmark_7", "", "", "Go to bookmark 7"),
     a("bookmark_8", "", "", "Go to bookmark 8"),
     a("bookmark_9", "", "", "Go to bookmark 9"),
-    a("pin", "W", "W", "Make the focused folder (on a file: this one) a space; on a space: pin / unpin"),
+    a("bookmark", "W", "W", "Bookmark the focused folder (on a file: this one)"),
     a("select", "space", "", "Toggle select and move down"),
     a("select_all", "A", "a", "Select all matches (again: none)"),
     a("move", "M", "", "Move the selection here (or to the other of two panels)"),
@@ -100,6 +100,7 @@ impl Action {
     pub fn target(&self) -> Option<Target> {
         Some(match self.name {
             "filter" => Target::Filter,
+            "jump" => Target::Jump,
             n if n.starts_with("bookmark_") => Target::Bookmark(n[9..].parse::<u8>().unwrap_or(1)),
             n if self.key.is_empty() => Target::Named(n),
             _ => Target::Key(parse(self.key).ok()?),
@@ -139,6 +140,8 @@ pub enum Target {
     Filter,
     /// Go to the bookmark with number n (1…9).
     Bookmark(u8),
+    /// Open the jump list (its key depends on the keyboard layout).
+    Jump,
     /// An action without a key (a command), by name.
     Named(&'static str),
 }
@@ -175,8 +178,12 @@ impl Keymap {
     pub fn new(bindings: &BTreeMap<String, Keys>, unbind: &[String], vim: bool, direct: bool) -> Keymap {
         let mut m = Keymap::default();
         for (name, keys) in bindings {
-            // (`space_1`…: the name before bookmarks)
-            let name = name.strip_prefix("space_").map_or_else(|| name.clone(), |n| format!("bookmark_{n}"));
+            // (the names before bookmarks: `space_1`…, `pin`, `history`)
+            let name = match name.as_str() {
+                "pin" => "bookmark".to_string(),
+                "history" => "jump".to_string(),
+                _ => name.strip_prefix("space_").map_or_else(|| name.clone(), |n| format!("bookmark_{n}")),
+            };
             let Some(action) = ACTIONS.iter().find(|a| a.name == name) else {
                 m.warnings.push(format!("bindings: no action \"{name}\" (see the README for the list)"));
                 continue;

@@ -108,6 +108,7 @@ impl App {
             }
             crate::keymap::Target::Filter => self.info("Type to filter"),
             crate::keymap::Target::Bookmark(n) => self.jump_to_key(n),
+            crate::keymap::Target::Jump => self.open_jump(),
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
             crate::keymap::Target::Named("zip") => self.zip_targets(),
             crate::keymap::Target::Named("unzip") => self.unzip_targets(false),
@@ -436,19 +437,11 @@ impl App {
 
     /// keys = "vim": h j k l, gg, G, J K as the arrows, Home, End and Shift+arrows; `/`
     /// starts typing into the quick filter; the other letters are the Shift commands
-    /// without Shift (`.`: hidden files), digits go to a space. Returns the key to
-    /// handle, or None if it was handled here. Only in the list (and reading) and the
-    /// spaces picker.
+    /// without Shift (`.`: hidden files), Shift+digits go to a bookmark. Returns the key to
+    /// handle, or None if it was handled here. Only in the list (and reading).
     pub(super) fn vim_key(&mut self, k: KeyEvent) -> Option<KeyEvent> {
         let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         let arrow = |code, shift: bool| KeyEvent::new(code, if shift { KeyModifiers::SHIFT } else { KeyModifiers::NONE });
-        if matches!(self.mode, Mode::Spaces { .. }) {
-            return Some(match k.code {
-                KeyCode::Char('j') if plain => arrow(KeyCode::Down, false),
-                KeyCode::Char('k') if plain => arrow(KeyCode::Up, false),
-                _ => k,
-            });
-        }
         if !matches!(self.mode, Mode::Normal) {
             return Some(k);
         }
@@ -623,11 +616,9 @@ impl App {
             KeyCode::F(7) => self.start_input(InputKind::NewFolder),
             KeyCode::F(8) => self.trash_targets(false),
             // Tab: two panels (this list on the right); with two, switch lists.
-            // Shift+Tab: the spaces
             KeyCode::Tab if self.panel_shown() => self.swap_panel(),
             KeyCode::Tab if self.panel.is_none() => self.open_two_panels(),
             KeyCode::Tab => self.reading = false,
-            KeyCode::BackTab => self.open_spaces(),
             KeyCode::Char('x') if ctrl => self.swap_sides(),
             KeyCode::Char('y') if ctrl => self.redo_last(),
             KeyCode::Char('z') if ctrl => self.undo_last(),
@@ -711,7 +702,7 @@ impl App {
             'U' => self.undo_last(),
             'Y' => self.redo_last(),
             'G' => self.start_input(InputKind::GoTo),
-            'W' => self.toggle_pin(),
+            'W' => self.bookmark_here(),
             'P' => self.copy_paths(),
             'E' => {
                 if let Some(e) = self.focused().filter(|e| !e.is_dir) {
@@ -726,13 +717,10 @@ impl App {
         }
     }
 
-    /// Eject the drive with number `slot`: now, or when the running operations are done
-    /// (they may still be writing to it).
-    pub(super) fn eject_slot(&mut self, slot: usize) {
-        let Some(d) = self.drives.iter().find(|d| d.slot == Some(slot)) else {
-            self.fail(format!("{} isn't a drive", slot + 1));
-            return;
-        };
+    /// Eject the drive at `root`: now, or when the running operations are done (they may
+    /// still be writing to it).
+    pub(super) fn eject_drive(&mut self, root: &Path) {
+        let Some(d) = self.drives.iter().find(|d| d.root == root) else { return };
         if let Some(why) = crate::drives::cant_eject(d) {
             return self.fail(why);
         }

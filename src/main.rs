@@ -30,7 +30,6 @@ mod bookmarks;
 mod phones;
 mod session;
 mod taken;
-mod spaces;
 mod theme;
 mod ui;
 

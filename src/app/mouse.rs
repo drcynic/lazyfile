@@ -176,14 +176,6 @@ impl App {
                 _ => self.mode = Mode::Normal,
             }
         }
-        if matches!(self.mode, Mode::Spaces { .. }) && matches!(m.kind, MouseEventKind::Down(MouseButton::Left)) {
-            if let Some(&(_, slot)) = self.hits.spaces.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y) {
-                self.activate_space(slot);
-            } else {
-                self.mode = Mode::Normal;
-            }
-            return;
-        }
         if !matches!(self.mode, Mode::Normal) {
             return;
         }
@@ -265,10 +257,6 @@ impl App {
                 if let Some((_, p)) = self.hits.folders.iter().find(|(r, _)| inside(*r)) {
                     let p = p.clone();
                     self.go_to(&p);
-                } else if let Some(&(_, slot)) = self.hits.spaces.iter().find(|(r, _)| inside(*r)) {
-                    self.activate_space(slot);
-                } else if let Some(root) = self.hits.drives.iter().find(|(r, _)| inside(*r)).and_then(|&(_, i)| self.drives.get(i)).map(|d| d.root.clone()) {
-                    self.go_to(&root);
                 }
             }
             MouseEventKind::Down(MouseButton::Right)

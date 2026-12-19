@@ -168,29 +168,23 @@ pub fn file_icon(name: &str, kind: Kind) -> &'static str {
 }
 
 pub struct Icons {
-    pub app: &'static str,
     pub search: &'static str,
     pub filter: &'static str,
     pub link: &'static str,
     pub warn: &'static str,
-    pub pin: &'static str,
-    pub drive: &'static str,
     /// The pointed end of a tab (the space's name in the list's title).
     pub point: &'static str,
 }
 
 const NERD: Icons = Icons {
-    app: "\u{f07c}",
     search: "\u{f422}",
     filter: "\u{f422}",
     link: "\u{f0337}", // (a level chain; f0c1 leans)
     warn: "\u{f071}",
-    pin: "\u{f435}",
-    drive: "\u{f287}",
     point: "\u{e0b0}",
 };
 
-const PLAIN: Icons = Icons { app: "#", search: "/", filter: ">", link: "@", warn: "!", pin: "^", drive: "=", point: "▌" };
+const PLAIN: Icons = Icons { search: "/", filter: ">", link: "@", warn: "!", point: "▌" };
 
 pub fn icons() -> &'static Icons {
     if icon_style() == IconStyle::Nerd { &NERD } else { &PLAIN }

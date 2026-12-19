@@ -5,7 +5,7 @@ places quickly) and drop what didn't work. In their place: bookmarks you number
 yourself, a jump popup that you filter by typing (like Total Commander's Ctrl+D hotlist), and
 no sidebar.
 
-Written 2026-12-18 from a design talk with the user. Stages 1 to 3 built.
+Written 2026-12-18 from a design talk with the user. Stages 1 to 4 built, most of 6 with 4.
 
 ## Why spaces go
 
@@ -93,22 +93,32 @@ and move targets. What happened in daily use:
       `bookmark_N` (`Target::Bookmark`); old names in configs are read as the new ones.
       Before stage 3: a doubled backtick within 100 ms counts once (`backtick_echo`), for
       US-International's dead key.
-- [ ] 4. Drop the sidebar: drives into the popup (eject there), free space into the
+- [x] 4. Drop the sidebar: drives into the popup (eject there), free space into the
       status line, the message for a newly plugged-in drive, the line that joined a space
       to the list goes. The two panels and the preview take the width.
+      Built: the sidebar shows only while searching (the search's filters, then the
+      selection), so the selection list is out of sight elsewhere until stage 5 (the
+      yellow frame and "N selected in M folders" stay). Drive rows in the jump list show
+      the free space (peach/red as it runs low, `read-only`); `Del` on one ejects it and
+      closes the list. The free space of the drive you're on was already on the list's
+      bottom frame: that is the "status line". "X plugged in (` lists it)" for a drive
+      that wasn't there in the first list (internal disks never). The jump list's column
+      is a third of the width (32 to 64). Spaces went with it, since nothing else used
+      them: `spaces.rs`, the picker, the drives' borrowed numbers (`Drive::slot`), folders
+      becoming spaces by use (`touch_after`, the pulse), the sidebar's spaces/drives code.
+      `W` bookmarks (at the end, no number). Keymap: `pin` → `bookmark`, `history` → `jump`
+      (old names mapped), `spaces` dropped. `spaces_recent` is read and ignored so old
+      configs still load.
 - [ ] 5. Selection box below the active list, with the out-of-sight rule, the row per
       folder, the height limit.
-- [ ] 6. Remove spaces: `spaces.rs`, `spaces_recent` in the config, `W`, the sidebar
-      code; README (Spaces, Drives, Two panels, keys), CHANGELOG, and the plans that
+- [ ] 6. Remove spaces: done with stage 4 in the code, README and CHANGELOG. Left: the plans that
       mention spaces (`drives.md`, `two-panels.md`, `target-panel.md`, `keymap.md`,
       `lazyfile.md`).
 
 ## Open questions
 
-- **Bookmarking the shown folder from the list** (without opening the popup): `W` once
-  spaces go (stage 6)? In the popup, `Insert` on the first row does it already.
-- **Eject key in the popup:** `Del` on a drive? It would mean "remove" on a bookmark and
-  "eject" on a drive.
+- ~~Bookmarking the shown folder from the list~~: `W` (stage 4).
+- ~~Eject key in the popup~~: `Del` on a drive (stage 4); "remove" on a bookmark.
 - **Previous place in the commander scheme:** `-` is a filter character there. Which key?
 - **The selection box's height:** it changes the list's height when it appears or
   disappears (when you change folders, never while moving the cursor). Needs trying; the
