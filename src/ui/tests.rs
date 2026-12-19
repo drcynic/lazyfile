@@ -393,12 +393,23 @@ fn the_path_slides_into_and_out_of_a_folder() {
             from: from.clone(),
             old: Vec::new(),
         };
-        // at the start: the old title; on the way: neither; then the new one
+        // going in: the old title at the start; going out: the folder left is gone at once
         app.turn = Some(turn(-1));
-        assert_eq!(text(path_title(&app, max)), was, "{from:?} → {to:?} at the start");
+        let first = text(path_title(&app, max));
+        if to == &deeper {
+            assert_eq!(first, was, "going in, at the start");
+        } else {
+            assert!(!first.contains("deeper"), "going out, at the start: {first:?}");
+        }
+        // on the way: something in between, never a folder's name cut at the end
         app.turn = Some(turn(40));
         let mid = text(path_title(&app, max));
         assert!(mid != was && mid != now && mid.width() <= max, "on the way: {mid:?} (from {was:?} to {now:?})");
+        for ms in (0..100).step_by(5) {
+            app.turn = Some(turn(ms));
+            let t = text(path_title(&app, max));
+            assert!(t.ends_with('/') && t.width() <= max, "{ms} ms: {t:?}");
+        }
         app.turn = Some(turn(5000));
         assert_eq!(text(path_title(&app, max)), now);
         app.turn = None;

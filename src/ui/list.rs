@@ -511,9 +511,10 @@ fn first_shown(parts: &[String], absolute: bool, room: usize) -> usize {
 
 /// The path while going into or out of a folder (`turn`), when one path is inside the
 /// other under the same head and the shown part changes: a window over the longer path's
-/// characters, its start and end moving from where the old title had them to where the
-/// new one has them (eased, with the list's transition). It ends exactly on the still
-/// title. The folder that was last loses its weight as the new last one gains it.
+/// characters whose start slides from where the old title had it to where the new one has
+/// it. The folder entered or left is never cut: going in, it pops in once the slide has
+/// made room for it; going out, it pops out at once (and the bright, bold last folder with it). It
+/// ends exactly on the still title.
 /// None when there is nothing to slide.
 fn sliding_path(app: &App, new: &PathParts, turn: &crate::app::Turn, max: usize, muted: f32) -> Option<Vec<Span<'static>>> {
     let t = turn.start.elapsed().as_secs_f32() / app.turn_len().as_secs_f32();
@@ -537,23 +538,17 @@ fn sliding_path(app: &App, new: &PathParts, turn: &crate::app::Turn, max: usize,
     }
     let dim = |a: f32| blend(TEXT, BASE, a);
     // the longer path's characters, each with its style; where each folder starts
-    let (old_last, new_last) = (old.parts.len() - 1, new.parts.len() - 1);
-    let mut cells: Vec<(char, Style)> = Vec::new();
+    // (which folder each character belongs to; None: a slash)
+    let mut cells: Vec<(char, Option<usize>)> = Vec::new();
     let mut starts = Vec::with_capacity(long.len());
     for (i, part) in long.iter().enumerate() {
         if i > 0 || new.absolute {
-            cells.push(('/', fg(dim(0.5))));
+            cells.push(('/', None));
         }
         starts.push(cells.len());
-        // the last folder: bold and bright; the one that was, fading from that
-        let lit = if i == new_last { e } else if i == old_last { 1.0 - e } else { 0.0 };
-        let mut st = fg(blend(TEXT, dim(0.8), lit));
-        if lit >= 0.5 {
-            st = st.bold();
-        }
-        cells.extend(part.chars().map(|c| (c, st)));
+        cells.extend(part.chars().map(|c| (c, Some(i))));
     }
-    cells.push(('/', fg(dim(0.5))));
+    cells.push(('/', None));
     // a path of `k` folders: where its text ends, and where its title starts showing it
     let end = |k: usize| starts[k - 1] + long[k - 1].chars().count() + 1;
     let start = |k: usize| match first_shown(&long[..k], new.absolute, room) {
@@ -561,7 +556,22 @@ fn sliding_path(app: &App, new: &PathParts, turn: &crate::app::Turn, max: usize,
         from => starts[from],
     };
     let lerp = |a: usize, b: usize| (a as f32 + (b as f32 - a as f32) * e).round() as usize;
-    let (s, z) = (lerp(start(old.parts.len()), start(new.parts.len())), lerp(end(old.parts.len()), end(new.parts.len())));
+    let mut s = lerp(start(old.parts.len()), start(new.parts.len()));
+    // going out, the folder left pops out at once; going in, the new one pops in as soon as
+    // the slide has made room for it
+    // (one character short of the end of the slide is close enough)
+    let popped = new.parts.len() < old.parts.len() || s + 1 >= start(new.parts.len());
+    if popped && new.parts.len() > old.parts.len() {
+        s = start(new.parts.len());
+    }
+    let last = if popped { new.parts.len() } else { old.parts.len() } - 1;
+    let z = end(last + 1);
+    // the last folder shown: bold and bright
+    let style = |part: Option<usize>| match part {
+        None => fg(dim(0.5)),
+        Some(i) if i == last => fg(TEXT).bold(),
+        Some(_) => fg(dim(0.8)),
+    };
     if start(old.parts.len()) == start(new.parts.len()) && start(new.parts.len()) == 0 {
         // it all fits: the still title is fine
         return None;
@@ -576,7 +586,8 @@ fn sliding_path(app: &App, new: &PathParts, turn: &crate::app::Turn, max: usize,
     // runs of one style
     let mut run = String::new();
     let mut run_st = Style::default();
-    for &(c, st) in cells.get(s..z.min(cells.len())).unwrap_or(&[]) {
+    for &(c, part) in cells.get(s..z.min(cells.len())).unwrap_or(&[]) {
+        let st = style(part);
         if st != run_st && !run.is_empty() {
             spans.push(Span::styled(std::mem::take(&mut run), run_st));
         }

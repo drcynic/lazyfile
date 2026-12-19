@@ -107,10 +107,11 @@ to where it goes.
       Built: `Turn` remembers the folder it came from. `path_title_of` is split into
       `path_parts` (head, parts), `first_shown` (the fit rule) and `sliding_path`: while a
       turn runs, when one path is inside the other under the same head and the shown part
-      changes, the title is a window over the longer path's characters whose start and
-      end move from the old title's to the new one's with the turn's eased progress, so it
-      starts and ends exactly on the still titles. The folder that was last fades from
-      bright and bold, the new last one into it. A cut on a slash shows `…/` once. Not
+      changes, the title is a window over the longer path's characters whose start slides
+      from the old title's to the new one's with the turn's eased progress. The folder
+      entered or left is never cut (that looked distracting): going in, it pops in once
+      the slide has made room; going out, it pops out at once. The bright, bold last
+      folder moves with the pop. A cut on a slash shows `…/` once. Not
       when everything fits, across heads, or with a name too long for the room.
 
 ## Open questions
