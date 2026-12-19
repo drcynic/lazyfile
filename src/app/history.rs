@@ -465,13 +465,8 @@ impl App {
                     self.cmd.pick = 0;
                 }
             }
-            KeyCode::Up if self.cmd.listing => {
-                if self.cmd.pick == 0 {
-                    self.cmd.listing = false;
-                } else {
-                    self.cmd.pick -= 1;
-                }
-            }
+            // (at the top it stays: leaving the list there showed the last output, or nothing)
+            KeyCode::Up if self.cmd.listing => self.cmd.pick = self.cmd.pick.saturating_sub(1),
             KeyCode::Up | KeyCode::Down | KeyCode::BackTab if crate::command::naming(&self.cmd.input.text()).is_some() && !self.cmd_choices().is_empty() => {
                 let n = self.cmd_choices().len();
                 self.cmd.pick = if k.code == KeyCode::Down { (self.cmd.pick + 1) % n } else { (self.cmd.pick + n - 1) % n };

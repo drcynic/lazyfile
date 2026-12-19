@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- The command panel: one line per command, and a box at its bottom with the chosen
+  command's full description, keys and arguments (the list no longer shifts while you move).
+  Names show the `:` you type them after. It scrolls before the chosen row reaches an
+  edge, has a scrollbar, scrolls with the wheel, and `↑` at the top stays there. The file
+  list's frame fades while the panel has the focus.
 - `… | lazyfile` (with `-0` for NUL-separated paths) starts in a collection of the paths
   piped in.
 - Collections: `:collect` makes a list of the selection (or a search's hits, or the paths in

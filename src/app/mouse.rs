@@ -2,6 +2,33 @@
 use super::*;
 
 impl App {
+    /// The wheel over the list of commands: scrolled by `by` lines; the chosen row moves
+    /// along when it would leave the rows shown (or the scroll margin).
+    fn scroll_commands(&mut self, by: isize) {
+        let (total, h) = self.hits.cmd_view;
+        let lines = &self.hits.cmd_lines;
+        if lines.is_empty() || h == 0 {
+            return;
+        }
+        if !self.cmd.listing && crate::command::naming(&self.cmd.input.text()).is_none() {
+            if !self.cmd.input.chars.is_empty() {
+                return;
+            }
+            self.cmd.listing = true;
+            self.cmd.pick = 0;
+        }
+        let s = (self.cmd.list_scroll as isize + by).clamp(0, total.saturating_sub(h) as isize) as usize;
+        self.cmd.list_scroll = s;
+        let margin = crate::ui::SCROLL_MARGIN.min(h.saturating_sub(1) / 2);
+        let (lo, hi) = (if s == 0 { 0 } else { s + margin }, if s + h >= total { total } else { (s + h).saturating_sub(margin + 1) });
+        let at = lines.get(self.cmd.pick).copied().unwrap_or(0);
+        if at < lo {
+            self.cmd.pick = lines.iter().position(|&l| l >= lo).unwrap_or(0);
+        } else if at > hi {
+            self.cmd.pick = lines.iter().rposition(|&l| l <= hi).unwrap_or(0);
+        }
+    }
+
     pub fn on_mouse(&mut self, m: MouseEvent) {
         let (x, y) = (m.column, m.row);
         // compare: the wheel moves through the pairs, or over the differences scrolls them;
@@ -175,6 +202,17 @@ impl App {
             let r = self.hits.preview;
             let over = x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
             match m.kind {
+                // a help page open: the wheel scrolls it
+                MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if over && self.cmd.topic.is_some() => {
+                    let s = &mut self.cmd.topic_scroll;
+                    *s = if m.kind == MouseEventKind::ScrollUp { s.saturating_sub(3) } else { *s + 3 };
+                    return;
+                }
+                // the list of commands: the wheel scrolls it, the chosen row kept in view
+                MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if over && self.cmd_list_shown() => {
+                    self.scroll_commands(if m.kind == MouseEventKind::ScrollUp { -3 } else { 3 });
+                    return;
+                }
                 MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if over => {
                     if let Some(run) = &mut self.cmd.run {
                         let max = run.lines.len().saturating_sub(r.height as usize);

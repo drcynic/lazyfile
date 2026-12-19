@@ -86,10 +86,16 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
     // reading a file: the focus is in the preview
     // muted while the focus is elsewhere: reading a file, picking a space, in the history
-    let muted = app.reading || matches!(app.mode, Mode::History(_));
+    // or in the command panel (help)
+    let muted = app.reading || matches!(app.mode, Mode::History(_) | Mode::Command);
     // inside an archive: its own color (it isn't a real folder)
     let base = if app.archive.is_some() { PEACH } else { LAVENDER };
-    let border = if selecting { YELLOW } else if muted { SURFACE1 } else { base };
+    let border = match (selecting, muted) {
+        (true, false) => YELLOW,
+        (true, true) => blend(YELLOW, SURFACE1, 0.6),
+        (false, true) => SURFACE1,
+        (false, false) => base,
+    };
     // two panels switching: this list's frame comes up from the other list's quiet one
     let coming = across(app);
     let border = coming.map_or(border, |k| blend(border, SURFACE1, k));

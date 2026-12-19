@@ -1005,8 +1005,9 @@ goes back. They are the files in [`docs/help/`](docs/help/): [two panels](docs/h
 quick edit, comparing, a prompt) opens the panel with that mode's keys and its page first;
 `Esc` goes back to the mode as it was. While you type, it lists the matching
 commands (`nf` finds `new_folder`), then the notes that say what you typed (`eject`);
-`↑↓` choose, `Tab` completes, `Enter` runs the chosen one, whose row says in full what it
-does. A click on a command runs it (one taking arguments is typed, to add them). On an
+`↑↓` choose, `Tab` completes, `Enter` runs the chosen one; the box at the bottom of the panel
+says in full what it does, its keys and its arguments. A click on a command runs it (one
+taking arguments is typed, to add them); the wheel scrolls the list. On an
 empty line, `↓` chooses from that list (the last used is first: `:` `↓` `Enter` runs it
 again) and `↑` goes back through the lines you ran (kept between runs). Some
 commands take arguments:

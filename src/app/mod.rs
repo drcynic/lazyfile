@@ -613,6 +613,9 @@ pub struct Hits {
     pub commands: Vec<(Rect, &'static str)>,
     /// The help topics' rows in the command panel (by name).
     pub topics: Vec<(Rect, &'static str)>,
+    /// The command panel: the line of each row ↑↓ choose from, and (lines, rows shown).
+    pub cmd_lines: Vec<usize>,
+    pub cmd_view: (usize, usize),
     /// First visible row of the list.
     pub list_offset: usize,
     /// The target panel's rows (a click swaps, the wheel scrolls it).

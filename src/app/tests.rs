@@ -250,11 +250,11 @@ fn down_chooses_from_the_command_list() {
     app.on_key(key(KeyCode::Up));
     app.on_key(key(KeyCode::Enter));
     assert!(app.message.as_ref().is_some_and(|m| m.0.contains("two-panel")), "{:?}", app.message);
-    // ↑ at the top leaves the list
+    // ↑ at the top stays there (leaving showed the last output, or an empty panel)
     app.on_key(ch(':'));
     app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Up));
-    assert!(!app.cmd.listing);
+    assert!(app.cmd.listing && app.cmd.pick == 0);
 }
 
 #[test]
@@ -647,7 +647,7 @@ fn the_command_list_is_drawn_while_typing_a_name() {
     }
     let all = screen.join("\n");
     assert!(all.contains("Commands"), "the list's heading");
-    assert!(screen.iter().any(|l| l.contains("▌sort") && l.contains("Sort by")), "sort chosen, with its description");
+    assert!(screen.iter().any(|l| l.contains("▌:sort") && l.contains("Sort by")), "sort chosen, with its description");
     assert!(screen.iter().any(|l| l.contains(" :so")), "the prompt");
 }
 
@@ -4872,4 +4872,50 @@ fn duplicate_groups_and_command_output_become_collections() {
     let c = app.collection.clone().expect("opened");
     assert!(crate::collection::name(&c).starts_with("duplicates in root"));
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("alpha.txt"), r.join("beta.rs")], "only paths that exist");
+}
+
+#[test]
+fn the_command_panel_scrolls_early_and_with_the_wheel() {
+    let (_d, mut app) = fixture();
+    app.open_help();
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    let draw = |term: &mut ratatui::Terminal<ratatui::backend::TestBackend>, app: &mut App| {
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content.chunks(140).map(|r| r.iter().map(|c| c.symbol()).collect::<String>()).collect::<Vec<String>>()
+    };
+    let screen = draw(&mut term, &mut app);
+    if std::env::var("SHOW").is_ok() {
+        eprintln!("{}", screen.join("\n"));
+    }
+    assert!(screen.iter().any(|l| l.contains("┃")), "a scrollbar");
+    // ↓ to near the bottom: scrolled while the chosen row is still 3 rows above the edge
+    let list = app.hits.preview;
+    for _ in 0..40 {
+        app.on_key(key(KeyCode::Down));
+        draw(&mut term, &mut app);
+        let at = screen_row_of_chosen(&draw(&mut term, &mut app));
+        assert!(at.is_none_or(|y| y + 3 < (list.y + list.height) as usize), "the chosen row keeps away from the bottom");
+    }
+    assert!(app.cmd.list_scroll > 0);
+    // the wheel: scrolled back up, the chosen row moved along
+    let (pick, scroll) = (app.cmd.pick, app.cmd.list_scroll);
+    let wheel = |kind| MouseEvent { kind, column: list.x + 2, row: list.y + 2, modifiers: KeyModifiers::NONE };
+    app.on_mouse(wheel(MouseEventKind::ScrollUp));
+    assert_eq!(app.cmd.list_scroll, scroll - 3);
+    for _ in 0..20 {
+        app.on_mouse(wheel(MouseEventKind::ScrollUp));
+        draw(&mut term, &mut app);
+    }
+    assert_eq!(app.cmd.list_scroll, 0);
+    assert!(app.cmd.pick < pick);
+    assert!(app.cmd.listing, "still choosing");
+    // ↑ at the top stays in the list
+    for _ in 0..60 {
+        app.on_key(key(KeyCode::Up));
+    }
+    assert!(app.cmd.listing && app.cmd.pick == 0);
+}
+
+fn screen_row_of_chosen(screen: &[String]) -> Option<usize> {
+    screen.iter().position(|l| l.contains("▌:") || l.contains("→ read"))
 }

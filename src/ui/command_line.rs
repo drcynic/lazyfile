@@ -81,13 +81,53 @@ pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
     let note_key = |n: &crate::keymap::Note| if vim { super::footer::vim_label(n.key, direct) } else { n.key.to_string() };
     let cmds: Vec<&crate::keymap::Action> = rows.iter().filter_map(|r| if let CmdRow::Cmd(a) = r { Some(*a) } else { None }).collect();
     let name_w = cmds.iter().map(|a| a.name.len()).max().unwrap_or(0).min(18) + 2;
-    let key_w = cmds.iter().map(|a| keys_of(a).width()).max().unwrap_or(0).min(12) + 2;
+    // (keys cut short here are in full in the details below)
+    let key_w = cmds.iter().map(|a| keys_of(a).width()).max().unwrap_or(0).min(10) + 2;
     let what_x = 1 + name_w + key_w;
-    let choices = rows.iter().filter(|r| matches!(r, CmdRow::Cmd(_) | CmdRow::Topic(_))).count();
-    let pick = if naming || app.cmd.listing { Some(app.cmd.pick.min(choices.saturating_sub(1))) } else { None };
-    // the lines, each with the command it belongs to (for the clicks); where the chosen starts
+    // (a shaded `:` before each name: it is what you type after `:`)
+    let colon = blend(OVERLAY0, BASE, 0.55);
+    let choices: Vec<CmdRow> = rows.iter().filter(|r| matches!(r, CmdRow::Cmd(_) | CmdRow::Topic(_))).copied().collect();
+    let pick = if naming || app.cmd.listing { Some(app.cmd.pick.min(choices.len().saturating_sub(1))) } else { None };
+    // the details at the bottom: of the chosen row; typing a command's arguments, of it
+    let detail = match pick {
+        Some(p) => choices.get(p).copied(),
+        None if !naming && cmds.len() == 1 => Some(CmdRow::Cmd(cmds[0])),
+        None => None,
+    };
+    let detail_of = |r: CmdRow| -> Vec<Line<'static>> {
+        match r {
+            CmdRow::Cmd(a) => {
+                let keys = keys_of(a);
+                let mut head = vec![Span::styled(":", fg(colon)), Span::styled(a.name.to_string(), fg(TEXT).bold())];
+                if !keys.is_empty() {
+                    head.push(Span::styled("  ", fg(OVERLAY0)));
+                    head.push(Span::styled(keys, fg(LAVENDER)));
+                }
+                let mut v = vec![Line::from(head)];
+                v.extend(crate::ui::dialogs::wrap_words(a.what, w.max(1)).into_iter().map(|p| Line::styled(p, fg(SUBTEXT))));
+                if let Some(u) = crate::command::usage(a.name) {
+                    v.extend(usage_lines(u, w));
+                }
+                v
+            }
+            CmdRow::Topic(t) => vec![Line::styled(t.title().to_string(), fg(TEXT).bold()), Line::styled("A help page: → or Enter reads it", fg(SUBTEXT))],
+            _ => vec![],
+        }
+    };
+    // as high as the longest details of what can be chosen, so moving through the rows
+    // never shifts the list (at most a third of the panel)
+    let body_h = body.height as usize;
+    let detail_h = if detail.is_some() && body_h >= 8 {
+        let most = choices.iter().map(|r| detail_of(*r).len()).max().unwrap_or(0);
+        most.min(7).min(body_h / 3) + 1
+    } else {
+        0
+    };
+    let h = body_h - detail_h;
+    // the lines, each with the command it belongs to (for the clicks); where the chosen is
     let mut lines: Vec<(Option<&'static str>, Line)> = Vec::new();
     let mut topic_lines: Vec<(usize, &'static str)> = Vec::new();
+    let mut choice_lines: Vec<usize> = Vec::new();
     let mut chosen_at = None;
     let mut n = 0;
     for r in &rows {
@@ -102,52 +142,37 @@ pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
             CmdRow::Cmd(a) => {
                 let chosen = pick == Some(n);
                 n += 1;
-                let bg = if chosen { cursor_bg() } else { BASE };
-                let mut spans = vec![
+                choice_lines.push(lines.len());
+                if chosen {
+                    chosen_at = Some(lines.len());
+                }
+                let what_w = w.saturating_sub(what_x);
+                let spans = vec![
                     Span::styled(if chosen { "▌" } else { " " }, fg(accent)),
+                    Span::styled(":", fg(colon)),
                     Span::styled(format!("{:<name_w$}", trunc(a.name, name_w - 1)), if chosen { fg(TEXT).bold() } else { fg(SUBTEXT) }),
                     Span::styled(format!("{:<key_w$}", trunc(&keys_of(a), key_w - 2)), fg(LAVENDER)),
+                    Span::styled(trunc(a.what, what_w.saturating_sub(1)), fg(if chosen { SUBTEXT } else { OVERLAY0 })),
                 ];
-                let what_w = w.saturating_sub(what_x);
-                if chosen {
-                    // in full: on as many lines as it needs, under itself (or under the name
-                    // when the column is too narrow)
-                    chosen_at = Some(lines.len());
-                    let (indent, width) = if what_w >= 16 { (what_x, what_w) } else { (2, w.saturating_sub(2)) };
-                    let mut parts = crate::ui::dialogs::wrap_words(a.what, width.max(1)).into_iter();
-                    if indent == what_x {
-                        spans.push(Span::styled(parts.next().unwrap_or_default(), fg(SUBTEXT)));
-                    }
-                    lines.push((Some(a.name), Line::from(spans).style(Style::default().bg(bg))));
-                    for p in parts {
-                        lines.push((Some(a.name), Line::from(vec![Span::raw(" ".repeat(indent)), Span::styled(p, fg(SUBTEXT))]).style(Style::default().bg(bg))));
-                    }
-                    if !naming
-                        && cmds.len() == 1
-                        && let Some(u) = crate::command::usage(a.name)
-                    {
-                        lines.extend(usage_lines(u, w).into_iter().map(|l| (None, l)));
-                    }
-                } else {
-                    spans.push(Span::styled(trunc(a.what, what_w), fg(OVERLAY0)));
-                    lines.push((Some(a.name), Line::from(spans)));
-                }
+                let l = Line::from(spans);
+                lines.push((Some(a.name), if chosen { l.style(Style::default().bg(cursor_bg())) } else { l }));
             }
             CmdRow::Key(k, what) => {
                 // a key of the mode F1 came from: as a note, brighter
-                let kw = (name_w + key_w).max(k.width() + 2);
+                let kw = (name_w + key_w + 1).max(k.width() + 2);
                 lines.push((None, Line::from(vec![Span::raw(" "), Span::styled(format!("{:<kw$}", trunc(k, kw - 2)), fg(LAVENDER)), Span::styled(trunc(what, w.saturating_sub(1 + kw)), fg(SUBTEXT))])));
             }
             CmdRow::Note(note) => {
                 // no name: the key where the name goes, what it says after it
                 let k = note_key(note);
-                let kw = (name_w + key_w).max(k.width() + 2);
+                let kw = (name_w + key_w + 1).max(k.width() + 2);
                 lines.push((None, Line::from(vec![Span::raw(" "), Span::styled(format!("{:<kw$}", trunc(&k, kw - 2)), fg(blend(LAVENDER, BASE, 0.7))), Span::styled(trunc(note.what, w.saturating_sub(1 + kw)), fg(blend(OVERLAY0, BASE, 0.85)).italic())])));
             }
             CmdRow::Topic(t) => {
                 // the page's heading, and that → opens it
                 let chosen = pick == Some(n);
                 n += 1;
+                choice_lines.push(lines.len());
                 if chosen {
                     chosen_at = Some(lines.len());
                 }
@@ -162,24 +187,27 @@ pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
             }
         }
     }
-    // typing the arguments (the one command, not chosen): what they are
-    if pick.is_none()
-        && !naming
-        && cmds.len() == 1
-        && let Some(u) = crate::command::usage(cmds[0].name)
-    {
-        lines.push((None, Line::raw("")));
-        lines.extend(usage_lines(u, w).into_iter().map(|l| (None, l)));
-    }
-    // scrolled so the chosen row shows with its explanation (from the top while it can)
-    let h = body.height as usize;
-    let start = chosen_at.map_or(0, |at| {
-        let end = match lines[at].0 {
-            Some(_) => lines[at..].iter().take_while(|(c, _)| *c == lines[at].0).count() + at,
-            None => at + 1,
-        };
-        end.saturating_sub(h).min(at)
-    });
+    // scrolled as little as keeps the chosen row a few rows from either edge
+    let most = lines.len().saturating_sub(h);
+    let start = match chosen_at {
+        Some(at) => {
+            let margin = SCROLL_MARGIN.min(h.saturating_sub(1) / 2);
+            let mut s = app.cmd.list_scroll.min(most);
+            if at < s + margin {
+                s = at.saturating_sub(margin);
+            }
+            if at + margin + 1 > s + h {
+                s = (at + margin + 1).saturating_sub(h);
+            }
+            s.min(most)
+        }
+        None => 0,
+    };
+    app.cmd.list_scroll = start;
+    app.hits.cmd_lines = choice_lines;
+    app.hits.cmd_view = (lines.len(), h);
+    let list = Rect { height: h as u16, ..body };
+    app.hits.preview = list;
     let shown: Vec<Line> = lines.iter().skip(start).take(h).map(|(_, l)| l.clone()).collect();
     let row = |i: usize| Rect { y: body.y + (i - start) as u16, height: 1, ..body };
     for (i, (c, _)) in lines.iter().enumerate().skip(start).take(h) {
@@ -190,8 +218,26 @@ pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
     for &(i, name) in topic_lines.iter().filter(|(i, _)| *i >= start && *i < start + h) {
         app.hits.topics.push((row(i), name));
     }
-    f.render_widget(Paragraph::new(shown), body);
+    f.render_widget(Paragraph::new(shown), list);
+    // on the panel's right edge
+    scrollbar(f, Rect { x: framed.x, width: framed.width + 1, ..list }, lines.len(), h, start, line_c);
+    if let Some(d) = detail.filter(|_| detail_h > 0) {
+        let at = Rect { y: body.y + h as u16, height: detail_h as u16, ..body };
+        let mut v = vec![Line::styled("─".repeat(w), fg(blend(accent, BASE, 0.25)))];
+        let mut more = detail_of(d);
+        if more.len() > detail_h - 1 {
+            more.truncate(detail_h - 1);
+            if let Some(last) = more.last_mut() {
+                last.spans.push(Span::styled(" …", fg(OVERLAY0)));
+            }
+        }
+        v.extend(more);
+        f.render_widget(Paragraph::new(v), at);
+    }
 }
+
+/// Rows kept between the chosen command and the panel's top or bottom edge.
+pub(crate) const SCROLL_MARGIN: usize = 3;
 
 /// A help topic open in the command panel: its heading in the frame, the page below,
 /// scrolled with ↑↓ (`App::cmd.topic_scroll`, held to the page here).

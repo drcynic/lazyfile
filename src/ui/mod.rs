@@ -311,3 +311,4 @@ pub use footer::braille_bar;
 pub(crate) use footer::mode_hints;
 pub use dialogs::lit_color;
 pub use compare_view::grouped;
+pub(crate) use command_line::SCROLL_MARGIN;
