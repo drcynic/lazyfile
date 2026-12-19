@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The command list (`:` on an empty line) shows the commands that fit what is focused or
+  selected right after the ones you ran last: `zip` on a folder, `extract` on an archive,
+  `compare` with two panels. Rows show the F keys too (`copy  C F5`).
 - When a path is too long for the list'"'"'s title, going into or out of a folder slides the shown
   part of it along with the list (`…/src/deep/` → `…/deep/deeper/`), instead of jumping.
 - On `Tab` the frames fade between the active color and the quiet one (and the bookmark tab in

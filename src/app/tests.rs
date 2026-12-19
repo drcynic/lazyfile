@@ -440,11 +440,15 @@ fn the_command_list_starts_with_the_last_used() {
     let (_d, mut app) = fixture();
     let all = app.commands_in_order();
     assert_eq!(all.len(), crate::keymap::ACTIONS.len(), "each once");
-    // without keys before those with keys
+    // what fits the moment first, then those without keys, then those with keys
     let vim = app.cfg.vim_keys();
     let keyed = |a: &crate::keymap::Action| !a.shown_key(vim, app.cfg.direct_keys()).is_empty() || app.keymap.shown.iter().any(|(_, n)| *n == a.name);
-    let first_keyed = all.iter().position(|a| keyed(a)).unwrap();
+    let ctx = app.context();
+    let here = all.iter().take_while(|a| a.fits(&ctx)).count();
+    assert!(here > 0 && all[here..].iter().all(|a| !a.fits(&ctx)), "{ctx:?}");
+    let first_keyed = here + all[here..].iter().position(|a| keyed(a)).unwrap();
     assert!(all[first_keyed..].iter().all(|a| keyed(a)));
+    assert!(all[here..first_keyed].iter().all(|a| !keyed(a)));
     // run from the line: first
     app.cmd.used("compare");
     app.cmd.used("swap_sides");

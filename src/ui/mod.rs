@@ -290,7 +290,7 @@ mod list;
 mod search_view;
 mod preview_view;
 mod footer;
-mod dialogs;
+pub(crate) mod dialogs;
 pub mod layout;
 #[cfg(test)]
 mod tests;

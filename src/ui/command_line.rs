@@ -63,6 +63,8 @@ pub(super) fn draw_command_list(f: &mut Frame, area: Rect, app: &mut App) {
         if !own.is_empty() {
             ks.push(own.to_string());
         }
+        // F keys and the like (not "type", which is no key to press)
+        ks.extend(a.extra_keys().iter().filter(|k| **k != "type").map(|k| k.to_string()));
         ks.join(" ")
     };
     let name_w = list.iter().map(|a| a.name.len()).max().unwrap_or(0) + 2;

@@ -117,6 +117,204 @@ impl Action {
     }
 }
 
+/// Where a command is listed in the command panel (`agentic/plans/commands.md`), in this
+/// order after the commands that fit the moment.
+#[cfg_attr(not(test), expect(dead_code, reason = "Reading and Mouse hold only notes, shown by the command panel (stage 2)"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Area {
+    Moving,
+    Places,
+    Selection,
+    Files,
+    Archives,
+    TwoPanels,
+    Drives,
+    View,
+    Reading,
+    Mouse,
+    App,
+}
+
+impl Area {
+    /// Its heading.
+    #[cfg_attr(not(test), expect(dead_code, reason = "shown by the command panel (commands.md stage 2)"))]
+    pub fn title(self) -> &'static str {
+        match self {
+            Area::Moving => "Moving",
+            Area::Places => "Places",
+            Area::Selection => "Selection (kept across folders)",
+            Area::Files => "Files (selection, else the focused item)",
+            Area::Archives => "Archives",
+            Area::TwoPanels => "Two panels",
+            Area::Drives => "Drives",
+            Area::View => "View",
+            Area::Reading => "Reading a file",
+            Area::Mouse => "Mouse",
+            Area::App => "lazyfile",
+        }
+    }
+}
+
+/// When a command is worth suggesting: the "Here" section of the command panel lists
+/// the commands one of whose conditions holds. Context only ranks and shows: a key does
+/// the same everywhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+    /// The focused item is a folder.
+    OnFolder,
+    /// The focused item is a file.
+    OnFile,
+    /// The focused item, or a selected one, is an archive.
+    OnArchive,
+    /// Something is selected.
+    Selected,
+    /// Selected items are in more than one folder, or not here.
+    SelectedElsewhere,
+    /// Two panels are open.
+    TwoPanels,
+    /// The shown folder is inside an archive.
+    InArchive,
+    /// A file is being read.
+    Reading,
+}
+
+/// The facts [`When`] conditions are checked against.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Context {
+    pub on_folder: bool,
+    pub on_file: bool,
+    pub on_archive: bool,
+    pub selected: usize,
+    pub selected_elsewhere: bool,
+    pub two_panels: bool,
+    pub in_archive: bool,
+    pub reading: bool,
+}
+
+impl When {
+    pub fn holds(self, c: &Context) -> bool {
+        match self {
+            When::OnFolder => c.on_folder,
+            When::OnFile => c.on_file,
+            When::OnArchive => c.on_archive,
+            When::Selected => c.selected > 0,
+            When::SelectedElsewhere => c.selected_elsewhere,
+            When::TwoPanels => c.two_panels,
+            When::InArchive => c.in_archive,
+            When::Reading => c.reading,
+        }
+    }
+}
+
+impl Action {
+    /// Where it is listed.
+    pub fn area(&self) -> Area {
+        area_of(self.name).unwrap_or(Area::App)
+    }
+
+    /// When it is suggested (none: never, it is always available).
+    pub fn when(&self) -> &'static [When] {
+        when_of(self.name)
+    }
+
+    /// It fits the moment (one of its conditions holds).
+    pub fn fits(&self, c: &Context) -> bool {
+        self.when().iter().any(|w| w.holds(c))
+    }
+
+    /// Other built-in keys for it (Total Commander's F keys, …), as the help shows them.
+    pub fn extra_keys(&self) -> &'static [&'static str] {
+        match self.name {
+            "move" => &["F6"],
+            "copy" => &["F5"],
+            "rename" => &["F2"],
+            "new_folder" => &["F7"],
+            "trash" => &["del", "F8"],
+            "undo" => &["ctrl-z"],
+            "redo" => &["ctrl-y"],
+            "quit" => &["ctrl-q", "F10"],
+            "select" => &["ins"],
+            "parent" => &["backspace"],
+            "help" => &["F1"],
+            "search" => &["/"],
+            "filter" => &["type"],
+            "jump" => &["`"],
+            n if n.starts_with("bookmark_") => &["shift-1…9"],
+            _ => &[],
+        }
+    }
+}
+
+/// Where each action is listed (None: an action this list forgot; a test catches it).
+fn area_of(name: &str) -> Option<Area> {
+    use Area::*;
+    Some(match name {
+        "up" | "down" | "parent" | "enter" | "open" | "top" | "bottom" | "page_up" | "page_down" | "half_page_up" | "half_page_down" | "filter" | "search" => Moving,
+        "home_folder" | "back" | "forward" | "jump" | "goto" | "bookmark" => Places,
+        n if n.starts_with("bookmark_") => Places,
+        "select" | "select_all" => Selection,
+        "move" | "copy" | "rename" | "duplicate" | "new_folder" | "new_file" | "trash" | "delete" | "undo" | "redo" | "edit" | "open_external" | "copy_paths" | "clipboard_copy" | "clipboard_paste" | "drag" | "chmod" | "snapshot" => Files,
+        "zip" | "extract" | "unzip" => Archives,
+        "two_panels" | "panel" | "swap_panel" | "swap_sides" | "compare" => TwoPanels,
+        "index_drive" => Drives,
+        "hidden" | "sort" | "invert" | "reload" | "wrap" => View,
+        "command_line" | "help" | "config" | "config_reset" | "quit" => App,
+        _ => return None,
+    })
+}
+
+/// When each action is suggested.
+fn when_of(name: &str) -> &'static [When] {
+    use When::*;
+    match name {
+        "enter" | "open" => &[OnFolder, OnArchive],
+        "move" | "copy" => &[SelectedElsewhere, TwoPanels],
+        "rename" | "trash" | "copy_paths" | "clipboard_copy" | "drag" => &[Selected],
+        "duplicate" | "edit" | "open_external" => &[OnFile],
+        "select_all" => &[Selected],
+        "zip" => &[OnFolder],
+        "extract" | "unzip" => &[OnArchive, InArchive],
+        "swap_sides" | "compare" => &[TwoPanels],
+        "snapshot" => &[OnFolder],
+        "wrap" => &[Reading],
+        _ => &[],
+    }
+}
+
+#[cfg_attr(not(test), expect(dead_code, reason = "shown by the command panel (commands.md stage 2)"))]
+/// A row of help that isn't a command: a key that does something only in one place, or a
+/// fact worth knowing. Shown with the commands of its area.
+pub struct Note {
+    /// As the commander scheme writes it.
+    pub key: &'static str,
+    pub what: &'static str,
+    pub area: Area,
+}
+
+#[cfg_attr(not(test), expect(dead_code, reason = "shown by the command panel (commands.md stage 2)"))]
+const fn n(key: &'static str, what: &'static str, area: Area) -> Note {
+    Note { key, what, area }
+}
+
+#[cfg_attr(not(test), expect(dead_code, reason = "shown by the command panel (commands.md stage 2)"))]
+pub const NOTES: &[Note] = &[
+    n("esc", "Clear the filter, then the selection, then back to one panel", Area::Moving),
+    n("backspace", "With a filter: deletes from it first (commander: up a folder when empty)", Area::Moving),
+    n("-", "The folder before, and again back (cd -); vim keys only", Area::Places),
+    n("shift-↑↓", "Extend the selection", Area::Selection),
+    n("ctrl-c", "While copying: cancel", Area::Files),
+    n("~1.2G", "A folder size from earlier, being counted again", Area::View),
+    n("del", "In the jump list, on a drive: eject it", Area::Drives),
+    n("↑↓ PgUp PgDn", "Scroll", Area::Reading),
+    n("⇧↑↓", "Previous / next file, still reading", Area::Reading),
+    n("→", "Quick edit (ctrl-s saves, esc done)", Area::Reading),
+    n("← esc", "Back to the list", Area::Reading),
+    n("click", "Focus (double: open); narrow list: switch", Area::Mouse),
+    n("ctrl-click", "Toggle selection (also right click)", Area::Mouse),
+    n("shift-click", "Select range", Area::Mouse),
+    n("keys = …", "Config: \"commander\" (default) or \"vim\"", Area::App),
+];
+
 /// What changes files, on Shift in the vim scheme (as in the commander one): a plain
 /// letter slips in too easily. keys = "vim-direct" takes the plain letter for them.
 pub fn direct_key(action: &str) -> Option<&'static str> {
@@ -410,5 +608,90 @@ mod tests {
 
         let m = map("[bindings]\ntrash = \"x\"\nquit = \"x\"\n", false);
         assert!(m.warnings.iter().any(|w| w.contains("both")));
+    }
+}
+
+#[cfg(test)]
+mod command_list {
+    use super::*;
+
+    #[test]
+    fn every_action_is_explained_and_listed_somewhere() {
+        for a in ACTIONS {
+            assert!(a.what.len() > 3, "{}: no explanation", a.name);
+            assert!(area_of(a.name).is_some(), "{}: no area", a.name);
+            assert!(!a.what.ends_with('.'), "{}: rows have no full stop", a.name);
+        }
+        for n in NOTES {
+            assert!(!n.key.is_empty() && n.what.len() > 3, "{}", n.key);
+        }
+    }
+
+    /// The help window's keys, as written there ("alt-← →", "D  del  F8"), as single keys
+    /// in the spelling of the action list.
+    fn keys_of(written: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for part in written.split("  ") {
+            let mut prefix = String::new();
+            for tok in part.split(' ').filter(|t| !t.is_empty() && *t != "(vim)") {
+                let (pre, rest) = match tok.rfind('-') {
+                    Some(i) if i > 0 && i + 1 < tok.len() => (format!("{}-", &tok[..i]), &tok[i + 1..]),
+                    _ => (String::new(), tok),
+                };
+                if !pre.is_empty() {
+                    prefix = pre;
+                }
+                // "↑↓": two keys
+                let names: Vec<&str> = match rest {
+                    "↑↓" => vec!["up", "down"],
+                    "←" => vec!["left"],
+                    "→" => vec!["right"],
+                    "PgUp" => vec!["pgup"],
+                    "PgDn" => vec!["pgdn"],
+                    "Home" => vec!["home"],
+                    "End" => vec!["end"],
+                    r => vec![r],
+                };
+                out.extend(names.into_iter().map(|n| format!("{prefix}{n}")));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_key_in_the_help_has_a_command_or_a_note() {
+        let known = |k: &str| {
+            ACTIONS.iter().any(|a| a.key == k || a.vim == k || a.extra_keys().contains(&k))
+                || k.strip_prefix(':').is_some_and(|n| crate::command::find(n).is_some())
+        };
+        for (written, what) in crate::ui::dialogs::HELP {
+            if written.is_empty() || NOTES.iter().any(|n| keys_of(n.key) == keys_of(written)) {
+                continue;
+            }
+            for k in keys_of(written) {
+                assert!(known(&k), "help row {written:?} ({what}): {k:?} is no command's key and no note");
+            }
+        }
+        // and the other way: each note is in the help (until the panel replaces it)
+        for n in NOTES {
+            assert!(crate::ui::dialogs::HELP.iter().any(|(k, _)| keys_of(k) == keys_of(n.key)) || n.key == "esc", "note {:?} not in the help", n.key);
+        }
+    }
+
+    #[test]
+    fn what_fits_the_moment() {
+        let fits = |c: &Context| -> Vec<&str> { ACTIONS.iter().filter(|a| a.fits(c)).map(|a| a.name).collect() };
+        let nothing = fits(&Context::default());
+        assert!(nothing.is_empty(), "{nothing:?}");
+        let folder = fits(&Context { on_folder: true, ..Default::default() });
+        assert!(folder.contains(&"zip") && folder.contains(&"enter") && !folder.contains(&"extract"), "{folder:?}");
+        let archive = fits(&Context { on_file: true, on_archive: true, ..Default::default() });
+        assert!(archive.contains(&"extract") && archive.contains(&"unzip"), "{archive:?}");
+        let two = fits(&Context { two_panels: true, ..Default::default() });
+        assert!(two.contains(&"compare") && two.contains(&"copy") && two.contains(&"move"), "{two:?}");
+        let picked = fits(&Context { selected: 3, ..Default::default() });
+        assert!(picked.contains(&"trash") && picked.contains(&"rename") && !picked.contains(&"copy"), "{picked:?}");
+        let reading = fits(&Context { reading: true, ..Default::default() });
+        assert_eq!(reading, ["wrap"]);
     }
 }

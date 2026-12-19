@@ -41,9 +41,17 @@ separate palette, `?` stays help" in [command-line.md](command-line.md#named-com
 
 ## Stages
 
-- [ ] 1. The command list: `keymap::ACTIONS` gets explanations and `when` conditions
+- [x] 1. The command list: `keymap::ACTIONS` gets explanations and `when` conditions
       for every action; every `HELP` row has a home there. Tests: every action has an
       explanation; every key in the help has an action.
+      Built: in `keymap.rs`, `Action::area()` (an `Area` per action, in panel order),
+      `when()` (a few `When` facts: on a folder, file or archive, selected, selected
+      elsewhere, two panels, in an archive, reading) checked against `App::context()`,
+      and `extra_keys()` (F keys, `del`, `ctrl-z`…). Help rows that are no command
+      (`esc`, mouse, reading keys, `~1.2G`) are `NOTES`, each with its area. The command
+      list already uses it: what fits comes after the last used, and rows show the extra
+      keys. A test maps every key in `HELP` to an action, an extra key or a note. `HELP`
+      itself stays until stage 4. No git condition yet: no command needs it.
 - [ ] 2. The panel in the right column: sections ("Here" first), rows with name, key and
       explanation, `:` opens it, typing filters (a shared scorer), Enter runs, `!` shell.
       The command row and its output stay as they are.

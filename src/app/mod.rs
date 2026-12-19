@@ -680,7 +680,7 @@ fn opens_as(e: &Entry) -> Option<&'static str> {
     }
 }
 
-fn is_archive(e: &Entry) -> bool {
+pub(crate) fn is_archive(e: &Entry) -> bool {
     let ext = e.name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
     if e.is_dir {
         return false;

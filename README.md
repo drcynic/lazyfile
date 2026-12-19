@@ -954,8 +954,9 @@ of the same name: `:trash`, `:hidden`, `:new_folder`. While you type, the previe
 lists the matching commands with their keys and what they do (`nf` finds `new_folder`);
 `↑↓` choose, `Tab` completes, `Enter` runs the chosen one. So the list is also a way to
 find a key you forgot. Before you type, it lists the commands you ran last first (kept
-between runs), then those without a key (the command line is their way in), then the
-rest. A click on a command runs it (one taking arguments is typed, to add them). On an
+between runs), then those that fit what is focused or selected (`zip` on a folder,
+`extract` on an archive, `compare` with two panels), then those without a key (the
+command line is their way in), then the rest. A click on a command runs it (one taking arguments is typed, to add them). On an
 empty line, `↓` chooses from that list (the last used is first: `:` `↓` `Enter` runs it
 again) and `↑` goes back through the lines you ran (kept between runs). Some
 commands take arguments:

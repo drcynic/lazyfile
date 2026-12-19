@@ -376,6 +376,22 @@ impl App {
         matches!(self.mode, Mode::Command) && self.cmd.run.is_some() && !self.cmd_list_shown()
     }
 
+    /// The facts that decide which commands fit the moment.
+    pub fn context(&self) -> crate::keymap::Context {
+        let focus = self.focused();
+        let selected_elsewhere = self.selection.iter().any(|p| p.parent() != Some(self.cwd.as_path()));
+        crate::keymap::Context {
+            on_folder: focus.is_some_and(|e| e.is_dir),
+            on_file: focus.is_some_and(|e| !e.is_dir),
+            on_archive: focus.is_some_and(is_archive) || self.entries.iter().any(|e| self.selection.contains(&e.path) && is_archive(e)),
+            selected: self.selection.len(),
+            selected_elsewhere,
+            two_panels: self.panel.is_some(),
+            in_archive: self.archive.is_some(),
+            reading: self.reading,
+        }
+    }
+
     /// What the list of commands shows: all, the matches of the name being typed, or the
     /// command whose arguments are being typed.
     pub fn cmd_list(&self) -> Vec<&'static crate::keymap::Action> {
@@ -392,14 +408,20 @@ impl App {
         }
     }
 
-    /// All commands, for an empty command line: the ones used last first, then those
-    /// without a key (the command line is their way in), then the ones with keys.
+    /// All commands, for an empty command line: the ones used last first, then those that
+    /// fit the moment ([`Self::context`]), then those without a key (the command line is
+    /// their way in), then the ones with keys; each group by area.
     pub fn commands_in_order(&self) -> Vec<&'static crate::keymap::Action> {
         let vim = self.cfg.vim_keys();
         let keyed = |a: &crate::keymap::Action| !a.shown_key(vim, self.cfg.direct_keys()).is_empty() || self.keymap.shown.iter().any(|(_, n)| *n == a.name);
         let mut out: Vec<&'static crate::keymap::Action> = self.cmd.used.iter().rev().filter_map(|n| crate::keymap::ACTIONS.iter().find(|a| a.name == n)).collect();
         let rest = crate::keymap::ACTIONS.iter().filter(|a| !out.iter().any(|o| o.name == a.name));
-        let (bare, keys): (Vec<_>, Vec<_>) = rest.partition(|a| !keyed(a));
+        let ctx = self.context();
+        let mut rest: Vec<_> = rest.collect();
+        rest.sort_by_key(|a| a.area());
+        let (here, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|a| a.fits(&ctx));
+        out.extend(here);
+        let (bare, keys): (Vec<_>, Vec<_>) = rest.into_iter().partition(|a| !keyed(a));
         out.extend(bare);
         out.extend(keys);
         out
