@@ -1004,7 +1004,10 @@ goes back. They are the files in [`docs/help/`](docs/help/): [two panels](docs/h
 [renaming](docs/help/renaming.md), [comparing and syncing](docs/help/compare.md),
 [snapshots](docs/help/snapshots.md). **`F1` in a mode** (the jump list, a search, renaming,
 quick edit, comparing, a prompt) opens the panel with that mode's keys and its page first;
-`Esc` goes back to the mode as it was. While you type, it lists the matching
+`Esc` goes back to the mode as it was. `?` does the same where it would mean nothing typed:
+in the jump list and the filter, in compare, in an empty search, and in name prompts on
+Windows (it stays a character in search patterns, shell commands, quick edit, and in file
+names on Linux and macOS, where names may hold it). While you type, it lists the matching
 commands (`nf` finds `new_folder`), then the notes that say what you typed (`eject`);
 `↑↓` choose, `Tab` completes, `Enter` runs the chosen one; the box at the bottom of the panel
 says in full what it does, its keys and its arguments. A click on a command runs it (one

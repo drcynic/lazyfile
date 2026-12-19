@@ -478,6 +478,11 @@ impl App {
                     self.cmd.pick = 0;
                 }
             }
+            // `?` on an empty line: the list of commands (the help)
+            KeyCode::Char('?') if self.cmd.input.chars.is_empty() => {
+                self.cmd.listing = true;
+                self.cmd.pick = 0;
+            }
             KeyCode::Up => self.cmd.browse(true),
             KeyCode::Down => self.cmd.browse(false),
             KeyCode::PageUp | KeyCode::PageDown => {

@@ -618,6 +618,8 @@ impl App {
         let g = std::mem::take(&mut self.g_pending);
         if self.filtering {
             match k.code {
+                // (`?` means nothing in a filter: the help)
+                KeyCode::Char('?') if plain => self.open_help(),
                 KeyCode::Char(c) if plain => self.set_filter(format!("{}{c}", self.filter)),
                 KeyCode::Backspace if self.filter.is_empty() => self.filtering = false,
                 KeyCode::Backspace => {

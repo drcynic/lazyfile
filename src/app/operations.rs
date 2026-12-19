@@ -737,9 +737,28 @@ impl App {
         }
     }
 
+    /// Whether `?` opens help in the mode at hand rather than being typed. Typed where it
+    /// can mean something: in a search pattern (a glob: any one character), a shell command,
+    /// quick edit, renaming several (patterns), a bookmark's name, and in file names and
+    /// paths on Linux and macOS (allowed there; Windows refuses `?` in names).
+    pub(super) fn question_is_help(&self) -> bool {
+        match &self.mode {
+            Mode::History(h) => !is_typed_path(&h.filter) || cfg!(windows),
+            Mode::Search(s) => s.input.text().is_empty() && s.grep.text().is_empty(),
+            Mode::Input { kind: InputKind::BookmarkName, .. } => false,
+            Mode::Input { .. } => cfg!(windows),
+            Mode::Compare(_) | Mode::Conflict { .. } => true,
+            _ => false,
+        }
+    }
+
     pub(super) fn on_mode_key(&mut self, k: KeyEvent) {
         // F1 in a mode: the command panel with its keys first
         if k.code == KeyCode::F(1) && !matches!(self.mode, Mode::Normal | Mode::Command | Mode::Confirm { .. } | Mode::QuitBusy) {
+            return self.open_mode_help();
+        }
+        // `?` too, where it would mean nothing typed
+        if k.code == KeyCode::Char('?') && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) && self.question_is_help() {
             return self.open_mode_help();
         }
         match &mut self.mode {

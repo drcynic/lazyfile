@@ -4978,3 +4978,36 @@ fn wrapped_text_scrolls_by_the_rows_shown() {
     }
     assert!(top[0].contains("Title"), "{top:?}");
 }
+
+#[test]
+fn question_mark_opens_help_where_it_means_nothing_typed() {
+    let (_d, mut app) = fixture();
+    // the jump list's filter: help, and Esc gives the list back with the filter
+    backtick(&mut app);
+    type_text(&mut app, "sr");
+    app.on_key(ch('?'));
+    assert!(matches!(app.mode, Mode::Command) && app.mode_help.is_some_and(|m| m.title == "jump list"));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(&app.mode, Mode::History(h) if h.filter == "sr"));
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    // a search pattern: typed (a glob's one character)
+    app.start_search();
+    type_text(&mut app, "a?c");
+    assert!(matches!(&app.mode, Mode::Search(s) if s.input.text() == "a?c"));
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    // a shell command: typed
+    app.on_key(ch(':'));
+    type_text(&mut app, "!echo ?");
+    assert_eq!(app.cmd.input.text(), "!echo ?");
+    // an empty command line: the list
+    app.cmd.input.set("");
+    app.on_key(ch('?'));
+    assert!(app.cmd.listing && app.cmd.input.text().is_empty());
+    app.on_key(key(KeyCode::Esc));
+    // a new folder's name: help on Windows (no ? in names there), typed elsewhere
+    app.on_key(ch('N'));
+    app.on_key(ch('?'));
+    assert_eq!(matches!(app.mode, Mode::Command), cfg!(windows));
+}

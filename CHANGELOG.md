@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `?` opens the help where typing it would mean nothing: the jump list and the filter,
+  compare, an empty search or command line, and name prompts on Windows. It is still typed
+  in search patterns, shell commands, quick edit and (on Linux and macOS) file names.
 - File icons are colored by family: media pink, text green, code blue, archives orange,
   documents red. Within a family the shade says what it is: video and sound strong, photos
   medium, GIFs and drawings light; compiled code strong, scripts medium, shell and markup
