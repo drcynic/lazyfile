@@ -166,9 +166,6 @@ pub fn rect_of(panels: &[(PanelId, Rect)], id: PanelId) -> Option<Rect> {
     panels.iter().find(|(p, _)| *p == id).map(|(_, r)| *r)
 }
 
-/// How long a layout change takes.
-pub const DURATION: Duration = Duration::from_millis(150);
-
 /// What the animator follows a panel by: the right column is one slot, whoever holds
 /// it (the preview, the jump list), so one taking the other's place changes its content
 /// and eases its size instead of popping.
@@ -194,6 +191,8 @@ pub struct Animator {
     to: Vec<(PanelId, Rect)>,
     /// When it started (None: in place).
     start: Option<Instant>,
+    /// How long it takes (`Config::layout_transition`).
+    duration: Duration,
     /// The panels' own identities, in the order of `to` (the jump list in the preview's slot).
     ids: Vec<PanelId>,
     /// Tests: the time instead of the clock.
@@ -220,7 +219,7 @@ impl Animator {
 
     /// The eased progress of the running transition (0 to 1); None when in place.
     fn progress(&self) -> Option<f32> {
-        let x = self.now().checked_duration_since(self.start?).unwrap_or_default().as_secs_f32() / DURATION.as_secs_f32();
+        let x = self.now().checked_duration_since(self.start?).unwrap_or_default().as_secs_f32() / self.duration.as_secs_f32().max(1e-3);
         (x < 1.0).then(|| ease(x))
     }
 
@@ -246,13 +245,13 @@ impl Animator {
     }
 
     /// The rects to draw this frame for the layout `target` (from [`layout`]).
-    /// `animate`: false jumps (the `transitions` setting).
-    pub fn frame(&mut self, target: &[(PanelId, Rect)], main: Rect, animate: bool) -> Vec<(PanelId, Rect)> {
+    /// `duration`: how long a change takes; zero jumps.
+    pub fn frame(&mut self, target: &[(PanelId, Rect)], main: Rect, duration: Duration) -> Vec<(PanelId, Rect)> {
         self.ids = target.iter().map(|(id, _)| *id).collect();
         let target: Vec<(PanelId, Rect)> = target.iter().map(|&(id, r)| (slot(id), r)).collect();
         if target != self.to {
             let shown = self.shown();
-            if animate && main == self.main && !shown.is_empty() {
+            if !duration.is_zero() && main == self.main && !shown.is_empty() {
                 // where each panel starts: where it is shown, or its origin
                 self.from = target
                     .iter()
@@ -270,6 +269,7 @@ impl Animator {
                     })
                     .collect();
                 self.start = Some(self.now());
+                self.duration = duration;
             } else {
                 self.start = None;
             }
@@ -393,6 +393,8 @@ mod tests {
         assert_eq!(rect_of(&p, ListLeft).unwrap().height, 40, "only under the active one");
     }
 
+    const D: Duration = Duration::from_millis(150);
+
     fn anim(clock: Instant) -> Animator {
         Animator { clock: Some(clock), ..Animator::default() }
     }
@@ -410,25 +412,25 @@ mod tests {
         let t0 = Instant::now();
         let mut a = anim(t0);
         let one = layout(&base(), MAIN);
-        assert_eq!(a.frame(&one, MAIN, true), one, "the first frame is in place");
+        assert_eq!(a.frame(&one, MAIN, D), one, "the first frame is in place");
         let two = layout(&LayoutInput { two: true, ..base() }, MAIN);
-        let start = a.frame(&two, MAIN, true);
+        let start = a.frame(&two, MAIN, D);
         // at first as with one panel: the new list at the active one's right edge, no width
         assert_eq!(rect_of(&start, ListLeft), rect_of(&one, ListLeft));
         let r = rect_of(&start, ListRight).unwrap();
         assert_eq!((r.x, r.width), (rect_of(&one, ListLeft).unwrap().right(), 0));
         assert!(a.busy());
         step(&mut a, 50);
-        let mid = a.frame(&two, MAIN, true);
+        let mid = a.frame(&two, MAIN, D);
         assert!(0 < width(&mid, ListRight) && width(&mid, ListRight) < width(&two, ListRight));
         tiles(&mid, MAIN);
         step(&mut a, 200);
-        assert_eq!(a.frame(&two, MAIN, true), two);
+        assert_eq!(a.frame(&two, MAIN, D), two);
         assert!(!a.busy());
         // the other side: it grows from the window's left edge
         let mut a = anim(t0);
-        a.frame(&layout(&LayoutInput { active_left: false, ..base() }, MAIN), MAIN, true);
-        let start = a.frame(&layout(&LayoutInput { two: true, active_left: false, ..base() }, MAIN), MAIN, true);
+        a.frame(&layout(&LayoutInput { active_left: false, ..base() }, MAIN), MAIN, D);
+        let start = a.frame(&layout(&LayoutInput { two: true, active_left: false, ..base() }, MAIN), MAIN, D);
         let r = rect_of(&start, ListLeft).unwrap();
         assert_eq!((r.x, r.width), (0, 0));
     }
@@ -438,12 +440,12 @@ mod tests {
         let mut a = anim(Instant::now());
         let left = layout(&LayoutInput { two: true, ..base() }, MAIN);
         let right = layout(&LayoutInput { two: true, active_left: false, ..base() }, MAIN);
-        a.frame(&left, MAIN, true);
-        let mut last = width(&a.frame(&right, MAIN, true), ListLeft);
+        a.frame(&left, MAIN, D);
+        let mut last = width(&a.frame(&right, MAIN, D), ListLeft);
         assert_eq!(last, width(&left, ListLeft), "starts where it was");
         for _ in 0..6 {
             step(&mut a, 30);
-            let p = a.frame(&right, MAIN, true);
+            let p = a.frame(&right, MAIN, D);
             tiles(&p, MAIN);
             assert!(width(&p, ListLeft) <= last);
             last = width(&p, ListLeft);
@@ -451,21 +453,21 @@ mod tests {
         assert_eq!(last, width(&right, ListLeft));
         // Tab back halfway: from where it is, not from the end
         let mut a = anim(Instant::now());
-        a.frame(&left, MAIN, true);
-        a.frame(&right, MAIN, true);
+        a.frame(&left, MAIN, D);
+        a.frame(&right, MAIN, D);
         step(&mut a, 40);
-        let half = width(&a.frame(&right, MAIN, true), ListLeft);
+        let half = width(&a.frame(&right, MAIN, D), ListLeft);
         assert!(half < width(&left, ListLeft) && half > width(&right, ListLeft));
-        assert_eq!(width(&a.frame(&left, MAIN, true), ListLeft), half);
+        assert_eq!(width(&a.frame(&left, MAIN, D), ListLeft), half);
     }
 
     #[test]
     fn the_jump_list_takes_the_previews_place_without_popping() {
         let mut a = anim(Instant::now());
         let one = layout(&base(), MAIN);
-        a.frame(&one, MAIN, true);
+        a.frame(&one, MAIN, D);
         let jump = layout(&LayoutInput { jump: true, ..base() }, MAIN);
-        let start = a.frame(&jump, MAIN, true);
+        let start = a.frame(&jump, MAIN, D);
         assert_eq!(rect_of(&start, Jump), rect_of(&one, Preview), "where the preview was");
         assert_eq!(rect_of(&start, Preview), None);
         assert_eq!(start.len(), 2);
@@ -474,14 +476,14 @@ mod tests {
     #[test]
     fn the_selection_box_rises_from_below() {
         let mut a = anim(Instant::now());
-        a.frame(&layout(&base(), MAIN), MAIN, true);
+        a.frame(&layout(&base(), MAIN), MAIN, D);
         let boxed = layout(&LayoutInput { selection_rows: 8, ..base() }, MAIN);
-        let start = a.frame(&boxed, MAIN, true);
+        let start = a.frame(&boxed, MAIN, D);
         let s = rect_of(&start, Selection).unwrap();
         assert_eq!((s.y, s.height), (40, 0));
         assert_eq!(rect_of(&start, ListLeft).unwrap().height, 40);
         step(&mut a, 60);
-        let mid = a.frame(&boxed, MAIN, true);
+        let mid = a.frame(&boxed, MAIN, D);
         let (l, s) = (rect_of(&mid, ListLeft).unwrap(), rect_of(&mid, Selection).unwrap());
         assert_eq!(l.bottom(), s.y, "the list ends where the box begins");
         assert!(s.height > 0 && s.height < 8);
@@ -490,17 +492,32 @@ mod tests {
     #[test]
     fn jumps_when_the_window_changes_or_transitions_are_off() {
         let mut a = anim(Instant::now());
-        a.frame(&layout(&base(), MAIN), MAIN, true);
+        a.frame(&layout(&base(), MAIN), MAIN, D);
         let two = layout(&LayoutInput { two: true, ..base() }, MAIN);
-        assert_eq!(a.frame(&two, MAIN, false), two);
+        assert_eq!(a.frame(&two, MAIN, Duration::ZERO), two);
         assert!(!a.busy());
         let wide = Rect { width: 200, ..MAIN };
         let one = layout(&base(), wide);
-        assert_eq!(a.frame(&one, wide, true), one);
+        assert_eq!(a.frame(&one, wide, D), one);
         // after a view of its own (the compare view)
         a.forget();
         let two = layout(&LayoutInput { two: true, ..base() }, wide);
-        assert_eq!(a.frame(&two, wide, true), two);
+        assert_eq!(a.frame(&two, wide, D), two);
+    }
+
+    #[test]
+    fn the_duration_is_the_one_given() {
+        let two = layout(&LayoutInput { two: true, ..base() }, MAIN);
+        for (ms, busy) in [(50, false), (300, true)] {
+            let mut a = anim(Instant::now());
+            a.frame(&layout(&base(), MAIN), MAIN, D);
+            a.frame(&two, MAIN, Duration::from_millis(ms));
+            step(&mut a, 100);
+            assert_eq!(a.busy(), busy, "{ms} ms, 100 ms later");
+        }
+        let cfg = crate::config::Config { transitions: true, transition_ms: 200, ..Default::default() };
+        assert_eq!(cfg.layout_transition(), Duration::from_millis(300));
+        assert_eq!(crate::config::Config { transitions: false, ..cfg }.layout_transition(), Duration::ZERO);
     }
 
     #[test]
@@ -508,12 +525,12 @@ mod tests {
         let mut a = anim(Instant::now());
         let left = layout(&LayoutInput { two: true, ..base() }, MAIN);
         let right = layout(&LayoutInput { two: true, active_left: false, ..base() }, MAIN);
-        a.frame(&left, MAIN, true);
-        a.frame(&right, MAIN, true);
+        a.frame(&left, MAIN, D);
+        a.frame(&right, MAIN, D);
         assert_eq!(a.widening(ListRight), Some(0.0));
         assert_eq!(a.widening(ListLeft), None, "narrowing");
         step(&mut a, 500);
-        a.frame(&right, MAIN, true);
+        a.frame(&right, MAIN, D);
         assert_eq!(a.widening(ListRight), None, "in place");
     }
 }

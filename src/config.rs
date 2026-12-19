@@ -38,7 +38,7 @@ pub struct Config {
     /// Into and out of folders, the new list slides in and the old one fades out; panels ease
     /// into place when the layout changes.
     pub transitions: bool,
-    /// How long a transition takes (ms).
+    /// How long going into a folder takes (ms); a layout change takes half again as long.
     pub transition_ms: u64,
     /// "magnitude" (12.3k, three significant digits, colored by unit) or "bytes".
     pub size_format: String,
@@ -158,6 +158,12 @@ impl Config {
     /// (`d` trashes, `m` moves, …), without Shift.
     pub fn direct_keys(&self) -> bool {
         self.keys.eq_ignore_ascii_case("vim-direct")
+    }
+
+    /// How long panels take to ease into place when the layout changes: a bit longer than
+    /// going into a folder (`transition_ms`); zero with `transitions = false`.
+    pub fn layout_transition(&self) -> std::time::Duration {
+        if self.transitions { std::time::Duration::from_millis(self.transition_ms * 3 / 2) } else { std::time::Duration::ZERO }
     }
 
     /// → on a file being read opens the external editor, not quick edit.

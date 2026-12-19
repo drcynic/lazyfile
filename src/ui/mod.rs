@@ -224,8 +224,8 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     // which panels show and where (`layout.rs`), eased there when that changes
     let input = LayoutInput::of(app, main);
     let target = layout(&input, main);
-    let transitions = app.cfg.transitions;
-    let panels = app.anim.frame(&target, main, transitions);
+    let duration = app.cfg.layout_transition();
+    let panels = app.anim.frame(&target, main, duration);
     let at = |id| rect_of(&panels, id);
     // the active list, with the selection box below it
     let list = at(input.active()).unwrap_or_default();

@@ -735,7 +735,8 @@ Going into a folder, its list slides in from the right while the old one fades o
 fades. When panels come, go or change size (a second list, Tab, the jump list, reading a
 file, the selection box), they ease into their new places instead of jumping: a new panel
 grows out of the edge beside it. `transitions = false` turns all of this off;
-`transition_ms` sets how long going into a folder takes.
+`transition_ms` sets how long going into a folder takes (100 ms); panels take half again
+as long.
 
 ## Keyboard shortcuts
 
@@ -1145,7 +1146,7 @@ git = true                # in a git repository: change marks, ignored dimmed, t
 permission_marks = true   # after a name: (read-only), (no access), (executable), (set-uid), …
 keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
 transitions = true        # folders slide in and out; panels ease into place when the layout changes
-transition_ms = 100       # how long that takes
+transition_ms = 100       # how long going into a folder takes; panels take 1.5 times as long
 
 # Outside programs that preview files (before the built-in previews), e.g. DICOM:
 # [[previewers]]

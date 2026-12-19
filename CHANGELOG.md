@@ -5,7 +5,8 @@
 - **Panels ease into place** whenever the layout changes, not only when opening two panels
   or pressing Tab: the jump list, reading a file, the search's sidebar, the selection box
   and closing two panels too. A new panel grows out of the edge beside it; the jump list
-  takes the preview's place without popping. `transitions = false` turns it off.
+  takes the preview's place without popping. It takes 1.5 times `transition_ms` (150 ms by
+  default); `transitions = false` turns it off.
 
 - **`commander` is the default key scheme** (typing filters, commands on Shift+letter).
   If you used the old default, put `keys = "vim"` in the config to keep the vim keys.

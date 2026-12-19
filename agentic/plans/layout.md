@@ -61,7 +61,7 @@ to where it goes.
       Built: `layout::Animator` (in `App::anim`). Each frame `frame(target, main,
       transitions)` compares the layout with the last one; a change starts a transition
       from the rects shown at that moment (also halfway through another), eased over
-      `DURATION` (150 ms, cubic out), edge by edge so neighbours keep sharing an edge.
+      1.5 × `transition_ms` (150 ms by default, cubic out), edge by edge so neighbours keep sharing an edge.
       Panels are followed by slot: the jump list and the preview share the right column,
       so one replacing the other keeps the frame and changes the content. A new panel
       starts with no width at the right edge of the panel to its left (the window's left
