@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- `… | lazyfile` (with `-0` for NUL-separated paths) starts in a collection of the paths
+  piped in.
+- Collections: `:collect` makes a list of the selection (or a search's hits, or the paths in
+  the command output, like `:find_duplicates`'s groups) that you browse like a folder, acting
+  on the real files. `:uncollect` takes rows out without touching the files. The newest show
+  in the jump list, where `M` / `C` add files to one.
 - `:find_duplicates` lists the groups of files with the same content in a folder, checked in
   the background.
 - Copies elsewhere: when a previewed file's content is in another folder too, the preview

@@ -65,6 +65,7 @@ impl App {
         }
         self.cwd = dir.to_path_buf();
         self.archive = if dir.is_dir() { None } else { crate::archive::split(dir).map(|(a, _)| a) };
+        self.collection = (self.archive.is_none() && !dir.is_dir() && crate::collection::is_collection(dir)).then(|| dir.to_path_buf());
         if changed {
             self.follow = true;
             self.filter.clear();
@@ -75,8 +76,8 @@ impl App {
         }
         let focus = focus.map(|s| s.to_string()).or_else(|| self.remembered.get(dir).cloned());
         self.bookmarks.visit(dir);
-        if self.archive.is_some() {
-            // nothing to watch inside an archive
+        if self.archive.is_some() || self.collection.is_some() {
+            // nothing to watch inside an archive (a collection is reloaded after each change)
             self.watcher = None;
         } else if changed || self.watcher.is_none() {
             self.watch_dir();
@@ -159,7 +160,11 @@ impl App {
                     let (tx, folder, wanted) = (self.tx.clone(), dir.to_path_buf(), current(&self.listing_gen));
                     if !maybe.is_empty() {
                         std::thread::spawn(move || {
-                            let found = maybe.iter().take_while(|_| wanted()).filter(|e| is_archive(e)).map(|e| (e.path.clone(), opens_as(e))).collect();
+                            let found = maybe
+                                .iter()
+                                .take_while(|_| wanted())
+                                .filter_map(|e| if crate::collection::is_collection(&e.path) { Some((e.path.clone(), Some("collection"))) } else { is_archive(e).then(|| (e.path.clone(), opens_as(e))) })
+                                .collect();
                             let _ = tx.send(Msg::Enterable(folder, found));
                         });
                     }
@@ -178,7 +183,7 @@ impl App {
                     self.enterable.clear();
                 }
                 // the folder index learns what's here (its subfolders, not followed links)
-                if self.cfg.folder_index && self.folders_path.is_some() && self.archive.is_none() {
+                if self.cfg.folder_index && self.folders_path.is_some() && self.archive.is_none() && self.collection.is_none() {
                     let subs: Vec<(PathBuf, u64)> = entries.iter().filter(|e| e.is_dir && !e.is_symlink).map(|e| (e.path.clone(), e.modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()))).collect();
                     let roots = self.folder_roots();
                     let skip = self.cfg.folder_index_skip.clone();
@@ -353,7 +358,7 @@ impl App {
     /// (never opens a file).
     pub fn go_right(&mut self) {
         match self.focused() {
-            Some(e) if e.is_dir || is_archive(e) => self.open_focused(),
+            Some(e) if e.is_dir || is_archive(e) || crate::collection::is_collection(&e.path) => self.open_focused(),
             Some(_) => self.reading = true,
             None => {}
         }
@@ -363,7 +368,7 @@ impl App {
     /// archive unpacked to a temporary file first).
     pub fn open_focused(&mut self) {
         let Some(e) = self.focused().cloned() else { return };
-        if e.is_dir || is_archive(&e) {
+        if e.is_dir || is_archive(&e) || crate::collection::is_collection(&e.path) {
             self.load_dir(&e.path, None);
         } else if let Some((archive, inner)) = self.archive.as_ref().and_then(|_| crate::archive::split(&e.path)) {
             match crate::archive::extract_temp(&archive, &inner, OPEN_UNPACK_MAX) {

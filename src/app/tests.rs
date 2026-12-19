@@ -65,6 +65,7 @@ pub fn test_env(tmp: &Path) -> Env {
         session: Some(side.join("session.json")),
         folders: None,
         hashes: None,
+        collections: Some(side.join("collections")),
     }
 }
 
@@ -4766,4 +4767,109 @@ fn find_duplicates_lists_the_groups_of_a_folder() {
     assert_eq!(paths.len(), 3, "the three copies, not the one in .git: {lines:?}");
     assert!(app.cmd_output_shown(), "the command output shows them");
     assert!(app.has_copies.contains(&pics.join("inbox/photo-001.jpg")));
+}
+
+#[test]
+fn a_collection_of_the_selection_acts_on_the_real_files() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    // select across two folders
+    type_text(&mut app, "alpha");
+    app.on_key(ch(' '));
+    app.on_key(key(KeyCode::Esc));
+    app.go_to(&r.join("src"));
+    settle(&mut app);
+    type_text(&mut app, "main");
+    app.on_key(ch(' '));
+    app.on_key(key(KeyCode::Esc));
+    app.collect();
+    let c = app.collection.clone().expect("opened");
+    assert!(c.starts_with(d.path().join("side/collections")), "kept in the state folder");
+    assert_eq!(app.cwd, c);
+    assert!(app.selection.is_empty());
+    let shown: Vec<PathBuf> = app.view.iter().map(|&i| app.entries[i].path.clone()).collect();
+    assert_eq!(shown.len(), 2);
+    assert!(shown.contains(&r.join("alpha.txt")) && shown.contains(&r.join("src/main.rs")), "the real paths");
+    // each row says where it is
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 12)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("main.rs") && screen.contains("/root/src)"), "{screen}");
+    // moved to a folder with the picker: the row follows the file
+    let dest = r.join("sorted");
+    std::fs::create_dir(&dest).unwrap();
+    app.bookmarks.add(&dest);
+    app.bookmarks.set_key(0, Some(4));
+    type_text(&mut app, "alpha");
+    app.on_key(ch('M'));
+    app.on_key(ch('4'));
+    settle(&mut app);
+    assert!(dest.join("alpha.txt").exists());
+    assert_eq!(app.cwd, c, "still in the collection");
+    assert!(crate::collection::read(&c).unwrap().contains(&dest.join("alpha.txt")));
+    // trashed: the row stays, gone, until taken out (which leaves files alone)
+    app.on_key(key(KeyCode::Esc));
+    type_text(&mut app, "main");
+    app.on_key(ch('D'));
+    if matches!(app.mode, Mode::Confirm { .. }) {
+        app.on_key(ch('y'));
+    }
+    settle(&mut app);
+    assert!(!r.join("src/main.rs").exists());
+    assert!(app.entries.iter().any(|e| e.path == r.join("src/main.rs") && e.broken), "shown as gone");
+    app.uncollect();
+    assert_eq!(crate::collection::read(&c).unwrap(), [dest.join("alpha.txt")]);
+    // no new folder in a collection
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('N'));
+    type_text(&mut app, "x");
+    app.on_key(key(KeyCode::Enter));
+    assert!(app.error.is_some() || app.message.is_some());
+    assert!(!d.path().join("side/collections/x").exists());
+}
+
+#[test]
+fn collections_are_in_the_jump_list_and_take_what_is_sent_to_them() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dir = d.path().join("side/collections");
+    let c = crate::collection::create(&dir, "to look at", &[r.join("beta.rs")]).unwrap();
+    // M on a file, Enter on the collection's row: added, the file stays
+    type_text(&mut app, "alpha");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('M'));
+    let rows = app.jump_rows();
+    let at = rows.iter().position(|row| row.kind == JumpKind::Collection && row.path == c).expect("listed");
+    assert_eq!(rows[at].label, "to look at");
+    if let Mode::History(h) = &mut app.mode {
+        h.cursor = at;
+    }
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(r.join("alpha.txt").exists());
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("beta.rs"), r.join("alpha.txt")]);
+    // ` and Enter on it: opened
+    backtick(&mut app);
+    let at = app.jump_rows().iter().position(|row| row.path == c).unwrap();
+    if let Mode::History(h) = &mut app.mode {
+        h.cursor = at;
+    }
+    app.history_follow();
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.collection.as_ref(), Some(&c));
+    // ← leaves it for the folder it is in
+    app.go_up();
+    assert_eq!(app.cwd, dir);
+    assert!(app.collection.is_none());
+}
+
+#[test]
+fn duplicate_groups_and_command_output_become_collections() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.cmd.show_text("find_duplicates", &r, vec!["1 groups".into(), String::new(), "4 × 2".into(), format!("  {}", r.join("alpha.txt").display()), "  ./beta.rs".into(), "  nothing-here.txt".into()]);
+    app.collect();
+    let c = app.collection.clone().expect("opened");
+    assert!(crate::collection::name(&c).starts_with("duplicates in root"));
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("alpha.txt"), r.join("beta.rs")], "only paths that exist");
 }

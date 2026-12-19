@@ -120,6 +120,8 @@ impl App {
             crate::keymap::Target::Named("compare") => self.start_compare(),
             crate::keymap::Target::Named("snapshot") => self.write_snapshot(),
             crate::keymap::Target::Named("find_duplicates") => self.find_duplicates(),
+            crate::keymap::Target::Named("collect") => self.collect(),
+            crate::keymap::Target::Named("uncollect") => self.uncollect(),
             crate::keymap::Target::Named("config") => self.open_config(),
             crate::keymap::Target::Named("config_reset") => self.reset_config(),
             crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
@@ -264,6 +266,59 @@ impl App {
         });
     }
 
+    /// `:collect`: a new collection, opened like a folder, of the selection; else a search's
+    /// hits; else the paths in the command output shown (relative ones from its folder).
+    pub(super) fn collect(&mut self) {
+        let Some(dir) = self.collections_dir.clone() else { return };
+        let (stem, paths) = if !self.selection.is_empty() {
+            ("selection".to_string(), self.ordered_selection())
+        } else if let Some(s) = self.search() {
+            (format!("search {}", s.input.text()), s.hits.iter().map(|&i| s.root.join(&s.paths[i].0)).collect())
+        } else if let Some(run) = &self.cmd.run {
+            (
+                if run.command == "find_duplicates" { format!("duplicates in {}", run.dir.file_name().unwrap_or_default().to_string_lossy()) } else { "output".to_string() },
+                run.lines.iter().filter_map(|l| output_path(l, &run.dir)).collect(),
+            )
+        } else {
+            return self.fail("Nothing to collect: select something (space), search, or run a command that lists paths");
+        };
+        if paths.is_empty() {
+            return self.fail("No paths to collect");
+        }
+        self.make_collection(&dir, &stem, &paths);
+    }
+
+    /// A collection of `paths` named `stem` and the time, opened.
+    pub(crate) fn make_collection(&mut self, dir: &Path, stem: &str, paths: &[PathBuf]) {
+        let stem = format!("{} {}", stem.trim(), chrono::Local::now().format("%Y-%m-%d %H%M"));
+        match crate::collection::create(dir, &stem, paths) {
+            Ok(c) => {
+                self.selection.clear();
+                self.parked_search = None;
+                self.mode = Mode::Normal;
+                self.go_to(&c);
+                self.info(format!("Collected {} into {} (uncollect takes rows out; the files stay where they are)", paths.len(), crate::collection::name(&c)));
+            }
+            Err(e) => self.fail(format!("Can't make the collection: {e}")),
+        }
+    }
+
+    /// `:uncollect`: the selection (or the focused row) out of the collection shown.
+    pub(super) fn uncollect(&mut self) {
+        let Some(c) = self.collection.clone() else { return self.fail("Not in a collection") };
+        let paths = self.targets();
+        match crate::collection::remove(&c, &paths) {
+            Ok(n) => {
+                for p in &paths {
+                    self.selection.remove(p);
+                }
+                self.reload();
+                self.info(format!("Took {n} out of the collection (the files stay)"));
+            }
+            Err(e) => self.fail(format!("Can't change the collection: {e}")),
+        }
+    }
+
     /// `:find_duplicates`: the files in the focused folder (or this one) with the same
     /// content, found by the duplicate index's worker; the groups show as command output.
     pub(super) fn find_duplicates(&mut self) {
@@ -302,6 +357,7 @@ impl App {
             }
         }
         self.cmd.show_text("find_duplicates", &folder, lines);
+        // (they can be collected too: `collect` makes a collection of the groups' paths)
         if matches!(self.mode, Mode::Normal) {
             self.open_command();
         } else {
@@ -878,4 +934,16 @@ pub enum CmdRow {
     Key(&'static str, &'static str),
     /// A help topic: `→` (or Enter) opens its page in the panel.
     Topic(&'static crate::help::Topic),
+}
+
+/// A path in a line of command output (`./a/b`, one in your home, `/abs`, a bare relative one,
+/// indented), when it exists.
+fn output_path(line: &str, dir: &Path) -> Option<PathBuf> {
+    let t = line.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let p = crate::app::expand_tilde(t.strip_prefix("./").unwrap_or(t));
+    let p = if p.is_absolute() { p } else { dir.join(p) };
+    std::fs::symlink_metadata(&p).is_ok().then_some(p)
 }

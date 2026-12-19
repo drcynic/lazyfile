@@ -96,11 +96,13 @@ pub struct Env {
     pub folders: Option<PathBuf>,
     /// The duplicate index (None: kept in memory only, as in the tests).
     pub hashes: Option<PathBuf>,
+    /// Where collections are kept.
+    pub collections: Option<PathBuf>,
 }
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path(), folders: crate::folders::FolderIndex::default_path(), hashes: crate::dupes::HashIndex::default_path() }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path(), folders: crate::folders::FolderIndex::default_path(), hashes: crate::dupes::HashIndex::default_path(), collections: dirs::state_dir().or_else(dirs::data_local_dir).map(|d| d.join("lazyfile").join("collections")) }
     }
 }
 
@@ -544,6 +546,8 @@ pub enum JumpKind {
     Typed,
     /// From the folder index: a folder whose name matches what's typed.
     Found,
+    /// A collection (`collection.rs`), the newest first.
+    Collection,
     /// `→` went into this folder: the first row while it is shown.
     Drilled,
     /// A subfolder of the folder gone into.
@@ -704,7 +708,7 @@ pub fn history_parent(p: &Path) -> String {
 const HISTORY: usize = 300;
 /// A folder to show: one on disk, an archive, or a folder inside one.
 fn listable(p: &Path) -> bool {
-    p.is_dir() || crate::archive::split(p).is_some_and(|(a, inner)| inner.is_empty() || crate::archive::index(&a).is_ok_and(|l| crate::archive::children(&l, &inner).is_some()))
+    p.is_dir() || crate::collection::is_collection(p) || crate::archive::split(p).is_some_and(|(a, inner)| inner.is_empty() || crate::archive::index(&a).is_ok_and(|l| crate::archive::children(&l, &inner).is_some()))
 }
 
 /// Files inside an archive opened with their app are unpacked first, up to this size.
@@ -727,7 +731,7 @@ const ZIPS: [&str; 8] = ["jar", "nupkg", "whl", "apk", "aar", "war", "vsix", "cr
 /// JSON (a snapshot). Whether it does needs its first bytes ([`is_archive`]).
 fn might_open(e: &Entry) -> bool {
     let ext = e.name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
-    e.kind == crate::theme::Kind::Archive || ZIPS.contains(&ext.as_str()) || ext == "json"
+    e.kind == crate::theme::Kind::Archive || ZIPS.contains(&ext.as_str()) || ext == "json" || ext == crate::collection::EXT
 }
 
 /// What a file that opens as a folder is, when its name doesn't say: a snapshot (named
@@ -986,6 +990,10 @@ pub struct App {
     pub panel: Option<Panel>,
     /// The shown folder is inside this archive (a virtual folder).
     pub archive: Option<PathBuf>,
+    /// The shown "folder" is this collection (a list of real paths, `collection.rs`).
+    pub collection: Option<PathBuf>,
+    /// Where collections are made.
+    pub(crate) collections_dir: Option<PathBuf>,
     /// With two panels: the active list is the left one. Kept when they close: they open
     /// on the same sides again.
     pub active_left: bool,
@@ -1082,6 +1090,8 @@ impl App {
             arrived: Instant::now(),
             parked_search: None,
             jump_parked: None,
+            collection: None,
+            collections_dir: env.collections.clone(),
             dupes: cfg.duplicates.then(|| {
                 let dtx = tx.clone();
                 crate::dupes::spawn(env.hashes.clone(), move |p, c| {

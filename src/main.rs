@@ -1,4 +1,5 @@
 mod app;
+mod collection;
 mod command;
 mod compare;
 mod archive;
@@ -111,6 +112,8 @@ fn main() -> Result<()> {
         println!("usage: lazyfile [--cwd-file FILE] [FOLDER]");
         println!("       lazyfile snapshot FOLDER [-o FILE]   write a snapshot of FOLDER (names, sizes,");
         println!("                                           dates, checksums; no contents) and quit");
+        println!("       … | lazyfile [-0]                    the paths piped in, one per line (-0: NUL-separated),");
+        println!("                                           as a collection to browse");
         println!("  --cwd-file FILE  on quit, write the folder lazyfile was in to FILE");
         println!("                   (for a shell function that goes there; see the README)");
         println!("config: {}", config::path().display());
@@ -118,6 +121,9 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let cli = Cli::parse(&args);
+    // paths piped in (`find … | lazyfile`): a collection to start in (keys still come from
+    // the terminal)
+    let piped = if std::io::IsTerminal::is_terminal(&std::io::stdin()) { Vec::new() } else { read_piped(args.iter().any(|a| a == "-0" || a == "--null"), &std::env::current_dir()?) };
     let (cfg, warning) = config::load();
     let start = match &cli.folder {
         Some(p) => ops::real_path(std::path::Path::new(p)).map_err(|e| anyhow::anyhow!("{p}: {e}"))?,
@@ -130,6 +136,11 @@ fn main() -> Result<()> {
     let mut app = App::new(cfg, start, app::Env::system());
     // the folder index: read, and walked in the background when stale
     app.start_folder_index();
+    if !piped.is_empty()
+        && let Some(dir) = app.collections_dir.clone()
+    {
+        app.make_collection(&dir, "piped", &piped);
+    }
     // contents kept for undoing quick-edit saves: a month
     ops::Journal::at(ops::Journal::default_path()).prune_saved(30);
     // drives at once, then watched
@@ -234,6 +245,28 @@ impl Cli {
         }
         cli
     }
+}
+
+/// The paths piped in: one per line (or NUL-separated with `-0`), relative ones from `cwd`;
+/// empty lines left out.
+fn read_piped(nul: bool, cwd: &std::path::Path) -> Vec<PathBuf> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        return Vec::new();
+    }
+    piped_paths(&String::from_utf8_lossy(&bytes), nul, cwd)
+}
+
+fn piped_paths(text: &str, nul: bool, cwd: &std::path::Path) -> Vec<PathBuf> {
+    text.split(if nul { '\0' } else { '\n' })
+        .map(|l| l.trim_end_matches('\r'))
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            let p = PathBuf::from(l.strip_prefix("./").unwrap_or(l));
+            if p.is_absolute() { p } else { cwd.join(p) }
+        })
+        .collect()
 }
 
 /// The last folder, for the shell to go to (the path as it is, no newline).
@@ -427,6 +460,16 @@ pub fn restore_terminal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn piped_paths_one_per_line_or_nul_separated() {
+        let cwd = std::path::Path::new("/work");
+        let got = piped_paths("./a.txt\r\nsub/b.txt\n\n/abs/c.txt\n", false, cwd);
+        assert_eq!(got, [cwd.join("a.txt"), cwd.join("sub/b.txt"), PathBuf::from("/abs/c.txt")]);
+        // -0: names may hold line breaks
+        let got = piped_paths("odd\nname.txt\0other.txt\0", true, cwd);
+        assert_eq!(got, [cwd.join("odd\nname.txt"), cwd.join("other.txt")]);
+    }
 
     fn args(a: &[&str]) -> Vec<String> {
         std::iter::once("lazyfile").chain(a.iter().copied()).map(String::from).collect()

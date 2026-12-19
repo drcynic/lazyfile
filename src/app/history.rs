@@ -3,6 +3,8 @@ use super::*;
 
 /// The most folders the jump list shows from the folder index.
 const FOUND: usize = 10;
+/// The most collections the jump list shows.
+const COLLECTIONS: usize = 5;
 
 impl App {
     /// Alt+← / Alt+→: the folder before (or after) in the history.
@@ -81,6 +83,14 @@ impl App {
         for p in &h.items {
             if *p != h.origin && !rows.iter().any(|r| r.path == *p) {
                 rows.push(JumpRow::plain(p.clone(), JumpKind::Recent));
+            }
+        }
+        // the newest collections
+        if let Some(dir) = &self.collections_dir {
+            for c in crate::collection::list(dir).into_iter().take(COLLECTIONS) {
+                if !rows.iter().any(|r| r.path == c) {
+                    rows.push(JumpRow { label: crate::collection::name(&c), go: c.clone(), path: c, kind: JumpKind::Collection, key: None });
+                }
             }
         }
         if !h.filter.is_empty() {
@@ -259,7 +269,7 @@ impl App {
 
     /// The list shows the folder under the cursor (not a visit).
     pub(super) fn history_follow(&mut self) {
-        if let Some(p) = self.history_focused().filter(|p| *p != self.cwd && p.is_dir()) {
+        if let Some(p) = self.history_focused().filter(|p| *p != self.cwd && (p.is_dir() || crate::collection::is_collection(p))) {
             self.look_at(&p);
         }
     }
@@ -388,6 +398,13 @@ impl App {
                             },
                         };
                         // (a command runs on the list: a parked mode is left)
+                        // (but `collect` from a search collects its hits)
+                        if action.name == "collect"
+                            && let Some((m, _)) = self.mode_parked.take()
+                            && let Mode::Search(s) = *m
+                        {
+                            self.parked_search = Some(s);
+                        }
                         self.mode_parked = None;
                         self.mode_help = None;
                         self.mode = Mode::Normal;
@@ -752,7 +769,7 @@ impl App {
             self.look_at(&h.origin);
         }
         let Some(send) = h.send else { return };
-        if !dest.is_dir() {
+        if !dest.is_dir() && !crate::collection::is_collection(&dest) {
             return self.fail(format!("No folder {}", crate::ui::tilde(&dest)));
         }
         self.transfer_paths(send.sources, dest, send.moving);

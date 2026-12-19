@@ -62,7 +62,7 @@ should make clear where each panel comes from and goes: see [layout.md](layout.m
 - [x] 4. **Navigation panel, folder index, move picker:** [navigation.md](navigation.md).
 - [x] 5. **Docked dialogs,** rename first: [docked-dialogs.md](docked-dialogs.md).
 - [x] 6. **Duplicates:** [duplicates.md](duplicates.md). Reuses the folder walker from 4.
-- [ ] 7. **Collections:** [collections.md](collections.md).
+- [x] 7. **Collections:** [collections.md](collections.md).
 
 ## Open questions
 

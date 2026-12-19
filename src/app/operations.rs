@@ -75,6 +75,21 @@ impl App {
     }
 
     pub fn transfer_paths(&mut self, sources: Vec<PathBuf>, dest: PathBuf, moving: bool) {
+        // into a collection: the paths are added to it (no file moves)
+        if crate::collection::is_collection(&dest) {
+            return match crate::collection::add(&dest, &sources) {
+                Ok(n) => {
+                    for p in &sources {
+                        self.selection.remove(p);
+                    }
+                    if self.collection.as_ref() == Some(&dest) {
+                        self.reload();
+                    }
+                    self.info(format!("Added {n} to the collection {} (the files stay where they are)", crate::collection::name(&dest)));
+                }
+                Err(e) => self.fail(format!("Can't change the collection: {e}")),
+            };
+        }
         if sources.is_empty() {
             self.fail(format!("Select something first (space), then {} it here", if moving { "move" } else { "copy" }));
             return;
@@ -371,6 +386,15 @@ impl App {
                 }
             }
         }
+        // a collection's rows follow what moved; it is reloaded (nothing watches it)
+        if let Some(c) = self.collection.clone() {
+            for s in &batch.steps {
+                if let ops::Step::Moved { from, to } = s {
+                    let _ = crate::collection::moved(&c, from, to);
+                }
+            }
+            self.reload();
+        }
         // the duplicate index follows what moved, was copied, went to the trash
         if let Some(d) = &self.dupes {
             for s in &batch.steps {
@@ -662,6 +686,9 @@ impl App {
         }
         match kind {
             InputKind::NewFolder | InputKind::NewFile => {
+                if self.collection.is_some() {
+                    return self.fail("A collection holds no files of its own: make it in a folder");
+                }
                 if text.contains('/') && kind == InputKind::NewFile {
                     self.fail("A file name can't contain /");
                     return;

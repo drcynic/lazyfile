@@ -823,13 +823,17 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         name.push('/');
     }
     // an empty folder says so; one with only (empty) folders below, once counted, too
-    let what = if e.empty {
+    // in a collection: a path that is gone says so
+    let what = if e.broken && app.collection.is_some() {
+        Some("gone")
+    } else if e.empty {
         Some("empty")
     } else if e.is_dir && matches!(app.sizes.get(&e.path), crate::sizes::Size::Exact(_)) && app.sizes.files(&e.path) == Some(0) {
         Some("no files")
     } else if let Some(Some(what)) = app.enterable.get(&e.path) {
         Some(match *what {
             "snapshot" => "snapshot",
+            "collection" => "collection",
             _ => "zip",
         })
     } else if ignored_here || (ignored && e.is_dir) {
@@ -839,7 +843,14 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         None
     };
     // then what's unusual about its permissions; the ones worth a second look in peach
+    // in a collection: where each row is (rows come from anywhere)
+    // (cut at the start to the room the row has: the end of the path says most)
+    let place_room = w.saturating_sub(right_w + icon.width() + 4 + e.name.width() + 1 + 4 + 3);
+    let place = app.collection.as_ref().and_then(|_| e.path.parent()).filter(|_| place_room > 8).map(|p| format!("in {}", trunc_start(&crate::ui::tilde(p), place_room)));
     let mut words: Vec<(&str, bool)> = what.map(|w| (w, false)).into_iter().collect();
+    if let Some(p) = &place {
+        words.insert(0, (p.as_str(), false));
+    }
     if app.cfg.permission_marks {
         words.extend(e.perm.words());
     }
@@ -905,7 +916,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
             if i > 0 {
                 spans.push(Span::styled(", ", dim));
             }
-            spans.push(Span::styled(*w, if *warn { fg(shade(blend(PEACH, bg, 0.85))).italic() } else { dim }));
+            spans.push(Span::styled(w.to_string(), if *warn { fg(shade(blend(PEACH, bg, 0.85))).italic() } else { dim }));
         }
         spans.push(Span::styled(")", dim));
     }

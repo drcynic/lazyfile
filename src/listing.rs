@@ -337,6 +337,8 @@ pub fn read_dir(dir: &Path) -> std::io::Result<Vec<Entry>> {
     let mut out = Vec::new();
     let rd = match std::fs::read_dir(dir) {
         Ok(rd) => rd,
+        // not a folder on disk: a collection, or maybe one inside an archive
+        Err(_) if crate::collection::is_collection(dir) => return crate::collection::entries(dir),
         // not a folder on disk: maybe one inside an archive
         Err(e) => {
             return match crate::archive::split(dir) {

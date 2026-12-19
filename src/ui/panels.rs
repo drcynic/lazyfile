@@ -268,6 +268,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         JumpKind::Drive => Some("drives"),
         JumpKind::Recent => Some("recent"),
         JumpKind::Found => Some("found"),
+        JumpKind::Collection => Some("collections"),
         JumpKind::Sub => Some("inside"),
         JumpKind::Here | JumpKind::Typed | JumpKind::Drilled => None,
     };

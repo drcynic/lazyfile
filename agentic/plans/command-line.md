@@ -69,6 +69,9 @@ Decided 2026-12-13.
 
 - [ ] 0. Piped list: `… | lazyfile` shows the paths as a list (with `-0`); keys from
       the terminal; `--pick` / `--pick0` print the pick. Works on its own, before the row.
+      Partly built (2026-12-19) with [collections.md](collections.md) stage 3: the piped
+      paths open as a collection, not as the search's hit list. Not built: `--pick`,
+      streaming.
 - [x] 1. The row (`:`, Esc leaves it, a second Esc hides it); running in the background
       with output in the preview; interactive programs with the terminal handed over;
       the folder read again after. Also done here: `↑↓` history (this session only),
