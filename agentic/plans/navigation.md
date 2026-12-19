@@ -70,8 +70,18 @@ list from [jump.md](jump.md).
       best matches by `FolderIndex::matching` (folders gone from the disk left out),
       cached per filter (`App::found`). Bookmarks, drives and recent folders still filter
       as before (the quick filter's matching), not by the scorer: their order is yours.
-- [ ] 4. Verbs: `M` / `C` open it to move or copy (one panel); the title says the verb and
+- [x] 4. Verbs: `M` / `C` open it to move or copy (one panel); the title says the verb and
       what; Enter does it (journaled, as every move).
+      Built: `History::send: Option<Send {moving, sources}>`, set by `move_or_copy` when
+      the selection is here or there is only the focused item (the open question on
+      "here" vs the picker answered as suggested: selected elsewhere → here, as before).
+      Title "Move photo.jpg to" / "Copy 3 items to", peach for move, green for copy;
+      footer "enter move here", "1-9 move there". Enter: back where it was opened, then
+      `transfer_paths` (journaled, conflicts asked). A bookmark's row and digit send to
+      its own folder, not to where you were in it (predictable when sorting). The list
+      still shows each folder as the cursor moves, so you see what's in the target.
+      Two panels: `M` / `C` still go to the other list; the panel never opens for them
+      (assumption for the open question: change the other list first).
 - [ ] 5. Drilling with miller columns, `N` new folder, open as the other list.
 - [ ] 6. README, CHANGELOG; [jump.md](jump.md) and [target-panel.md](target-panel.md) updated.
 

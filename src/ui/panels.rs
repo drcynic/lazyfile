@@ -227,14 +227,21 @@ fn clip_spans(spans: Vec<Span<'static>>, w: usize) -> Vec<Span<'static>> {
 pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let Mode::History(h) = &app.mode else { return };
     let (cursor, filter, origin) = (h.cursor, h.filter.clone(), h.origin.clone());
+    // sending (M / C): the title in the color of what it does
+    let sending = h.send.as_ref().map(|s| s.moving);
     let typed = crate::app::is_typed_path(&filter);
     let rows = app.jump_rows();
-    let accent = LAVENDER;
+    let accent = match sending {
+        Some(true) => PEACH,
+        Some(false) => GREEN,
+        None => LAVENDER,
+    };
     let line_c = blend(accent, BASE, 0.55);
     // framed like the lists, the title (and the filter) in the top line
     let w0 = area.width.saturating_sub(6) as usize;
     // what Enter does, and with two panels which list it acts for
     let verb = match (app.panel.is_some(), app.active_left) {
+        _ if h.send.is_some() => h.send.as_ref().map(|s| s.title()).unwrap_or_default(),
         (false, _) => "Go to".to_string(),
         (true, true) => "Go to · left list".to_string(),
         (true, false) => "Go to · right list".to_string(),

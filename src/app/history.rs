@@ -173,7 +173,7 @@ impl App {
     pub(super) fn open_jump(&mut self) {
         let items = self.history_items();
         self.reading = false;
-        self.mode = Mode::History(Box::new(History { cursor: 0, filter: String::new(), items, origin: self.cwd.clone() }));
+        self.mode = Mode::History(Box::new(History { cursor: 0, filter: String::new(), items, origin: self.cwd.clone(), send: None }));
     }
 
     /// Put the jump popup's cursor on bookmark `i` (after it moved or came back).
@@ -187,6 +187,15 @@ impl App {
     /// A digit in the jump popup (or Shift+digit in the list, later): go to bookmark
     /// `key`, back to where you were in it; already in it, to its own folder.
     pub(super) fn jump_to_key(&mut self, key: u8) {
+        if matches!(&self.mode, Mode::History(h) if h.send.is_some()) {
+            return match self.bookmarks.by_key(key) {
+                Some(i) => {
+                    let dest = self.bookmarks.list[i].root.clone();
+                    self.send_to(dest)
+                }
+                None => self.info(format!("No bookmark {key} (⇧{key} on a row gives it that number)")),
+            };
+        }
         let Some(i) = self.bookmarks.by_key(key) else {
             // ` and a digit is one gesture: the list doesn't stay open (the next ` would close it)
             if let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal)
@@ -427,6 +436,7 @@ impl App {
         let Mode::History(h) = &mut self.mode else { return };
         let before = h.cursor;
         let typed = is_typed_path(&h.filter);
+        let sending = h.send.is_some();
         // digits jump to a bookmark, Shift+digit numbers the row (in a typed path both are
         // part of the path; `/` `.` `~` start one, also where they are a shifted digit)
         if let KeyCode::Char(c) = k.code
@@ -544,6 +554,9 @@ impl App {
             }
             KeyCode::Enter | KeyCode::Right if typed => {
                 let Some(dest) = self.history_focused() else { return };
+                if k.code == KeyCode::Enter && sending {
+                    return self.send_to(dest);
+                }
                 if k.code == KeyCode::Right && self.panel.is_some() {
                     return self.jump_to_other_list(dest);
                 }
@@ -553,6 +566,11 @@ impl App {
             KeyCode::Right => {
                 let Some(dest) = self.history_focused() else { return };
                 return self.jump_to_other_list(dest);
+            }
+            // sending: there (a bookmark: its own folder, not where you were in it)
+            KeyCode::Enter if sending => {
+                let Some(r) = self.jump_focused() else { return };
+                return self.send_to(r.path);
             }
             // stay here: that is a visit, and where the list was opened is before it
             KeyCode::Enter => {
@@ -606,6 +624,20 @@ impl App {
         self.open_panel(&dest);
     }
 
+    /// Enter in the jump list opened by `M` / `C`: back where it was opened, and what was
+    /// picked moved or copied to `dest` (journaled, conflicts asked, as every move).
+    fn send_to(&mut self, dest: PathBuf) {
+        let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        if self.cwd != h.origin {
+            self.look_at(&h.origin);
+        }
+        let Some(send) = h.send else { return };
+        if !dest.is_dir() {
+            return self.fail(format!("No folder {}", crate::ui::tilde(&dest)));
+        }
+        self.transfer_paths(send.sources, dest, send.moving);
+    }
+
     /// Enter on a typed path in the jump popup: go there.
     pub(super) fn history_go_typed(&mut self, dest: PathBuf) {
         if !dest.is_dir() {
@@ -615,16 +647,21 @@ impl App {
         self.go_to(&dest);
     }
 
-    /// M / C: to the other list with two panels; else here, when the selection is
-    /// elsewhere. With nothing to bring here, it says how.
+    /// M / C: to the other list with two panels; here, when the selection is elsewhere;
+    /// else (the selection here, or nothing selected: the focused item) the jump list opens
+    /// to pick where (`agentic/plans/navigation.md`).
     pub(super) fn move_or_copy(&mut self, moving: bool) {
         let here = self.panel.is_none() && (self.selection.is_empty() || self.selection_dirs().iter().all(|d| *d == self.cwd));
         if !here {
             return self.transfer(self.target_dir(), moving);
         }
-        if !self.targets().is_empty() {
-            let verb = if moving { "move" } else { "copy" };
-            self.info(format!("Nothing to {verb} here: select in another folder and {verb} it here, or open two panels (tab)"));
+        let sources = self.targets();
+        if sources.is_empty() {
+            return;
+        }
+        self.open_jump();
+        if let Mode::History(h) = &mut self.mode {
+            h.send = Some(Send { moving, sources });
         }
     }
 }

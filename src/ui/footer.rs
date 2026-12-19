@@ -66,9 +66,14 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else {
         Line::raw("")
     };
+    let sending = matches!(&app.mode, Mode::History(h) if h.send.as_ref().is_some_and(|s| s.moving)) as u8 + matches!(&app.mode, Mode::History(h) if h.send.is_some()) as u8;
     let jump = if let Mode::History(h) = &app.mode { Some(crate::app::is_typed_path(&h.filter)) } else { None };
     let hints: &[(&str, &str)] = if jump == Some(true) {
         &[(".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "go"), ("→", "other list"), ("esc", "clear")]
+    } else if sending == 2 {
+        &[("type", "filter"), ("1-9", "move there"), ("↑↓", "look"), ("enter", "move here"), ("esc", "cancel")]
+    } else if sending == 1 {
+        &[("type", "filter"), ("1-9", "copy there"), ("↑↓", "look"), ("enter", "copy here"), ("esc", "cancel")]
     } else if jump.is_some() {
         &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→", "other list"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("del", "remove / eject"), ("esc", "back")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {

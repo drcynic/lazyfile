@@ -479,6 +479,27 @@ pub struct History {
     /// The history, taken when opened (the list shows each folder as the cursor moves).
     pub items: Vec<PathBuf>,
     pub origin: PathBuf,
+    /// Opened by `M` / `C` (one panel): Enter moves or copies these there instead of
+    /// going there.
+    pub send: Option<Send>,
+}
+
+/// What the jump list sends where Enter is pressed (`M` / `C` with one panel).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Send {
+    pub moving: bool,
+    pub sources: Vec<PathBuf>,
+}
+
+impl Send {
+    /// "Move photo.jpg", "Copy 3 items": the title's start.
+    pub fn title(&self) -> String {
+        let verb = if self.moving { "Move" } else { "Copy" };
+        match self.sources.as_slice() {
+            [one] => format!("{verb} {} to", one.file_name().unwrap_or_default().to_string_lossy()),
+            many => format!("{verb} {} items to", many.len()),
+        }
+    }
 }
 
 /// What a row of the jump popup is.

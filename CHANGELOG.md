@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `M` / `C` with one panel open the jump list to pick where: "Move photo.jpg to", a few letters
+  of the folder's name, `Enter` (or a bookmark's digit). A selection made in another folder
+  still comes here, and with two panels they still go to the other list.
 - The jump list opens in a column on the left (the lists move right, the preview stays while
   there is room), titled "Go to" (with two panels: which list it acts for). Typing finds
   folders you never visited too, under "found", from the folder index.

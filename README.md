@@ -250,11 +250,16 @@ selection, so the box stays away.
 
 There is no second panel. Instead:
 
-1. select what you want,
-2. go to the target folder,
-3. `M` moves the selection here, `C` copies it here.
+- **Pick where:** `M` (move) or `C` (copy) on the selection, or else on the focused item,
+  opens the [jump list](#jump-list) titled "Move photo-001.jpg to" (or "Copy 3 items
+  to"). Type a few letters of the folder's name: the bookmarks, the folders you visited
+  and folders found in the folder index match. `Enter` moves or copies there, a bookmark's
+  digit sends it to that bookmark at once, `Esc` cancels. The list stays where it is.
+- **Bring it here:** select what you want, go to the target folder, and `M` moves the
+  selection here, `C` copies it here (a selection made in another folder always comes
+  here).
 
-Or, without walking there: open [two panels](#two-panels) (`Tab`), go to the target in the
+Or, with two lists side by side: open [two panels](#two-panels) (`Tab`), go to the target in the
 other list, and `M` or `C` there. Copying into the folder the files are in makes
 duplicates (`name (2).ext`); `:duplicate` makes one under a name you type (it starts
 from the item's own name, as rename does; bind it to a key in `[bindings]` if you use it
@@ -770,7 +775,7 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 | `Shift+↑↓` | Extend the selection |
 | `A` | Select all matches (again: none) |
 | `Esc` | Clear the filter, then the selection, then back to one panel |
-| `M` `F6` | Move the selection here (with [two panels](#two-panels): to the other list). With nothing to bring here, it says so: open two panels (`Tab`) to move somewhere else |
+| `M` `F6` | Move: the selection (else the focused item) to a folder you pick in the [jump list](#jump-list); a selection made in another folder comes here; with [two panels](#two-panels): to the other list |
 | `C` `F5` | Copy, the same way |
 | `Ctrl+←` `Ctrl+→` | On a folder: two panels, that folder the other list on that side. On a file: open two panels, or put the other list on that side. The active list stays active |
 | `Tab` | [Two panels](#two-panels): the focused folder (on a file: this one) as a second list on the right, this one active on the left; with two: switch lists |
@@ -912,8 +917,8 @@ a file (not in the dialogs, the search or quick edit).
 | `bookmark` | `W` | `W` | Bookmark the focused folder (on a file: this folder) |
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
-| `move` | `M` | `M` | Move the selection here (or to the other of two panels) |
-| `copy` | `C` | `C` | Copy the selection here (or to the other of two panels) |
+| `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
+| `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `rename` | `R` | `R` | Rename |
 | `new_folder` | `N` | `N` | New folder |
 | `new_file` | `T` | `T` | New file |

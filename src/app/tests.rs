@@ -3981,15 +3981,61 @@ fn jump_list_typed_path_goes_there() {
 }
 
 #[test]
-fn m_with_nothing_to_bring_here_says_how() {
+fn m_with_one_panel_picks_where_in_the_jump_list() {
     let (d, mut app) = fixture();
     let r = root(&d);
+    let dest = r.join("archive/2024/newsletters");
+    std::fs::create_dir_all(&dest).unwrap();
+    app.folder_index.folders.insert(dest.clone(), 0);
     type_text(&mut app, "alpha");
     app.on_key(key(KeyCode::Esc));
+    // M on the focused file: the jump list, saying what Enter does
     app.on_key(ch('M'));
+    assert!(matches!(&app.mode, Mode::History(h) if h.send.as_ref().is_some_and(|s| s.moving && s.sources == [r.join("alpha.txt")])));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("Move alpha.txt to") && screen.contains("enter move here"), "{screen}");
+    // a few letters find the folder; Enter moves it there and the list is back here
+    type_text(&mut app, "newsl");
+    let at = app.jump_rows().iter().position(|row| row.path == dest).unwrap();
+    if let Mode::History(h) = &mut app.mode {
+        h.cursor = at;
+    }
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(app.cwd, r);
+    assert!(dest.join("alpha.txt").exists() && !r.join("alpha.txt").exists());
+    // undone like every move
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(r.join("alpha.txt").exists());
+}
+
+#[test]
+fn c_sends_to_a_bookmark_by_its_digit_and_esc_cancels() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let shelf = r.join("shelf");
+    std::fs::create_dir(&shelf).unwrap();
+    app.bookmarks.add(&shelf);
+    app.bookmarks.set_key(0, Some(3));
+    type_text(&mut app, "beta");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch(' '));
+    // Esc: nothing copied
+    app.on_key(ch('C'));
+    assert!(matches!(&app.mode, Mode::History(h) if h.send.as_ref().is_some_and(|s| !s.moving)));
+    app.on_key(key(KeyCode::Esc));
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.pending, 0);
-    assert!(r.join("alpha.txt").exists());
+    // C 3: copied into bookmark 3 at once, here stays
+    app.on_key(ch('C'));
+    app.on_key(ch('3'));
+    settle(&mut app);
+    assert_eq!(app.cwd, r);
+    assert!(shelf.join("beta.rs").exists() && r.join("beta.rs").exists());
 }
 
 /// `` ` `` as a hand presses it: never right after the last one (that would be a dead

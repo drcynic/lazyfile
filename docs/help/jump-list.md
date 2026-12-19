@@ -18,3 +18,9 @@ Bookmarks exist only because you added them:
 - `Shift+1`…`9` gives a row that number; `Shift+↑↓` moves it.
 - `F2` names it; `Del` removes it (`Ctrl+Z` brings it back).
 - `Del` on a drive ejects it.
+
+## Moving and copying
+
+`M` or `C` with one panel opens the jump list to pick where the selection (or the
+focused item) goes: type part of the folder's name, `Enter` moves or copies it there, a
+bookmark's digit sends it to that bookmark, `Esc` cancels.
