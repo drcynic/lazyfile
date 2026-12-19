@@ -45,12 +45,16 @@ pub(super) fn draw_command_row(f: &mut Frame, area: Rect, app: &App) {
 /// (Enter runs it, Tab completes it) says it in full. Typing the arguments: what they are.
 pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
     use crate::app::CmdRow;
+    let accent = PEACH;
+    let line_c = blend(accent, BASE, 0.55);
+    if let Some(t) = app.cmd.topic.and_then(|n| crate::help::TOPICS.iter().find(|t| t.name == n)) {
+        return draw_topic(f, area, app, t, line_c);
+    }
+    app.hits.topics.clear();
     let rows = app.cmd_rows();
     let text = app.cmd.input.text();
     let naming = crate::command::naming(&text).is_some();
     let (vim, direct) = (app.cfg.vim_keys(), app.cfg.direct_keys());
-    let accent = PEACH;
-    let line_c = blend(accent, BASE, 0.55);
     let block = panel_block(line_c)
         .title(Line::from(vec![Span::raw(" "), Span::styled("Commands", fg(accent).bold()), Span::raw(" ")]))
         .title_bottom(segs(&[("! runs a shell command".into(), OVERLAY0)], line_c));
@@ -79,9 +83,11 @@ pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
     let name_w = cmds.iter().map(|a| a.name.len()).max().unwrap_or(0).min(18) + 2;
     let key_w = cmds.iter().map(|a| keys_of(a).width()).max().unwrap_or(0).min(12) + 2;
     let what_x = 1 + name_w + key_w;
-    let pick = if naming || app.cmd.listing { Some(app.cmd.pick.min(cmds.len().saturating_sub(1))) } else { None };
+    let choices = rows.iter().filter(|r| matches!(r, CmdRow::Cmd(_) | CmdRow::Topic(_))).count();
+    let pick = if naming || app.cmd.listing { Some(app.cmd.pick.min(choices.saturating_sub(1))) } else { None };
     // the lines, each with the command it belongs to (for the clicks); where the chosen starts
     let mut lines: Vec<(Option<&'static str>, Line)> = Vec::new();
+    let mut topic_lines: Vec<(usize, &'static str)> = Vec::new();
     let mut chosen_at = None;
     let mut n = 0;
     for r in &rows {
@@ -133,6 +139,22 @@ pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
                 let kw = (name_w + key_w).max(k.width() + 2);
                 lines.push((None, Line::from(vec![Span::raw(" "), Span::styled(format!("{:<kw$}", trunc(&k, kw - 2)), fg(blend(LAVENDER, BASE, 0.7))), Span::styled(trunc(note.what, w.saturating_sub(1 + kw)), fg(blend(OVERLAY0, BASE, 0.85)).italic())])));
             }
+            CmdRow::Topic(t) => {
+                // the page's heading, and that → opens it
+                let chosen = pick == Some(n);
+                n += 1;
+                if chosen {
+                    chosen_at = Some(lines.len());
+                }
+                topic_lines.push((lines.len(), t.name));
+                let more = if chosen { "  → read" } else { "" };
+                let l = Line::from(vec![
+                    Span::styled(if chosen { "▌" } else { " " }, fg(accent)),
+                    Span::styled(trunc(t.title(), w.saturating_sub(1 + more.width())), if chosen { fg(TEXT).bold() } else { fg(SUBTEXT) }),
+                    Span::styled(more, fg(OVERLAY0)),
+                ]);
+                lines.push((None, if chosen { l.style(Style::default().bg(cursor_bg())) } else { l }));
+            }
         }
     }
     // typing the arguments (the one command, not chosen): what they are
@@ -147,16 +169,46 @@ pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
     // scrolled so the chosen row shows with its explanation (from the top while it can)
     let h = body.height as usize;
     let start = chosen_at.map_or(0, |at| {
-        let end = lines[at..].iter().take_while(|(c, _)| *c == lines[at].0).count() + at;
+        let end = match lines[at].0 {
+            Some(_) => lines[at..].iter().take_while(|(c, _)| *c == lines[at].0).count() + at,
+            None => at + 1,
+        };
         end.saturating_sub(h).min(at)
     });
     let shown: Vec<Line> = lines.iter().skip(start).take(h).map(|(_, l)| l.clone()).collect();
+    let row = |i: usize| Rect { y: body.y + (i - start) as u16, height: 1, ..body };
     for (i, (c, _)) in lines.iter().enumerate().skip(start).take(h) {
         if let Some(name) = c {
-            app.hits.commands.push((Rect { y: body.y + (i - start) as u16, height: 1, ..body }, name));
+            app.hits.commands.push((row(i), name));
         }
     }
+    for &(i, name) in topic_lines.iter().filter(|(i, _)| *i >= start && *i < start + h) {
+        app.hits.topics.push((row(i), name));
+    }
     f.render_widget(Paragraph::new(shown), body);
+}
+
+/// A help topic open in the command panel: its heading in the frame, the page below,
+/// scrolled with ↑↓ (`App::cmd.topic_scroll`, held to the page here).
+fn draw_topic(f: &mut Frame, area: Rect, app: &mut App, t: &'static crate::help::Topic, line_c: Color) {
+    let block = panel_block(line_c)
+        .title(Line::from(vec![Span::raw(" "), Span::styled("Help", fg(PEACH).bold()), Span::styled(format!(" · {} ", t.title()), fg(TEXT).bold())]))
+        .title_bottom(segs(&[("← back  ↑↓ scroll".into(), OVERLAY0)], line_c));
+    let framed = block.inner(area);
+    f.render_widget(block, area);
+    let body = Rect { x: framed.x + 1, width: framed.width.saturating_sub(2), ..framed };
+    app.hits.preview = body;
+    app.hits.commands.clear();
+    app.hits.topics.clear();
+    let (lines, _) = crate::markdown::render(t.body(), 2000);
+    let lines = crate::markdown::hang_wrap(lines, body.width as usize);
+    // (plain paragraphs are one line each: wrapped here, as in the preview; scrolling by
+    // the wrapped rows)
+    let rows: usize = lines.iter().map(|l| l.width().div_ceil(body.width.max(1) as usize).max(1)).sum();
+    let max = rows.saturating_sub(body.height as usize);
+    app.cmd.topic_scroll = app.cmd.topic_scroll.min(max);
+    let para = Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: false }).scroll((app.cmd.topic_scroll as u16, 0));
+    f.render_widget(para, body);
 }
 
 /// What a command's arguments are, wrapped to the width under its label.

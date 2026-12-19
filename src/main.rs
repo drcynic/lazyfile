@@ -7,6 +7,7 @@ mod dates;
 mod docs;
 mod drives;
 mod editor;
+mod help;
 mod markdown;
 mod modes;
 mod filter;

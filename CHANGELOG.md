@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Help topics in the command panel: short pages on two panels, the jump list, archives,
+  renaming, comparing and syncing, and snapshots. `→` opens one, `←` goes back. Typing finds
+  them by name or by what they say.
 - The help window is gone: the command panel is the help. `?` and `F1` open it, choosing from
   it at once. The footer shows only a few hints for the moment and `: commands`.
 - The command panel's recent list ranks commands by how often and how recently you ran them

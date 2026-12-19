@@ -236,6 +236,33 @@ impl App {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let alt = k.modifiers.contains(KeyModifiers::ALT);
         let page = (self.hits.preview.height as usize).saturating_sub(2).max(1);
+        // a help topic open: ↑↓ scroll it, ← (Esc, Backspace) goes back to the list; any
+        // other key closes it and does what it does
+        if self.cmd.topic.is_some() {
+            let s = &mut self.cmd.topic_scroll;
+            match k.code {
+                KeyCode::Up => *s = s.saturating_sub(1),
+                KeyCode::Down => *s += 1,
+                KeyCode::PageUp => *s = s.saturating_sub(page),
+                KeyCode::PageDown => *s += page,
+                KeyCode::Home => *s = 0,
+                KeyCode::Left | KeyCode::Esc | KeyCode::Backspace | KeyCode::Enter => self.cmd.topic = None,
+                _ => {
+                    self.cmd.topic = None;
+                    return self.on_command_key(k);
+                }
+            }
+            return;
+        }
+        // a help topic chosen: → (at the end of what's typed) or Enter opens it
+        if matches!(k.code, KeyCode::Right | KeyCode::Enter)
+            && self.cmd.input.cursor == self.cmd.input.chars.len()
+            && let Some(CmdRow::Topic(t)) = self.cmd_chosen()
+        {
+            self.cmd.topic = Some(t.name);
+            self.cmd.topic_scroll = 0;
+            return;
+        }
         match k.code {
             KeyCode::Esc => self.mode = Mode::Normal,
             KeyCode::Char('c') if ctrl => {
@@ -255,7 +282,7 @@ impl App {
                 let command = match crate::command::parse(&text) {
                     // choosing from the list (↓ on an empty line): that one
                     crate::command::Parsed::Empty => {
-                        let Some(a) = self.cmd.listing.then(|| self.cmd_list().get(self.cmd.pick).copied()).flatten() else { return };
+                        let Some(CmdRow::Cmd(a)) = self.cmd.listing.then(|| self.cmd_choices().get(self.cmd.pick).copied()).flatten() else { return };
                         self.cmd.listing = false;
                         self.cmd.pick = 0;
                         if crate::command::usage(a.name).is_some() {
@@ -326,7 +353,7 @@ impl App {
             // back out of it at the top, else into the history
             KeyCode::Down if self.cmd.input.chars.is_empty() && self.cmd.back.is_none() => {
                 if self.cmd.listing {
-                    self.cmd.pick = (self.cmd.pick + 1).min(self.cmd_list().len().saturating_sub(1));
+                    self.cmd.pick = (self.cmd.pick + 1).min(self.cmd_choices().len().saturating_sub(1));
                 } else {
                     self.cmd.listing = true;
                     self.cmd.pick = 0;
@@ -339,8 +366,8 @@ impl App {
                     self.cmd.pick -= 1;
                 }
             }
-            KeyCode::Up | KeyCode::Down | KeyCode::BackTab if !self.cmd_matches().is_empty() => {
-                let n = self.cmd_matches().len();
+            KeyCode::Up | KeyCode::Down | KeyCode::BackTab if crate::command::naming(&self.cmd.input.text()).is_some() && !self.cmd_choices().is_empty() => {
+                let n = self.cmd_choices().len();
                 self.cmd.pick = if k.code == KeyCode::Down { (self.cmd.pick + 1) % n } else { (self.cmd.pick + n - 1) % n };
             }
             KeyCode::Tab => {

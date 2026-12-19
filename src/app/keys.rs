@@ -391,8 +391,21 @@ impl App {
     /// What the list of commands shows: all, the matches of the name being typed, or the
     /// command whose arguments are being typed. Only the commands of [`Self::cmd_rows`]
     /// (what ↑↓ choose from); a command can be in it twice (recent, here, its area).
+    #[cfg(test)]
     pub fn cmd_list(&self) -> Vec<&'static crate::keymap::Action> {
         self.cmd_rows().into_iter().filter_map(|r| if let CmdRow::Cmd(a) = r { Some(a) } else { None }).collect()
+    }
+
+    /// What ↑↓ choose from in the command panel: its commands and help topics, in order.
+    pub fn cmd_choices(&self) -> Vec<CmdRow> {
+        self.cmd_rows().into_iter().filter(|r| matches!(r, CmdRow::Cmd(_) | CmdRow::Topic(_))).collect()
+    }
+
+    /// The chosen row of the command panel, while choosing (from the list, or the matches
+    /// of a name being typed).
+    pub fn cmd_chosen(&self) -> Option<CmdRow> {
+        let choosing = self.cmd.listing || crate::command::naming(&self.cmd.input.text()).is_some();
+        choosing.then(|| self.cmd_choices().get(self.cmd.pick).copied()).flatten()
     }
 
     /// The command panel's rows. An empty line: the commands run last, those that fit the
@@ -406,6 +419,11 @@ impl App {
         }
         if let Some(name) = crate::command::naming(&text) {
             let mut rows: Vec<CmdRow> = crate::command::matches(name).into_iter().map(CmdRow::Cmd).collect();
+            let topics = crate::help::matching(name);
+            if !topics.is_empty() {
+                rows.push(CmdRow::Head("help"));
+                rows.extend(topics.into_iter().map(CmdRow::Topic));
+            }
             let notes = crate::command::matching_notes(name);
             if !notes.is_empty() {
                 rows.push(CmdRow::Head("notes"));
@@ -434,6 +452,9 @@ impl App {
             rows.push(CmdRow::Head("here"));
             rows.extend(here.into_iter().map(CmdRow::Cmd));
         }
+        // the pages for what needs more than a row (`→` opens one)
+        rows.push(CmdRow::Head("help"));
+        rows.extend(crate::help::TOPICS.iter().map(CmdRow::Topic));
         for area in Area::ALL {
             rows.push(CmdRow::Head(area.title()));
             // (one row for the nine bookmarks: its keys say 1…9)
@@ -799,4 +820,6 @@ pub enum CmdRow {
     Cmd(&'static crate::keymap::Action),
     /// Help that is no command (a key in one place, a fact).
     Note(&'static crate::keymap::Note),
+    /// A help topic: `→` (or Enter) opens its page in the panel.
+    Topic(&'static crate::help::Topic),
 }

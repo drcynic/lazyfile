@@ -80,7 +80,16 @@ separate palette, `?` stays help" in [command-line.md](command-line.md#named-com
       trash, clear; selected elsewhere: move here, copy here, clear; two panels: move,
       copy, switch) and `: commands`. The footers of the dialogs, the search, reading and
       quick edit stay as they are until stage 6.
-- [ ] 5. Help topics: `docs/help/*.md`, drill in and out, the README linking them.
+- [x] 5. Help topics: `docs/help/*.md`, drill in and out, the README linking them.
+      Built: `src/help.rs` (`TOPICS`, built in with `include_str!`): two panels, the jump
+      list, archives, renaming, comparing and syncing, snapshots. A "help" section after
+      "here" (`CmdRow::Topic`); typing matches a topic's name, heading, or (from three
+      letters) its text. `cmd_choices()` is what ↑↓ choose from (commands and topics).
+      `→`/Enter/a click opens the page in the panel (`CmdLine::topic`), drawn with the
+      Markdown renderer, wrapped; `↑↓ PgUp PgDn Home` scroll; `←`/Esc/Backspace back.
+      Assumption: the README keeps its full sections (GitHub readers need them) and links
+      the pages from the command line section; the pages are short summaries. Sync and
+      snapshots got pages; "sync" is in the compare page.
 - [ ] 6. Modes as context: the jump list, search, rename and quick edit open the panel
       with their commands first (needs [docked-dialogs.md](docked-dialogs.md) for the
       dialogs that are popups now).

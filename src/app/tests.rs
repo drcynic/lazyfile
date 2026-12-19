@@ -4352,3 +4352,46 @@ fn question_mark_and_f1_open_the_command_panel_and_the_footer_points_there() {
     let s = screen(&mut app);
     assert!(s.lines().any(|l| l.contains("move") && l.contains(" m F6")), "{s}");
 }
+
+#[test]
+fn help_topics_open_in_the_command_panel_and_go_back() {
+    use crate::app::CmdRow;
+    let (_d, mut app) = fixture();
+    let screen = |app: &mut App, h: u16| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, h)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..h).map(|y| (0..140).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n").collect::<String>()
+    };
+    // browsing: a "help" section with every topic
+    app.on_key(ch(':'));
+    let rows = app.cmd_rows();
+    assert_eq!(rows.iter().filter(|r| matches!(r, CmdRow::Topic(_))).count(), crate::help::TOPICS.len());
+    // typing finds one; → opens it, the page shows; ↓ scrolls; ← back to the list
+    for c in "archiv".chars() {
+        app.on_key(ch(c));
+    }
+    let at = app.cmd_choices().iter().position(|r| matches!(r, CmdRow::Topic(t) if t.name == "archives")).expect("found");
+    app.cmd.pick = at;
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(app.cmd.topic, Some("archives"));
+    let s = screen(&mut app, 12);
+    assert!(s.contains("Help · Archives") && s.contains("Copying out"), "{s}");
+    app.on_key(key(KeyCode::Down));
+    screen(&mut app, 12);
+    assert_eq!(app.cmd.topic_scroll, 1);
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(app.cmd.topic, None);
+    assert!(matches!(app.mode, Mode::Command) && app.cmd.input.text() == "archiv", "back where it was");
+    // a click on a topic's row opens it too
+    app.cmd.input.set("");
+    let s = screen(&mut app, 40);
+    let &(r, name) = app.hits.topics.first().unwrap_or_else(|| panic!("a topic row shows\n{s}"));
+    app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 2, row: r.y, modifiers: KeyModifiers::NONE });
+    assert_eq!(app.cmd.topic, Some(name));
+    // Esc: back to the list first, then out
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.cmd.topic.is_none() && matches!(app.mode, Mode::Command));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+}

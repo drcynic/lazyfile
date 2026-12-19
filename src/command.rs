@@ -55,6 +55,9 @@ pub struct CmdLine {
     /// `↓` on an empty line: choosing from the list of all commands (the last used
     /// first) with [`Self::pick`].
     pub listing: bool,
+    /// A help topic open in the command panel (its name), and how far it's scrolled.
+    pub topic: Option<&'static str>,
+    pub topic_scroll: usize,
     /// The named commands run, the last one last (no repeats).
     pub used: Vec<String>,
     /// How often and when each named command ran: the panel's recent list.

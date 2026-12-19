@@ -37,6 +37,16 @@ impl App {
             self.ask_preview();
             return;
         }
+        // a help topic in the list: open it
+        if matches!(self.mode, Mode::Command)
+            && self.cmd_list_shown()
+            && matches!(m.kind, MouseEventKind::Down(MouseButton::Left))
+            && let Some(&(_, name)) = self.hits.topics.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y)
+        {
+            self.cmd.topic = Some(name);
+            self.cmd.topic_scroll = 0;
+            return;
+        }
         // a command in the list: run it (one taking arguments: typed, to add them)
         if matches!(self.mode, Mode::Command)
             && self.cmd_list_shown()

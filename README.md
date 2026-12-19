@@ -957,7 +957,12 @@ runs), then **here**: those that fit what is focused or selected (`zip` on a
 folder, `extract` on an archive, `compare` with two panels), then every command by area
 (moving, places, selection, files, archives, two panels, drives, view, reading, mouse),
 each with its keys and what it does, and the keys that are no command (`esc`, the mouse,
-reading a file). So the panel is also the help. While you type, it lists the matching
+reading a file). So the panel is also the help. Its **help** section has short pages for what needs
+more than a row: `→` (or `Enter`, or a click) opens one in the panel, `↑↓` scroll it, `←`
+goes back. They are the files in [`docs/help/`](docs/help/): [two panels](docs/help/two-panels.md),
+[the jump list](docs/help/jump-list.md), [archives](docs/help/archives.md),
+[renaming](docs/help/renaming.md), [comparing and syncing](docs/help/compare.md),
+[snapshots](docs/help/snapshots.md). While you type, it lists the matching
 commands (`nf` finds `new_folder`), then the notes that say what you typed (`eject`);
 `↑↓` choose, `Tab` completes, `Enter` runs the chosen one, whose row says in full what it
 does. A click on a command runs it (one taking arguments is typed, to add them). On an
