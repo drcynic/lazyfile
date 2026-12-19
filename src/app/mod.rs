@@ -25,6 +25,8 @@ mod panels;
 pub enum Msg {
     /// Something changed in a watched folder.
     FsChanged(PathBuf),
+    /// The folder index, read from its file (false) or walked (true).
+    Folders(crate::folders::FolderIndex, bool),
     /// From the file operation worker.
     Ops(ops::Event),
     /// From the quick lane (new items, renames, moves on one drive).
@@ -86,11 +88,13 @@ pub struct Env {
     pub config: Option<PathBuf>,
     /// The session (toggles, history, two panels) between runs.
     pub session: Option<PathBuf>,
+    /// The folder index (None: none, as in the tests: it would walk home).
+    pub folders: Option<PathBuf>,
 }
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path() }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path(), folders: crate::folders::FolderIndex::default_path() }
     }
 }
 
@@ -896,6 +900,13 @@ pub struct App {
     /// Name to focus when the next operation finishes.
     focus_after: Option<PathBuf>,
     pub bookmarks: crate::bookmarks::Bookmarks,
+    /// Every folder below home and the bookmarks, to find one by name (`folders.rs`).
+    pub folder_index: crate::folders::FolderIndex,
+    pub(crate) folders_path: Option<PathBuf>,
+    /// A walk of the folder index running: set to stop it.
+    pub(crate) folders_walk: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// When the folder index was last checked for being stale.
+    folders_checked: Option<Instant>,
     /// Removable drives mounted now (from the drives watcher).
     pub drives: Vec<crate::drives::Drive>,
     /// The first list of drives came (later ones say what was plugged in).
@@ -1009,6 +1020,10 @@ impl App {
             previewers: Arc::new(cfg.previewers.clone()),
             listing_gen: Arc::default(),
             session_path: env.session.clone(),
+            folder_index: Default::default(),
+            folders_path: env.folders.clone(),
+            folders_walk: None,
+            folders_checked: None,
             search_hidden_open: false,
             reload_due: None,
             git: None,

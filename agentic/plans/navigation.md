@@ -46,8 +46,19 @@ list from [jump.md](jump.md).
       within a month ×1.2, hidden or `_` ×0.1. The command panel ranks with it already.
       **Not done: tuning on real folders.** The weights are first guesses, written so each
       can be changed alone; try them on your folders (stage 3 shows them) and adjust.
-- [ ] 2. The folder index: background walk, skip list (config, defaults), saved and
+- [x] 2. The folder index: background walk, skip list (config, defaults), saved and
       refreshed, corrected by reads. Tests in a temp dir.
+      Built: `src/folders.rs`, `FolderIndex` (folder → date, when walked). Roots: home
+      and the bookmarks outside it. Assumptions for the open questions: depth 8, at most
+      300 000 folders, drives only when bookmarked, its own file rather than `index.rs`
+      (that one keeps files per file system; this is folders only, small, always on).
+      Kept as text in the state folder (`folders.txt`). At start a worker reads it and
+      walks again when older than 6 hours (checked every 10 minutes while running).
+      Every listing under a root corrects it (subfolders gone are dropped with all below
+      them); saved on quit when corrected. Config: `folder_index = true`,
+      `folder_index_skip` (build output, caches, `AppData`, `Library`; hidden folders
+      always). The tests never walk: without a file (`Env::folders: None`) nothing
+      starts.
 - [ ] 3. The panel on the left (needs [layout.md](layout.md) stage 2): the jump list moves
       there; matches from the index; the shared scorer.
 - [ ] 4. Verbs: `M` / `C` open it to move or copy (one panel); the title says the verb and

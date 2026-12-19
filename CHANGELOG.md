@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- A folder index: lazyfile walks the folders below your home and bookmarks in the background
+  (names and dates only, kept in the state folder), so the jump list can find folders you
+  never visited. `folder_index = false` turns it off; `folder_index_skip` lists folder names
+  it never walks into.
 - Help topics in the command panel: short pages on two panels, the jump list, archives,
   renaming, comparing and syncing, and snapshots. `→` opens one, `←` goes back. Typing finds
   them by name or by what they say.

@@ -12,6 +12,10 @@ impl App {
 
     /// Called every frame.
     pub fn tick(&mut self) {
+        // the folder index walked again when stale (checked now and then)
+        if self.folders_checked.is_some_and(|t| t.elapsed() > Duration::from_secs(600)) {
+            self.start_folder_index();
+        }
         if let Mode::MultiRename(d) = &mut self.mode {
             d.poll();
         }
@@ -625,8 +629,75 @@ impl App {
         self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.anim.busy()
     }
 
+    /// The roots of the folder index: home and the bookmarks.
+    pub fn folder_roots(&self) -> Vec<PathBuf> {
+        let home: Vec<PathBuf> = dirs::home_dir().into_iter().collect();
+        // (a bookmark inside home is walked with it)
+        let marks = self.bookmarks.list.iter().map(|b| b.root.clone()).filter(|b| !home.iter().any(|h| b.starts_with(h)));
+        home.iter().cloned().chain(marks).collect()
+    }
+
+    /// The folder index: read from its file at the first call, walked in a worker when it is
+    /// stale (or never was). Nothing without a file to keep it (as in the tests) or with
+    /// `folder_index = false`.
+    pub fn start_folder_index(&mut self) {
+        self.folders_checked = Some(Instant::now());
+        let Some(file) = self.folders_path.clone().filter(|_| self.cfg.folder_index) else { return };
+        if self.folders_walk.is_some() {
+            return;
+        }
+        let first = self.folder_index.walked == 0 && self.folder_index.folders.is_empty();
+        let now = crate::command::now_secs();
+        if !first && now.saturating_sub(self.folder_index.walked) < crate::folders::STALE {
+            return;
+        }
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.folders_walk = Some(stop.clone());
+        let (roots, skip, tx) = (self.folder_roots(), self.cfg.folder_index_skip.clone(), self.tx.clone());
+        std::thread::spawn(move || {
+            let read = crate::folders::FolderIndex::load(&file);
+            let fresh = crate::command::now_secs().saturating_sub(read.walked) < crate::folders::STALE;
+            let walked_at = read.walked;
+            let _ = tx.send(Msg::Folders(read, fresh));
+            if fresh && walked_at > 0 {
+                return;
+            }
+            let folders = crate::folders::walk(&roots, &skip, crate::folders::DEPTH, crate::folders::CAP, &stop);
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
+            let ix = crate::folders::FolderIndex { folders, walked: crate::command::now_secs(), dirty: false };
+            let _ = ix.save(&file);
+            let _ = tx.send(Msg::Folders(ix, true));
+        });
+    }
+
+    /// The folder index kept, if a listing corrected it since it was read (on quit).
+    pub fn save_folders(&mut self) {
+        if let Some(stop) = &self.folders_walk {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        if let Some(f) = &self.folders_path
+            && self.folder_index.dirty
+            && self.folder_index.walked > 0
+        {
+            let _ = self.folder_index.save(f);
+            self.folder_index.dirty = false;
+        }
+    }
+
     pub fn on_msg(&mut self, m: Msg) {
         match m {
+            Msg::Folders(ix, walked) => {
+                // walked: fresher than anything corrected meanwhile; read: only if nothing
+                // came yet
+                if walked {
+                    self.folders_walk = None;
+                    self.folder_index = ix;
+                } else if self.folder_index.folders.is_empty() {
+                    self.folder_index = ix;
+                }
+            }
             Msg::FsChanged(dir) => {
                 if dir == self.cwd && self.reload_due.is_none() {
                     self.reload_due = Some(Instant::now());

@@ -63,6 +63,7 @@ pub fn test_env(tmp: &Path) -> Env {
         watch: false,
         config: Some(side.join("config.toml")),
         session: Some(side.join("session.json")),
+        folders: None,
     }
 }
 
@@ -4277,6 +4278,13 @@ fn columns_fade_in_as_the_list_gets_room() {
     // popping in at full strength, as a transition or a resize widens the list)
     let (_d, mut app) = fixture();
     settle(&mut app);
+    // (the folder sizes counted in the background change the bars: in before measuring)
+    for _ in 0..30 {
+        while let Ok(m) = app.rx.try_recv() {
+            app.on_msg(m);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let bar_color = |app: &mut App, w: u16| {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, 8)).unwrap();
         term.draw(|f| crate::ui::draw(f, app)).unwrap();
@@ -4394,4 +4402,36 @@ fn help_topics_open_in_the_command_panel_and_go_back() {
     assert!(app.cmd.topic.is_none() && matches!(app.mode, Mode::Command));
     app.on_key(key(KeyCode::Esc));
     assert!(matches!(app.mode, Mode::Normal));
+}
+
+#[test]
+fn the_folder_index_is_read_at_start_and_kept_without_walking_when_fresh() {
+    let (d, mut app) = fixture();
+    // a fresh index in the state folder: read, not walked again (nothing outside the
+    // temporary folder is read)
+    let file = d.path().join("side/folders.txt");
+    let mut ix = crate::folders::FolderIndex { walked: crate::command::now_secs(), ..Default::default() };
+    ix.folders.insert(d.path().join("somewhere/new-things"), 1);
+    ix.save(&file).unwrap();
+    app.folders_path = Some(file.clone());
+    app.start_folder_index();
+    let t = Instant::now();
+    while app.folder_index.folders.is_empty() && t.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    assert_eq!(app.folder_index.folders.len(), 1);
+    // checked again soon after: still fresh, nothing started
+    app.start_folder_index();
+    assert!(app.folder_index.walked > 0);
+    // off in the config: nothing
+    let (_d2, mut off) = fixture_with(Config { folder_index: false, ..Config::default() });
+    off.folders_path = Some(file);
+    off.start_folder_index();
+    std::thread::sleep(Duration::from_millis(50));
+    while let Ok(m) = off.rx.try_recv() {
+        off.on_msg(m);
+    }
+    assert!(off.folder_index.folders.is_empty() && off.folders_walk.is_none());
 }

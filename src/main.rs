@@ -8,6 +8,7 @@ mod docs;
 mod drives;
 mod editor;
 mod help;
+mod folders;
 mod markdown;
 mod rank;
 mod modes;
@@ -126,6 +127,8 @@ fn main() -> Result<()> {
     let drive_roots = if cfg.drive_roots.is_empty() { drives::default_roots() } else { cfg.drive_roots.clone() };
     let mount_phones = cfg.mount_phones;
     let mut app = App::new(cfg, start, app::Env::system());
+    // the folder index: read, and walked in the background when stale
+    app.start_folder_index();
     // contents kept for undoing quick-edit saves: a month
     ops::Journal::at(ops::Journal::default_path()).prune_saved(30);
     // drives at once, then watched
@@ -197,6 +200,7 @@ fn main() -> Result<()> {
     let res = run(&mut terminal, &mut app);
     restore_terminal();
     app.sizes.save();
+    app.save_folders();
     app.save_session();
     if let Some(f) = &cli.cwd_file {
         write_cwd(f, &app.cwd);

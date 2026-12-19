@@ -177,6 +177,13 @@ impl App {
                 if self.listed.as_deref() != Some(dir) {
                     self.enterable.clear();
                 }
+                // the folder index learns what's here (its subfolders, not followed links)
+                if self.cfg.folder_index && self.folders_path.is_some() && self.archive.is_none() {
+                    let subs: Vec<(PathBuf, u64)> = entries.iter().filter(|e| e.is_dir && !e.is_symlink).map(|e| (e.path.clone(), e.modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()))).collect();
+                    let roots = self.folder_roots();
+                    let skip = self.cfg.folder_index_skip.clone();
+                    self.folder_index.correct(dir, &subs, &roots, &skip);
+                }
                 self.entries = entries;
                 self.listed = Some(dir.to_path_buf());
                 self.view.clear();
