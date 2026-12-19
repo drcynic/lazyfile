@@ -212,7 +212,17 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, docked: bool, app: &m
     app.hits.rename_fields = clickable;
 }
 
-pub(super) fn draw_conflict(f: &mut Frame, area: Rect, app: &App) {
+/// A dialog of `w` × `h` docked at the bottom of `list` across its width; when the list is
+/// too narrow, centered over `main`.
+fn docked_bottom(list: Rect, main: Rect, w: u16, h: u16) -> Rect {
+    if list.width >= w && list.height >= h + 3 {
+        Rect { y: list.bottom() - h, height: h, ..list }
+    } else {
+        centered(main, w, h)
+    }
+}
+
+pub(super) fn draw_conflict(f: &mut Frame, list: Rect, main: Rect, app: &App) {
     let Mode::Conflict { request, clashes } = &app.mode else { return };
     let verb = if matches!(request, crate::ops::Request::Move { .. }) { "Move" } else { "Copy" };
     let mut lines = vec![
@@ -230,7 +240,7 @@ pub(super) fn draw_conflict(f: &mut Frame, area: Rect, app: &App) {
         lines.push(Line::from(vec![Span::styled(format!("   {k:<9}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))]));
     }
     let w = lines.iter().map(|l| l.width()).max().unwrap_or(40) as u16 + 4;
-    let r = centered(area, w.max(40), lines.len() as u16 + 2);
+    let r = docked_bottom(list, main, w.max(40), lines.len() as u16 + 2);
     f.render_widget(Clear, r);
     f.render_widget(
         Paragraph::new(lines).block(panel_block(PEACH).style(Style::default().bg(BASE)).title(Span::styled(format!(" {verb}: names taken "), fg(PEACH).bold()))),
@@ -239,7 +249,7 @@ pub(super) fn draw_conflict(f: &mut Frame, area: Rect, app: &App) {
 }
 
 /// Quit asked while something runs: what runs, and the three ways on.
-pub(super) fn draw_quit_busy(f: &mut Frame, area: Rect, app: &App) {
+pub(super) fn draw_quit_busy(f: &mut Frame, list: Rect, main: Rect, app: &App) {
     let mut lines = vec![Line::raw("")];
     if let Some(p) = &app.progress {
         let mut spans = vec![Span::styled(format!(" ⟳ {}", p.label), fg(YELLOW).bold())];
@@ -263,7 +273,7 @@ pub(super) fn draw_quit_busy(f: &mut Frame, area: Rect, app: &App) {
         lines.push(Line::from(vec![Span::styled(format!("   {k:<9}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))]));
     }
     let w = lines.iter().map(|l| l.width()).max().unwrap_or(40) as u16 + 4;
-    let r = centered(area, w.max(44), lines.len() as u16 + 2);
+    let r = docked_bottom(list, main, w.max(44), lines.len() as u16 + 2);
     f.render_widget(Clear, r);
     f.render_widget(Paragraph::new(lines).block(panel_block(PEACH).style(Style::default().bg(BASE)).title(Span::styled(" Quit while working? ", fg(PEACH).bold()))), r);
 }

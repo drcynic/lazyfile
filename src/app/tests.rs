@@ -4606,3 +4606,31 @@ fn rename_edits_the_name_in_its_row() {
     assert!(screen.contains("alpha.txt") && screen.contains("Cargo.toml"));
     assert!(screen.contains("enter rename"));
 }
+
+#[test]
+fn names_taken_docks_at_the_lists_bottom() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let out = r.join("out");
+    std::fs::create_dir(&out).unwrap();
+    std::fs::write(out.join("alpha.txt"), "old").unwrap();
+    type_text(&mut app, "alpha");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch(' '));
+    app.go_to(&out);
+    settle(&mut app);
+    app.on_key(ch('C'));
+    assert!(matches!(app.mode, Mode::Conflict { .. }));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let buf = term.backend().buffer();
+    let line = |y: u16| (0..140).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>();
+    let list = app.hits.list;
+    // its bottom frame line is the list's own bottom line; the top of the list stays
+    let title = (0..30).find(|&y| line(y).contains("names taken")).expect("drawn");
+    let bottom = (title..30).find(|&y| line(y).contains('╰')).unwrap();
+    // (the bottom of the list's column: the selection box below the list included)
+    assert_eq!(bottom, 28, "docked at the bottom, above the footer");
+    assert!(title > list.y + 2, "the list's first rows stay");
+    assert_eq!(buf[(list.x - 1, title)].symbol(), "╭", "as wide as the list");
+}

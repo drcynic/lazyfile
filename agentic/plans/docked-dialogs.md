@@ -37,7 +37,11 @@ stage 6 of [commands.md](commands.md).
       new names need the room; the command panel still comes. Assumption: the fields stay
       in a column left of the names rather than rows above them; at 90+ columns side by
       side reads better, and stacking would push the names below the fold.
-- [ ] 3. Confirmations and conflicts as a few rows at the list's bottom.
+- [x] 3. Confirmations and conflicts as a few rows at the list's bottom.
+      Built: confirmations were already one line in the footer. `docked_bottom`
+      (ui/dialogs.rs) puts "names taken" and "quit while working" at the bottom of the
+      list's column (over the selection box, when one shows) across its width; a list
+      too narrow for them falls back to centered (answers "narrow terminals" for these).
 - [ ] 4. Input prompts (new folder, go to, bookmark name) the same way.
 - [ ] 5. Each one as a context for the command panel.
 

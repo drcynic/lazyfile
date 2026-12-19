@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The "names taken" and "quit while working" questions dock at the bottom of the list
+  instead of floating in the middle of the screen.
 - The rename dialog for several items takes the list's place instead of covering the screen.
 - Renaming one item edits the name right in its row: the list around it stays visible.
 - In the jump list `→` goes into the folder under the cursor (its subfolders; `←` back out)

@@ -262,8 +262,9 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     app.hits.rename_preview = Rect::default();
     match &app.mode {
         Mode::Input { .. } => draw_input(f, if preview.is_some() { list_full } else { main }, app),
-        Mode::Conflict { .. } => draw_conflict(f, main, app),
-        Mode::QuitBusy => draw_quit_busy(f, main, app),
+        // docked at the list's bottom (the names it lists stay in view above)
+        Mode::Conflict { .. } => draw_conflict(f, list_full, main, app),
+        Mode::QuitBusy => draw_quit_busy(f, list_full, main, app),
         Mode::MultiRename(_) => {}
         _ => {}
     }
