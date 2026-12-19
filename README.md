@@ -735,7 +735,9 @@ Going into a folder, its list slides in from the right while the old one fades o
 (going up: from the left, at full brightness at once). Sizes and dates stay where they are: what changes there
 fades. When panels come, go or change size (a second list, Tab, the jump list, reading a
 file, the selection box), they ease into their new places instead of jumping: a new panel
-grows out of the edge beside it. `transitions = false` turns all of this off;
+grows out of the edge beside it. When a path is too long for the title, going into or out
+of a folder slides the shown part of it, so you see which part stays. `transitions = false`
+turns all of this off;
 `transition_ms` sets how long going into a folder takes (100 ms); panels take half again
 as long.
 

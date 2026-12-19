@@ -724,6 +724,8 @@ pub enum Lit {
 pub struct Turn {
     pub start: Instant,
     pub deeper: bool,
+    /// The folder shown before (the path in the title slides from it).
+    pub from: PathBuf,
     pub old: Vec<ratatui::text::Line<'static>>,
 }
 
@@ -823,8 +825,8 @@ pub struct App {
     pub across_shot: Option<(Vec<ratatui::text::Line<'static>>, Vec<usize>)>,
     /// Into or out of a folder: the transition running.
     pub turn: Option<Turn>,
-    /// A transition waiting for the new folder's listing: which way, the old rows.
-    turn_from: Option<(bool, Vec<ratatui::text::Line<'static>>)>,
+    /// A transition waiting for the new folder's listing: which way, from where, the old rows.
+    turn_from: Option<(bool, PathBuf, Vec<ratatui::text::Line<'static>>)>,
     /// The folder `entries` were read from (None before the first listing).
     listed: Option<PathBuf>,
     watcher: Option<notify::RecommendedWatcher>,

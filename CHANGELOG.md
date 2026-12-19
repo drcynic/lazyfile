@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- When a path is too long for the list'"'"'s title, going into or out of a folder slides the shown
+  part of it along with the list (`…/src/deep/` → `…/deep/deeper/`), instead of jumping.
 - On `Tab` the frames fade between the active color and the quiet one (and the bookmark tab in
   the title with them) instead of switching at once; leaving a file being read brings the
   list's frame back up the same way.

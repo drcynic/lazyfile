@@ -398,11 +398,65 @@ pub(super) fn path_title(app: &App, max: usize) -> Vec<Span<'static>> {
 }
 
 /// The title for a list of `dir`: its bookmark (or drive) as a tab, then the path in it;
-/// `muted`: in quiet colors (the other of two panels, or while reading).
 /// `muted`: how far toward the other list's quiet look (0: the active list's, 1: quiet; in
 /// between while two panels switch).
+///
+/// Going into or out of a folder while the path doesn't fit, the shown part of it slides
+/// along with the list ([`sliding_path`]): you see which part stays and which comes or goes.
 pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: f32) -> Vec<Span<'static>> {
+    let p = path_parts(app, dir, muted);
+    if p.last_is_head {
+        return p.head;
+    }
+    if dir == app.cwd
+        && let Some(turn) = &app.turn
+        && let Some(spans) = sliding_path(app, &p, turn, max, muted)
+    {
+        return spans;
+    }
     let dim = |a: f32| blend(TEXT, BASE, a);
+    let sep = || Span::styled("/", fg(dim(0.5)));
+    let head_w: usize = p.head.iter().map(|s| s.width()).sum();
+    let room = max.saturating_sub(head_w + 1);
+    let from = first_shown(&p.parts, p.absolute, room);
+    let parts = &p.parts;
+    let mut spans = p.head.clone();
+    if from > 0 {
+        spans.push(Span::styled("…", fg(dim(0.5))));
+        spans.push(sep());
+    } else if p.absolute {
+        spans.push(if parts.is_empty() { Span::styled("/", fg(TEXT).bold()) } else { sep() });
+    }
+    let n = parts.len();
+    for (k, part) in parts[from..].iter().enumerate() {
+        if k > 0 {
+            spans.push(sep());
+        }
+        if from + k + 1 == n {
+            spans.push(Span::styled(trunc(part, room), fg(TEXT).bold()));
+            // a trailing slash: it's a folder
+            spans.push(sep());
+        } else {
+            spans.push(Span::styled(part.clone(), fg(dim(0.8))));
+        }
+    }
+    spans
+}
+
+/// A path as the title shows it: the bookmark or drive it is in (as a tab), then the
+/// folders below it.
+struct PathParts {
+    head: Vec<Span<'static>>,
+    /// Where the head stands (None: no head, the path from `~` or the root).
+    root: Option<std::path::PathBuf>,
+    parts: Vec<String>,
+    /// The parts start at the file system's root ("/" before them).
+    absolute: bool,
+    /// The folder is the head itself (nothing after the tab).
+    last_is_head: bool,
+}
+
+fn path_parts(app: &App, dir: &Path, muted: f32) -> PathParts {
     let mut head: Vec<Span<'static>> = Vec::new();
     // the bookmark or drive the folder is in (the deeper one, when a bookmark is on a drive)
     let space = app.bookmarks.containing(dir).map(|i| &app.bookmarks.list[i]).map(|b| (b.root.clone(), b.name()));
@@ -411,6 +465,7 @@ pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: f32) -> Ve
         (Some(s), Some(d)) => Some(if d.0.as_os_str().len() > s.0.as_os_str().len() { d } else { s }),
         (s, d) => s.or(d),
     };
+    let root = place.as_ref().map(|(r, _)| r.clone());
     let (parts, last_is_head): (Vec<String>, bool) = match place {
         Some((root, name)) => {
             let rel: Vec<String> = dir.strip_prefix(&root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
@@ -437,42 +492,101 @@ pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: f32) -> Ve
             (parts, false)
         }
     };
-    let head_w: usize = head.iter().map(|s| s.width()).sum();
-    let sep = || Span::styled("/", fg(dim(0.5)));
-    if last_is_head {
-        return head;
-    }
     // an absolute path starts with "" for the root
     let absolute = parts.first().is_some_and(|p| p.is_empty());
     let parts: Vec<String> = if absolute { parts.into_iter().skip(1).filter(|p| !p.is_empty()).collect() } else { parts };
-    // drop leading folders until it fits: "…/raw"
-    let room = max.saturating_sub(head_w + 1);
+    PathParts { head, root, parts, absolute, last_is_head }
+}
+
+/// The first folder shown when `room` is too little for all: leading ones are dropped
+/// ("…/raw"), the last always stays.
+fn first_shown(parts: &[String], absolute: bool, room: usize) -> usize {
     let width = |ps: &[String]| ps.iter().map(|p| p.width()).sum::<usize>() + ps.len().saturating_sub(1);
     let mut from = 0;
     while from + 1 < parts.len() && width(&parts[from..]) + usize::from(absolute || from > 0) + if from > 0 { 1 } else { 0 } > room {
         from += 1;
     }
-    let mut spans = head;
-    if from > 0 {
+    from
+}
+
+/// The path while going into or out of a folder (`turn`), when one path is inside the
+/// other under the same head and the shown part changes: a window over the longer path's
+/// characters, its start and end moving from where the old title had them to where the
+/// new one has them (eased, with the list's transition). It ends exactly on the still
+/// title. The folder that was last loses its weight as the new last one gains it.
+/// None when there is nothing to slide.
+fn sliding_path(app: &App, new: &PathParts, turn: &crate::app::Turn, max: usize, muted: f32) -> Option<Vec<Span<'static>>> {
+    let t = turn.start.elapsed().as_secs_f32() / app.turn_len().as_secs_f32();
+    if t >= 1.0 {
+        return None;
+    }
+    let e = 1.0 - (1.0 - t).powi(3);
+    let old = path_parts(app, &turn.from, muted);
+    if old.last_is_head || old.root != new.root || old.absolute != new.absolute || old.parts.is_empty() || new.parts.is_empty() {
+        return None;
+    }
+    let (long, short) = if new.parts.len() >= old.parts.len() { (&new.parts, &old.parts) } else { (&old.parts, &new.parts) };
+    if long.len() == short.len() || long[..short.len()] != short[..] {
+        return None;
+    }
+    let head_w: usize = new.head.iter().map(|s| s.width()).sum();
+    let room = max.saturating_sub(head_w + 1);
+    // a name too long for the room is cut: nothing sensible to slide
+    if long.iter().any(|p| p.width() + 3 > room) {
+        return None;
+    }
+    let dim = |a: f32| blend(TEXT, BASE, a);
+    // the longer path's characters, each with its style; where each folder starts
+    let (old_last, new_last) = (old.parts.len() - 1, new.parts.len() - 1);
+    let mut cells: Vec<(char, Style)> = Vec::new();
+    let mut starts = Vec::with_capacity(long.len());
+    for (i, part) in long.iter().enumerate() {
+        if i > 0 || new.absolute {
+            cells.push(('/', fg(dim(0.5))));
+        }
+        starts.push(cells.len());
+        // the last folder: bold and bright; the one that was, fading from that
+        let lit = if i == new_last { e } else if i == old_last { 1.0 - e } else { 0.0 };
+        let mut st = fg(blend(TEXT, dim(0.8), lit));
+        if lit >= 0.5 {
+            st = st.bold();
+        }
+        cells.extend(part.chars().map(|c| (c, st)));
+    }
+    cells.push(('/', fg(dim(0.5))));
+    // a path of `k` folders: where its text ends, and where its title starts showing it
+    let end = |k: usize| starts[k - 1] + long[k - 1].chars().count() + 1;
+    let start = |k: usize| match first_shown(&long[..k], new.absolute, room) {
+        0 => 0,
+        from => starts[from],
+    };
+    let lerp = |a: usize, b: usize| (a as f32 + (b as f32 - a as f32) * e).round() as usize;
+    let (s, z) = (lerp(start(old.parts.len()), start(new.parts.len())), lerp(end(old.parts.len()), end(new.parts.len())));
+    if start(old.parts.len()) == start(new.parts.len()) && start(new.parts.len()) == 0 {
+        // it all fits: the still title is fine
+        return None;
+    }
+    let mut spans = new.head.clone();
+    // cut: "…/" before what shows (not "…//" where the cut falls on a slash)
+    let s = if s > 0 && cells.get(s).is_some_and(|(c, _)| *c == '/') { s + 1 } else { s };
+    if s > 0 {
         spans.push(Span::styled("…", fg(dim(0.5))));
-        spans.push(sep());
-    } else if absolute {
-        spans.push(if parts.is_empty() { Span::styled("/", fg(TEXT).bold()) } else { sep() });
+        spans.push(Span::styled("/", fg(dim(0.5))));
     }
-    let n = parts.len();
-    for (k, p) in parts[from..].iter().enumerate() {
-        if k > 0 {
-            spans.push(sep());
+    // runs of one style
+    let mut run = String::new();
+    let mut run_st = Style::default();
+    for &(c, st) in cells.get(s..z.min(cells.len())).unwrap_or(&[]) {
+        if st != run_st && !run.is_empty() {
+            spans.push(Span::styled(std::mem::take(&mut run), run_st));
         }
-        if from + k + 1 == n {
-            spans.push(Span::styled(trunc(p, room), fg(TEXT).bold()));
-            // a trailing slash: it's a folder
-            spans.push(sep());
-        } else {
-            spans.push(Span::styled(p.clone(), fg(dim(0.8))));
-        }
+        run_st = st;
+        run.push(c);
     }
-    spans
+    if !run.is_empty() {
+        spans.push(Span::styled(run, run_st));
+    }
+    Some(spans)
 }
 
 /// A size cell in the configured format.

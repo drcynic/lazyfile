@@ -374,3 +374,40 @@ fn a_leaving_row_fades_into_its_own_ground() {
     assert_eq!(color_of(&end, "(empty)"), end.style.bg);
     assert_eq!(color_of(&end, "▌"), end.style.bg);
 }
+
+#[test]
+fn the_path_slides_into_and_out_of_a_folder() {
+    let text = |sp: Vec<Span>| sp.iter().map(|s| s.content.to_string()).collect::<String>();
+    let (d, mut app) = crate::app::tests::fixture();
+    let r = crate::app::tests::root(&d);
+    let (deep, deeper) = (r.join("src/deep"), r.join("src/deep/deeper"));
+    std::fs::create_dir_all(&deeper).unwrap();
+    let max = 16;
+    for (from, to) in [(&deep, &deeper), (&deeper, &deep)] {
+        app.go_to(to);
+        let (was, now) = (text(path_title_of(&app, from, max, 0.0)), text(path_title_of(&app, to, max, 0.0)));
+        assert_ne!(was, now);
+        let turn = |ago: i64| crate::app::Turn {
+            start: if ago < 0 { std::time::Instant::now() + std::time::Duration::from_secs(1) } else { std::time::Instant::now() - std::time::Duration::from_millis(ago as u64) },
+            deeper: to == &deeper,
+            from: from.clone(),
+            old: Vec::new(),
+        };
+        // at the start: the old title; on the way: neither; then the new one
+        app.turn = Some(turn(-1));
+        assert_eq!(text(path_title(&app, max)), was, "{from:?} → {to:?} at the start");
+        app.turn = Some(turn(40));
+        let mid = text(path_title(&app, max));
+        assert!(mid != was && mid != now && mid.width() <= max, "on the way: {mid:?} (from {was:?} to {now:?})");
+        app.turn = Some(turn(5000));
+        assert_eq!(text(path_title(&app, max)), now);
+        app.turn = None;
+        assert_eq!(text(path_title(&app, max)), now);
+    }
+    // all of it fits: no sliding, the new title at once
+    app.turn = Some(crate::app::Turn { start: std::time::Instant::now(), deeper: true, from: deep.clone(), old: Vec::new() });
+    app.go_to(&deeper);
+    let still = text(path_title(&app, 500));
+    app.turn = Some(crate::app::Turn { start: std::time::Instant::now(), deeper: true, from: deep.clone(), old: Vec::new() });
+    assert_eq!(text(path_title(&app, 500)), still);
+}

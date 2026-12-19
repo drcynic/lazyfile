@@ -103,7 +103,15 @@ to where it goes.
       terminal; nothing to switch.
       Not yet: the frame muting when the jump list opens or a file is read still switches
       at once (only coming back fades).
-- [ ] 5. The path header scrolling.
+- [x] 5. The path header scrolling.
+      Built: `Turn` remembers the folder it came from. `path_title_of` is split into
+      `path_parts` (head, parts), `first_shown` (the fit rule) and `sliding_path`: while a
+      turn runs, when one path is inside the other under the same head and the shown part
+      changes, the title is a window over the longer path's characters whose start and
+      end move from the old title's to the new one's with the turn's eased progress, so it
+      starts and ends exactly on the still titles. The folder that was last fades from
+      bright and bold, the new last one into it. A cut on a slash shows `…/` once. Not
+      when everything fits, across heads, or with a name too long for the room.
 
 ## Open questions
 

@@ -61,7 +61,7 @@ impl App {
         // into a folder (from the right) or out of it (from the left): the transition
         // (it starts when the listing is there: a slow one would leave nothing to slide)
         if changed && self.cfg.transitions && !self.list_shot.is_empty() && matches!(self.mode, Mode::Normal) {
-            self.turn_from = Some((!self.cwd.starts_with(dir), std::mem::take(&mut self.list_shot)));
+            self.turn_from = Some((!self.cwd.starts_with(dir), self.cwd.clone(), std::mem::take(&mut self.list_shot)));
         }
         self.cwd = dir.to_path_buf();
         self.archive = if dir.is_dir() { None } else { crate::archive::split(dir).map(|(a, _)| a) };
@@ -196,8 +196,8 @@ impl App {
         {
             self.start_edit();
         }
-        if let Some((deeper, old)) = self.turn_from.take() {
-            self.turn = Some(Turn { start: Instant::now(), deeper, old });
+        if let Some((deeper, from, old)) = self.turn_from.take() {
+            self.turn = Some(Turn { start: Instant::now(), deeper, from, old });
         }
     }
 
