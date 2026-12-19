@@ -1129,6 +1129,14 @@ impl App {
         if let Some(v) = s.compare_show.as_deref().and_then(Show::from_key) {
             self.compare_show = v;
         }
+        // (sessions from before the counts: each command once, in the order run)
+        if s.command_runs.is_empty() {
+            for (i, n) in s.commands.iter().enumerate() {
+                self.cmd.ran(n, i as u64);
+            }
+        } else {
+            self.cmd.runs = s.command_runs;
+        }
         self.cmd.used = s.commands;
         self.cmd.history = s.command_history;
         self.rename_history = s.rename_history;
@@ -1157,6 +1165,17 @@ impl App {
         // the command line's history too: the others' lines first, this one's after
         let mut commands: Vec<String> = saved.command_history.into_iter().filter(|c| !self.cmd.history.contains(c)).collect();
         commands.extend(self.cmd.history.iter().cloned());
+        // the counts: another lazyfile's newer or larger ones win, none lost
+        let mut runs = saved.command_runs;
+        for u in &self.cmd.runs {
+            match runs.iter_mut().find(|r| r.name == u.name) {
+                Some(r) => {
+                    r.count = r.count.max(u.count);
+                    r.last = r.last.max(u.last);
+                }
+                None => runs.push(u.clone()),
+            }
+        }
         // and the rename setups, the same way
         let mut renames: Vec<crate::rename::Setup> = saved.rename_history.into_iter().filter(|r| !self.rename_history.contains(r)).collect();
         renames.extend(self.rename_history.iter().cloned());
@@ -1171,6 +1190,7 @@ impl App {
             last_active_left: Some(self.active_left),
             compare_show: Some(self.compare_show.key().to_string()),
             commands: self.cmd.used.clone(),
+            command_runs: runs,
             command_history: commands.split_off(commands.len().saturating_sub(crate::command::HISTORY_KEPT)),
             rename_history: renames.split_off(renames.len().saturating_sub(crate::rename::SETUPS_KEPT)),
         };

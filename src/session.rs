@@ -27,6 +27,8 @@ pub struct Session {
     pub last_active_left: Option<bool>,
     /// The named commands run from `:`, the last one last (the list shows them first).
     pub commands: Vec<String>,
+    /// How often and when each named command ran (the command panel's recent list).
+    pub command_runs: Vec<crate::command::Use>,
     /// The lines run from `:` (named and `!` shell commands), the last one last: `↑`.
     pub command_history: Vec<String>,
     /// What the compare view lists: "changed", "changed_new", "all".

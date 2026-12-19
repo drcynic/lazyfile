@@ -17,6 +17,28 @@ pub const HISTORY_KEPT: usize = 200;
 /// Named commands remembered as used.
 const USED: usize = 50;
 
+/// How often a named command ran, and when last (seconds since 1970).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Use {
+    pub name: String,
+    pub count: u32,
+    pub last: u64,
+}
+
+impl Use {
+    /// How much it belongs in the recent list: its runs, worth less the longer ago the
+    /// last one was (half after a day, a quarter after three).
+    pub fn score(&self, now: u64) -> f64 {
+        let days = now.saturating_sub(self.last) as f64 / 86_400.0;
+        self.count as f64 / (1.0 + days)
+    }
+}
+
+/// Now, in seconds since 1970.
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 /// The row: what's typed, the commands run before (newest last), the last run.
 #[derive(Default)]
 pub struct CmdLine {
@@ -35,6 +57,8 @@ pub struct CmdLine {
     pub listing: bool,
     /// The named commands run, the last one last (no repeats).
     pub used: Vec<String>,
+    /// How often and when each named command ran: the panel's recent list.
+    pub runs: Vec<Use>,
     next_id: u64,
 }
 
@@ -231,12 +255,40 @@ impl CmdLine {
         self.run.as_ref().is_some_and(|r| r.status == Status::Running)
     }
 
-    /// A named command ran: it moves to the end of [`Self::used`].
+    /// A named command ran: it moves to the end of [`Self::used`] and counts once more in
+    /// [`Self::runs`].
     pub fn used(&mut self, name: &str) {
+        self.ran(name, now_secs());
         self.used.retain(|n| n != name);
         self.used.push(name.to_string());
         let extra = self.used.len().saturating_sub(USED);
         self.used.drain(..extra);
+    }
+
+    /// A named command ran at `when` (seconds since 1970): counted. The least used go
+    /// beyond [`USED`].
+    pub fn ran(&mut self, name: &str, when: u64) {
+        match self.runs.iter_mut().find(|u| u.name == name) {
+            Some(u) => {
+                u.count = u.count.saturating_add(1);
+                u.last = u.last.max(when);
+            }
+            None => self.runs.push(Use { name: name.to_string(), count: 1, last: when }),
+        }
+        if self.runs.len() > USED {
+            self.runs.sort_by(|a, b| b.score(when).total_cmp(&a.score(when)));
+            self.runs.truncate(USED);
+        }
+    }
+
+    /// The commands for the recent list, `n` at most: the last one run first (`:` `↓`
+    /// `Enter` runs it again), then by how often and how recently ([`Use::score`]).
+    pub fn recent(&self, n: usize, now: u64) -> Vec<String> {
+        // (the order run decides within the same second)
+        let last = self.used.last().and_then(|n| self.runs.iter().find(|u| &u.name == n)).or_else(|| self.runs.iter().max_by_key(|u| u.last));
+        let mut rest: Vec<&Use> = self.runs.iter().filter(|u| Some(*u) != last).collect();
+        rest.sort_by(|a, b| b.score(now).total_cmp(&a.score(now)).then(b.last.cmp(&a.last)));
+        last.into_iter().chain(rest).take(n).map(|u| u.name.clone()).collect()
     }
 
     /// Remember `command` (no repeats in a row) and leave the history.
@@ -399,6 +451,35 @@ pub fn clean(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_recent_list_weighs_how_often_and_how_recently() {
+        let day = 86_400;
+        let now = 100 * day;
+        let mut c = CmdLine::default();
+        // sort: often, a week ago; hidden: twice, yesterday; zip: once, two weeks ago;
+        // compare: once, just now
+        for _ in 0..20 {
+            c.ran("sort", now - 7 * day);
+        }
+        c.ran("hidden", now - day);
+        c.ran("hidden", now - day);
+        c.ran("zip", now - 14 * day);
+        c.ran("compare", now - 60);
+        // the last one first (to run it again), then by weight: twenty a week ago beat
+        // two yesterday, which beat one two weeks ago
+        assert_eq!(c.recent(5, now), ["compare", "sort", "hidden", "zip"]);
+        assert_eq!(c.recent(2, now), ["compare", "sort"]);
+        // a month on, yesterday's pair is as old as the rest: the count decides
+        assert_eq!(c.recent(5, now + 30 * day)[1], "sort");
+        // counted at most USED commands: the lightest go
+        for i in 0..USED {
+            c.ran(&format!("x{i}"), now);
+        }
+        assert_eq!(c.runs.len(), USED);
+        assert!(c.runs.iter().any(|u| u.name == "sort"), "the heavy one stays");
+        assert!(!c.runs.iter().any(|u| u.name == "zip"), "the light old one goes");
+    }
 
     #[test]
     fn words_split_with_quotes() {

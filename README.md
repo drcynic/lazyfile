@@ -951,8 +951,9 @@ commands, and after `!` shell commands.
 
 **lazyfile commands.** Every action in the [table above](#key-bindings) is a command
 of the same name: `:trash`, `:hidden`, `:new_folder`. `:` opens the command panel in the
-right column (with two panels too). Before you type, it lists the commands you ran last
-(kept between runs), then **here**: those that fit what is focused or selected (`zip` on a
+right column (with two panels too). Before you type, it lists **recent**: the last command
+you ran, then the ones you run most, the more recent the more they count (kept between
+runs), then **here**: those that fit what is focused or selected (`zip` on a
 folder, `extract` on an archive, `compare` with two panels), then every command by area
 (moving, places, selection, files, archives, two panels, drives, view, reading, mouse),
 each with its keys and what it does, and the keys that are no command (`esc`, the mouse,

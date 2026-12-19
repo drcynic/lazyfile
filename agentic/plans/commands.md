@@ -64,8 +64,14 @@ separate palette, `?` stays help" in [command-line.md](command-line.md#named-com
       explanation in full. `enter`/`open` were dropped from "here": they always fit.
       Not yet: the shared scorer; typing still ranks with `command::matches` until the
       folder search's scorer exists ([navigation.md](navigation.md)).
-- [ ] 3. The recent list (saved in the state folder with the command history,
+- [x] 3. The recent list (saved in the state folder with the command history,
       [command-line.md](command-line.md) stage 2).
+      Built: `CmdLine::runs` (`command::Use`: name, count, last run) next to `used`;
+      `recent(n, now)` puts the last one run first (`:` `↓` `Enter` repeats it), then by
+      `Use::score` = count / (1 + days since the last run). 50 kept, the lightest go. In
+      the session as `command_runs`; two lazyfiles merge by the larger count and the
+      later time; an old session's `commands` become one run each. Only commands run
+      from `:` count, not keys.
 - [ ] 4. The help window and `?` / F1 go; the footer shrinks; README and CHANGELOG.
 - [ ] 5. Help topics: `docs/help/*.md`, drill in and out, the README linking them.
 - [ ] 6. Modes as context: the jump list, search, rename and quick edit open the panel

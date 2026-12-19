@@ -887,6 +887,17 @@ fn two_lazyfiles_quitting_keep_both_histories() {
     assert_eq!(h.last(), Some(&two.cwd), "ends where the last one was left");
     let c = crate::session::Session::load(Some(&d.path().join("side/session.json"))).command_history;
     assert_eq!(c, ["ls", "make"], "both command lines' histories, the last one's newest");
+    // the run counts: both kept, a command counted in both keeps the larger count
+    one.cmd.ran("hidden", 100);
+    one.cmd.ran("hidden", 200);
+    two.cmd.ran("hidden", 300);
+    two.cmd.ran("sort", 300);
+    one.save_session();
+    two.save_session();
+    let runs = crate::session::Session::load(Some(&d.path().join("side/session.json"))).command_runs;
+    let hidden = runs.iter().find(|u| u.name == "hidden").unwrap();
+    assert_eq!((hidden.count, hidden.last), (2, 300));
+    assert!(runs.iter().any(|u| u.name == "sort"));
 }
 
 #[test]

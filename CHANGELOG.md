@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The command panel's recent list ranks commands by how often and how recently you ran them
+  (the last one stays first, to run it again), kept between runs.
 - Tab: in the list that becomes the other one, the fading size and date columns no longer cut
   the names short until the end of the transition; they give way to the names instead.
 - No more torn frames during transitions in terminals that support synchronized output

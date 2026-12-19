@@ -426,7 +426,7 @@ impl App {
     fn panel_rows(&self) -> Vec<CmdRow> {
         use crate::keymap::{ACTIONS, Area, NOTES};
         let mut rows = Vec::new();
-        let used: Vec<_> = self.cmd.used.iter().rev().filter_map(|n| ACTIONS.iter().find(|a| a.name == n)).take(RECENT).collect();
+        let used: Vec<_> = self.cmd.recent(RECENT, crate::command::now_secs()).iter().filter_map(|n| ACTIONS.iter().find(|a| a.name == n)).collect();
         if !used.is_empty() {
             rows.push(CmdRow::Head("recent"));
             rows.extend(used.into_iter().map(CmdRow::Cmd));
