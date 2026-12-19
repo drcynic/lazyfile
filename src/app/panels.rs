@@ -43,10 +43,10 @@ impl App {
     }
 
     /// Tab with one list: a second beside it, in the focused folder (on a file: this
-    /// folder), on the right; this list stays on the left, active.
+    /// folder), on the side the other list was when two panels were last closed (at first:
+    /// the right); this list stays active.
     pub(super) fn open_two_panels(&mut self) {
         let dir = self.focused().filter(|e| e.is_dir || (self.archive.is_none() && is_archive(e))).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
-        // (a fresh pair has the active list on the left)
         self.open_panel(&dir);
     }
 
@@ -55,9 +55,9 @@ impl App {
         if self.hits.width > 0 && self.hits.width < 80 {
             return self.fail("Too narrow for a second panel");
         }
-        // a fresh pair: the active list on the left; the layout slides open
+        // a fresh pair: the sides as when two panels were last closed (`active_left` stays);
+        // the layout slides open
         if self.panel.is_none() {
-            self.active_left = true;
             self.slide = Some((Instant::now(), Slide::Open));
         }
         self.panel = Some(Panel::at(dir));

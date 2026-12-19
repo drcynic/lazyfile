@@ -22,6 +22,9 @@ pub struct Session {
     pub panel: Option<PanelState>,
     /// Where two panels were last (they open there again).
     pub last_panel: Option<PathBuf>,
+    /// The active list was the left one when two panels were last open (they open on
+    /// those sides again).
+    pub last_active_left: Option<bool>,
     /// The named commands run from `:`, the last one last (the list shows them first).
     pub commands: Vec<String>,
     /// The lines run from `:` (named and `!` shell commands), the last one last: `↑`.

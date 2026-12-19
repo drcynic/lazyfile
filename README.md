@@ -384,8 +384,9 @@ aren't unpacked. Both writing into zips and search come later (see
 ### Two panels
 
 Sorting into one place is easier when you can see it, and work in it. `Tab` opens two
-panels: a second list on the right, in the focused folder (on a file: this folder); this
-list stays on the left, the active one. `Ctrl+←` on a
+panels: a second list in the focused folder (on a file: this folder), on the side it was
+when two panels were last closed (at first on the right); this list stays the active one.
+`Ctrl+←` on a
 folder opens two panels: that folder on the left, narrow, and the list you're in, wide,
 still the active one (`Ctrl+→`: the folder on the right). On a file they open where they
 were last (or here); with two panels open, `Ctrl+←`/`Ctrl+→` on a file put the other

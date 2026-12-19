@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `Tab` opens two panels on the sides they had when they were last closed (also after a
+  restart), not always with the other list on the right.
+
 - **Selection box** below the active list, while something selected is out of sight (in a
   folder no list on screen shows): `Selection`, the count and the total size in its
   frame, then each item with its folder, or each folder with its count when they don't

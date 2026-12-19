@@ -2917,6 +2917,8 @@ fn target_panel_takes_moves_and_swaps() {
     app.on_key(ctrl(KeyCode::Left));
     assert_eq!(app.panel.as_ref().map(|p| p.dir.clone()), Some(r.join("src")));
     app.close_panel();
+    // (Ctrl+← left the other list on the left; a fresh pair keeps that: here on the right)
+    app.active_left = true;
     app.open_panel(&out);
     assert_eq!(app.cwd, r);
     app.slide = None;
@@ -4163,4 +4165,24 @@ fn the_jump_list_opens_on_the_right_and_keeps_both_lists() {
     let row: String = (0..160).map(|x| term.backend().buffer()[(x, 0)].symbol().to_string()).collect();
     let jump = row.find("Jump").map(|b| row[..b].chars().count()).expect("jump list drawn") as u16;
     assert!(jump > panel.x + panel.width - 1, "right of both lists: {text}");
+}
+
+#[test]
+fn tab_opens_two_panels_on_the_side_they_were_closed() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.on_key(key(KeyCode::Tab));
+    assert!(app.panel.is_some() && app.active_left, "at first: the other list on the right");
+    // Tab: the other list is now on the left; Esc closes; Tab opens it on the left again
+    app.on_key(key(KeyCode::Tab));
+    assert!(!app.active_left);
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.panel.is_none());
+    app.on_key(key(KeyCode::Tab));
+    assert!(app.panel.is_some() && !app.active_left, "on the left, as closed");
+    // and so after a restart
+    app.on_key(key(KeyCode::Esc));
+    app.save_session();
+    let again = App::new(Config::default(), r.clone(), test_env(d.path()));
+    assert!(!again.active_left);
 }

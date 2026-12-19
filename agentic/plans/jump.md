@@ -131,6 +131,8 @@ and move targets. What happened in daily use:
 
 ## Open questions
 
+- **The Tab transition** (switching lists) needs tweaking, eased like going into and out
+  of a folder. Later.
 - ~~Bookmarking the shown folder from the list~~: `W` (stage 4).
 - ~~Eject key in the popup~~: `Del` on a drive (stage 4); "remove" on a bookmark.
 - **Previous place in the commander scheme:** `-` is a filter character there. Which key?

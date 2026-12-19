@@ -921,7 +921,8 @@ pub struct App {
     pub panel: Option<Panel>,
     /// The shown folder is inside this archive (a virtual folder).
     pub archive: Option<PathBuf>,
-    /// With two panels: the active list is the left one.
+    /// With two panels: the active list is the left one. Kept when they close: they open
+    /// on the same sides again.
     pub active_left: bool,
     /// The layout sliding into place (since when, from what).
     pub slide: Option<(Instant, Slide)>,
@@ -1124,6 +1125,9 @@ impl App {
         }
         self.search_hidden_open = s.search_hidden_open;
         self.last_panel = s.last_panel;
+        if let Some(l) = s.last_active_left {
+            self.active_left = l;
+        }
         if let Some(v) = s.compare_show.as_deref().and_then(Show::from_key) {
             self.compare_show = v;
         }
@@ -1166,6 +1170,7 @@ impl App {
             search_hidden_open: self.search_hidden_open,
             panel: self.panel.as_ref().map(|p| crate::session::PanelState { dir: p.dir.clone(), filter: p.filter.clone(), back: p.back.clone(), forward: p.forward.clone(), active_left: self.active_left }),
             last_panel: self.panel.as_ref().map(|p| p.dir.clone()).or_else(|| self.last_panel.clone()),
+            last_active_left: Some(self.active_left),
             compare_show: Some(self.compare_show.key().to_string()),
             commands: self.cmd.used.clone(),
             command_history: commands.split_off(commands.len().saturating_sub(crate::command::HISTORY_KEPT)),
