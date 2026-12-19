@@ -23,7 +23,7 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     // its own filter (kept from when it was the active list)
     let shown: Vec<&crate::listing::Entry> = p.entries.iter().filter(|e| crate::filter::matches(&e.name, &p.filter).is_some()).collect();
     if shown.is_empty() {
-        f.render_widget(Paragraph::new(Line::styled(if p.filter.is_empty() { "empty" } else { "no match" }, fg(OVERLAY0))), rows);
+        f.render_widget(Paragraph::new(Line::styled(if p.filter.is_empty() { " empty" } else { " no match" }, fg(OVERLAY0))), rows);
         return;
     }
     let h = rows.height as usize;

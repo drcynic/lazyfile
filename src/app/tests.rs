@@ -4198,3 +4198,81 @@ fn tab_plays_no_folder_transition() {
     app.go_to(&d.path().join("root").join("src"));
     assert!(app.turn_from.is_some() || app.turn.is_some(), "into a folder: the transition");
 }
+
+#[test]
+fn every_panel_draws_at_any_size_and_mid_transition() {
+    // each state of the layout, drawn at many window sizes, at the start, the middle and
+    // the end of the transition into it: nothing panics, nothing is drawn outside
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let out = d.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    std::fs::write(out.join("one.txt"), "o").unwrap();
+    std::fs::create_dir(r.join("empty-dir")).unwrap();
+    app.reload();
+    settle(&mut app);
+    app.cfg.transitions = true;
+    let t0 = Instant::now();
+    let mut t = 0u64;
+    let sizes = [(1u16, 1u16), (3, 2), (10, 4), (25, 6), (40, 8), (79, 12), (80, 12), (99, 20), (100, 20), (130, 24), (200, 40)];
+    let mut draw_all = |app: &mut App, what: &str| {
+        for (w, h) in sizes {
+            for ms in [0u64, 40, 400] {
+                app.anim.clock = Some(t0 + Duration::from_millis(t + ms));
+                let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    term.draw(|f| crate::ui::draw(f, app)).unwrap();
+                }));
+                assert!(res.is_ok(), "{what} at {w}x{h}, +{ms} ms");
+            }
+            t += 1000;
+        }
+    };
+    draw_all(&mut app, "one list");
+    app.on_key(key(KeyCode::Down));
+    app.on_key(ch(' '));
+    app.on_key(key(KeyCode::Tab));
+    settle(&mut app);
+    draw_all(&mut app, "two lists");
+    app.on_key(key(KeyCode::Tab));
+    draw_all(&mut app, "two lists, right active");
+    app.open_jump();
+    draw_all(&mut app, "jump list with two");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    draw_all(&mut app, "one list again");
+    app.open_jump();
+    draw_all(&mut app, "jump list with one");
+    app.on_key(key(KeyCode::Esc));
+    app.go_to(&out);
+    settle(&mut app);
+    draw_all(&mut app, "a selection out of sight");
+    app.on_key(key(KeyCode::Right));
+    settle(&mut app);
+    draw_all(&mut app, "reading a file");
+    app.on_key(key(KeyCode::Left));
+    app.on_key(key(KeyCode::Esc));
+    app.start_search();
+    draw_all(&mut app, "searching");
+}
+
+#[test]
+fn columns_fade_in_as_the_list_gets_room() {
+    // the size bar: where it first fits it is faint, with more room at full strength (no
+    // popping in at full strength, as a transition or a resize widens the list)
+    let (_d, mut app) = fixture();
+    settle(&mut app);
+    let bar_color = |app: &mut App, w: u16| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, 8)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let b = term.backend().buffer().clone();
+        (0..8).flat_map(|y| (0..w).map(move |x| (x, y))).find(|&p| b[p].symbol() == "▍").map(|p| b[p].fg)
+    };
+    let first = (40..120).find(|&w| bar_color(&mut app, w).is_some()).expect("the bar shows somewhere");
+    let lum = |c: Option<ratatui::style::Color>| match c {
+        Some(ratatui::style::Color::Rgb(r, g, b)) => r as u32 + g as u32 + b as u32,
+        _ => 0,
+    };
+    let (faint, full) = (bar_color(&mut app, first), bar_color(&mut app, first + 20));
+    assert!(lum(faint) < lum(full), "first {faint:?}, then {full:?}");
+}

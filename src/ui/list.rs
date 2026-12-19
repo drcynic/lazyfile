@@ -127,26 +127,35 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         }
         title.push(Span::raw(" "));
     }
-    let mut bottom: Vec<(String, Color)> = Vec::new();
+    // what the bottom rule says, with how much it matters: too narrow for all of it, the
+    // least needed go first (sizes being counted, hidden shown, the sort, the selection);
+    // the position stays
+    let mut bottom: Vec<(String, Color, u8)> = Vec::new();
     if selecting {
         let dirs = app.selection_dirs().len();
         let s = if dirs > 1 { format!("{} selected in {dirs} folders", app.selection.len()) } else { format!("{} selected", app.selection.len()) };
-        bottom.push((s, YELLOW));
+        bottom.push((s, YELLOW, 3));
     }
     let mut sort = format!("by {}", app.sort.key.label());
     if app.sort.reverse {
         sort.push_str(" ↑");
     }
-    bottom.push((sort, lit_color(app, Lit::Sort, OVERLAY0)));
+    bottom.push((sort, lit_color(app, Lit::Sort, OVERLAY0), 2));
     if app.show_hidden {
-        bottom.push(("hidden shown".into(), lit_color(app, Lit::Hidden, OVERLAY0)));
+        bottom.push(("hidden shown".into(), lit_color(app, Lit::Hidden, OVERLAY0), 1));
     }
     if app.sizes.busy() {
-        bottom.push(("⟳ sizes".into(), OVERLAY0));
+        bottom.push(("⟳ sizes".into(), OVERLAY0, 0));
     }
     let count = if app.filter.is_empty() { format!("{}/{}", app.cursor + 1, app.view.len()) } else { format!("{} match", app.match_count()) };
     // the count changes with hidden files: lit with them
-    bottom.push((if app.view.is_empty() { "empty".into() } else { count }, lit_color(app, Lit::Hidden, OVERLAY0)));
+    bottom.push((if app.view.is_empty() { "empty".into() } else { count }, lit_color(app, Lit::Hidden, OVERLAY0), 9));
+    let room = (area.width as usize).saturating_sub(4);
+    while bottom.len() > 1 && bottom.iter().map(|(t, _, _)| t.width() + 3).sum::<usize>() > room {
+        let least = bottom.iter().enumerate().min_by_key(|(_, b)| b.2).map(|(i, _)| i).unwrap_or(0);
+        bottom.remove(least);
+    }
+    let bottom: Vec<(String, Color)> = bottom.into_iter().map(|(t, c, _)| (t, c)).collect();
     let mut block = panel_block(border).title(Line::from(title)).title_bottom(segs(&bottom, border));
     // bottom left: the free space of the drive this folder is on (colored as it runs low,
     // like the drives in the jump list); left out when the frame is too narrow for both
@@ -361,6 +370,9 @@ pub(super) fn shade_cut(spans: Vec<Span<'static>>, bg: Color) -> Vec<Span<'stati
 
 /// Columns of the size bar.
 pub(super) const BAR_W: usize = 5;
+/// Over how many columns of width a list column (size and date, the size bar) fades in once
+/// there is room for it.
+const RAMP: f32 = 8.0;
 
 /// `part` of `whole` as a bar of `width` columns, in eighths (▏ … █); empty where none.
 pub(super) fn size_bar(part: u64, whole: u64, width: usize) -> String {
@@ -653,12 +665,17 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     let date = e.modified.map(|t| dates::list(t, now)).unwrap_or_default();
     // the folder's newest date brightest, its oldest dimmest
     let fresh = dates::freshness(e.modified, now, ctx.ages);
+    // a column that just got room fades in over the next RAMP columns of width (and out the
+    // same way as the list narrows: in a transition, or as the window is resized)
+    let ramp = |at: usize| ((w + 1).saturating_sub(at) as f32 / RAMP).min(1.0);
     // reading a file (or too narrow for the columns, beside command output): names only
-    let right_w = if app.reading || w < size_w + 2 + 16 + 1 + 24 { 0 } else { size_w + 2 + 16 + 1 };
+    let cols_at = size_w + 2 + 16 + 1 + 24;
+    let (right_w, cols_k) = if app.reading || w < cols_at { (0, 0.0) } else { (size_w + 2 + 16 + 1, ramp(cols_at)) };
     // the size bar, when there's room for it too
-    let bar_w = match ctx.max_size {
-        Some(_) if right_w > 0 && w >= right_w + BAR_W + 1 + 32 => BAR_W + 1,
-        _ => 0,
+    let bar_at = right_w + BAR_W + 1 + 32;
+    let (bar_w, bar_k) = match ctx.max_size {
+        Some(_) if right_w > 0 && w >= bar_at => (BAR_W + 1, ramp(bar_at)),
+        _ => (0, 0.0),
     };
     // the git mark: two columns, in a repository
     let git_w = if right_w > 0 && git.is_some() { 2 } else { 0 };
@@ -696,6 +713,15 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     }
     let hint_w = if words.is_empty() { 0 } else { 4 + words.iter().map(|(w, _)| w.width()).sum::<usize>() + 2 * (words.len() - 1) };
     let busy = app.busy(&e.path);
+    // narrow: the notes go before the name gets short (at least 10 of its characters stay)
+    let room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 });
+    let name_w = e.name.width() + usize::from(e.is_dir);
+    let hint_w = if hint_w > 0 && room < hint_w + name_w.min(10) {
+        words.clear();
+        0
+    } else {
+        hint_w
+    };
     let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint_w + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 });
     let shown = trunc_middle(&name, name_room);
     let mut style = fg(name_color);
@@ -783,11 +809,13 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         let bar = bytes.zip(ctx.max_size).map_or_else(|| " ".repeat(BAR_W), |(b, m)| size_bar(b, m, BAR_W));
         right.push(Span::raw(" "));
         // over the row's own ground (the cursor's, a selection's): lighter than it, always
-        right.push(Span::styled(bar, fg(shade(blend(if e.is_dir { BLUE } else { SUBTEXT }, bg, 0.18)))));
+        let mut bar = Span::styled(bar, fg(shade(blend(if e.is_dir { BLUE } else { SUBTEXT }, bg, 0.18))));
+        fade_spans(std::slice::from_mut(&mut bar), bg, bar_k);
+        right.push(bar);
     }
     right.push(Span::raw("  "));
     right.push(Span::styled(format!("{date:>16} "), fg(shade(blend(TEXT, BASE, fresh)))));
-    fade_spans(&mut right, bg, ctx.fade);
+    fade_spans(&mut right, bg, ctx.fade.min(cols_k));
     let fixed: usize = right.iter().map(|s| s.content.width()).sum();
     spans.extend(right);
     if cursor {

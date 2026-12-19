@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Columns fade in and out with the room a list has (size and date, the size bar) instead of
+  popping, as panels move or the window is resized. On narrow lists, notes like `(empty)` go
+  before names get short, and the bottom rule drops the sort and similar before the position.
 - **Which list is active is easier to see** with two panels: the other list's cursor bar is
   only a faint trace, and the active cursor row's text and columns are brighter on its bar.
 - Fixed: `Tab` between two panels showed the other list's rows fading out in the column that

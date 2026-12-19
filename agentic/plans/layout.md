@@ -77,9 +77,21 @@ to where it goes.
       (`App::across_shot`, `ui::panels::leaving_row`): the right columns keep their place,
       width and shading and fade into each row's ground by the time they no longer fit;
       notes and the cursor mark fade; the ground and names blend into the other list's look.
-      Left for stage 3: the widening list's size bar still pops in once there is room.
-- [ ] 3. Width-driven content: list columns drop by width and state; check every panel
+      (The widening list's size bar popping in: fixed in stage 3.)
+- [x] 3. Width-driven content: list columns drop by width and state; check every panel
       at narrow widths.
+      Built: in `list_row` a column that just got room fades in over the next `RAMP` (8)
+      columns of width, and out the same way: size and date (with the git mark), and the
+      size bar on its own. So widening in a transition or a resize brings them in
+      gradually; the widening fade (`Animator::widening`) still applies on top. State: the
+      other list stays names only (its columns fade out on Tab, stage 2's `leaving_row`).
+      Narrow: a name's notes (`(empty)`, …) go before the name gets shorter than 10
+      characters; the bottom rule drops what matters least first (sizes being counted,
+      hidden shown, the sort, the selection) and keeps the position; the other list's
+      `empty` is indented like its rows. Test `every_panel_draws_at_any_size_and_mid_transition`
+      draws each state (one and two lists, both sides, the jump list, a selection out of
+      sight, reading, searching) at sizes from 1×1 to 200×40, at the start, middle and end
+      of the transition into it.
 - [ ] 4. Fades for columns and frame colors (truecolor only); with `transitions` / `transition_ms`.
 - [ ] 5. The path header scrolling.
 
