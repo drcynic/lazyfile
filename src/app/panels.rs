@@ -11,10 +11,24 @@ impl App {
             _ => self.cwd.clone(),
         }
     }
-
     /// Something is selected, and none of it is in this folder.
+    /// Whether `p` is a row of the list shown: in this folder, or in the collection shown
+    /// (whose rows come from anywhere).
+    pub fn in_view(&self, p: &Path) -> bool {
+        if self.collection.is_some() {
+            return self.entries.iter().any(|e| e.path == p);
+        }
+        p.parent() == Some(self.cwd.as_path())
+    }
+
+    /// Something is selected, and all of it is in the list shown.
+    pub fn selection_here(&self) -> bool {
+        !self.selection.is_empty() && self.selection.iter().all(|p| self.in_view(p))
+    }
+
+    /// Something is selected, and none of it is in the list shown.
     pub fn selection_elsewhere(&self) -> bool {
-        !self.selection.is_empty() && self.selection_dirs().iter().all(|d| *d != self.cwd)
+        !self.selection.is_empty() && !self.selection.iter().any(|p| self.in_view(p))
     }
 
     /// Ctrl+← / Ctrl+→ (`left`): the other list on that side; the active list stays

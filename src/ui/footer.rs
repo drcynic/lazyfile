@@ -368,9 +368,12 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     // the list: a few hints for the moment, the rest is in the command panel (`:`)
-    } else if !app.selection.is_empty() && app.selection_dirs().iter().all(|d| *d == app.cwd) {
+    } else if app.selection_here() {
         // everything selected is here: two panels to move it elsewhere
         &[("tab", "two panels"), ("D", "trash"), ("esc", "clear selection"), (":", "commands")]
+    } else if app.collection.is_some() && !app.selection.is_empty() {
+        // (into a collection nothing moves: the paths are added)
+        &[("C", "add here"), ("esc", "clear selection"), (":", "commands")]
     } else if !app.selection.is_empty() {
         &[("M", "move here"), ("C", "copy here"), ("esc", "clear selection"), (":", "commands")]
     } else {

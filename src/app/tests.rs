@@ -5042,3 +5042,30 @@ fn a_new_folder_path_makes_only_what_is_missing() {
     app.on_key(key(KeyCode::Enter));
     assert!(app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("exists")), "{:?}", app.message);
 }
+
+#[test]
+fn copying_from_a_collection_goes_to_the_other_list() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dest = r.join("TestFolder");
+    std::fs::create_dir(&dest).unwrap();
+    let c = crate::collection::create(&d.path().join("side/collections"), "picked", &[r.join("alpha.txt"), r.join("src/main.rs")]).unwrap();
+    app.go_to(&c);
+    settle(&mut app);
+    app.open_panel(&dest);
+    app.active_left = true;
+    // everything selected (from two folders) is in the collection shown: "here"
+    app.select_all();
+    assert_eq!(app.selection.len(), 2);
+    assert!(app.selection_here() && !app.selection_elsewhere());
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(!screen.contains("Selection "), "no box repeating the rows: {screen}");
+    assert!(!screen.contains("copy here"), "{screen}");
+    // C: copied into the other list's folder, the collection unchanged
+    app.on_key(ch('C'));
+    settle(&mut app);
+    assert!(dest.join("alpha.txt").exists() && dest.join("main.rs").exists());
+    assert_eq!(crate::collection::read(&c).unwrap().len(), 2);
+}

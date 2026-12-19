@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- In a collection, what you select counts as here (its rows come from many folders): `M` / `C`
+  go to the other list or ask where, as in a folder, instead of "move here"; the Selection
+  box no longer repeats the rows; selected elsewhere, the hint says `C` adds to the collection.
 - A new folder named like `TestFolder/B` makes only the folders missing on the way (it said
   "TestFolder exists" before); they are one step for undo. `F7` in the jump list takes such
   a path too.

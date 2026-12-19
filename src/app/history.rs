@@ -808,7 +808,7 @@ impl App {
     /// else (the selection here, or nothing selected: the focused item) the jump list opens
     /// to pick where (`agentic/plans/navigation.md`).
     pub(super) fn move_or_copy(&mut self, moving: bool) {
-        let here = self.panel.is_none() && (self.selection.is_empty() || self.selection_dirs().iter().all(|d| *d == self.cwd));
+        let here = self.panel.is_none() && (self.selection.is_empty() || self.selection_here());
         if !here {
             return self.transfer(self.target_dir(), moving);
         }

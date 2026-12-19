@@ -39,7 +39,7 @@ fn by_dir(app: &App) -> Vec<(PathBuf, usize)> {
 /// the list *is* the selection otherwise.
 pub fn selection_out_of_sight(app: &App) -> bool {
     let shown = |d: &Path| d == app.cwd || (app.panel_shown() && app.panel.as_ref().is_some_and(|p| p.dir == d));
-    app.archive.is_none() && app.selection.iter().any(|p| p.parent().is_none_or(|d| !shown(d)))
+    app.archive.is_none() && app.selection.iter().any(|p| !app.in_view(p) && p.parent().is_none_or(|d| !shown(d)))
 }
 
 /// Most rows the box shows inside its frame.
