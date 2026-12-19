@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: `Tab` between two panels showed the other list's rows fading out in the column that
+  became active (the folder transition played, as if going into another folder).
 - **Panels ease into place** whenever the layout changes, not only when opening two panels
   or pressing Tab: the jump list, reading a file, the search's sidebar, the selection box
   and closing two panels too. A new panel grows out of the edge beside it; the jump list

@@ -4176,3 +4176,25 @@ fn tab_opens_two_panels_on_the_side_they_were_closed() {
     let again = App::new(Config::default(), r.clone(), test_env(d.path()));
     assert!(!again.active_left);
 }
+
+#[test]
+fn tab_plays_no_folder_transition() {
+    // switching lists isn't going into another folder: the old rows don't fade out in the
+    // other column (the layout eases the change instead)
+    let (d, mut app) = fixture();
+    let out = d.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    std::fs::write(out.join("one.txt"), "o").unwrap();
+    app.cfg.transitions = true;
+    app.open_panel(&out);
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    assert!(!app.list_shot.is_empty());
+    app.on_key(key(KeyCode::Tab));
+    assert!(app.turn_from.is_none() && app.turn.is_none(), "no folder transition");
+    // going into a folder still has one
+    app.on_key(key(KeyCode::Tab));
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    app.go_to(&d.path().join("root").join("src"));
+    assert!(app.turn_from.is_some() || app.turn.is_some(), "into a folder: the transition");
+}

@@ -437,7 +437,9 @@ impl App {
         let mine = Panel { filter: std::mem::take(&mut self.filter), back: std::mem::take(&mut self.back), forward: std::mem::take(&mut self.forward), focus, ..Panel::at(&self.cwd) };
         self.back = p.back;
         self.forward = p.forward;
-        // not a visit: each list keeps its own history
+        // not a visit: each list keeps its own history; and no folder transition: the lists
+        // change sides (the layout eases that), the old rows mustn't fade out in the other column
+        self.list_shot.clear();
         self.stepping = true;
         self.load_dir(&p.dir, p.focus.as_deref());
         self.stepping = false;
