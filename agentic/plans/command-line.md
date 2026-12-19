@@ -56,6 +56,8 @@ Decided 2026-12-13.
 - **The list of matches is the command palette.** While typing a name, the preview area
   lists the matching commands (fuzzy: `snp` finds `snapshot`) with their key and
   description; `↑↓`/`Tab` choose, `Enter` runs. No separate palette, `?` stays help.
+  **Superseded 2026-12-19:** the match list grows into the command panel (help, palette
+  and context in one); `?` stops opening help. See [commands.md](commands.md).
   After the name, the list shows the command's arguments and their values.
 - **Errors.** An unknown command or a wrong argument: a message in the row, the line
   kept for fixing.

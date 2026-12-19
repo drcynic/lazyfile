@@ -129,10 +129,14 @@ and move targets. What happened in daily use:
       mention spaces (`drives.md`, `two-panels.md`, `target-panel.md`, `keymap.md`,
       `lazyfile.md`).
 
+**2026-12-19:** the jump list moves to the left and grows into the navigation panel and
+move picker: see [navigation.md](navigation.md). The selection as a folder is part of
+[collections.md](collections.md).
+
 ## Open questions
 
 - **The Tab transition** (switching lists) needs tweaking, eased like going into and out
-  of a folder. Later.
+  of a folder: now in [layout.md](layout.md) (2026-12-19).
 - ~~Bookmarking the shown folder from the list~~: `W` (stage 4).
 - ~~Eject key in the popup~~: `Del` on a drive (stage 4); "remove" on a bookmark.
 - **Previous place in the commander scheme:** `-` is a filter character there. Which key?

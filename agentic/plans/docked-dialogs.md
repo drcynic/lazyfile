@@ -1,0 +1,40 @@
+# Plan: dialogs docked to the list
+
+Goal: dialogs such as rename stop being centered popups that cover everything. They
+dock to the list they act on, so the right column stays free for the command panel and
+its help for that dialog, or for the preview.
+
+Written 2026-12-19. Part of [sorting-workflow.md](sorting-workflow.md); needed by
+stage 6 of [commands.md](commands.md).
+
+## Why
+
+- With context including the mode ([commands.md](commands.md)), `:` during a rename
+  should show rename's commands and help page on the right. A centered popup covers
+  exactly that place.
+- A popup hides the list, and often the file being renamed, along with what is around it.
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Docked, not floating | A dialog draws inside or directly below the list it acts on: rename edits the name in its row; multi-rename takes the list's place (its preview of old → new names *is* a list); confirmations take a few rows at the list's bottom | The list stays visible; the right column stays free |
+| The right column | Free for the command panel (`:`) or the preview while a dialog is open. The layout manager only knows "who holds the right column" | One rule ([layout.md](layout.md)) |
+| Context | Each dialog is a mode for the command panel: its commands and its help topic come first | No dialog needs its own help text |
+| Order | Rename (single), then multi-rename, then confirmations and conflicts, then input prompts (new folder, go to) | Rename is the most used and the one the user named |
+
+## Stages
+
+- [ ] 1. Single rename in the row (inline edit, the extension kept unselected as now).
+- [ ] 2. Multi-rename in the list's place; its fields in rows above the old → new list.
+- [ ] 3. Confirmations and conflicts as a few rows at the list's bottom.
+- [ ] 4. Input prompts (new folder, go to, bookmark name) the same way.
+- [ ] 5. Each one as a context for the command panel.
+
+## Open questions
+
+- **Rename by date / by place** (`rename.rs`): their options take room. Docked under
+  the list, or in the right column as the dialog's own panel?
+- **Narrow terminals:** under 80 columns there is no right column. Do dialogs still dock,
+  or fall back to centered popups?
+- **Mouse:** clicking outside a docked dialog: cancel, or move focus and keep it open?

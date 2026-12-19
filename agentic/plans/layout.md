@@ -1,0 +1,63 @@
+# Plan: layout manager and transitions
+
+Goal: one place decides which panels show and where, and every change between those
+layouts is a short eased transition. The transition should make clear which panel goes where and where a
+new one comes from. Ideally nobody notices the transitions, but lazyfile feels calmer than
+other apps.
+
+Written 2026-12-19. Part of [sorting-workflow.md](sorting-workflow.md).
+
+## Why
+
+Today the layout is computed in `ui/mod.rs` from many flags (two panels, `active_left`,
+preview shown, jump list open, searching, reading, command output). Animation is
+special-cased: `Slide::Open` / `Slide::Across` for two panels, eased by hand. Every
+new panel (navigation on the left, commands on the right, docked dialogs) would add
+more flags and more special cases. And the Tab transition, put off in
+[jump.md](jump.md), needs exactly what is missing: animating a panel from where it is
+to where it goes.
+
+## UI states
+
+- **One panel:** normal; with the preview wide (reading); with navigation; with commands
+  or help.
+- **Two panels:** left or right active, each normal or with navigation (and commands or
+  help over the inactive list).
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Panels have identities | `PanelId`: `ListA`, `ListB`, `Navigation`, `Preview`, `Commands`, `SelectionBox`, later docked dialogs. A list keeps its identity when it changes sides | An animation needs to know that "this rect" and "that rect" are the same panel |
+| Layout is a function | `layout(state, area) -> Vec<(PanelId, Rect)>`: pure, no animation, testable on its own | The rules stay readable; tests check layouts without timing |
+| Animation on top | Each frame: for every panel, ease its current rect toward its target. A panel that appears grows from its **origin edge** (navigation from the left, commands and preview from the right, a cloned list from its twin), and one that goes shrinks back there | Every transition comes for free: Tab, opening two panels, navigation, the preview widening |
+| Origin | A panel that adds something (navigation, commands, help) comes from the side. A panel that extends the active one (the preview, a cloned list) grows out of it | Says what the new panel *is*: extra, or more of the same |
+| Timing | Layout transitions about 150 to 200 ms, a fast start and an exponential ease-out. Small things (a column fading, a row's highlight) about 80 to 120 ms | Fast enough not to wait for; the slow end is what the eye follows |
+| Content at any width | Lists, previews and panels draw sensibly at any width during a transition: columns (size, date, icons) drop by available width and active/inactive state, not by fixed modes | Needed for the animation, and it is the right rule anyway |
+| Fades | Columns and frames fade in and out instead of popping, by blending colors. Only on truecolor terminals; elsewhere they switch | Terminal cells can't be partly transparent; colors can be blended |
+| Frame colors | Animate too (active ↔ inactive) | Shows the focus moving |
+| Idle | Redraw at about 60 fps only while something moves; otherwise only on events, as now | No CPU when nothing happens |
+| Off switch | Config `animations = true`; `false` jumps to the target at once | Slow SSH, screen readers, taste |
+| Path header (later) | Going into or out of a folder whose path is too long to show, the shown part of the path in the frame title scrolls, so you see which part stays and which goes | Makes deep paths readable while moving |
+
+## Stages
+
+- [ ] 1. `PanelId` and the pure `layout()`: move today's rules (one panel, two panels,
+      jump list on the right, preview, search sidebar, selection box) into it, without
+      animation. Tests for each state. No visible change.
+- [ ] 2. The animator: current rects per panel, eased toward targets; appear and leave
+      from the origin edge. Replace `Slide::Open` / `Slide::Across` with it. The Tab
+      transition comes from this.
+- [ ] 3. Width-driven content: list columns drop by width and state; check every panel
+      at narrow widths.
+- [ ] 4. Fades for columns and frame colors (truecolor only); the `animations` setting.
+- [ ] 5. The path header scrolling.
+
+## Open questions
+
+- **Exact easing:** exponential out or cubic out? Try both at 150 and 200 ms in a real
+  terminal; it depends on how many columns a panel moves.
+- **Tests and time:** the animator takes `now` as a parameter (as the slide test does
+  with `Instant::now() + 5s`), so tests pick the frame they check.
+- **Text during a slide:** truncate or clip? Clipping (text stays where it is while the
+  frame moves) probably looks steadier.
