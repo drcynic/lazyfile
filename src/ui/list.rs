@@ -173,8 +173,7 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let size_w = if app.cfg.magnitude_sizes() { 9 } else { max_size.to_string().len().max(4) + 1 };
     let now = SystemTime::now();
     // dates are shaded by age relative to this folder: its newest item brightest
-    let ages = app.view.iter().filter_map(|&i| app.entries[i].modified).map(|t| dates::log_age(t, now));
-    let ages = ages.fold(None, |acc: Option<(f64, f64)>, a| Some(acc.map_or((a, a), |(lo, hi)| (lo.min(a), hi.max(a)))));
+    let ages = dates::age_range(app.view.iter().filter_map(|&i| app.entries[i].modified), now);
     // two panels switching: the size and date fade in as this list widens
     let fade = if app.panel_shown() { across(app).unwrap_or(1.0) } else { 1.0 };
     let ctx = RowCtx { now, size_w, ages, fade, max_size: app.cfg.size_bars.then_some(max_size).filter(|&m| m > 0) };
@@ -619,13 +618,8 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         crate::sizes::Size::Unknown => vec![Span::raw(" ".repeat(size_w))],
     };
     let date = e.modified.map(|t| dates::list(t, now)).unwrap_or_default();
-    // dates at 60 %, fading with age down to 30 %
-    // newest in the folder 60 %, oldest 30 %
-    let fresh = match (e.modified, ctx.ages) {
-        (Some(t), Some((lo, hi))) if hi > lo => 0.6 - 0.3 * ((dates::log_age(t, now) - lo) / (hi - lo)) as f32,
-        (Some(_), _) => 0.6,
-        _ => 0.3,
-    };
+    // the folder's newest date brightest, its oldest dimmest
+    let fresh = dates::freshness(e.modified, now, ctx.ages);
     // reading a file (or too narrow for the columns, beside command output): names only
     let right_w = if app.reading || w < size_w + 2 + 16 + 1 + 24 { 0 } else { size_w + 2 + 16 + 1 };
     // the size bar, when there's room for it too

@@ -427,13 +427,8 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     // sizes as in the list; dates shaded by age as in the list, over both sides at once
     let metas = || o.rows.iter().flat_map(|r| [r.left.as_ref(), r.right.as_ref()]).flatten();
     let size_w = if magnitude_sizes { 8 } else { metas().map(|m| m.size).max().unwrap_or(0).to_string().len().max(4) + 1 };
-    let ages = metas().filter_map(|m| m.modified).map(|t| crate::dates::log_age(t, now));
-    let ages = ages.fold(None, |acc: Option<(f64, f64)>, a| Some(acc.map_or((a, a), |(lo, hi)| (lo.min(a), hi.max(a)))));
-    let fresh = |t: Option<SystemTime>| match (t, ages) {
-        (Some(t), Some((lo, hi))) if hi > lo => 0.6 - 0.3 * ((crate::dates::log_age(t, now) - lo) / (hi - lo)) as f32,
-        (Some(_), _) => 0.6,
-        _ => 0.3,
-    };
+    let ages = crate::dates::age_range(metas().filter_map(|m| m.modified), now);
+    let fresh = |t: Option<SystemTime>| crate::dates::freshness(t, now, ages);
     let cols_w = if dated { size_w + 1 + 17 } else { size_w + 1 };
     let name_w = half.saturating_sub(cols_w + 1);
     // one half: the name (folder part dimmed), size, date. `ghost`: not there, but would

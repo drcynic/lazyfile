@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Dates are shaded more for recent changes: the folder's newest date is brighter, and
+  minutes, hours and days apart differ more clearly than months and years apart (the
+  newest is still the brightest and the oldest the dimmest, per folder).
+
 - `Tab` opens two panels on the sides they had when they were last closed (also after a
   restart), not always with the other list on the right.
 
