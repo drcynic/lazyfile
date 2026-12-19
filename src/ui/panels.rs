@@ -224,6 +224,16 @@ fn clip_spans(spans: Vec<Span<'static>>, w: usize) -> Vec<Span<'static>> {
 /// `` ` ``: the jump list, in a column on the left, one row each: the number (for
 /// bookmarks), the name, then where it is (shaded). The first row is where it was
 /// opened; then the bookmarks, the drives and the history, each under a heading.
+/// How many folders `p` holds (the hidden ones when they show), counted up to 1000; not on
+/// a network drive (nothing waits on it).
+fn subfolders(p: &Path, hidden: bool) -> Option<usize> {
+    if crate::sizes::is_remote(p) {
+        return None;
+    }
+    let rd = std::fs::read_dir(p).ok()?;
+    Some(rd.flatten().take(1000).filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && (hidden || !e.file_name().to_string_lossy().starts_with('.'))).count())
+}
+
 pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let Mode::History(h) = &app.mode else { return };
     let (cursor, filter, origin) = (h.cursor, h.filter.clone(), h.origin.clone());
@@ -249,8 +259,12 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let inner = Rect { x: framed.x + 1, width: framed.width.saturating_sub(2), ..framed };
     let w = inner.width as usize;
     // the search row: what's typed (it filters the rows, or is a path to go to)
+    // (gone into a folder: under it, on the line its subfolders hang from)
+    let drilled = rows.first().is_some_and(|r| r.kind == JumpKind::Drilled);
+    let tree_c = blend(accent, BASE, 0.45);
     let ic = icons();
-    let mut search = vec![Span::styled(format!("{} ", ic.search), fg(accent))];
+    let mut search = if drilled { vec![Span::styled("│ ", fg(tree_c))] } else { Vec::new() };
+    search.push(Span::styled(format!("{} ", ic.search), fg(accent)));
     if filter.is_empty() {
         search.push(Span::styled(" ", Style::default().bg(SUBTEXT)));
         search.push(Span::styled(" a name, or a path", fg(blend(OVERLAY0, BASE, 0.7)).italic()));
@@ -259,7 +273,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         search.push(Span::styled(trunc_start(&filter, room), fg(if rows.is_empty() { RED } else { TEXT }).bold()));
         search.push(Span::styled(" ", Style::default().bg(SUBTEXT)));
     }
-    f.render_widget(Paragraph::new(Line::from(search)), Rect { height: 1, ..inner });
+    f.render_widget(Paragraph::new(Line::from(search)), Rect { y: inner.y + drilled as u16, height: 1, ..inner });
     let area_rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
     if rows.is_empty() {
         f.render_widget(Paragraph::new(Line::styled("no match", fg(OVERLAY0))), area_rows);
@@ -273,8 +287,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         JumpKind::Recent => Some("recent"),
         JumpKind::Found => Some("found"),
         JumpKind::Collection => Some("collections"),
-        JumpKind::Sub => Some("inside"),
-        JumpKind::Here | JumpKind::Typed | JumpKind::Drilled => None,
+        JumpKind::Here | JumpKind::Typed | JumpKind::Drilled | JumpKind::Sub => None,
     };
     // the shown lines: a heading where a section starts, then its rows
     let mut lines: Vec<(Option<usize>, Line)> = Vec::new();
@@ -295,13 +308,27 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let dim = fg(blend(OVERLAY0, bg, 0.85));
         let bright = fg(if i == cursor { TEXT } else { SUBTEXT }).bold();
         let mut spans: Vec<Span> = Vec::new();
-        if gutter > 0 {
+        // a folder gone into: its subfolders hang from it
+        let tree = r.kind == JumpKind::Sub;
+        if tree {
+            spans.push(Span::styled(if i + 1 == rows.len() { "└─" } else { "├─" }, fg(tree_c)));
+        }
+        // the focused row: an orange mark (the folder gone into is the heading: none)
+        let marked = i == cursor;
+        let heading = r.kind == JumpKind::Drilled;
+        if !heading {
+            spans.push(Span::styled(if marked { "▌" } else { " " }, fg(accent)));
+        }
+        if gutter > 0 && !tree && !heading {
             spans.push(match r.key {
                 Some(k) => Span::styled(format!("{k} "), fg(accent).bold()),
                 None => Span::raw("  "),
             });
         }
-        let w = w.saturating_sub(gutter);
+        let w = w.saturating_sub(if tree { 3 } else if heading { 0 } else { 1 + gutter });
+        // the focused row: how many folders → shows
+        let more = if marked && !heading { subfolders(&r.path, app.show_hidden).filter(|n| *n > 0).map(|n| format!("  → {n} folder{}", if n == 1 { "" } else { "s" })).unwrap_or_default() } else { String::new() };
+        let w = w.saturating_sub(more.width());
         // the name ends in `/` when it's the folder's own; a bookmark's own name or a
         // drive's label doesn't
         let folder = r.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| r.path.display().to_string());
@@ -350,7 +377,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             spans.push(Span::raw(" ".repeat(pad)));
             let low = drive.filter(|d| !d.read_only).map(|d| free_color(d.free_share(), app.cfg.drive_low_free)).filter(|c| *c != OVERLAY0);
             mark(&parent, low.map_or(dim, |c| dim.fg(c)), &[], 0, &mut spans);
-        } else {
+            spans.push(Span::styled(more, dim));        } else {
             // (matched by the name only: underlined there)
             let pl = parent_full.chars().count();
             let rg: Vec<(usize, usize)> = ranges(&name).into_iter().map(|(a, b)| (a + pl, b + pl)).collect();
@@ -364,8 +391,19 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             mark(&name, bright, &rg, parent_full.chars().count(), &mut spans);
             spans.push(Span::styled(here, dim.italic()));
             spans.push(Span::raw(" ".repeat(pad)));
+            spans.push(Span::styled(more, dim));
         }
         lines.push((Some(i), Line::from(spans).style(Style::default().bg(bg))));
+    }
+    // gone into a folder: it on the first line (the search under it), its subfolders below
+    if drilled && !lines.is_empty() {
+        let (_, head) = lines.remove(0);
+        f.render_widget(Paragraph::new(head), Rect { height: 1, ..inner });
+        if lines.is_empty() {
+            let none = if filter.is_empty() { "no folders inside" } else { "no match" };
+            f.render_widget(Paragraph::new(Line::from(vec![Span::styled("└─ ", fg(tree_c)), Span::styled(none, fg(OVERLAY0).italic())])), Rect { height: 1, ..area_rows });
+            return;
+        }
     }
     let h = (area_rows.height as usize).max(1);
     let at = lines.iter().position(|(i, _)| *i == Some(cursor)).unwrap_or(0);

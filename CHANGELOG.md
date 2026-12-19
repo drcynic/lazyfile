@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Going into a folder in the jump list (`→`): the folder is the heading, the search row
+  under it, and its subfolders hang from it on tree lines, the cursor on the first one (`↑`
+  picks the folder itself). The focused row has an orange mark and says how many folders
+  `→` would show.
 - The jump list ("Go to"): an orange frame while it has the focus, a search row with what you
   type, and an empty line before each section. It matches folders by their name only, so
   every row it keeps shows the letters you typed (a match in the folders above, hidden

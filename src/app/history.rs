@@ -688,9 +688,27 @@ impl App {
             }
             _ => {}
         }
+        // (typed or cleared: the cursor back where it starts)
+        if matches!(k.code, KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Esc) {
+            let first = self.jump_first();
+            if let Mode::History(h) = &mut self.mode
+                && h.cursor == 0
+            {
+                h.cursor = first;
+            }
+        }
         let changed = matches!(&self.mode, Mode::History(h) if h.cursor != before) || matches!(k.code, KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Esc);
         if changed {
             self.history_follow();
+        }
+    }
+
+    /// Where the cursor starts: in a folder gone into, on its first subfolder (the folder
+    /// is the heading above them; ↑ reaches it, to pick the folder itself); else the top.
+    fn jump_first(&self) -> usize {
+        match &self.mode {
+            Mode::History(h) if !h.drill.is_empty() && self.jump_rows().len() > 1 => 1,
+            _ => 0,
         }
     }
 
@@ -713,6 +731,10 @@ impl App {
         let filter = std::mem::take(&mut h.filter);
         h.drill.push(Drill { dir, filter, cursor: h.cursor });
         h.cursor = 0;
+        let first = self.jump_first();
+        if let Mode::History(h) = &mut self.mode {
+            h.cursor = first;
+        }
         self.history_follow();
     }
 

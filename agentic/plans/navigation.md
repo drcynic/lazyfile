@@ -94,6 +94,11 @@ list from [jump.md](jump.md).
       (`Request::Create`, journaled), and the list comes back inside it. "Open instead":
       `Ctrl+→`, as `Ctrl+→` in the list opens the other list (answers the open question;
       Tab stays path completion, Shift+Enter is unreliable).
+      Revised after trying it (2026-12-19): the folder gone into is the heading, with the
+      search row under it and its subfolders hanging from tree lines (no "inside"
+      section); the cursor starts on the first subfolder, `↑` reaches the folder itself
+      (Enter there picks it, needed when moving). The focused row has an orange mark and
+      says how many folders `→` shows ("→ 2 folders", local drives only).
 - [x] 6. README, CHANGELOG; [jump.md](jump.md) and [target-panel.md](target-panel.md) updated.
       Built: README, CHANGELOG and `docs/help/jump-list.md` were updated with each stage;
       jump.md and target-panel.md point here. Not done: tuning the weights on real

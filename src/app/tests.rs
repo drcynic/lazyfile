@@ -3886,7 +3886,7 @@ fn jump_list_bookmarks_numbers_and_digits() {
     app.on_key(ch('#'));
     assert_eq!(app.bookmarks.by_key(3), Some(0));
     let s = screen_text(&mut app);
-    assert!(s.contains("bookmarks ─") && s.contains("│ 3 ") && s.contains("photos/"), "a heading and the number: {s}");
+    assert!(s.contains("bookmarks ─") && s.contains("│ ▌3 ") && s.contains("photos/"), "a heading, the mark and the number: {s}");
     // ` again: closed, back where it was opened
     backtick(&mut app);
     assert!(matches!(app.mode, Mode::Normal));
@@ -4538,10 +4538,15 @@ fn the_jump_list_goes_into_folders_and_back_out() {
     // deeper, typing filters the subfolders
     type_text(&mut app, "2024");
     assert_eq!(rows(&app).len(), 2);
-    app.on_key(key(KeyCode::Down));
+    // (the cursor starts on the first folder inside: the folder gone into is the heading)
+    assert_eq!(app.jump_focused().map(|r| r.kind), Some(JumpKind::Sub));
     app.on_key(key(KeyCode::Right));
     assert_eq!(rows(&app)[1], (JumpKind::Sub, "2024/summer".into()));
-    assert_eq!(app.cwd, photos.join("2024"), "the list shows the folder under the cursor");
+    assert_eq!(app.cwd, photos.join("2024/summer"), "the list shows the folder under the cursor");
+    // ↑ reaches the folder itself
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.jump_focused().map(|r| r.kind), Some(JumpKind::Drilled));
+    assert_eq!(app.cwd, photos.join("2024"));
     // ←: back out, the cursor on the folder left and the filter as it was
     app.on_key(key(KeyCode::Left));
     assert!(matches!(&app.mode, Mode::History(h) if h.filter == "2024" && h.drill.len() == 1));

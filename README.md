@@ -284,10 +284,11 @@ the active list.
   folder is, and whether you were there lately.
 - **`1`…`9`** go to the bookmark with that number: back to where you were inside it; if
   you're already in it, to its own folder. Digits filter only inside a folder you went into.
-- **`→` goes into** the folder under the cursor: it on the first row, its subfolders below
-  (typing filters them), while the list beside shows what's in the one under the cursor.
-  `→` again goes deeper, `←` back out (the filter as it was). `Enter` on the first row
-  goes to (or moves into) the folder itself.
+- **`→` goes into** the folder under the cursor (the focused row says how many folders it
+  holds): the folder becomes the heading, with the search under it and its subfolders
+  hanging from it (typing filters them), the cursor on the first one, while the list beside
+  shows what's in the one under the cursor. `→` again goes deeper, `←` back out (the filter
+  as it was). `↑` onto the heading, then `Enter`, goes to (or moves into) the folder itself.
 - **`F7`** (or `Ctrl+N`) makes a folder in the one under the cursor, and goes into it:
   the place to sort into often doesn't exist yet.
 - **`Ctrl+→`** opens the folder under the cursor as the other list
