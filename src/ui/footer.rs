@@ -67,15 +67,23 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         Line::raw("")
     };
     let sending = matches!(&app.mode, Mode::History(h) if h.send.as_ref().is_some_and(|s| s.moving)) as u8 + matches!(&app.mode, Mode::History(h) if h.send.is_some()) as u8;
+    // (inside a folder gone into digits filter)
+    let drilled = matches!(&app.mode, Mode::History(h) if !h.drill.is_empty());
     let jump = if let Mode::History(h) = &app.mode { Some(crate::app::is_typed_path(&h.filter)) } else { None };
     let hints: &[(&str, &str)] = if jump == Some(true) {
-        &[(".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "go"), ("→", "other list"), ("esc", "clear")]
+        &[(".. ~/ /", "a path"), ("tab", "complete"), ("↑↓", "look"), ("enter", "go"), ("ctrl-→", "other list"), ("esc", "clear")]
+    } else if sending == 2 && drilled {
+        &[("type", "filter"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "move here"), ("esc", "cancel")]
+    } else if sending == 1 && drilled {
+        &[("type", "filter"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "copy here"), ("esc", "cancel")]
+    } else if drilled {
+        &[("type", "filter"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("esc", "back")]
     } else if sending == 2 {
-        &[("type", "filter"), ("1-9", "move there"), ("↑↓", "look"), ("enter", "move here"), ("esc", "cancel")]
+        &[("type", "filter"), ("1-9", "move there"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "move here"), ("esc", "cancel")]
     } else if sending == 1 {
-        &[("type", "filter"), ("1-9", "copy there"), ("↑↓", "look"), ("enter", "copy here"), ("esc", "cancel")]
+        &[("type", "filter"), ("1-9", "copy there"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "copy here"), ("esc", "cancel")]
     } else if jump.is_some() {
-        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→", "other list"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("del", "remove / eject"), ("esc", "back")]
+        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("del", "remove / eject"), ("esc", "back")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         // what ↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
@@ -253,6 +261,7 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
     let Mode::Input { kind, input, target } = &app.mode else { return };
     let title = match kind {
         InputKind::NewFolder => "New folder (a/b makes nested folders)".to_string(),
+        InputKind::JumpFolder => format!("New folder in {}", target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
         InputKind::NewFile => "New file".to_string(),
         InputKind::Rename => format!("Rename {}", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         InputKind::GoTo => "Go to (tab completes)".to_string(),

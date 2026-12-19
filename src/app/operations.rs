@@ -640,6 +640,9 @@ impl App {
         if kind == InputKind::BookmarkName {
             return self.finish_bookmark_name(target, text);
         }
+        if kind == InputKind::JumpFolder {
+            return self.finish_jump_folder(target, text);
+        }
         if text.is_empty() {
             return;
         }
@@ -680,7 +683,7 @@ impl App {
                 }
                 self.send(Request::Duplicate { source, target });
             }
-            InputKind::BookmarkName => {}
+            InputKind::BookmarkName | InputKind::JumpFolder => {}
             InputKind::GoTo => {
                 let p = expand_tilde(text);
                 let p = if p.is_absolute() { p } else { self.cwd.join(p) };
@@ -703,7 +706,8 @@ impl App {
             Mode::Command => self.on_command_key(k),
             Mode::Compare(_) => self.on_compare_key(k),
             Mode::Input { input, .. } => match k.code {
-                KeyCode::Esc => self.mode = Mode::Normal,
+                // (a new folder from the jump list: back to it)
+                KeyCode::Esc => self.mode = self.jump_parked.take().map_or(Mode::Normal, Mode::History),
                 KeyCode::Enter => self.finish_input(),
                 KeyCode::Tab => {
                     // complete a path (go to)

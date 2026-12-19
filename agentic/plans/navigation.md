@@ -82,7 +82,18 @@ list from [jump.md](jump.md).
       still shows each folder as the cursor moves, so you see what's in the target.
       Two panels: `M` / `C` still go to the other list; the panel never opens for them
       (assumption for the open question: change the other list first).
-- [ ] 5. Drilling with miller columns, `N` new folder, open as the other list.
+- [x] 5. Drilling with miller columns, `N` new folder, open as the other list.
+      Built: `History::drill` (a stack of `Drill {dir, filter, cursor}`). Assumption for
+      "miller columns' width": the panel keeps its width and shows one column, the folder
+      gone into (`JumpKind::Drilled`, first row) and its subfolders (`JumpKind::Sub`,
+      under "inside", names only); the file list beside already shows the folder under
+      the cursor, so it is the next column. `→` deeper, `←` back (filter and cursor
+      restored, the cursor on the folder left). Digits filter while inside (years).
+      New folder: `F7` / `Ctrl+N`, not `N` (plain letters and Shift+letters go into the
+      filter); the list waits in `App::jump_parked`, the folder is made by the quick lane
+      (`Request::Create`, journaled), and the list comes back inside it. "Open instead":
+      `Ctrl+→`, as `Ctrl+→` in the list opens the other list (answers the open question;
+      Tab stays path completion, Shift+Enter is unreliable).
 - [ ] 6. README, CHANGELOG; [jump.md](jump.md) and [target-panel.md](target-panel.md) updated.
 
 ## Open questions

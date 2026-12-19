@@ -268,7 +268,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         JumpKind::Drive => Some("drives"),
         JumpKind::Recent => Some("recent"),
         JumpKind::Found => Some("found"),
-        JumpKind::Here | JumpKind::Typed => None,
+        JumpKind::Sub => Some("inside"),
+        JumpKind::Here | JumpKind::Typed | JumpKind::Drilled => None,
     };
     // the shown lines: a heading where a section starts, then its rows
     let mut lines: Vec<(Option<usize>, Line)> = Vec::new();
@@ -310,7 +311,14 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         // (a drive: its free space, colored as it runs low; read-only: that)
         let parent_full = if let Some(d) = drive {
             if d.read_only { "  read-only".to_string() } else { format!("  {} free", crate::listing::rough_size(d.free)) }
-        } else if own { format!("  {}", crate::ui::tilde(&r.path)) } else { crate::app::history_parent(&r.path) };
+        } else if own {
+            format!("  {}", crate::ui::tilde(&r.path))
+        } else if r.kind == JumpKind::Sub {
+            // (inside a folder gone into: its name says it)
+            String::new()
+        } else {
+            crate::app::history_parent(&r.path)
+        };
         let room = w.saturating_sub(name.width() + here.width());
         let parent = if room > 2 { trunc_start(&parent_full, room) } else { String::new() };
         let pad = w.saturating_sub(parent.width() + name.width() + here.width());

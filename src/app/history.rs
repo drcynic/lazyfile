@@ -48,6 +48,20 @@ impl App {
     /// then the folders it could go on to (what `Tab` completes).
     pub fn jump_rows(&self) -> Vec<JumpRow> {
         let Mode::History(h) = &self.mode else { return Vec::new() };
+        // gone into a folder: it, then its subfolders (filtered by name)
+        if let Some(d) = h.drill.last() {
+            let mut rows = vec![JumpRow::plain(d.dir.clone(), JumpKind::Drilled)];
+            let mut subs: Vec<PathBuf> = std::fs::read_dir(&d.dir)
+                .map(|rd| rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect())
+                .unwrap_or_default();
+            subs.retain(|p| {
+                let n = p.file_name().unwrap_or_default().to_string_lossy();
+                (self.show_hidden || !n.starts_with('.')) && (h.filter.is_empty() || crate::filter::matches(&n, &h.filter).is_some())
+            });
+            subs.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+            rows.extend(subs.into_iter().map(|p| JumpRow::plain(p, JumpKind::Sub)));
+            return rows;
+        }
         if is_typed_path(&h.filter) {
             let dest = resolve_typed(&h.origin, &h.filter);
             let mut out = vec![dest.clone()];
@@ -173,7 +187,7 @@ impl App {
     pub(super) fn open_jump(&mut self) {
         let items = self.history_items();
         self.reading = false;
-        self.mode = Mode::History(Box::new(History { cursor: 0, filter: String::new(), items, origin: self.cwd.clone(), send: None }));
+        self.mode = Mode::History(Box::new(History { cursor: 0, filter: String::new(), items, origin: self.cwd.clone(), send: None, drill: Vec::new() }));
     }
 
     /// Put the jump popup's cursor on bookmark `i` (after it moved or came back).
@@ -439,9 +453,11 @@ impl App {
         let sending = h.send.is_some();
         // digits jump to a bookmark, Shift+digit numbers the row (in a typed path both are
         // part of the path; `/` `.` `~` start one, also where they are a shifted digit)
+        // (inside a folder gone into digits filter: names like 2024 are common there)
         if let KeyCode::Char(c) = k.code
             && !ctrl_alt
             && !typed
+            && h.drill.is_empty()
             && !(h.filter.is_empty() && matches!(c, '/' | '.' | '~'))
         {
             if let Some(n) = self.space_digit(c, shift).filter(|_| !c.is_ascii_digit() || shift) {
@@ -552,6 +568,27 @@ impl App {
                 }
                 return;
             }
+            // Ctrl+→: there in the other list (opening two panels)
+            KeyCode::Right if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                let Some(dest) = self.history_focused() else { return };
+                return self.jump_to_other_list(dest);
+            }
+            // F7 / Ctrl+N: a new folder in the one under the cursor
+            KeyCode::F(7) => return self.jump_new_folder(),
+            KeyCode::Char('n') if k.modifiers.contains(KeyModifiers::CONTROL) => return self.jump_new_folder(),
+            // ←: back out of the folder gone into
+            KeyCode::Left if !h.drill.is_empty() && !typed => {
+                let d = h.drill.pop().expect("one");
+                h.filter = d.filter;
+                h.cursor = d.cursor;
+                // (the folder left: the cursor on it, when it is a row there)
+                let rows = self.jump_rows();
+                if let (Some(at), Mode::History(h)) = (rows.iter().position(|r| r.path == d.dir && r.kind == JumpKind::Sub), &mut self.mode) {
+                    h.cursor = at;
+                }
+                self.history_clamp();
+                return;
+            }
             KeyCode::Enter | KeyCode::Right if typed => {
                 let Some(dest) = self.history_focused() else { return };
                 if k.code == KeyCode::Enter && sending {
@@ -562,10 +599,15 @@ impl App {
                 }
                 return self.history_go_typed(dest);
             }
-            // →: there in the other list (opening two panels)
+            // →: into the folder under the cursor (its subfolders, miller-style; the list
+            // beside shows what's in the one under the cursor)
             KeyCode::Right => {
-                let Some(dest) = self.history_focused() else { return };
-                return self.jump_to_other_list(dest);
+                let Some(r) = self.jump_focused() else { return };
+                if r.kind == JumpKind::Drilled || !r.path.is_dir() {
+                    return;
+                }
+                self.jump_drill(r.path);
+                return;
             }
             // sending: there (a bookmark: its own folder, not where you were in it)
             KeyCode::Enter if sending => {
@@ -610,6 +652,43 @@ impl App {
             h.cursor = h.cursor.min(n.saturating_sub(1));
         }
         self.history_follow();
+    }
+
+    /// → in the jump list: into `dir` (it and its subfolders shown; ← back).
+    pub(super) fn jump_drill(&mut self, dir: PathBuf) {
+        let Mode::History(h) = &mut self.mode else { return };
+        let filter = std::mem::take(&mut h.filter);
+        h.drill.push(Drill { dir, filter, cursor: h.cursor });
+        h.cursor = 0;
+        self.history_follow();
+    }
+
+    /// F7 / Ctrl+N in the jump list: the name of a new folder in the one under the cursor.
+    fn jump_new_folder(&mut self) {
+        let Some(r) = self.jump_focused().filter(|r| r.path.is_dir()) else { return };
+        let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        self.jump_parked = Some(h);
+        self.mode = Mode::Input { kind: InputKind::JumpFolder, input: TextInput::default(), target: Some(r.path) };
+    }
+
+    /// The new folder's name typed (or not: `name` empty): the jump list back, inside the
+    /// new folder (made like every new folder: journaled, undone with `U`).
+    pub(super) fn finish_jump_folder(&mut self, parent: Option<PathBuf>, name: &str) {
+        let Some(h) = self.jump_parked.take() else { return };
+        self.mode = Mode::History(h);
+        let Some(parent) = parent.filter(|_| !name.is_empty()) else { return };
+        if name.contains(['/', '\\']) {
+            return self.fail("A folder name can't contain / (one folder at a time here)");
+        }
+        let path = parent.join(name);
+        if ops::exists(&path) {
+            return self.fail(format!("{name} exists already"));
+        }
+        self.send(Request::Create { path: path.clone(), dir: true });
+        let Mode::History(h) = &mut self.mode else { return };
+        let filter = std::mem::take(&mut h.filter);
+        h.drill.push(Drill { dir: path, filter, cursor: h.cursor });
+        h.cursor = 0;
     }
 
     /// → in the jump popup: the list goes back where it was, `dest` opens beside it.

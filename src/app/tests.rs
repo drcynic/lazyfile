@@ -3954,8 +3954,8 @@ fn jump_list_reorder_remove_and_name() {
     app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL));
     assert_eq!(app.bookmarks.index_of(&b), Some(0));
     assert_eq!(app.bookmarks.by_key(1), Some(0));
-    // →: opens it as the other list, this one back where it was
-    app.on_key(key(KeyCode::Right));
+    // Ctrl+→: opens it as the other list, this one back where it was
+    app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::CONTROL));
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.cwd, r);
     assert_eq!(app.panel.as_ref().map(|p| p.dir.clone()), Some(b));
@@ -4510,4 +4510,76 @@ fn the_jump_list_finds_folders_never_visited_in_the_folder_index() {
     }
     app.on_key(key(KeyCode::Enter));
     assert_eq!(app.cwd, far);
+}
+
+#[test]
+fn the_jump_list_goes_into_folders_and_back_out() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let photos = r.join("photos");
+    std::fs::create_dir_all(photos.join("2024/summer")).unwrap();
+    std::fs::create_dir_all(photos.join("2025")).unwrap();
+    std::fs::create_dir_all(photos.join(".thumbs")).unwrap();
+    app.show_hidden = false;
+    app.bookmarks.add(&photos);
+    backtick(&mut app);
+    type_text(&mut app, "phot");
+    let at = app.jump_rows().iter().position(|row| row.path == photos).unwrap();
+    if let Mode::History(h) = &mut app.mode {
+        h.cursor = at;
+    }
+    // →: the folder, then its subfolders (no hidden ones); the filter starts again
+    app.on_key(key(KeyCode::Right));
+    let rows = |app: &App| app.jump_rows().iter().map(|r| (r.kind, r.path.strip_prefix(&photos).unwrap_or(&r.path).to_string_lossy().replace('\\', "/"))).collect::<Vec<_>>();
+    assert_eq!(rows(&app), [(JumpKind::Drilled, "".into()), (JumpKind::Sub, "2024".into()), (JumpKind::Sub, "2025".into())]);
+    // deeper, typing filters the subfolders
+    type_text(&mut app, "2024");
+    assert_eq!(rows(&app).len(), 2);
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(rows(&app)[1], (JumpKind::Sub, "2024/summer".into()));
+    assert_eq!(app.cwd, photos.join("2024"), "the list shows the folder under the cursor");
+    // ←: back out, the cursor on the folder left and the filter as it was
+    app.on_key(key(KeyCode::Left));
+    assert!(matches!(&app.mode, Mode::History(h) if h.filter == "2024" && h.drill.len() == 1));
+    assert_eq!(app.jump_focused().map(|r| r.path), Some(photos.join("2024")));
+    app.on_key(key(KeyCode::Left));
+    assert!(matches!(&app.mode, Mode::History(h) if h.filter == "phot" && h.drill.is_empty()));
+    // Esc: back where it was opened
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(app.cwd, r);
+}
+
+#[test]
+fn a_new_folder_from_the_jump_list_and_the_file_moved_into_it() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let shelf = r.join("shelf");
+    std::fs::create_dir(&shelf).unwrap();
+    app.bookmarks.add(&shelf);
+    type_text(&mut app, "alpha");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('M'));
+    let at = app.jump_rows().iter().position(|row| row.path == shelf).unwrap();
+    if let Mode::History(h) = &mut app.mode {
+        h.cursor = at;
+    }
+    // F7: a name; Esc gives the list back unchanged
+    app.on_key(key(KeyCode::F(7)));
+    assert!(matches!(app.mode, Mode::Input { kind: InputKind::JumpFolder, .. }));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(&app.mode, Mode::History(h) if h.send.is_some()));
+    // again, typed: made, and the list is inside it, Enter moves the file there
+    app.on_key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL));
+    type_text(&mut app, "letters");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(shelf.join("letters").is_dir());
+    assert_eq!(app.jump_focused().map(|r| (r.kind, r.path)), Some((JumpKind::Drilled, shelf.join("letters"))));
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(shelf.join("letters/alpha.txt").exists());
+    assert_eq!(app.cwd, r);
 }

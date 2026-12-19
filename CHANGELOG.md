@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- In the jump list `→` goes into the folder under the cursor (its subfolders; `←` back out)
+  and `F7` / `Ctrl+N` makes a folder there. Opening a folder as the other list moved from
+  `→` to `Ctrl+→`.
 - `M` / `C` with one panel open the jump list to pick where: "Move photo.jpg to", a few letters
   of the folder's name, `Enter` (or a bookmark's digit). A selection made in another folder
   still comes here, and with two panels they still go to the other list.

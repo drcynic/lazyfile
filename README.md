@@ -282,9 +282,15 @@ the active list.
   the background), ranked by how well the name matches, how near home or a bookmark the
   folder is, and whether you were there lately.
 - **`1`…`9`** go to the bookmark with that number: back to where you were inside it; if
-  you're already in it, to its own folder. Digits never filter.
-- **`→`** opens the folder under the cursor as the other list ([two panels](#two-panels));
-  yours stays where it was.
+  you're already in it, to its own folder. Digits filter only inside a folder you went into.
+- **`→` goes into** the folder under the cursor: it on the first row, its subfolders below
+  (typing filters them), while the list beside shows what's in the one under the cursor.
+  `→` again goes deeper, `←` back out (the filter as it was). `Enter` on the first row
+  goes to (or moves into) the folder itself.
+- **`F7`** (or `Ctrl+N`) makes a folder in the one under the cursor, and goes into it:
+  the place to sort into often doesn't exist yet.
+- **`Ctrl+→`** opens the folder under the cursor as the other list
+  ([two panels](#two-panels)); yours stays where it was.
 - **Bookmarks** exist only because you added them, and nothing replaces them:
   - `Insert` bookmarks the folder under the cursor (a recent folder, a drive, where you
     are), at the end, without a number;
@@ -301,7 +307,7 @@ the active list.
 folder you're in: `..` up one, `../archive` beside it, `sub/dir` below it, `~/Pictures` or
 `/mnt/x` anywhere. The first row shows where that is, the rows below the folders it could
 go on to; `Tab` completes the name (the row under the cursor, or as much as they share),
-`Enter` goes there, `→` opens it as the other list. In a path, digits are just digits.
+`Enter` goes there, `Ctrl+→` opens it as the other list. In a path, digits are just digits.
 
 Bookmarks are kept in `bookmarks.json` in lazyfile's state folder. The first time, it is
 made from the spaces of earlier versions (`spaces.json`): pinned ones become bookmarks with
@@ -403,7 +409,7 @@ were last (or here); with two panels open, `Ctrl+←`/`Ctrl+→` on a file put t
 list on that side (toward it they only say that `M` moves and `C` copies). Neither ever
 changes which list is active. The narrow list is framed like the active one, in quiet
 colors, with its bookmark as a tab in the title; its cursor is only a faint bar, while the
-active list's cursor row is brighter, so the eye finds the active one at once. In the [jump list](#jump-list), `→`
+active list's cursor row is brighter, so the eye finds the active one at once. In the [jump list](#jump-list), `Ctrl+→`
 opens the folder under the cursor as the other list. The preview narrows to 70% of its
 width, and gives way on a narrow screen.
 
@@ -767,7 +773,7 @@ keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files
 | `←` `→` | `←` goes to the parent folder; `→` enters the focused folder, or on a file starts [reading](#reading-a-file) it (it never opens a file) |
 | `~` | Home folder |
 | `Alt+←` `Alt+→` | Back / forward in the folders visited (passing through quickly doesn't count; jumps always do) |
-| `` ` `` | The [jump list](#jump-list): where you are, your bookmarks, the drives, the recent folders. Typing filters, `1…9` go to a bookmark, `↑↓` shows each folder in the list at once, `Enter` stays there, `→` opens it as the other list, `Esc` goes back where you were |
+| `` ` `` | The [jump list](#jump-list): where you are, your bookmarks, the drives, the recent folders. Typing filters, `1…9` go to a bookmark, `↑↓` shows each folder in the list at once, `Enter` stays there, `→` / `←` go into a folder and back out, `F7` makes one, `Ctrl+→` opens it as the other list, `Esc` goes back where you were |
 | `/` `Ctrl+F` | Search below this folder |
 | `:` | [Command line](#command-line): lazyfile commands, `:!cmd` shell commands |
 | `G` `Ctrl+L` | Go to a path (Tab completes) |

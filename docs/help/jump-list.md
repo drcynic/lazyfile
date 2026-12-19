@@ -8,7 +8,8 @@ bookmarks, the drives, and the folders you visited, newest first.
 - **Found:** typing also finds folders you never visited, from an index of the folders
   below home and the bookmarks.
 - **`1`…`9`** go to that bookmark (in it already: to its own folder).
-- **`→`** opens the folder as the other of two panels.
+- **`→`** goes into the folder (its subfolders), `←` back out; `F7` makes a folder there.
+- **`Ctrl+→`** opens the folder as the other of two panels.
 - **A path** (starting with `.`, `~` or `/`, or holding a `/`) goes there: `Tab`
   completes, `Enter` goes.
 

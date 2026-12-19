@@ -104,6 +104,9 @@ pub enum InputKind {
     NewFile,
     Rename,
     GoTo,
+    /// F7 / Ctrl+N in the jump list: a folder in the one under the cursor (the list waits
+    /// in `jump_parked`, and comes back inside the new folder).
+    JumpFolder,
     /// Shift+F5: a copy beside the focused item, under the name typed.
     Duplicate,
     /// F2 in the jump popup: a bookmark's own name (empty: the folder's again).
@@ -482,6 +485,16 @@ pub struct History {
     /// Opened by `M` / `C` (one panel): Enter moves or copies these there instead of
     /// going there.
     pub send: Option<Send>,
+    /// `→` went into these folders (the last is shown: it and its subfolders); `←` back.
+    pub drill: Vec<Drill>,
+}
+
+/// A folder the jump list went into, and the filter and cursor before (back on `←`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drill {
+    pub dir: PathBuf,
+    pub filter: String,
+    pub cursor: usize,
 }
 
 /// What the jump list sends where Enter is pressed (`M` / `C` with one panel).
@@ -516,6 +529,10 @@ pub enum JumpKind {
     Typed,
     /// From the folder index: a folder whose name matches what's typed.
     Found,
+    /// `→` went into this folder: the first row while it is shown.
+    Drilled,
+    /// A subfolder of the folder gone into.
+    Sub,
 }
 
 /// A row of the jump popup.
@@ -965,6 +982,8 @@ pub struct App {
     compare_show: Show,
     /// A search set aside while renaming one of its hits (it comes back after).
     pub parked_search: Option<Box<crate::search::Search>>,
+    /// The jump list while F7 asks for a new folder's name.
+    pub(crate) jump_parked: Option<Box<History>>,
     /// Asked for a preview that hasn't come yet.
     pub preview_waiting: bool,
     /// The folder whose stats were last asked of the size scanner.
@@ -1036,6 +1055,7 @@ impl App {
             jumping: false,
             arrived: Instant::now(),
             parked_search: None,
+            jump_parked: None,
             listed: None,
             watcher: None,
             watch: env.watch,
