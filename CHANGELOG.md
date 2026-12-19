@@ -32,7 +32,8 @@
 - `-` (vim scheme) goes back to the folder you were in before, and again back (as `cd -`).
 
 - **Jump list** (`` ` ``, the key above Tab): where you are, your **bookmarks**, the drives
-  and the recent folders, in a column left of the list. Typing filters, `1`…`9` go to a
+  and the recent folders, in a column on the right (where the preview was), beside one list or both of
+  two panels. Typing filters, `1`…`9` go to a
   bookmark (back to where you were in it), `→` opens a folder as the other list. Bookmarks
   are yours only: `Insert` adds the folder under the cursor, `Shift+1`…`9` gives it a
   number, `Shift+↑↓` reorders, `F2` names it, `Del` removes it (`Ctrl+Z` brings it back).

@@ -109,22 +109,19 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let rows = app.jump_rows();
     let accent = LAVENDER;
     let line_c = blend(accent, BASE, 0.55);
-    let lx = area.x;
-    let buf = f.buffer_mut();
-    for y in area.y..area.y + area.height {
-        if let Some(c) = buf.cell_mut((lx, y)) {
-            c.set_symbol("│").set_fg(line_c);
-        }
-    }
-    let inner = Rect { x: lx + 2, y: area.y, width: area.width.saturating_sub(3), height: area.height };
-    let w = inner.width as usize;
-    let mut title = vec![Span::styled(trunc("Jump", w), fg(accent).bold())];
+    // framed like the lists, the title (and the filter) in the top line
+    let w0 = area.width.saturating_sub(6) as usize;
+    let mut title = vec![Span::raw(" "), Span::styled(trunc("Jump", w0), fg(accent).bold())];
     if !filter.is_empty() {
-        title.push(Span::styled(format!(" {filter}"), fg(if rows.is_empty() { RED } else { PEACH }).bold()));
+        title.push(Span::styled(trunc(&format!(" {filter}"), w0.saturating_sub(4)), fg(if rows.is_empty() { RED } else { PEACH }).bold()));
     }
-    f.render_widget(Paragraph::new(Line::from(title)), Rect { height: 1, ..inner });
-    f.render_widget(Paragraph::new(Line::styled("─".repeat(w), fg(blend(accent, BASE, 0.35)))), Rect { y: inner.y + 1, height: 1, ..inner });
-    let area_rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
+    title.push(Span::raw(" "));
+    let block = panel_block(line_c).title(Line::from(title));
+    let framed = block.inner(area);
+    f.render_widget(block, area);
+    let inner = Rect { x: framed.x + 1, width: framed.width.saturating_sub(2), ..framed };
+    let w = inner.width as usize;
+    let area_rows = inner;
     if rows.is_empty() {
         f.render_widget(Paragraph::new(Line::styled("no match", fg(OVERLAY0))), area_rows);
         return;

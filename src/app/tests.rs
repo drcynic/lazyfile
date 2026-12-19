@@ -2236,11 +2236,11 @@ fn history_back_forward_and_list() {
     assert!(screen.contains("Jump roo") && screen.contains("root/"));
     // the matched letters are underlined in orange
     let buf = term.backend().buffer();
-    // in the history column (left of the file list)
-    let col = app.hits.list.x.saturating_sub(1);
-    let row = (2..30).find(|&y| (0..col).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>().contains("root/")).unwrap();
-    let line: String = (0..col).map(|x| buf[(x, row)].symbol().to_string()).collect();
-    let x = line.find("root/").map(|b| line[..b].chars().count()).unwrap() as u16;
+    // in the jump column (right of the file list, where the preview was)
+    let col = app.hits.list.x + app.hits.list.width + 1;
+    let row = (2..30).find(|&y| (col..140).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>().contains("root/")).unwrap();
+    let line: String = (col..140).map(|x| buf[(x, row)].symbol().to_string()).collect();
+    let x = col + line.find("root/").map(|b| line[..b].chars().count()).unwrap() as u16;
     assert_eq!(buf[(x, row)].fg, crate::theme::PEACH);
     assert_ne!(buf[(x + 3, row)].fg, crate::theme::PEACH, "t isn't part of the match");
     // Esc (twice: the filter, then the list): back where it was opened
@@ -4143,4 +4143,24 @@ fn the_selection_box_shows_what_is_out_of_sight() {
     settle(&mut app);
     assert_eq!(app.cwd, r);
     assert_eq!(app.focused().unwrap().name, "beta.rs");
+}
+
+#[test]
+fn the_jump_list_opens_on_the_right_and_keeps_both_lists() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.open_panel(&r.join("src"));
+    app.slide = None;
+    assert!(app.active_left);
+    backtick(&mut app);
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    // both lists still there, the jump list right of them
+    let (list, panel) = (app.hits.list, app.hits.panel);
+    assert!(panel.width > 0, "the other list stays");
+    assert!(list.x < panel.x, "left active, right the other list");
+    let row: String = (0..160).map(|x| term.backend().buffer()[(x, 0)].symbol().to_string()).collect();
+    let jump = row.find("Jump").map(|b| row[..b].chars().count()).expect("jump list drawn") as u16;
+    assert!(jump > panel.x + panel.width - 1, "right of both lists: {text}");
 }

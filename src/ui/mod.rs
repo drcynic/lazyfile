@@ -206,14 +206,14 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     let (main, cmd_row, footer) = (rows[0], rows[1], rows[2]);
     app.hits.width = area.width;
     app.hits.panel = Rect::default();
-    // the jump list takes its own column left of the list; with two panels, the other
-    // list's column
-    let history = matches!(app.mode, Mode::History(_));
+    // the jump list: a column of its own on the right, in the preview's place; the lists
+    // (one or two) stay as they are
     // two panels (not while reading a file or searching): the active list wide, the
     // other narrow; the sidebar and the preview at 70% of their width, the preview
     // giving way first, then the sidebar, when that leaves the lists too little
     let two = app.panel_shown() && !app.cmd_output_shown() && main.width >= 80;
-    let panel = (two || history) && !app.reading && app.search().is_none() && main.width >= 80 && !app.cmd_output_shown();
+    let history = matches!(app.mode, Mode::History(_)) && !app.reading && app.search().is_none() && main.width >= 80 && !app.cmd_output_shown();
+    let jump_w = (main.width / 3).clamp(32, 64);
     let mut show_preview = main.width >= 100;
     // the command output takes the room a file being read gets
     let wide = app.reading || app.cmd_output_shown();
@@ -233,6 +233,10 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         if main.width.saturating_sub(side2 + preview2) < 60 {
             side2 = 0;
         }
+        if history {
+            // the jump list where the preview was, the lists keeping at least 60 columns
+            preview2 = jump_w.min(main.width.saturating_sub(side2 + 60));
+        }
         let lists = main.width - side2 - preview2;
         let active = lists * 65 / 100;
         // where the left column ends, once in place
@@ -244,7 +248,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         let (side2, preview2, left) = match slide {
             Some((k, crate::app::Slide::Open)) => {
                 // from the one-panel widths
-                let (s, p) = (lerp(side, side2, k), lerp(preview, preview2, k));
+                let (s, p) = (lerp(side, side2, k), lerp(if history { preview2 } else { preview }, preview2, k));
                 let lists_now = main.width.saturating_sub(s + p);
                 let other = lerp(0, lists - active, k).min(lists_now);
                 (s, p, if app.active_left { lists_now - other } else { other })
@@ -252,7 +256,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
             Some((k, crate::app::Slide::Across)) => (side2, preview2, lerp(lists - left_to, left_to, k)),
             None => (side2, preview2, left_to),
         };
-        show_preview = show_preview || preview2 > 0;
+        show_preview = (show_preview || preview2 > 0) && !history;
         let lists = main.width.saturating_sub(side2 + preview2);
         cons.push(Constraint::Length(side2));
         cons.extend([Constraint::Length(left), Constraint::Length(lists - left)]);
@@ -260,14 +264,12 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         cons.push(Constraint::Length(preview2));
         preview_at = 3;
     } else {
-        if panel {
-            // the jump list: a column of its own, the list keeps the rest
-            cons.push(Constraint::Length(0));
-            cons.push(Constraint::Length((main.width / 3).clamp(32, 64)));
-        } else {
-            cons.push(Constraint::Length(side));
-        }
-        if show_preview && wide {
+        cons.push(Constraint::Length(side));
+        if history {
+            // the jump list where the preview was, the list keeping at least 30 columns
+            show_preview = false;
+            cons.extend([Constraint::Min(30), Constraint::Length(jump_w.min(main.width.saturating_sub(side + 30)))]);
+        } else if show_preview && wide {
             // reading: a narrow list (names only), the rest for the file
             let list = (main.width.saturating_sub(side) / 3).max(28);
             cons.extend([Constraint::Length(list), Constraint::Min(40)]);
@@ -276,8 +278,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         } else {
             cons.push(Constraint::Min(30));
         }
-        let p = usize::from(panel);
-        (list_at, other_at, preview_at) = (1 + p, 1, 2 + p);
+        (list_at, other_at, preview_at) = (1, 1, 2);
     }
     // the compare view takes everything but the footer (and the command line)
     if matches!(app.mode, Mode::Compare(_)) {
@@ -301,10 +302,11 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     if cols[0].width > 0 {
         draw_sidebar(f, cols[0], app);
     }
-    if panel && history {
-        draw_history(f, split[other_at], app);
-    } else if two {
+    if two {
         draw_panel(f, split[other_at], app);
+    }
+    if history {
+        draw_history(f, split[preview_at], app);
     }
     if app.search().is_some() {
         draw_search(f, cols[1], app);

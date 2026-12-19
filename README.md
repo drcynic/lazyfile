@@ -262,8 +262,8 @@ overwrite (the old files go to the trash) or skip.
 
 ### Jump list
 
-`` ` `` (the key above `Tab`, left of `1`) opens the **jump list** in a column left of the
-list (on other layouts the key above `Tab`: `^` with `keyboard_layout = "de"`, `§` with
+`` ` `` (the key above `Tab`, left of `1`) opens the **jump list** in a column on the right,
+where the preview was; one list or both of two panels stay as they are (on other layouts the key above `Tab`: `^` with `keyboard_layout = "de"`, `§` with
 `"ch"`, `²` with `"fr"`; on US-International, where `` ` `` is a dead key, press it twice or
 `` ` `` then Space: the doubled one counts once): where you are, then your **bookmarks**
 (in your order), the **drives**, and the **recent** folders (the history, newest first; folders you just made lead). It acts on

@@ -109,6 +109,9 @@ and move targets. What happened in daily use:
       `W` bookmarks (at the end, no number). Keymap: `pin` → `bookmark`, `history` → `jump`
       (old names mapped), `spaces` dropped. `spaces_recent` is read and ignored so old
       configs still load.
+      After: the jump list moved to the right, in the preview's column (one list or both
+      of two panels stay; with two it no longer takes the other list's place), framed
+      like the lists.
 - [x] 5. Selection box below the active list, with the out-of-sight rule, the row per
       folder, the height limit.
       Built: `ui/sidebar.rs` (`selection_out_of_sight`, `selection_box_height`,
