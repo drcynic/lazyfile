@@ -244,6 +244,9 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     if let Some(r) = at(PanelId::Jump) {
         draw_history(f, r, app);
     }
+    if let Some(r) = at(PanelId::Commands) {
+        draw_commands(f, r, app);
+    }
     if app.search().is_some() {
         draw_search(f, list_full, app);
     } else {

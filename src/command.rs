@@ -117,6 +117,13 @@ pub fn usage(name: &str) -> Option<&'static str> {
     })
 }
 
+/// The notes (help rows that are no command) matching what's typed: the key itself, or
+/// (from three letters) a word of what it says.
+pub fn matching_notes(typed: &str) -> Vec<&'static crate::keymap::Note> {
+    let t = typed.to_lowercase();
+    crate::keymap::NOTES.iter().filter(|n| n.key == typed || (t.chars().count() > 2 && n.what.to_lowercase().contains(&t))).collect()
+}
+
 /// The command name being typed: the first word, while nothing follows it.
 pub fn naming(text: &str) -> Option<&str> {
     let t = text.trim_start();

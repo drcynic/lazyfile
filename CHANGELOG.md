@@ -5,9 +5,12 @@
 - No more torn frames during transitions in terminals that support synchronized output
   (WezTerm, kitty, Ghostty, foot, iTerm2, Alacritty, recent Windows Terminal): each frame is
   shown only once it is complete. Other terminals ignore it.
-- The command list (`:` on an empty line) shows the commands that fit what is focused or
-  selected right after the ones you ran last: `zip` on a folder, `extract` on an archive,
-  `compare` with two panels. Rows show the F keys too (`copy  C F5`).
+- `:` opens a command panel in the right column, also with two panels: the commands you ran
+  last, then those that fit what is focused or selected (`zip` on a folder, `extract` on an
+  archive, `compare` with two panels), then every command by area with its keys and what it
+  does, and the keys that are no command (`esc`, the mouse, reading a file). Typing filters
+  it, notes included; the chosen command says in full what it does. Rows show the F keys
+  too (`copy  C F5`).
 - When a path is too long for the list's title, going into or out of a folder slides the shown
   part of it along with the list, instead of jumping; the folder entered or left pops in or
   out whole.

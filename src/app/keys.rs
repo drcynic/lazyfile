@@ -393,38 +393,59 @@ impl App {
     }
 
     /// What the list of commands shows: all, the matches of the name being typed, or the
-    /// command whose arguments are being typed.
+    /// command whose arguments are being typed. Only the commands of [`Self::cmd_rows`]
+    /// (what ↑↓ choose from); a command can be in it twice (recent, here, its area).
     pub fn cmd_list(&self) -> Vec<&'static crate::keymap::Action> {
+        self.cmd_rows().into_iter().filter_map(|r| if let CmdRow::Cmd(a) = r { Some(a) } else { None }).collect()
+    }
+
+    /// The command panel's rows. An empty line: the commands run last, those that fit the
+    /// moment ([`Self::context`]), then every command by area with the notes of its area.
+    /// Typing a name: the matching commands, best first, then the notes that match.
+    /// Typing the arguments: that command.
+    pub fn cmd_rows(&self) -> Vec<CmdRow> {
         let text = self.cmd.input.text();
         if text.trim().is_empty() {
-            return self.commands_in_order();
+            return self.panel_rows();
         }
-        if crate::command::naming(&text).is_some() {
-            return self.cmd_matches();
+        if let Some(name) = crate::command::naming(&text) {
+            let mut rows: Vec<CmdRow> = crate::command::matches(name).into_iter().map(CmdRow::Cmd).collect();
+            let notes = crate::command::matching_notes(name);
+            if !notes.is_empty() {
+                rows.push(CmdRow::Head("notes"));
+                rows.extend(notes.into_iter().map(CmdRow::Note));
+            }
+            return rows;
         }
         match crate::command::parse(&text) {
-            crate::command::Parsed::Named(n, _) => crate::command::find(&n).into_iter().collect(),
+            crate::command::Parsed::Named(n, _) => crate::command::find(&n).map(CmdRow::Cmd).into_iter().collect(),
             _ => vec![],
         }
     }
 
-    /// All commands, for an empty command line: the ones used last first, then those that
-    /// fit the moment ([`Self::context`]), then those without a key (the command line is
-    /// their way in), then the ones with keys; each group by area.
-    pub fn commands_in_order(&self) -> Vec<&'static crate::keymap::Action> {
-        let vim = self.cfg.vim_keys();
-        let keyed = |a: &crate::keymap::Action| !a.shown_key(vim, self.cfg.direct_keys()).is_empty() || self.keymap.shown.iter().any(|(_, n)| *n == a.name);
-        let mut out: Vec<&'static crate::keymap::Action> = self.cmd.used.iter().rev().filter_map(|n| crate::keymap::ACTIONS.iter().find(|a| a.name == n)).collect();
-        let rest = crate::keymap::ACTIONS.iter().filter(|a| !out.iter().any(|o| o.name == a.name));
+    fn panel_rows(&self) -> Vec<CmdRow> {
+        use crate::keymap::{ACTIONS, Area, NOTES};
+        let mut rows = Vec::new();
+        let used: Vec<_> = self.cmd.used.iter().rev().filter_map(|n| ACTIONS.iter().find(|a| a.name == n)).take(RECENT).collect();
+        if !used.is_empty() {
+            rows.push(CmdRow::Head("recent"));
+            rows.extend(used.into_iter().map(CmdRow::Cmd));
+        }
         let ctx = self.context();
-        let mut rest: Vec<_> = rest.collect();
-        rest.sort_by_key(|a| a.area());
-        let (here, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|a| a.fits(&ctx));
-        out.extend(here);
-        let (bare, keys): (Vec<_>, Vec<_>) = rest.into_iter().partition(|a| !keyed(a));
-        out.extend(bare);
-        out.extend(keys);
-        out
+        let mut here: Vec<_> = ACTIONS.iter().filter(|a| a.fits(&ctx)).collect();
+        here.sort_by_key(|a| a.area());
+        if !here.is_empty() {
+            rows.push(CmdRow::Head("here"));
+            rows.extend(here.into_iter().map(CmdRow::Cmd));
+        }
+        for area in Area::ALL {
+            rows.push(CmdRow::Head(area.title()));
+            // (one row for the nine bookmarks: its keys say 1…9)
+            let browsed = |a: &&crate::keymap::Action| a.area() == area && !(a.name.starts_with("bookmark_") && a.name != "bookmark_1");
+            rows.extend(ACTIONS.iter().filter(browsed).map(CmdRow::Cmd));
+            rows.extend(NOTES.iter().filter(|n| n.area == area).map(CmdRow::Note));
+        }
+        rows
     }
 
     /// The commands matching the name being typed in the command line.
@@ -769,4 +790,17 @@ impl App {
             let _ = tx.send(Msg::Ejected(d.label.clone(), d.root.clone(), res));
         });
     }
+}
+
+/// The commands run last that the command panel lists first.
+const RECENT: usize = 5;
+
+/// A row of the command panel.
+#[derive(Clone, Copy)]
+pub enum CmdRow {
+    /// A section's heading.
+    Head(&'static str),
+    Cmd(&'static crate::keymap::Action),
+    /// Help that is no command (a key in one place, a fact).
+    Note(&'static crate::keymap::Note),
 }

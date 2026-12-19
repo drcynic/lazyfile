@@ -39,27 +39,34 @@ pub(super) fn draw_command_row(f: &mut Frame, area: Rect, app: &App) {
     }
 }
 
-/// The commands, in the preview area while typing one: name, keys, what it does; the
-/// chosen one marked (Enter runs it, Tab completes it); its arguments once it's typed.
-pub(super) fn draw_command_list(f: &mut Frame, area: Rect, app: &mut App) {
-    let list = app.cmd_list();
-    let naming = crate::command::naming(&app.cmd.input.text()).is_some();
-    let vim = app.cfg.vim_keys();
-    let head = if naming || list.len() != 1 { "Commands" } else { "Command" };
-    f.render_widget(
-        Paragraph::new(Line::from(vec![Span::styled(head, fg(PEACH).bold()), Span::styled("  ! runs a shell command", fg(OVERLAY0))])),
-        Rect { height: 1, ..area },
-    );
-    f.render_widget(Paragraph::new(Line::styled("─".repeat(area.width as usize), fg(SURFACE1))), Rect { y: area.y + 1, height: 1, ..area });
-    let body = Rect { y: area.y + 2, height: area.height.saturating_sub(2), ..area };
+/// The command panel (`:`), in the right column: sections with a heading (the commands run
+/// last, those that fit the moment, then every command by area with its notes), or while
+/// typing, the matches. A row: name, keys, what it does, cut to the width; the chosen one
+/// (Enter runs it, Tab completes it) says it in full. Typing the arguments: what they are.
+pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
+    use crate::app::CmdRow;
+    let rows = app.cmd_rows();
+    let text = app.cmd.input.text();
+    let naming = crate::command::naming(&text).is_some();
+    let (vim, direct) = (app.cfg.vim_keys(), app.cfg.direct_keys());
+    let accent = PEACH;
+    let line_c = blend(accent, BASE, 0.55);
+    let block = panel_block(line_c)
+        .title(Line::from(vec![Span::raw(" "), Span::styled("Commands", fg(accent).bold()), Span::raw(" ")]))
+        .title_bottom(segs(&[("! runs a shell command".into(), OVERLAY0)], line_c));
+    let framed = block.inner(area);
+    f.render_widget(block, area);
+    let body = Rect { x: framed.x + 1, width: framed.width.saturating_sub(2), ..framed };
     app.hits.preview = body;
-    if list.is_empty() {
+    app.hits.commands.clear();
+    let w = body.width as usize;
+    if rows.is_empty() {
         f.render_widget(Paragraph::new(Line::styled("no such command", fg(OVERLAY0).italic())), body);
         return;
     }
     let keys_of = |a: &crate::keymap::Action| {
         let mut ks: Vec<String> = app.keymap.shown.iter().filter(|(_, n)| *n == a.name).map(|(k, _)| k.clone()).collect();
-        let own = a.shown_key(vim, app.cfg.direct_keys());
+        let own = a.shown_key(vim, direct);
         if !own.is_empty() {
             ks.push(own.to_string());
         }
@@ -67,37 +74,99 @@ pub(super) fn draw_command_list(f: &mut Frame, area: Rect, app: &mut App) {
         ks.extend(a.extra_keys().iter().filter(|k| **k != "type").map(|k| k.to_string()));
         ks.join(" ")
     };
-    let name_w = list.iter().map(|a| a.name.len()).max().unwrap_or(0) + 2;
-    let key_w = list.iter().map(|a| keys_of(a).width()).max().unwrap_or(0).min(14) + 2;
-    let h = body.height as usize;
-    let pick = if naming || app.cmd.listing { Some(app.cmd.pick.min(list.len() - 1)) } else { None };
-    let start = pick.map_or(0, |p| (p + 1).saturating_sub(h));
-    let mut lines: Vec<Line> = Vec::new();
-    app.hits.commands.clear();
-    for (i, a) in list.iter().enumerate().skip(start).take(h) {
-        let chosen = pick == Some(i);
-        app.hits.commands.push((Rect { y: body.y + lines.len() as u16, height: 1, ..body }, a.name));
-        let what_w = (body.width as usize).saturating_sub(name_w + key_w + 2);
-        let mut l = Line::from(vec![
-            Span::styled(if chosen { "▌" } else { " " }, fg(LAVENDER)),
-            Span::styled(format!("{:<name_w$}", a.name), if chosen { fg(TEXT).bold() } else { fg(SUBTEXT) }),
-            Span::styled(format!("{:<key_w$}", trunc(&keys_of(a), key_w - 2)), fg(LAVENDER)),
-            Span::styled(trunc(a.what, what_w), fg(OVERLAY0)),
-        ]);
-        if chosen {
-            l = l.style(Style::default().bg(SURFACE0));
+    let note_key = |n: &crate::keymap::Note| if vim { super::footer::vim_label(n.key, direct) } else { n.key.to_string() };
+    let cmds: Vec<&crate::keymap::Action> = rows.iter().filter_map(|r| if let CmdRow::Cmd(a) = r { Some(*a) } else { None }).collect();
+    let name_w = cmds.iter().map(|a| a.name.len()).max().unwrap_or(0).min(18) + 2;
+    let key_w = cmds.iter().map(|a| keys_of(a).width()).max().unwrap_or(0).min(12) + 2;
+    let what_x = 1 + name_w + key_w;
+    let pick = if naming || app.cmd.listing { Some(app.cmd.pick.min(cmds.len().saturating_sub(1))) } else { None };
+    // the lines, each with the command it belongs to (for the clicks); where the chosen starts
+    let mut lines: Vec<(Option<&'static str>, Line)> = Vec::new();
+    let mut chosen_at = None;
+    let mut n = 0;
+    for r in &rows {
+        match *r {
+            CmdRow::Head(h) => {
+                if !lines.is_empty() {
+                    lines.push((None, Line::raw("")));
+                }
+                let head = format!("{h} ");
+                lines.push((None, Line::from(vec![Span::styled(head.clone(), fg(blend(accent, BASE, 0.7))), Span::styled("─".repeat(w.saturating_sub(head.width())), fg(blend(accent, BASE, 0.25)))])));
+            }
+            CmdRow::Cmd(a) => {
+                let chosen = pick == Some(n);
+                n += 1;
+                let bg = if chosen { cursor_bg() } else { BASE };
+                let mut spans = vec![
+                    Span::styled(if chosen { "▌" } else { " " }, fg(accent)),
+                    Span::styled(format!("{:<name_w$}", trunc(a.name, name_w - 1)), if chosen { fg(TEXT).bold() } else { fg(SUBTEXT) }),
+                    Span::styled(format!("{:<key_w$}", trunc(&keys_of(a), key_w - 2)), fg(LAVENDER)),
+                ];
+                let what_w = w.saturating_sub(what_x);
+                if chosen {
+                    // in full: on as many lines as it needs, under itself (or under the name
+                    // when the column is too narrow)
+                    chosen_at = Some(lines.len());
+                    let (indent, width) = if what_w >= 16 { (what_x, what_w) } else { (2, w.saturating_sub(2)) };
+                    let mut parts = crate::ui::dialogs::wrap_words(a.what, width.max(1)).into_iter();
+                    if indent == what_x {
+                        spans.push(Span::styled(parts.next().unwrap_or_default(), fg(SUBTEXT)));
+                    }
+                    lines.push((Some(a.name), Line::from(spans).style(Style::default().bg(bg))));
+                    for p in parts {
+                        lines.push((Some(a.name), Line::from(vec![Span::raw(" ".repeat(indent)), Span::styled(p, fg(SUBTEXT))]).style(Style::default().bg(bg))));
+                    }
+                    if !naming
+                        && cmds.len() == 1
+                        && let Some(u) = crate::command::usage(a.name)
+                    {
+                        lines.extend(usage_lines(u, w).into_iter().map(|l| (None, l)));
+                    }
+                } else {
+                    spans.push(Span::styled(trunc(a.what, what_w), fg(OVERLAY0)));
+                    lines.push((Some(a.name), Line::from(spans)));
+                }
+            }
+            CmdRow::Note(note) => {
+                // no name: the key where the name goes, what it says after it
+                let k = note_key(note);
+                let kw = (name_w + key_w).max(k.width() + 2);
+                lines.push((None, Line::from(vec![Span::raw(" "), Span::styled(format!("{:<kw$}", trunc(&k, kw - 2)), fg(blend(LAVENDER, BASE, 0.7))), Span::styled(trunc(note.what, w.saturating_sub(1 + kw)), fg(blend(OVERLAY0, BASE, 0.85)).italic())])));
+            }
         }
-        lines.push(l);
     }
-    // typing the arguments: what they are
-    if !naming
-        && list.len() == 1
-        && let Some(u) = crate::command::usage(list[0].name)
+    // typing the arguments (the one command, not chosen): what they are
+    if pick.is_none()
+        && !naming
+        && cmds.len() == 1
+        && let Some(u) = crate::command::usage(cmds[0].name)
     {
-        lines.push(Line::raw(""));
-        lines.push(Line::from(vec![Span::styled(" arguments  ", fg(OVERLAY0)), Span::styled(u, fg(SUBTEXT))]));
+        lines.push((None, Line::raw("")));
+        lines.extend(usage_lines(u, w).into_iter().map(|l| (None, l)));
     }
-    f.render_widget(Paragraph::new(lines), body);
+    // scrolled so the chosen row shows with its explanation (from the top while it can)
+    let h = body.height as usize;
+    let start = chosen_at.map_or(0, |at| {
+        let end = lines[at..].iter().take_while(|(c, _)| *c == lines[at].0).count() + at;
+        end.saturating_sub(h).min(at)
+    });
+    let shown: Vec<Line> = lines.iter().skip(start).take(h).map(|(_, l)| l.clone()).collect();
+    for (i, (c, _)) in lines.iter().enumerate().skip(start).take(h) {
+        if let Some(name) = c {
+            app.hits.commands.push((Rect { y: body.y + (i - start) as u16, height: 1, ..body }, name));
+        }
+    }
+    f.render_widget(Paragraph::new(shown), body);
+}
+
+/// What a command's arguments are, wrapped to the width under its label.
+fn usage_lines(u: &str, w: usize) -> Vec<Line<'static>> {
+    let label = " arguments  ";
+    crate::ui::dialogs::wrap_words(u, w.saturating_sub(label.len()).max(8))
+        .into_iter()
+        .enumerate()
+        .map(|(i, part)| Line::from(vec![Span::styled(if i == 0 { label.to_string() } else { " ".repeat(label.len()) }, fg(OVERLAY0)), Span::styled(part, fg(SUBTEXT))]))
+        .collect()
 }
 
 /// The last command's output, in the preview area while the command line has the focus.

@@ -950,13 +950,16 @@ a file (not in the dialogs, the search or quick edit).
 commands, and after `!` shell commands.
 
 **lazyfile commands.** Every action in the [table above](#key-bindings) is a command
-of the same name: `:trash`, `:hidden`, `:new_folder`. While you type, the preview area
-lists the matching commands with their keys and what they do (`nf` finds `new_folder`);
-`↑↓` choose, `Tab` completes, `Enter` runs the chosen one. So the list is also a way to
-find a key you forgot. Before you type, it lists the commands you ran last first (kept
-between runs), then those that fit what is focused or selected (`zip` on a folder,
-`extract` on an archive, `compare` with two panels), then those without a key (the
-command line is their way in), then the rest. A click on a command runs it (one taking arguments is typed, to add them). On an
+of the same name: `:trash`, `:hidden`, `:new_folder`. `:` opens the command panel in the
+right column (with two panels too). Before you type, it lists the commands you ran last
+(kept between runs), then **here**: those that fit what is focused or selected (`zip` on a
+folder, `extract` on an archive, `compare` with two panels), then every command by area
+(moving, places, selection, files, archives, two panels, drives, view, reading, mouse),
+each with its keys and what it does, and the keys that are no command (`esc`, the mouse,
+reading a file). So the panel is also the help. While you type, it lists the matching
+commands (`nf` finds `new_folder`), then the notes that say what you typed (`eject`);
+`↑↓` choose, `Tab` completes, `Enter` runs the chosen one, whose row says in full what it
+does. A click on a command runs it (one taking arguments is typed, to add them). On an
 empty line, `↓` chooses from that list (the last used is first: `:` `↓` `Enter` runs it
 again) and `↑` goes back through the lines you ran (kept between runs). Some
 commands take arguments:

@@ -94,7 +94,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if let Mode::Command = app.mode {
         if app.cmd.running() {
             &[("ctrl-c", "stop"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("alt-enter", "in the terminal"), ("esc", "back to the list")]
-        } else if app.cmd_list_shown() && !app.cmd_matches().is_empty() {
+        } else if app.cmd_list_shown() && (app.cmd.listing || !app.cmd_matches().is_empty()) {
             &[("enter", "run"), ("tab", "complete"), ("↑↓", "choose"), ("!", "shell command"), ("esc", "back to the list")]
         } else if app.cmd_list_shown() {
             &[("enter", "run"), ("↑↓", "history"), ("!", "shell command"), ("esc", "back to the list")]

@@ -119,7 +119,6 @@ impl Action {
 
 /// Where a command is listed in the command panel (`agentic/plans/commands.md`), in this
 /// order after the commands that fit the moment.
-#[cfg_attr(not(test), expect(dead_code, reason = "Reading and Mouse hold only notes, shown by the command panel (stage 2)"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Area {
     Moving,
@@ -136,20 +135,21 @@ pub enum Area {
 }
 
 impl Area {
+    pub const ALL: [Area; 11] = [Area::Moving, Area::Places, Area::Selection, Area::Files, Area::Archives, Area::TwoPanels, Area::Drives, Area::View, Area::Reading, Area::Mouse, Area::App];
+
     /// Its heading.
-    #[cfg_attr(not(test), expect(dead_code, reason = "shown by the command panel (commands.md stage 2)"))]
-    pub fn title(self) -> &'static str {
+        pub fn title(self) -> &'static str {
         match self {
-            Area::Moving => "Moving",
-            Area::Places => "Places",
-            Area::Selection => "Selection (kept across folders)",
-            Area::Files => "Files (selection, else the focused item)",
-            Area::Archives => "Archives",
-            Area::TwoPanels => "Two panels",
-            Area::Drives => "Drives",
-            Area::View => "View",
-            Area::Reading => "Reading a file",
-            Area::Mouse => "Mouse",
+            Area::Moving => "moving",
+            Area::Places => "places",
+            Area::Selection => "selection (kept across folders)",
+            Area::Files => "files (the selection, else the focused item)",
+            Area::Archives => "archives",
+            Area::TwoPanels => "two panels",
+            Area::Drives => "drives",
+            Area::View => "view",
+            Area::Reading => "reading a file",
+            Area::Mouse => "mouse",
             Area::App => "lazyfile",
         }
     }
@@ -267,7 +267,6 @@ fn area_of(name: &str) -> Option<Area> {
 fn when_of(name: &str) -> &'static [When] {
     use When::*;
     match name {
-        "enter" | "open" => &[OnFolder, OnArchive],
         "move" | "copy" => &[SelectedElsewhere, TwoPanels],
         "rename" | "trash" | "copy_paths" | "clipboard_copy" | "drag" => &[Selected],
         "duplicate" | "edit" | "open_external" => &[OnFile],
@@ -281,7 +280,6 @@ fn when_of(name: &str) -> &'static [When] {
     }
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "shown by the command panel (commands.md stage 2)"))]
 /// A row of help that isn't a command: a key that does something only in one place, or a
 /// fact worth knowing. Shown with the commands of its area.
 pub struct Note {
@@ -291,12 +289,10 @@ pub struct Note {
     pub area: Area,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "shown by the command panel (commands.md stage 2)"))]
 const fn n(key: &'static str, what: &'static str, area: Area) -> Note {
     Note { key, what, area }
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "shown by the command panel (commands.md stage 2)"))]
 pub const NOTES: &[Note] = &[
     n("esc", "Clear the filter, then the selection, then back to one panel", Area::Moving),
     n("backspace", "With a filter: deletes from it first (commander: up a folder when empty)", Area::Moving),
@@ -684,7 +680,7 @@ mod command_list {
         let nothing = fits(&Context::default());
         assert!(nothing.is_empty(), "{nothing:?}");
         let folder = fits(&Context { on_folder: true, ..Default::default() });
-        assert!(folder.contains(&"zip") && folder.contains(&"enter") && !folder.contains(&"extract"), "{folder:?}");
+        assert!(folder.contains(&"zip") && folder.contains(&"snapshot") && !folder.contains(&"extract"), "{folder:?}");
         let archive = fits(&Context { on_file: true, on_archive: true, ..Default::default() });
         assert!(archive.contains(&"extract") && archive.contains(&"unzip"), "{archive:?}");
         let two = fits(&Context { two_panels: true, ..Default::default() });

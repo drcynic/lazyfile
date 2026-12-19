@@ -52,9 +52,18 @@ separate palette, `?` stays help" in [command-line.md](command-line.md#named-com
       list already uses it: what fits comes after the last used, and rows show the extra
       keys. A test maps every key in `HELP` to an action, an extra key or a note. `HELP`
       itself stays until stage 4. No git condition yet: no command needs it.
-- [ ] 2. The panel in the right column: sections ("Here" first), rows with name, key and
+- [x] 2. The panel in the right column: sections ("Here" first), rows with name, key and
       explanation, `:` opens it, typing filters (a shared scorer), Enter runs, `!` shell.
       The command row and its output stay as they are.
+      Built: `App::cmd_rows()` gives the rows (`CmdRow`: heading, command, note): recent
+      (the last 5 used), here (what fits), then each `Area` with its commands and notes
+      (one row for the nine bookmarks); typing, the matches, then the notes that say it.
+      `cmd_list()` is its commands, what ↑↓ choose from (a command can be in it twice).
+      `PanelId::Commands` takes the jump list's column (a little wider: 2/5, 40 to 72),
+      in the preview's slot, so it eases in like the jump list. The chosen row wraps its
+      explanation in full. `enter`/`open` were dropped from "here": they always fit.
+      Not yet: the shared scorer; typing still ranks with `command::matches` until the
+      folder search's scorer exists ([navigation.md](navigation.md)).
 - [ ] 3. The recent list (saved in the state folder with the command history,
       [command-line.md](command-line.md) stage 2).
 - [ ] 4. The help window and `?` / F1 go; the footer shrinks; README and CHANGELOG.

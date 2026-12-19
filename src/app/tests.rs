@@ -186,6 +186,10 @@ fn up_goes_back_through_the_command_history() {
 fn a_click_runs_a_command_from_the_list() {
     let (_d, mut app) = fixture();
     app.on_key(ch(':'));
+    // (browsing, it is far down: typed, it is near the top)
+    for c in "comp".chars() {
+        app.on_key(ch(c));
+    }
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 40)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let &(r, _) = app.hits.commands.iter().find(|(_, n)| *n == "compare").expect("listed");
@@ -436,27 +440,38 @@ fn a_sync_copies_as_proposed_or_set_and_compares_again() {
 }
 
 #[test]
-fn the_command_list_starts_with_the_last_used() {
+fn the_command_panel_has_recent_here_then_every_area() {
+    use crate::app::CmdRow;
     let (_d, mut app) = fixture();
-    let all = app.commands_in_order();
-    assert_eq!(all.len(), crate::keymap::ACTIONS.len(), "each once");
-    // what fits the moment first, then those without keys, then those with keys
-    let vim = app.cfg.vim_keys();
-    let keyed = |a: &crate::keymap::Action| !a.shown_key(vim, app.cfg.direct_keys()).is_empty() || app.keymap.shown.iter().any(|(_, n)| *n == a.name);
+    let heads = |app: &App| -> Vec<&str> { app.cmd_rows().iter().filter_map(|r| if let CmdRow::Head(h) = r { Some(*h) } else { None }).collect() };
+    // nothing run yet: no recent; what fits the focus, then every area in order
+    let h = heads(&app);
+    assert_ne!(h[0], "recent");
+    let areas: Vec<&str> = crate::keymap::Area::ALL.iter().map(|a| a.title()).collect();
+    assert!(h.ends_with(&areas), "{h:?}");
+    // every command can be found by browsing (the nine bookmarks: one row), and every note
+    let rows = app.cmd_rows();
+    for a in crate::keymap::ACTIONS.iter().filter(|a| !a.name.starts_with("bookmark_") || a.name == "bookmark_1") {
+        assert!(rows.iter().any(|r| matches!(r, CmdRow::Cmd(c) if c.name == a.name)), "{} missing", a.name);
+    }
+    assert_eq!(rows.iter().filter(|r| matches!(r, CmdRow::Note(_))).count(), crate::keymap::NOTES.len());
+    // what fits comes under "here"
     let ctx = app.context();
-    let here = all.iter().take_while(|a| a.fits(&ctx)).count();
-    assert!(here > 0 && all[here..].iter().all(|a| !a.fits(&ctx)), "{ctx:?}");
-    let first_keyed = here + all[here..].iter().position(|a| keyed(a)).unwrap();
-    assert!(all[first_keyed..].iter().all(|a| keyed(a)));
-    assert!(all[here..first_keyed].iter().all(|a| !keyed(a)));
-    // run from the line: first
+    let here_at = rows.iter().position(|r| matches!(r, CmdRow::Head("here"))).expect("something fits the focus");
+    let here: Vec<&str> = rows[here_at + 1..].iter().map_while(|r| if let CmdRow::Cmd(a) = r { Some(a.name) } else { None }).collect();
+    assert!(!here.is_empty() && here.iter().all(|n| crate::command::find(n).unwrap().fits(&ctx)), "{here:?}");
+    // run from the line: first, under "recent", the last one first
     app.cmd.used("compare");
     app.cmd.used("swap_sides");
-    let names: Vec<&str> = app.commands_in_order().iter().take(2).map(|a| a.name).collect();
+    assert_eq!(heads(&app)[0], "recent");
+    let names: Vec<&str> = app.cmd_list().iter().take(2).map(|a| a.name).collect();
     assert_eq!(names, ["swap_sides", "compare"]);
     app.cmd.used("compare");
-    assert_eq!(app.commands_in_order()[0].name, "compare");
-    assert_eq!(app.commands_in_order().len(), crate::keymap::ACTIONS.len());
+    assert_eq!(app.cmd_list()[0].name, "compare");
+    // typing: the matches, then the notes that say it
+    app.cmd.input.set("eject");
+    let rows = app.cmd_rows();
+    assert!(rows.iter().any(|r| matches!(r, CmdRow::Note(n) if n.what.contains("eject"))));
 }
 
 #[test]

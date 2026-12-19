@@ -12,9 +12,6 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         app.preview_px = (inner.width as u32 * fs.width as u32, inner.height as u32 * fs.height as u32);
     }
     let area = inner;
-    if app.cmd_list_shown() {
-        return draw_command_list(f, area, app);
-    }
     if app.cmd_output_shown() {
         return draw_command_output(f, area, app);
     }

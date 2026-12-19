@@ -19,6 +19,8 @@ pub enum PanelId {
     ListRight,
     /// The jump list (`` ` ``), in the preview's column.
     Jump,
+    /// The command panel (`:`), in the preview's column.
+    Commands,
     /// The preview, a file being read, or command output.
     Preview,
     /// Below the active list: the selection, while some of it is out of sight.
@@ -33,6 +35,8 @@ pub struct LayoutInput {
     pub active_left: bool,
     /// The jump list is open.
     pub jump: bool,
+    /// The command panel is open.
+    pub commands: bool,
     /// Searching: the sidebar shows.
     pub searching: bool,
     /// A file is being read, or command output shows: the preview takes the room.
@@ -54,6 +58,7 @@ impl LayoutInput {
             two: app.panel_shown(),
             active_left: app.active_left,
             jump: matches!(app.mode, Mode::History(_)) && !app.reading,
+            commands: app.cmd_list_shown(),
             searching,
             wide,
             cmd_output: app.cmd_output_shown(),
@@ -81,8 +86,10 @@ pub fn layout(s: &LayoutInput, main: Rect) -> Vec<(PanelId, Rect)> {
     let two = s.two && !s.cmd_output && main.width >= 80;
     // the jump list: a column of its own on the right, in the preview's place; the lists
     // (one or two) stay as they are
-    let jump = s.jump && !s.searching && main.width >= 80 && !s.cmd_output;
-    let jump_w = (main.width / 3).clamp(32, 64);
+    // (the command panel takes that column the same way)
+    let jump = ((s.jump && !s.searching) || s.commands) && main.width >= 80 && !s.cmd_output;
+    // (the command panel a little wider: its rows say what each command does)
+    let jump_w = if s.commands { (main.width * 2 / 5).clamp(40, 72) } else { (main.width / 3).clamp(32, 64) };
     let mut show_preview = main.width >= 100;
     // the sidebar only while searching (the summary and its filters)
     let side = if s.searching { (main.width / 5).clamp(22, 34) } else { 0 };
@@ -151,7 +158,7 @@ pub fn layout(s: &LayoutInput, main: Rect) -> Vec<(PanelId, Rect)> {
         put(id, r);
     }
     if jump {
-        put(PanelId::Jump, at(right_at));
+        put(if s.commands { PanelId::Commands } else { PanelId::Jump }, at(right_at));
     } else if show_preview {
         put(PanelId::Preview, at(right_at));
     }
@@ -171,7 +178,7 @@ pub fn rect_of(panels: &[(PanelId, Rect)], id: PanelId) -> Option<Rect> {
 /// and eases its size instead of popping.
 fn slot(id: PanelId) -> PanelId {
     match id {
-        PanelId::Jump => PanelId::Preview,
+        PanelId::Jump | PanelId::Commands => PanelId::Preview,
         id => id,
     }
 }
@@ -296,7 +303,7 @@ mod tests {
     use PanelId::*;
 
     fn base() -> LayoutInput {
-        LayoutInput { two: false, active_left: true, jump: false, searching: false, wide: false, cmd_output: false, selection_rows: 0 }
+        LayoutInput { two: false, active_left: true, jump: false, commands: false, searching: false, wide: false, cmd_output: false, selection_rows: 0 }
     }
     const MAIN: Rect = Rect { x: 0, y: 0, width: 160, height: 40 };
 
