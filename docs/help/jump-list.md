@@ -1,10 +1,12 @@
 # The jump list
 
-`` ` `` (the key above `Tab`) opens it in the right column: where you are, your
+`` ` `` (the key above `Tab`) opens it in a column on the left: where you are, your
 bookmarks, the drives, and the folders you visited, newest first.
 
 - **Type** to filter by name and path. `↑↓` show each folder in the list at once,
   `Enter` stays there, `Esc` goes back where you were.
+- **Found:** typing also finds folders you never visited, from an index of the folders
+  below home and the bookmarks.
 - **`1`…`9`** go to that bookmark (in it already: to its own folder).
 - **`→`** opens the folder as the other of two panels.
 - **A path** (starting with `.`, `~` or `/`, or holding a `/`) goes there: `Tab`

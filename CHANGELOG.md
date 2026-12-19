@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The jump list opens in a column on the left (the lists move right, the preview stays while
+  there is room), titled "Go to" (with two panels: which list it acts for). Typing finds
+  folders you never visited too, under "found", from the folder index.
 - A folder index: lazyfile walks the folders below your home and bookmarks in the background
   (names and dates only, kept in the state folder), so the jump list can find folders you
   never visited. `folder_index = false` turns it off; `folder_index_skip` lists folder names

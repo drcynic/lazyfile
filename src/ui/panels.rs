@@ -221,7 +221,7 @@ fn clip_spans(spans: Vec<Span<'static>>, w: usize) -> Vec<Span<'static>> {
     out
 }
 
-/// `` ` ``: the jump popup, in the other panel's column, one row each: the number (for
+/// `` ` ``: the jump list, in a column on the left, one row each: the number (for
 /// bookmarks), the name, then where it is (shaded). The first row is where it was
 /// opened; then the bookmarks, the drives and the history, each under a heading.
 pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
@@ -233,7 +233,13 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let line_c = blend(accent, BASE, 0.55);
     // framed like the lists, the title (and the filter) in the top line
     let w0 = area.width.saturating_sub(6) as usize;
-    let mut title = vec![Span::raw(" "), Span::styled(trunc("Jump", w0), fg(accent).bold())];
+    // what Enter does, and with two panels which list it acts for
+    let verb = match (app.panel.is_some(), app.active_left) {
+        (false, _) => "Go to".to_string(),
+        (true, true) => "Go to · left list".to_string(),
+        (true, false) => "Go to · right list".to_string(),
+    };
+    let mut title = vec![Span::raw(" "), Span::styled(trunc(&verb, w0), fg(accent).bold())];
     if !filter.is_empty() {
         title.push(Span::styled(trunc(&format!(" {filter}"), w0.saturating_sub(4)), fg(if rows.is_empty() { RED } else { PEACH }).bold()));
     }
@@ -254,6 +260,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         JumpKind::Bookmark(_) => Some("bookmarks"),
         JumpKind::Drive => Some("drives"),
         JumpKind::Recent => Some("recent"),
+        JumpKind::Found => Some("found"),
         JumpKind::Here | JumpKind::Typed => None,
     };
     // the shown lines: a heading where a section starts, then its rows

@@ -1,6 +1,9 @@
 //! The folder history (Alt+← / Alt+→) and the jump list (`` ` ``): where you are, the bookmarks, the drives, the history.
 use super::*;
 
+/// The most folders the jump list shows from the folder index.
+const FOUND: usize = 10;
+
 impl App {
     /// Alt+← / Alt+→: the folder before (or after) in the history.
     pub(super) fn step_history(&mut self, back: bool) {
@@ -69,7 +72,29 @@ impl App {
         if !h.filter.is_empty() {
             rows.retain(|r| history_match(&r.path, &h.filter) || crate::filter::matches(&r.label, &h.filter).is_some());
         }
+        // folders never visited: the folder index's best matches
+        if !h.filter.is_empty() {
+            for p in self.found(&h.filter) {
+                if !rows.iter().any(|r| r.path == p) {
+                    rows.push(JumpRow::plain(p, JumpKind::Found));
+                }
+            }
+        }
         rows
+    }
+
+    /// The folder index's best matches for `filter` (ranked by `rank`: the name, near home
+    /// or a bookmark, visited lately), [`FOUND`] at most; kept until the filter changes.
+    pub fn found(&self, filter: &str) -> Vec<PathBuf> {
+        if let Some((f, v)) = self.found_cache.borrow().as_ref()
+            && f == filter
+        {
+            return v.clone();
+        }
+        let recent: Vec<PathBuf> = self.back.iter().rev().cloned().collect();
+        let v: Vec<PathBuf> = self.folder_index.matching(filter, &self.folder_roots(), &recent, crate::command::now_secs(), FOUND).into_iter().map(|(p, _)| p).filter(|p| p.is_dir()).collect();
+        *self.found_cache.borrow_mut() = Some((filter.to_string(), v.clone()));
+        v
     }
 
     /// Where each row of the jump popup goes (see [`App::jump_rows`]).

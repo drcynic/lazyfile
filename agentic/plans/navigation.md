@@ -59,8 +59,17 @@ list from [jump.md](jump.md).
       `folder_index_skip` (build output, caches, `AppData`, `Library`; hidden folders
       always). The tests never walk: without a file (`Env::folders: None`) nothing
       starts.
-- [ ] 3. The panel on the left (needs [layout.md](layout.md) stage 2): the jump list moves
+- [x] 3. The panel on the left (needs [layout.md](layout.md) stage 2): the jump list moves
       there; matches from the index; the shared scorer.
+      Built: `layout()` puts `PanelId::Jump` in the left column (where the sidebar goes
+      while searching; its own animator slot, so it grows from the window's left edge).
+      The preview stays: with one list it gives way when the list would get under 40
+      columns; with two panels the lists keep 60. The command panel keeps the right
+      column. The title says the verb ("Go to"; with two panels "· left list" / "· right
+      list"). Typing adds a "found" section (`JumpKind::Found`): the folder index's ten
+      best matches by `FolderIndex::matching` (folders gone from the disk left out),
+      cached per filter (`App::found`). Bookmarks, drives and recent folders still filter
+      as before (the quick filter's matching), not by the scorer: their order is yours.
 - [ ] 4. Verbs: `M` / `C` open it to move or copy (one panel); the title says the verb and
       what; Enter does it (journaled, as every move).
 - [ ] 5. Drilling with miller columns, `N` new folder, open as the other list.

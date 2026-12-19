@@ -2243,13 +2243,15 @@ fn history_back_forward_and_list() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("Jump roo") && screen.contains("root/"));
+    assert!(screen.contains("Go to roo") && screen.contains("root/"));
     // the matched letters are underlined in orange
     let buf = term.backend().buffer();
-    // in the jump column (right of the file list, where the preview was)
-    let col = app.hits.list.x + app.hits.list.width + 1;
-    let row = (2..30).find(|&y| (col..140).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>().contains("root/")).unwrap();
-    let line: String = (col..140).map(|x| buf[(x, row)].symbol().to_string()).collect();
+    // in the jump column (left of the file list)
+    let end = app.hits.list.x.saturating_sub(1);
+    assert!(end > 20, "the jump list is left of the list");
+    let row = (2..30).find(|&y| (0..end).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>().contains("root/")).unwrap();
+    let col = 0;
+    let line: String = (col..end).map(|x| buf[(x, row)].symbol().to_string()).collect();
     let x = col + line.find("root/").map(|b| line[..b].chars().count()).unwrap() as u16;
     assert_eq!(buf[(x, row)].fg, crate::theme::PEACH);
     assert_ne!(buf[(x + 3, row)].fg, crate::theme::PEACH, "t isn't part of the match");
@@ -4155,7 +4157,7 @@ fn the_selection_box_shows_what_is_out_of_sight() {
 }
 
 #[test]
-fn the_jump_list_opens_on_the_right_and_keeps_both_lists() {
+fn the_jump_list_opens_on_the_left_and_keeps_both_lists() {
     let (d, mut app) = fixture();
     let r = root(&d);
     app.open_panel(&r.join("src"));
@@ -4164,13 +4166,13 @@ fn the_jump_list_opens_on_the_right_and_keeps_both_lists() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 24)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    // both lists still there, the jump list right of them
+    // both lists still there, the jump list left of them, saying which list it acts for
     let (list, panel) = (app.hits.list, app.hits.panel);
     assert!(panel.width > 0, "the other list stays");
     assert!(list.x < panel.x, "left active, right the other list");
     let row: String = (0..160).map(|x| term.backend().buffer()[(x, 0)].symbol().to_string()).collect();
-    let jump = row.find("Jump").map(|b| row[..b].chars().count()).expect("jump list drawn") as u16;
-    assert!(jump > panel.x + panel.width - 1, "right of both lists: {text}");
+    let jump = row.find("Go to · left list").map(|b| row[..b].chars().count()).expect("jump list drawn") as u16;
+    assert!(jump < list.x && jump < panel.x, "left of both lists: {text}");
 }
 
 #[test]
@@ -4434,4 +4436,32 @@ fn the_folder_index_is_read_at_start_and_kept_without_walking_when_fresh() {
         off.on_msg(m);
     }
     assert!(off.folder_index.folders.is_empty() && off.folders_walk.is_none());
+}
+
+#[test]
+fn the_jump_list_finds_folders_never_visited_in_the_folder_index() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let far = r.join("archive/2024/newsletters");
+    std::fs::create_dir_all(&far).unwrap();
+    // known to the index only (and one that is gone from the disk: not offered)
+    app.folder_index.folders.insert(far.clone(), 0);
+    app.folder_index.folders.insert(r.join("gone/news"), 0);
+    backtick(&mut app);
+    type_text(&mut app, "news");
+    let rows = app.jump_rows();
+    let found: Vec<&PathBuf> = rows.iter().filter(|r| r.kind == JumpKind::Found).map(|r| &r.path).collect();
+    assert_eq!(found, [&far]);
+    // drawn under "found"
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("found ") && screen.contains("newsletters/"), "{screen}");
+    // Enter goes there
+    let at = app.history_shown().iter().position(|p| *p == far).unwrap();
+    if let Mode::History(h) = &mut app.mode {
+        h.cursor = at;
+    }
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.cwd, far);
 }

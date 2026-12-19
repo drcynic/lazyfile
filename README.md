@@ -263,8 +263,8 @@ overwrite (the old files go to the trash) or skip.
 
 ### Jump list
 
-`` ` `` (the key above `Tab`, left of `1`) opens the **jump list** in a column on the right,
-where the preview was; one list or both of two panels stay as they are (on other layouts the key above `Tab`: `^` with `keyboard_layout = "de"`, `§` with
+`` ` `` (the key above `Tab`, left of `1`) opens the **jump list** in a column on the left;
+the lists move right, one or both of two panels, and the preview stays while there is room (on other layouts the key above `Tab`: `^` with `keyboard_layout = "de"`, `§` with
 `"ch"`, `²` with `"fr"`; on US-International, where `` ` `` is a dead key, press it twice or
 `` ` `` then Space: the doubled one counts once): where you are, then your **bookmarks**
 (in your order), the **drives**, and the **recent** folders (the history, newest first; folders you just made lead). It acts on
@@ -272,6 +272,10 @@ the active list.
 
 - **Type to filter** (the name shown and the path); `↑↓` show each folder in the list at
   once, `Enter` stays there, `Esc` (or `` ` `` again) goes back where you were.
+- **Folders you never visited** show too, under "found": the best matches by name from the
+  [folder index](#files--configuration) (folders below your home and bookmarks, walked in
+  the background), ranked by how well the name matches, how near home or a bookmark the
+  folder is, and whether you were there lately.
 - **`1`…`9`** go to the bookmark with that number: back to where you were inside it; if
   you're already in it, to its own folder. Digits never filter.
 - **`→`** opens the folder under the cursor as the other list ([two panels](#two-panels));
@@ -1113,6 +1117,7 @@ contents are kept for a month in lazyfile's state folder (`saved/`).
 | `~/.local/state/lazyfile/journal.jsonl` | Every file operation, written before it runs |
 | `~/.local/state/lazyfile/bookmarks.json` | The bookmarks (made once from `spaces.json` of earlier versions) |
 | `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders (the last 300; several lazyfiles quitting add theirs to it), the commands run last and the command line's history (merged like the folders), what the compare view lists, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
+| `~/.local/state/lazyfile/folders.txt` | The folder index: every folder below your home and bookmarks (names and dates, to a depth of 8), for the jump list to find folders by name. Walked in the background when older than six hours, corrected by every folder lazyfile lists; `folder_index = false` turns it off |
 | `~/.cache/lazyfile/sizes.json` | Folder sizes |
 
 (On macOS and Windows these live in the platform's usual folders.)

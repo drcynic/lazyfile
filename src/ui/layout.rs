@@ -17,7 +17,7 @@ pub enum PanelId {
     Sidebar,
     ListLeft,
     ListRight,
-    /// The jump list (`` ` ``), in the preview's column.
+    /// The jump list (`` ` ``), in a column on the left.
     Jump,
     /// The command panel (`:`), in the preview's column.
     Commands,
@@ -84,55 +84,63 @@ pub fn layout(s: &LayoutInput, main: Rect) -> Vec<(PanelId, Rect)> {
     // narrow; the sidebar and the preview at 70% of their width, the preview giving way
     // first, then the sidebar, when that leaves the lists too little
     let two = s.two && !s.cmd_output && main.width >= 80;
-    // the jump list: a column of its own on the right, in the preview's place; the lists
-    // (one or two) stay as they are
-    // (the command panel takes that column the same way)
-    let jump = ((s.jump && !s.searching) || s.commands) && main.width >= 80 && !s.cmd_output;
+    // the command panel: a column of its own on the right, in the preview's place
+    let cmds = s.commands && main.width >= 80 && !s.cmd_output;
+    // the jump list: a column on the left ("where" is left), the lists moving right; the
+    // preview stays while there is room
+    let jump = s.jump && !s.searching && main.width >= 80 && !s.cmd_output;
     // (the command panel a little wider: its rows say what each command does)
-    let jump_w = if s.commands { (main.width * 2 / 5).clamp(40, 72) } else { (main.width / 3).clamp(32, 64) };
+    let cmd_w = (main.width * 2 / 5).clamp(40, 72);
+    let jump_w = (main.width / 3).clamp(32, 56);
     let mut show_preview = main.width >= 100;
-    // the sidebar only while searching (the summary and its filters)
-    let side = if s.searching { (main.width / 5).clamp(22, 34) } else { 0 };
+    // the left column: the jump list, or while searching the sidebar (the summary and its
+    // filters)
+    let side = if s.searching { (main.width / 5).clamp(22, 34) } else if jump { jump_w } else { 0 };
     let preview = if show_preview && !s.wide { main.width as u32 * 30 / 100 + 6 } else { 0 } as u16;
     let mut cons = vec![];
     // which split index holds the active list, the other list, the right column
     let (list_at, other_at, right_at);
     if two {
-        let mut side2 = side * 7 / 10;
+        let mut side2 = if jump { side } else { side * 7 / 10 };
         let mut preview2 = preview * 7 / 10;
         if main.width.saturating_sub(side2 + preview2) < 70 {
             preview2 = 0;
             show_preview = false;
         }
         if main.width.saturating_sub(side2 + preview2) < 60 {
-            side2 = 0;
+            // the sidebar gives way; the jump list only as far as the lists need
+            side2 = if jump { side2.min(main.width.saturating_sub(60)) } else { 0 };
         }
-        if jump {
-            // the jump list where the preview was, the lists keeping at least 60 columns
-            preview2 = jump_w.min(main.width.saturating_sub(side2 + 60));
+        if cmds {
+            // the command panel where the preview was, the lists keeping at least 60 columns
+            preview2 = cmd_w.min(main.width.saturating_sub(side2 + 60));
         }
         let lists = main.width - side2 - preview2;
         let active = lists * 65 / 100;
         let left = if s.active_left { active } else { lists - active };
-        show_preview = (show_preview || preview2 > 0) && !jump;
+        show_preview = (show_preview || preview2 > 0) && !cmds;
         cons.push(Constraint::Length(side2));
         cons.extend([Constraint::Length(left), Constraint::Length(lists - left)]);
         (list_at, other_at) = if s.active_left { (1, Some(2)) } else { (2, Some(1)) };
         cons.push(Constraint::Length(preview2));
         right_at = 3;
     } else {
+        // (the list keeps at least 30 columns beside the jump list)
+        let side = if jump { side.min(main.width.saturating_sub(30)) } else { side };
         cons.push(Constraint::Length(side));
-        if jump {
-            // the jump list where the preview was, the list keeping at least 30 columns
+        if cmds {
+            // the command panel where the preview was, the list keeping at least 30 columns
             show_preview = false;
-            cons.extend([Constraint::Min(30), Constraint::Length(jump_w.min(main.width.saturating_sub(side + 30)))]);
+            cons.extend([Constraint::Min(30), Constraint::Length(cmd_w.min(main.width.saturating_sub(side + 30)))]);
         } else if show_preview && s.wide {
             // reading: a narrow list (names only), the rest for the file
             let list = (main.width.saturating_sub(side) / 3).max(28);
             cons.extend([Constraint::Length(list), Constraint::Min(40)]);
-        } else if show_preview {
+        } else if show_preview && main.width.saturating_sub(side + preview) >= 40 {
             cons.extend([Constraint::Min(30), Constraint::Length(preview)]);
         } else {
+            // (beside the jump list the preview gives way when the list would get narrow)
+            show_preview = false;
             cons.push(Constraint::Min(30));
         }
         (list_at, other_at, right_at) = (1, None, 2);
@@ -145,7 +153,7 @@ pub fn layout(s: &LayoutInput, main: Rect) -> Vec<(PanelId, Rect)> {
             out.push((id, r));
         }
     };
-    put(PanelId::Sidebar, at(0));
+    put(if jump { PanelId::Jump } else { PanelId::Sidebar }, at(0));
     // left to right
     let list = at(list_at);
     let list_main = Rect { height: list.height - s.selection_rows.min(list.height), ..list };
@@ -157,8 +165,8 @@ pub fn layout(s: &LayoutInput, main: Rect) -> Vec<(PanelId, Rect)> {
     for (id, r) in lists {
         put(id, r);
     }
-    if jump {
-        put(if s.commands { PanelId::Commands } else { PanelId::Jump }, at(right_at));
+    if cmds {
+        put(PanelId::Commands, at(right_at));
     } else if show_preview {
         put(PanelId::Preview, at(right_at));
     }
@@ -174,11 +182,11 @@ pub fn rect_of(panels: &[(PanelId, Rect)], id: PanelId) -> Option<Rect> {
 }
 
 /// What the animator follows a panel by: the right column is one slot, whoever holds
-/// it (the preview, the jump list), so one taking the other's place changes its content
+/// it (the preview, the command panel), so one taking the other's place changes its content
 /// and eases its size instead of popping.
 fn slot(id: PanelId) -> PanelId {
     match id {
-        PanelId::Jump | PanelId::Commands => PanelId::Preview,
+        PanelId::Commands => PanelId::Preview,
         id => id,
     }
 }
@@ -371,13 +379,21 @@ mod tests {
     }
 
     #[test]
-    fn the_jump_list_takes_the_preview_column() {
+    fn the_jump_list_takes_a_column_on_the_left() {
+        // left of the list, the preview staying
         let p = layout(&LayoutInput { jump: true, ..base() }, MAIN);
-        assert_eq!(ids(&p), [ListLeft, Jump]);
+        assert_eq!(ids(&p), [Jump, ListLeft, Preview]);
         tiles(&p, MAIN);
+        // with two panels: the lists keep 60 columns, the preview gives way first
         let p = layout(&LayoutInput { jump: true, two: true, ..base() }, MAIN);
-        assert_eq!(ids(&p), [ListLeft, ListRight, Jump]);
+        assert_eq!(ids(&p)[..3], [Jump, ListLeft, ListRight]);
         tiles(&p, MAIN);
+        assert!(rect_of(&p, ListLeft).unwrap().width + rect_of(&p, ListRight).unwrap().width >= 60);
+        // narrow: the preview gives way, the list keeps 30
+        let narrow = Rect::new(0, 0, 100, 40);
+        let p = layout(&LayoutInput { jump: true, ..base() }, narrow);
+        assert_eq!(ids(&p), [Jump, ListLeft]);
+        assert!(rect_of(&p, ListLeft).unwrap().width >= 30);
         // not while searching
         let p = layout(&LayoutInput { jump: true, searching: true, ..base() }, MAIN);
         assert_eq!(ids(&p), [Sidebar, ListLeft, Preview]);
@@ -469,15 +485,28 @@ mod tests {
     }
 
     #[test]
-    fn the_jump_list_takes_the_previews_place_without_popping() {
+    fn the_jump_list_slides_in_from_the_left() {
         let mut a = anim(Instant::now());
         let one = layout(&base(), MAIN);
         a.frame(&one, MAIN, D);
         let jump = layout(&LayoutInput { jump: true, ..base() }, MAIN);
         let start = a.frame(&jump, MAIN, D);
-        assert_eq!(rect_of(&start, Jump), rect_of(&one, Preview), "where the preview was");
+        // at first no width at the window's left edge; the list where it was
+        assert_eq!(rect_of(&start, Jump).map(|r| (r.x, r.width)), Some((0, 0)));
+        assert_eq!(rect_of(&start, ListLeft), rect_of(&one, ListLeft));
+        step(&mut a, 2000);
+        assert_eq!(rect_of(&a.frame(&jump, MAIN, D), Jump), rect_of(&jump, Jump), "then in place");
+    }
+
+    #[test]
+    fn the_command_panel_takes_the_previews_place_without_popping() {
+        let mut a = anim(Instant::now());
+        let one = layout(&base(), MAIN);
+        a.frame(&one, MAIN, D);
+        let cmds = layout(&LayoutInput { commands: true, ..base() }, MAIN);
+        let start = a.frame(&cmds, MAIN, D);
+        assert_eq!(rect_of(&start, Commands), rect_of(&one, Preview), "where the preview was");
         assert_eq!(rect_of(&start, Preview), None);
-        assert_eq!(start.len(), 2);
     }
 
     #[test]

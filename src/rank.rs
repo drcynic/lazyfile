@@ -79,10 +79,8 @@ pub fn words(name: &str) -> Vec<&str> {
 }
 
 /// Hidden or set aside (`.cache`, `_old`): rarely meant.
-#[cfg_attr(not(test), expect(dead_code, reason = "for the folders of the navigation panel (stage 3)"))]
 pub const HIDDEN: f64 = 0.1;
 
-#[cfg_attr(not(test), expect(dead_code, reason = "for the folders of the navigation panel (stage 3)"))]
 /// A folder's weight apart from its name: `depth` folders below the nearest of home or a
 /// bookmark (None: below neither), `visited` its place in the recent folders (0: the
 /// newest; None: not among them), changed within the last month, hidden.
@@ -96,7 +94,6 @@ pub fn folder(depth: Option<usize>, visited: Option<(usize, usize)>, changed_lat
 }
 
 /// A name that is hidden or set aside.
-#[cfg_attr(not(test), expect(dead_code, reason = "for the folders of the navigation panel (stage 3)"))]
 pub fn is_hidden(name: &str) -> bool {
     name.starts_with('.') || name.starts_with('_')
 }

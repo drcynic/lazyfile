@@ -139,7 +139,6 @@ impl FolderIndex {
         }
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "for the jump list (navigation stage 3)"))]
     /// The folders whose name matches `typed`, best first, `n` at most, ranked by
     /// [`crate::rank`]: the name, how far below a root, visited lately (`recent`, newest
     /// first), changed within a month.

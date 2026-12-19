@@ -493,6 +493,8 @@ pub enum JumpKind {
     Recent,
     /// A typed path, or a folder it could go on to.
     Typed,
+    /// From the folder index: a folder whose name matches what's typed.
+    Found,
 }
 
 /// A row of the jump popup.
@@ -902,6 +904,8 @@ pub struct App {
     pub bookmarks: crate::bookmarks::Bookmarks,
     /// Every folder below home and the bookmarks, to find one by name (`folders.rs`).
     pub folder_index: crate::folders::FolderIndex,
+    /// The folder index's matches for the jump list's filter (computed once per filter).
+    pub(crate) found_cache: std::cell::RefCell<Option<(String, Vec<PathBuf>)>>,
     pub(crate) folders_path: Option<PathBuf>,
     /// A walk of the folder index running: set to stop it.
     pub(crate) folders_walk: Option<Arc<std::sync::atomic::AtomicBool>>,
@@ -1021,6 +1025,7 @@ impl App {
             listing_gen: Arc::default(),
             session_path: env.session.clone(),
             folder_index: Default::default(),
+            found_cache: Default::default(),
             folders_path: env.folders.clone(),
             folders_walk: None,
             folders_checked: None,
