@@ -42,9 +42,19 @@ to where it goes.
 
 ## Stages
 
-- [ ] 1. `PanelId` and the pure `layout()`: move today's rules (one panel, two panels,
+- [x] 1. `PanelId` and the pure `layout()`: move today's rules (one panel, two panels,
       jump list on the right, preview, search sidebar, selection box) into it, without
       animation. Tests for each state. No visible change.
+      Built: `ui/layout.rs`. `PanelId` (`Sidebar`, `ListLeft`, `ListRight`, `Jump`,
+      `Preview`, `Selection`); lists are named by side, and the one list of one-panel
+      mode is the side it keeps when a second opens (`active_left`). `LayoutInput::of(app,
+      main)` reads the facts (two, active side, jump list, searching, reading / command
+      output, the selection box's rows, the slide's eased progress); `layout(&input,
+      main)` returns the panels that have room, left to right, the selection box last.
+      `draw_all` draws from that list. The opening and Tab slides are still an input
+      (`slide_progress`, also used by the list's fade) until stage 2 replaces them.
+      Checked by rendering 11 states (one and two panels at three widths, both sides,
+      the jump list with one and two, a selection) before and after: identical.
 - [ ] 2. The animator: current rects per panel, eased toward targets; appear and leave
       from the origin edge. Replace `Slide::Open` / `Slide::Across` with it. The Tab
       transition comes from this.

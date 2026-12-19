@@ -206,80 +206,6 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     let (main, cmd_row, footer) = (rows[0], rows[1], rows[2]);
     app.hits.width = area.width;
     app.hits.panel = Rect::default();
-    // the jump list: a column of its own on the right, in the preview's place; the lists
-    // (one or two) stay as they are
-    // two panels (not while reading a file or searching): the active list wide, the
-    // other narrow; the sidebar and the preview at 70% of their width, the preview
-    // giving way first, then the sidebar, when that leaves the lists too little
-    let two = app.panel_shown() && !app.cmd_output_shown() && main.width >= 80;
-    let history = matches!(app.mode, Mode::History(_)) && !app.reading && app.search().is_none() && main.width >= 80 && !app.cmd_output_shown();
-    let jump_w = (main.width / 3).clamp(32, 64);
-    let mut show_preview = main.width >= 100;
-    // the command output takes the room a file being read gets
-    let wide = app.reading || app.cmd_output_shown();
-    // the sidebar only while searching (the summary and its filters)
-    let side = if app.search().is_some() { (main.width / 5).clamp(22, 34) } else { 0 };
-    let preview = if show_preview && !wide { main.width as u32 * 30 / 100 + 6 } else { 0 } as u16;
-    let mut cons = vec![];
-    // which split index holds the list, the other column (panel or history), the preview
-    let (list_at, other_at, preview_at);
-    if two {
-        let mut side2 = side * 7 / 10;
-        let mut preview2 = preview * 7 / 10;
-        if main.width.saturating_sub(side2 + preview2) < 70 {
-            preview2 = 0;
-            show_preview = false;
-        }
-        if main.width.saturating_sub(side2 + preview2) < 60 {
-            side2 = 0;
-        }
-        if history {
-            // the jump list where the preview was, the lists keeping at least 60 columns
-            preview2 = jump_w.min(main.width.saturating_sub(side2 + 60));
-        }
-        let lists = main.width - side2 - preview2;
-        let active = lists * 65 / 100;
-        // where the left column ends, once in place
-        let left_to = if app.active_left { active } else { lists - active };
-        // sliding there (eased): opening, the sidebar and the preview narrow while the
-        // other list grows from nothing; across, the divider moves
-        let slide = app.slide.map(|(t, k)| (t.elapsed().as_secs_f32() / crate::app::SLIDE.as_secs_f32(), k)).filter(|(x, _)| *x < 1.0).map(|(x, k)| (1.0 - (1.0 - x).powi(3), k));
-        let lerp = |a: u16, b: u16, k: f32| (a as f32 + (b as f32 - a as f32) * k).round() as u16;
-        let (side2, preview2, left) = match slide {
-            Some((k, crate::app::Slide::Open)) => {
-                // from the one-panel widths
-                let (s, p) = (lerp(side, side2, k), lerp(if history { preview2 } else { preview }, preview2, k));
-                let lists_now = main.width.saturating_sub(s + p);
-                let other = lerp(0, lists - active, k).min(lists_now);
-                (s, p, if app.active_left { lists_now - other } else { other })
-            }
-            Some((k, crate::app::Slide::Across)) => (side2, preview2, lerp(lists - left_to, left_to, k)),
-            None => (side2, preview2, left_to),
-        };
-        show_preview = (show_preview || preview2 > 0) && !history;
-        let lists = main.width.saturating_sub(side2 + preview2);
-        cons.push(Constraint::Length(side2));
-        cons.extend([Constraint::Length(left), Constraint::Length(lists - left)]);
-        (list_at, other_at) = if app.active_left { (1, 2) } else { (2, 1) };
-        cons.push(Constraint::Length(preview2));
-        preview_at = 3;
-    } else {
-        cons.push(Constraint::Length(side));
-        if history {
-            // the jump list where the preview was, the list keeping at least 30 columns
-            show_preview = false;
-            cons.extend([Constraint::Min(30), Constraint::Length(jump_w.min(main.width.saturating_sub(side + 30)))]);
-        } else if show_preview && wide {
-            // reading: a narrow list (names only), the rest for the file
-            let list = (main.width.saturating_sub(side) / 3).max(28);
-            cons.extend([Constraint::Length(list), Constraint::Min(40)]);
-        } else if show_preview {
-            cons.extend([Constraint::Min(30), Constraint::Length(preview)]);
-        } else {
-            cons.push(Constraint::Min(30));
-        }
-        (list_at, other_at, preview_at) = (1, 1, 2);
-    }
     // the compare view takes everything but the footer (and the command line)
     if matches!(app.mode, Mode::Compare(_)) {
         draw_compare(f, main, app);
@@ -294,34 +220,37 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         app.image_slot = None;
         return;
     }
-    let split = Layout::horizontal(cons).split(main);
-    let cols = [split[0], split[list_at], split.get(preview_at).copied().unwrap_or_default()];
+    // which panels show and where: `layout.rs`
+    let input = LayoutInput::of(app, main);
+    let panels = layout(&input, main);
+    let at = |id| rect_of(&panels, id);
+    // the active list, with the selection box below it
+    let list = at(input.active()).unwrap_or_default();
+    let boxed = at(PanelId::Selection);
+    let list_full = boxed.map_or(list, |b| list.union(b));
+    let preview = at(PanelId::Preview);
     app.hits.folders.clear();
     app.hits.facets.clear();
     app.hits.summary = Rect::default();
-    if cols[0].width > 0 {
-        draw_sidebar(f, cols[0], app);
+    if let Some(r) = at(PanelId::Sidebar) {
+        draw_sidebar(f, r, app);
     }
-    if two {
-        draw_panel(f, split[other_at], app);
+    if let Some(r) = at(input.other()) {
+        draw_panel(f, r, app);
     }
-    if history {
-        draw_history(f, split[preview_at], app);
+    if let Some(r) = at(PanelId::Jump) {
+        draw_history(f, r, app);
     }
     if app.search().is_some() {
-        draw_search(f, cols[1], app);
+        draw_search(f, list_full, app);
     } else {
-        // below the active list: the selection, while some of it is out of sight (not
-        // while reading: the list is narrow then)
-        let boxed = if app.reading { 0 } else { selection_box_height(app, cols[1].height) };
-        let list = Rect { height: cols[1].height - boxed, ..cols[1] };
         draw_list(f, list, app);
-        if boxed > 0 {
-            draw_selection_box(f, Rect { y: list.y + list.height, height: boxed, ..cols[1] }, app);
+        if let Some(b) = boxed {
+            draw_selection_box(f, b, app);
         }
     }
-    if show_preview {
-        draw_preview(f, cols[2], app);
+    if let Some(r) = preview {
+        draw_preview(f, r, app);
     }
     if app.cmd_shown {
         draw_command_row(f, cmd_row, app);
@@ -329,7 +258,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     draw_footer(f, footer, app);
     app.hits.rename_preview = Rect::default();
     match &app.mode {
-        Mode::Input { .. } => draw_input(f, if show_preview { cols[1] } else { main }, app),
+        Mode::Input { .. } => draw_input(f, if preview.is_some() { list_full } else { main }, app),
         Mode::Conflict { .. } => draw_conflict(f, main, app),
         Mode::QuitBusy => draw_quit_busy(f, main, app),
         Mode::MultiRename(_) => {}
@@ -359,6 +288,7 @@ mod search_view;
 mod preview_view;
 mod footer;
 mod dialogs;
+pub mod layout;
 #[cfg(test)]
 mod tests;
 
@@ -373,6 +303,7 @@ use search_view::*;
 use preview_view::*;
 use footer::*;
 use dialogs::*;
+use layout::{layout, rect_of, LayoutInput, PanelId};
 pub use footer::{braille_bar, vim_label};
 pub use dialogs::lit_color;
 pub use compare_view::grouped;

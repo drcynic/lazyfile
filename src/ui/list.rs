@@ -759,9 +759,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
 
 /// How far two panels are in switching sides (eased, 0 to 1); None when they aren't.
 pub(super) fn across(app: &App) -> Option<f32> {
-    let (t, kind) = app.slide?;
-    let x = t.elapsed().as_secs_f32() / crate::app::SLIDE.as_secs_f32();
-    (kind == crate::app::Slide::Across && x < 1.0).then(|| 1.0 - (1.0 - x).powi(3))
+    super::layout::slide_progress(app).filter(|(_, k)| *k == crate::app::Slide::Across).map(|(x, _)| x)
 }
 
 /// Fade spans toward the background `bg`: `k` 1 as they are, 0 gone.
