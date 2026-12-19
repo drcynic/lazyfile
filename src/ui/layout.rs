@@ -1,10 +1,12 @@
 //! Which panels show and where: a pure function from a few facts about the app to a
 //! rect per panel ([`layout`]), so the rules live in one place and are tested without
-//! drawing. Stage 1 of `agentic/plans/layout.md`: today's rules, unchanged; the opening
-//! and Tab slides are still passed in as their eased progress.
+//! drawing; and an [`Animator`] that eases every panel from where it was shown to where
+//! the layout puts it (`agentic/plans/layout.md`).
+use std::time::{Duration, Instant};
+
 use ratatui::layout::{Constraint, Layout, Rect};
 
-use crate::app::{App, Mode, Slide};
+use crate::app::{App, Mode};
 
 /// A panel's identity. A list keeps its identity by side: the left list stays `ListLeft`
 /// when Tab moves the focus to the right one, and the one list of one-panel mode is the
@@ -39,8 +41,6 @@ pub struct LayoutInput {
     pub cmd_output: bool,
     /// Rows the selection box takes below the active list (0: none).
     pub selection_rows: u16,
-    /// Opening two panels or moving across: the kind and its eased progress (0 to 1).
-    pub slide: Option<(f32, Slide)>,
 }
 
 impl LayoutInput {
@@ -58,7 +58,6 @@ impl LayoutInput {
             wide,
             cmd_output: app.cmd_output_shown(),
             selection_rows,
-            slide: slide_progress(app),
         }
     }
 
@@ -71,13 +70,6 @@ impl LayoutInput {
     pub fn other(&self) -> PanelId {
         if self.active_left { PanelId::ListRight } else { PanelId::ListLeft }
     }
-}
-
-/// The slide in progress, eased (cubic out); None once it has ended.
-pub fn slide_progress(app: &App) -> Option<(f32, Slide)> {
-    let (t, k) = app.slide?;
-    let x = t.elapsed().as_secs_f32() / crate::app::SLIDE.as_secs_f32();
-    (x < 1.0).then(|| (1.0 - (1.0 - x).powi(3), k))
 }
 
 /// The panels and their rects, left to right (the selection box last, below the active
@@ -114,24 +106,8 @@ pub fn layout(s: &LayoutInput, main: Rect) -> Vec<(PanelId, Rect)> {
         }
         let lists = main.width - side2 - preview2;
         let active = lists * 65 / 100;
-        // where the left column ends, once in place
-        let left_to = if s.active_left { active } else { lists - active };
-        // sliding there: opening, the sidebar and the preview narrow while the other
-        // list grows from nothing; across, the divider moves
-        let lerp = |a: u16, b: u16, k: f32| (a as f32 + (b as f32 - a as f32) * k).round() as u16;
-        let (side2, preview2, left) = match s.slide {
-            Some((k, Slide::Open)) => {
-                // from the one-panel widths
-                let (sw, pw) = (lerp(side, side2, k), lerp(if jump { preview2 } else { preview }, preview2, k));
-                let lists_now = main.width.saturating_sub(sw + pw);
-                let other = lerp(0, lists - active, k).min(lists_now);
-                (sw, pw, if s.active_left { lists_now - other } else { other })
-            }
-            Some((k, Slide::Across)) => (side2, preview2, lerp(lists - left_to, left_to, k)),
-            None => (side2, preview2, left_to),
-        };
+        let left = if s.active_left { active } else { lists - active };
         show_preview = (show_preview || preview2 > 0) && !jump;
-        let lists = main.width.saturating_sub(side2 + preview2);
         cons.push(Constraint::Length(side2));
         cons.extend([Constraint::Length(left), Constraint::Length(lists - left)]);
         (list_at, other_at) = if s.active_left { (1, Some(2)) } else { (2, Some(1)) };
@@ -190,13 +166,137 @@ pub fn rect_of(panels: &[(PanelId, Rect)], id: PanelId) -> Option<Rect> {
     panels.iter().find(|(p, _)| *p == id).map(|(_, r)| *r)
 }
 
+/// How long a layout change takes.
+pub const DURATION: Duration = Duration::from_millis(150);
+
+/// What the animator follows a panel by: the right column is one slot, whoever holds
+/// it (the preview, the jump list), so one taking the other's place changes its content
+/// and eases its size instead of popping.
+fn slot(id: PanelId) -> PanelId {
+    match id {
+        PanelId::Jump => PanelId::Preview,
+        id => id,
+    }
+}
+
+/// Eases the panels from where they were shown to where the layout puts them. A change
+/// of the layout starts a transition from the rects shown at that moment (also halfway
+/// through another one); a panel that wasn't there grows from the edge of the panel to
+/// its left (the window's left edge if none; the selection box from below its list); a
+/// panel that goes is gone at once and its neighbours take the room. A change of the
+/// window's size jumps.
+#[derive(Default)]
+pub struct Animator {
+    /// The area of the last frame.
+    main: Rect,
+    /// Where the running transition started from and goes to.
+    from: Vec<(PanelId, Rect)>,
+    to: Vec<(PanelId, Rect)>,
+    /// When it started (None: in place).
+    start: Option<Instant>,
+    /// The panels' own identities, in the order of `to` (the jump list in the preview's slot).
+    ids: Vec<PanelId>,
+    /// Tests: the time instead of the clock.
+    pub clock: Option<Instant>,
+}
+
+/// Cubic ease-out: fast at first, slow into place.
+fn ease(x: f32) -> f32 {
+    1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3)
+}
+
+/// Between two rects, edge by edge (so neighbours that share an edge keep sharing it).
+fn lerp_rect(a: Rect, b: Rect, k: f32) -> Rect {
+    let l = |a: u16, b: u16| (a as f32 + (b as f32 - a as f32) * k).round() as u16;
+    let (x0, x1) = (l(a.x, b.x), l(a.right(), b.right()));
+    let (y0, y1) = (l(a.y, b.y), l(a.bottom(), b.bottom()));
+    Rect { x: x0, y: y0, width: x1.saturating_sub(x0), height: y1.saturating_sub(y0) }
+}
+
+impl Animator {
+    pub fn now(&self) -> Instant {
+        self.clock.unwrap_or_else(Instant::now)
+    }
+
+    /// The eased progress of the running transition (0 to 1); None when in place.
+    fn progress(&self) -> Option<f32> {
+        let x = self.now().checked_duration_since(self.start?).unwrap_or_default().as_secs_f32() / DURATION.as_secs_f32();
+        (x < 1.0).then(|| ease(x))
+    }
+
+    /// A transition is running (keep drawing).
+    pub fn busy(&self) -> bool {
+        self.progress().is_some()
+    }
+
+    /// The next frame forgets what was shown: the layout after it jumps into place (after
+    /// a view of its own, like the compare view).
+    pub fn forget(&mut self) {
+        self.to.clear();
+        self.from.clear();
+        self.start = None;
+    }
+
+    /// The panels as shown now, by slot.
+    fn shown(&self) -> Vec<(PanelId, Rect)> {
+        match self.progress() {
+            Some(k) => self.to.iter().map(|&(id, r)| (id, rect_of(&self.from, id).map_or(r, |f| lerp_rect(f, r, k)))).collect(),
+            None => self.to.clone(),
+        }
+    }
+
+    /// The rects to draw this frame for the layout `target` (from [`layout`]).
+    /// `animate`: false jumps (the `transitions` setting).
+    pub fn frame(&mut self, target: &[(PanelId, Rect)], main: Rect, animate: bool) -> Vec<(PanelId, Rect)> {
+        self.ids = target.iter().map(|(id, _)| *id).collect();
+        let target: Vec<(PanelId, Rect)> = target.iter().map(|&(id, r)| (slot(id), r)).collect();
+        if target != self.to {
+            let shown = self.shown();
+            if animate && main == self.main && !shown.is_empty() {
+                // where each panel starts: where it is shown, or its origin
+                self.from = target
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(id, r))| {
+                        let start = rect_of(&shown, id).unwrap_or_else(|| match id {
+                            PanelId::Selection => Rect { y: r.bottom(), height: 0, ..r },
+                            _ => {
+                                // the panel to its left in the target, where it is shown now
+                                let x = target[..i].iter().rev().filter(|(p, _)| *p != PanelId::Selection).find_map(|(p, _)| rect_of(&shown, *p)).map_or(main.x, |n| n.right());
+                                Rect { x, width: 0, ..r }
+                            }
+                        });
+                        (id, start)
+                    })
+                    .collect();
+                self.start = Some(self.now());
+            } else {
+                self.start = None;
+            }
+            self.to = target.clone();
+        }
+        self.main = main;
+        // back to the panels' own identities
+        self.shown().into_iter().zip(&self.ids).map(|((_, r), id)| (*id, r)).collect()
+    }
+
+    /// How far a panel that is getting wider has come (0 to 1): its columns fade in as it
+    /// does. None when it isn't widening.
+    pub fn widening(&self, id: PanelId) -> Option<f32> {
+        let k = self.progress()?;
+        let id = slot(id);
+        let (f, t) = (rect_of(&self.from, id)?, rect_of(&self.to, id)?);
+        (t.width > f.width).then_some(k)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use PanelId::*;
 
     fn base() -> LayoutInput {
-        LayoutInput { two: false, active_left: true, jump: false, searching: false, wide: false, cmd_output: false, selection_rows: 0, slide: None }
+        LayoutInput { two: false, active_left: true, jump: false, searching: false, wide: false, cmd_output: false, selection_rows: 0 }
     }
     const MAIN: Rect = Rect { x: 0, y: 0, width: 160, height: 40 };
 
@@ -293,27 +393,127 @@ mod tests {
         assert_eq!(rect_of(&p, ListLeft).unwrap().height, 40, "only under the active one");
     }
 
-    #[test]
-    fn opening_grows_the_other_list_from_nothing() {
-        let s = LayoutInput { two: true, slide: Some((0.0, Slide::Open)), ..base() };
-        let p = layout(&s, MAIN);
-        assert_eq!(rect_of(&p, ListRight), None, "no width yet");
-        let half = layout(&LayoutInput { slide: Some((0.5, Slide::Open)), ..s }, MAIN);
-        let done = layout(&LayoutInput { slide: None, ..s }, MAIN);
-        let w = |p: &[(PanelId, Rect)]| rect_of(p, ListRight).unwrap().width;
-        assert!(0 < w(&half) && w(&half) < w(&done));
-        tiles(&half, MAIN);
+    fn anim(clock: Instant) -> Animator {
+        Animator { clock: Some(clock), ..Animator::default() }
+    }
+
+    fn step(a: &mut Animator, ms: u64) {
+        a.clock = Some(a.clock.unwrap() + Duration::from_millis(ms));
+    }
+
+    fn width(p: &[(PanelId, Rect)], id: PanelId) -> u16 {
+        rect_of(p, id).unwrap().width
     }
 
     #[test]
-    fn across_moves_the_divider() {
-        // Tab to the right: the divider moves from the left list being wide to narrow
-        let s = LayoutInput { two: true, active_left: false, slide: Some((0.0, Slide::Across)), ..base() };
-        let start = layout(&s, MAIN);
-        let end = layout(&LayoutInput { slide: None, ..s }, MAIN);
-        let w = |p: &[(PanelId, Rect)]| rect_of(p, ListLeft).unwrap().width;
-        assert!(w(&start) > w(&end));
-        let mid = layout(&LayoutInput { slide: Some((0.5, Slide::Across)), ..s }, MAIN);
-        assert!(w(&start) > w(&mid) && w(&mid) > w(&end));
+    fn opening_grows_the_other_list_out_of_the_active_one() {
+        let t0 = Instant::now();
+        let mut a = anim(t0);
+        let one = layout(&base(), MAIN);
+        assert_eq!(a.frame(&one, MAIN, true), one, "the first frame is in place");
+        let two = layout(&LayoutInput { two: true, ..base() }, MAIN);
+        let start = a.frame(&two, MAIN, true);
+        // at first as with one panel: the new list at the active one's right edge, no width
+        assert_eq!(rect_of(&start, ListLeft), rect_of(&one, ListLeft));
+        let r = rect_of(&start, ListRight).unwrap();
+        assert_eq!((r.x, r.width), (rect_of(&one, ListLeft).unwrap().right(), 0));
+        assert!(a.busy());
+        step(&mut a, 50);
+        let mid = a.frame(&two, MAIN, true);
+        assert!(0 < width(&mid, ListRight) && width(&mid, ListRight) < width(&two, ListRight));
+        tiles(&mid, MAIN);
+        step(&mut a, 200);
+        assert_eq!(a.frame(&two, MAIN, true), two);
+        assert!(!a.busy());
+        // the other side: it grows from the window's left edge
+        let mut a = anim(t0);
+        a.frame(&layout(&LayoutInput { active_left: false, ..base() }, MAIN), MAIN, true);
+        let start = a.frame(&layout(&LayoutInput { two: true, active_left: false, ..base() }, MAIN), MAIN, true);
+        let r = rect_of(&start, ListLeft).unwrap();
+        assert_eq!((r.x, r.width), (0, 0));
+    }
+
+    #[test]
+    fn tab_moves_the_divider() {
+        let mut a = anim(Instant::now());
+        let left = layout(&LayoutInput { two: true, ..base() }, MAIN);
+        let right = layout(&LayoutInput { two: true, active_left: false, ..base() }, MAIN);
+        a.frame(&left, MAIN, true);
+        let mut last = width(&a.frame(&right, MAIN, true), ListLeft);
+        assert_eq!(last, width(&left, ListLeft), "starts where it was");
+        for _ in 0..6 {
+            step(&mut a, 30);
+            let p = a.frame(&right, MAIN, true);
+            tiles(&p, MAIN);
+            assert!(width(&p, ListLeft) <= last);
+            last = width(&p, ListLeft);
+        }
+        assert_eq!(last, width(&right, ListLeft));
+        // Tab back halfway: from where it is, not from the end
+        let mut a = anim(Instant::now());
+        a.frame(&left, MAIN, true);
+        a.frame(&right, MAIN, true);
+        step(&mut a, 40);
+        let half = width(&a.frame(&right, MAIN, true), ListLeft);
+        assert!(half < width(&left, ListLeft) && half > width(&right, ListLeft));
+        assert_eq!(width(&a.frame(&left, MAIN, true), ListLeft), half);
+    }
+
+    #[test]
+    fn the_jump_list_takes_the_previews_place_without_popping() {
+        let mut a = anim(Instant::now());
+        let one = layout(&base(), MAIN);
+        a.frame(&one, MAIN, true);
+        let jump = layout(&LayoutInput { jump: true, ..base() }, MAIN);
+        let start = a.frame(&jump, MAIN, true);
+        assert_eq!(rect_of(&start, Jump), rect_of(&one, Preview), "where the preview was");
+        assert_eq!(rect_of(&start, Preview), None);
+        assert_eq!(start.len(), 2);
+    }
+
+    #[test]
+    fn the_selection_box_rises_from_below() {
+        let mut a = anim(Instant::now());
+        a.frame(&layout(&base(), MAIN), MAIN, true);
+        let boxed = layout(&LayoutInput { selection_rows: 8, ..base() }, MAIN);
+        let start = a.frame(&boxed, MAIN, true);
+        let s = rect_of(&start, Selection).unwrap();
+        assert_eq!((s.y, s.height), (40, 0));
+        assert_eq!(rect_of(&start, ListLeft).unwrap().height, 40);
+        step(&mut a, 60);
+        let mid = a.frame(&boxed, MAIN, true);
+        let (l, s) = (rect_of(&mid, ListLeft).unwrap(), rect_of(&mid, Selection).unwrap());
+        assert_eq!(l.bottom(), s.y, "the list ends where the box begins");
+        assert!(s.height > 0 && s.height < 8);
+    }
+
+    #[test]
+    fn jumps_when_the_window_changes_or_transitions_are_off() {
+        let mut a = anim(Instant::now());
+        a.frame(&layout(&base(), MAIN), MAIN, true);
+        let two = layout(&LayoutInput { two: true, ..base() }, MAIN);
+        assert_eq!(a.frame(&two, MAIN, false), two);
+        assert!(!a.busy());
+        let wide = Rect { width: 200, ..MAIN };
+        let one = layout(&base(), wide);
+        assert_eq!(a.frame(&one, wide, true), one);
+        // after a view of its own (the compare view)
+        a.forget();
+        let two = layout(&LayoutInput { two: true, ..base() }, wide);
+        assert_eq!(a.frame(&two, wide, true), two);
+    }
+
+    #[test]
+    fn widening_columns_fade_in() {
+        let mut a = anim(Instant::now());
+        let left = layout(&LayoutInput { two: true, ..base() }, MAIN);
+        let right = layout(&LayoutInput { two: true, active_left: false, ..base() }, MAIN);
+        a.frame(&left, MAIN, true);
+        a.frame(&right, MAIN, true);
+        assert_eq!(a.widening(ListRight), Some(0.0));
+        assert_eq!(a.widening(ListLeft), None, "narrowing");
+        step(&mut a, 500);
+        a.frame(&right, MAIN, true);
+        assert_eq!(a.widening(ListRight), None, "in place");
     }
 }

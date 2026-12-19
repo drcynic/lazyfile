@@ -55,9 +55,24 @@ to where it goes.
       (`slide_progress`, also used by the list's fade) until stage 2 replaces them.
       Checked by rendering 11 states (one and two panels at three widths, both sides,
       the jump list with one and two, a selection) before and after: identical.
-- [ ] 2. The animator: current rects per panel, eased toward targets; appear and leave
+- [x] 2. The animator: current rects per panel, eased toward targets; appear and leave
       from the origin edge. Replace `Slide::Open` / `Slide::Across` with it. The Tab
       transition comes from this.
+      Built: `layout::Animator` (in `App::anim`). Each frame `frame(target, main,
+      transitions)` compares the layout with the last one; a change starts a transition
+      from the rects shown at that moment (also halfway through another), eased over
+      `DURATION` (150 ms, cubic out), edge by edge so neighbours keep sharing an edge.
+      Panels are followed by slot: the jump list and the preview share the right column,
+      so one replacing the other keeps the frame and changes the content. A new panel
+      starts with no width at the right edge of the panel to its left (the window's left
+      edge if none); the selection box rises from the list's bottom. A window resize, the
+      compare view (`forget`) and `transitions = false` jump. `widening(id)` drives the
+      list's size/date fade (was Tab only; now also leaving a file being read). `Slide`,
+      `SLIDE` and `App::slide` are gone; tests move time with `Animator::clock`.
+      Not yet: a panel that goes vanishes at once and its neighbours take the room (it
+      can't always be drawn any more: the jump list's mode or the other list is gone).
+      Ctrl+←/→ opening the other list on the active one's side moves the active list to
+      the other side, and since lists are followed by side, its content jumps there.
 - [ ] 3. Width-driven content: list columns drop by width and state; check every panel
       at narrow widths.
 - [ ] 4. Fades for columns and frame colors (truecolor only); with `transitions` / `transition_ms`.

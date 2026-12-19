@@ -719,9 +719,6 @@ pub enum Lit {
     /// Which states the compare view lists.
     CompareShown,
 }
-/// How long the two panels' divider slides.
-pub const SLIDE: Duration = Duration::from_millis(150);
-
 /// A change of folder being shown: the old list's rows (fading out) and which way the
 /// new one comes in (deeper: from the right).
 pub struct Turn {
@@ -730,14 +727,6 @@ pub struct Turn {
     pub old: Vec<ratatui::text::Line<'static>>,
 }
 
-/// What the two panels' layout is sliding from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Slide {
-    /// Opening: from one panel.
-    Open,
-    /// The wide list moving to the other column (Tab, or Ctrl+arrows changing sides).
-    Across,
-}
 
 /// A click in the search summary.
 #[derive(Clone, Debug, PartialEq)]
@@ -924,8 +913,8 @@ pub struct App {
     /// With two panels: the active list is the left one. Kept when they close: they open
     /// on the same sides again.
     pub active_left: bool,
-    /// The layout sliding into place (since when, from what).
-    pub slide: Option<(Instant, Slide)>,
+    /// Eases the panels into place when the layout changes (`ui/layout.rs`).
+    pub anim: crate::ui::layout::Animator,
     /// The other list's folder when two panels were closed (they open there again).
     last_panel: Option<PathBuf>,
     /// What the compare view lists (`f`), as last chosen.
@@ -992,7 +981,7 @@ impl App {
             panel: None,
             archive: None,
             active_left: true,
-            slide: None,
+            anim: Default::default(),
             last_panel: None,
             compare_show: Show::default(),
             back: Vec::new(),

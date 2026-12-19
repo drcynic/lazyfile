@@ -28,7 +28,7 @@ size_bars = true          # a bar beside each size, against the folder's biggest
 git = true                # in a git repository: change marks, ignored dimmed, the branch
 permission_marks = true   # after a name: (read-only), (no access), (executable), (set-uid), …
 keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
-transitions = true        # into and out of folders: the new list slides in, the old one fades
+transitions = true        # folders slide in and out; panels ease into place when the layout changes
 transition_ms = 100       # how long that takes
 
 # Outside programs that preview files (before the built-in previews), e.g. DICOM:

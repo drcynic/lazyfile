@@ -208,7 +208,6 @@ fn the_wheel_moves_through_the_compare_view() {
     }
     app.go_to(&a);
     app.open_panel(&b);
-    app.slide = None;
     app.start_compare();
     let t0 = Instant::now();
     while matches!(&app.mode, Mode::Compare(c) if c.outcome.is_none()) && t0.elapsed() < Duration::from_secs(5) {
@@ -264,7 +263,6 @@ fn the_next_pairs_differences_are_asked_ahead() {
     }
     app.go_to(&a);
     app.open_panel(&b);
-    app.slide = None;
     app.start_compare();
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(5) && !matches!(&app.mode, Mode::Compare(c) if c.diffs.len() >= 4) {
@@ -305,7 +303,6 @@ fn a_folder_compared_against_its_snapshot() {
     // compared: the live folder on the left, the snapshot on the right
     app.go_to(&live);
     app.open_panel(&snap);
-    app.slide = None;
     app.start_compare();
     let t0 = Instant::now();
     while !matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()) && t0.elapsed() < Duration::from_secs(5) {
@@ -337,7 +334,6 @@ fn a_file_on_one_side_previews_as_in_the_list() {
     std::fs::write(b.join("both.txt"), "two!").unwrap();
     app.go_to(&a);
     app.open_panel(&b);
-    app.slide = None;
     app.start_compare();
     let t0 = Instant::now();
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 14)).unwrap();
@@ -377,7 +373,6 @@ fn a_sync_copies_as_proposed_or_set_and_compares_again() {
     std::fs::write(b.join("keep-mine.txt"), "mine").unwrap();
     app.go_to(&a);
     app.open_panel(&b);
-    app.slide = None;
     app.start_compare();
     let pump = |app: &mut App, until: &dyn Fn(&App) -> bool| {
         let t0 = Instant::now();
@@ -479,7 +474,6 @@ fn compare_shows_how_the_two_panels_differ() {
     // the right list active: the left one becomes active, and is the left side
     app.go_to(&b);
     app.open_panel(&a);
-    app.slide = None;
     app.active_left = false;
     app.on_msg(Msg::Note(String::new()));
     // from the command line: the row goes once the view is open
@@ -2769,7 +2763,6 @@ fn ctrl_x_swaps_the_sides_of_two_panels() {
     app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
     assert!(app.panel.is_none() && app.message.as_ref().is_some_and(|m| m.0.contains("tab opens")));
     app.open_panel(&r.join("src"));
-    app.slide = None;
     assert!(app.active_left);
     let (cwd, focus) = (app.cwd.clone(), app.focused().map(|e| e.name.clone()));
     app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
@@ -2793,7 +2786,6 @@ fn two_panels_tab_switches_and_each_keeps_its_own_state() {
     app.open_panel(&out);
     let draw = |app: &mut App| {
         // the layout in place (not sliding)
-        app.slide = None;
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, app)).unwrap();
     };
@@ -2834,33 +2826,33 @@ fn the_divider_slides_into_place() {
     let (d, mut app) = fixture();
     let out = d.path().join("out");
     std::fs::create_dir(&out).unwrap();
+    // transitions on, on a clock the test moves
+    app.cfg.transitions = true;
+    let t0 = Instant::now();
+    app.anim.clock = Some(t0);
     let cols = |app: &mut App| {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
         term.draw(|f| crate::ui::draw(f, app)).unwrap();
         (app.hits.list, app.hits.panel)
     };
     let one = cols(&mut app).0;
-    let done = || Instant::now() - Duration::from_secs(1);
-    // opening: at first as with one panel, the other list hardly there
+    // opening: at first as with one panel, the other list not there yet
     app.open_panel(&out);
-    assert!(matches!(app.slide, Some((_, Slide::Open))) && app.animating());
-    // (held at its start: a slow test run would be further along)
-    app.slide = Some((Instant::now() + Duration::from_secs(5), Slide::Open));
     let (list, panel) = cols(&mut app);
+    assert!(app.animating());
     assert!(list.x <= one.x + 1 && panel.width <= 2, "starts from one panel: {list:?} {panel:?}");
-    app.slide = Some((done(), Slide::Open));
+    app.anim.clock = Some(t0 + Duration::from_secs(1));
     let (list, panel) = cols(&mut app);
     assert!(list.width > panel.width && panel.width > 20, "in place");
     let (wide, narrow) = (list.width, panel.width);
     // Tab: the divider starts where it was (the wide column on the left) and moves
     app.on_key(key(KeyCode::Tab));
-    assert!(matches!(app.slide, Some((_, Slide::Across))));
     let (list, panel) = cols(&mut app);
     assert!(panel.x < list.x && panel.width > list.width, "still where it was: {list:?} {panel:?}");
-    app.slide = Some((done(), Slide::Across));
+    app.anim.clock = Some(t0 + Duration::from_secs(2));
     let (list, panel) = cols(&mut app);
     assert!(panel.x < list.x && list.width.abs_diff(wide) <= 1 && panel.width.abs_diff(narrow) <= 1, "moved across");
-    assert!(!app.animating());
+    assert!(!app.anim.busy());
 }
 
 #[test]
@@ -2869,9 +2861,9 @@ fn sizes_and_dates_fade_across_when_panels_switch() {
     let out = d.path().join("out");
     std::fs::create_dir(&out).unwrap();
     std::fs::write(out.join("one.txt"), "o").unwrap();
-    app.open_panel(&out);
-    app.slide = None;
-    app.on_key(key(KeyCode::Tab));
+    app.cfg.transitions = true;
+    let t0 = Instant::now();
+    app.anim.clock = Some(t0);
     // the dates ("now") in each column, and how bright the wide one's are
     let look = |app: &mut App| {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
@@ -2883,10 +2875,15 @@ fn sizes_and_dates_fade_across_when_panels_switch() {
         let bright = at.map(|p| b[p].fg);
         (text(panel).contains("now"), bright)
     };
+    app.open_panel(&out);
+    look(&mut app);
+    app.anim.clock = Some(t0 + Duration::from_secs(1));
+    look(&mut app);
+    app.on_key(key(KeyCode::Tab));
     // the start: the narrow one still has its dates, the wide one's are faded out
     let (narrow_dates, start) = look(&mut app);
     assert!(narrow_dates, "the dates leaving with the narrowing list");
-    app.slide = Some((Instant::now() - Duration::from_secs(1), Slide::Across));
+    app.anim.clock = Some(t0 + Duration::from_secs(2));
     let (narrow_dates, end) = look(&mut app);
     assert!(!narrow_dates, "gone once in place");
     let lum = |c: Option<ratatui::style::Color>| match c {
@@ -2921,7 +2918,6 @@ fn target_panel_takes_moves_and_swaps() {
     app.active_left = true;
     app.open_panel(&out);
     assert_eq!(app.cwd, r);
-    app.slide = None;
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
@@ -3613,7 +3609,6 @@ fn compare_links_what_moved() {
     std::fs::write(a.join("new.txt"), "n").unwrap();
     app.go_to(&a);
     app.open_panel(&b);
-    app.slide = None;
     app.start_compare();
     let t0 = Instant::now();
     while !matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()) && t0.elapsed() < Duration::from_secs(5) {
@@ -3683,7 +3678,6 @@ fn a_sync_moves_what_moved() {
     std::fs::write(b.join("docs/report.txt"), &text).unwrap();
     app.go_to(&a);
     app.open_panel(&b);
-    app.slide = None;
     app.start_compare();
     let pump = |app: &mut App, until: &dyn Fn(&App) -> bool| {
         let t0 = Instant::now();
@@ -3734,7 +3728,6 @@ fn a_rename_is_one_row_and_syncs_as_a_rename() {
     std::fs::write(b.join("tool-renamed.exe"), &bytes).unwrap();
     app.go_to(&a);
     app.open_panel(&b);
-    app.slide = None;
     app.start_compare();
     let pump = |app: &mut App, until: &dyn Fn(&App) -> bool| {
         let t0 = Instant::now();
@@ -3785,7 +3778,6 @@ fn the_compare_list_grows_while_comparing() {
     }
     app.go_to(&a);
     app.open_panel(&b);
-    app.slide = None;
     app.start_compare();
     let t0 = Instant::now();
     while !matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()) && t0.elapsed() < Duration::from_secs(5) {
@@ -4124,7 +4116,6 @@ fn the_selection_box_shows_what_is_out_of_sight() {
     assert!(s.contains("Selection") && s.contains("2 items") && s.contains("alpha.txt") && s.contains("beta.rs"), "{s}");
     // two panels with the other list on that folder: in sight again
     app.open_panel(&r);
-    app.slide = None;
     assert!(!draw(&mut app).contains("Selection"));
     app.close_panel();
     // more than fit: one row per folder, with counts
@@ -4152,7 +4143,6 @@ fn the_jump_list_opens_on_the_right_and_keeps_both_lists() {
     let (d, mut app) = fixture();
     let r = root(&d);
     app.open_panel(&r.join("src"));
-    app.slide = None;
     assert!(app.active_left);
     backtick(&mut app);
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 24)).unwrap();

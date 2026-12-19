@@ -218,11 +218,14 @@ fn draw_all(f: &mut Frame, app: &mut App) {
             draw_help(f, area, app.cfg.vim_keys(), app.cfg.direct_keys(), app.jump_key, &app.keymap.shown);
         }
         app.image_slot = None;
+        app.anim.forget();
         return;
     }
-    // which panels show and where: `layout.rs`
+    // which panels show and where (`layout.rs`), eased there when that changes
     let input = LayoutInput::of(app, main);
-    let panels = layout(&input, main);
+    let target = layout(&input, main);
+    let transitions = app.cfg.transitions;
+    let panels = app.anim.frame(&target, main, transitions);
     let at = |id| rect_of(&panels, id);
     // the active list, with the selection box below it
     let list = at(input.active()).unwrap_or_default();

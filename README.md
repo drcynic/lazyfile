@@ -725,13 +725,17 @@ the front), and the hundreds digits are underlined (`size_underline = false` tur
 off); folder sizes are half as bright.
 
 Dates are dimmer and read `2026-12-30 12:12`; changes of the last ten minutes read `3m ago`. Dates fade
-with age on a log scale: today's files stand out, files older than two years are dim.
+with age, per folder: its newest date is the brightest, its oldest the dimmest, and minutes or
+hours apart differ more than years apart, so what just arrived stands out.
 
 New or changed files **flash** green for a moment, also when another program writes them.
 
 Going into a folder, its list slides in from the right while the old one fades out
 (going up: from the left, at full brightness at once). Sizes and dates stay where they are: what changes there
-fades. `transitions = false` turns it off, `transition_ms` sets how long it takes.
+fades. When panels come, go or change size (a second list, Tab, the jump list, reading a
+file, the selection box), they ease into their new places instead of jumping: a new panel
+grows out of the edge beside it. `transitions = false` turns all of this off;
+`transition_ms` sets how long going into a folder takes.
 
 ## Keyboard shortcuts
 
@@ -1140,7 +1144,7 @@ size_bars = true          # a bar beside each size, against the folder's biggest
 git = true                # in a git repository: change marks, ignored dimmed, the branch
 permission_marks = true   # after a name: (read-only), (no access), (executable), (set-uid), …
 keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
-transitions = true        # into and out of folders: the new list slides in, the old one fades
+transitions = true        # folders slide in and out; panels ease into place when the layout changes
 transition_ms = 100       # how long that takes
 
 # Outside programs that preview files (before the built-in previews), e.g. DICOM:

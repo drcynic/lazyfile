@@ -35,7 +35,8 @@ pub struct Config {
     /// Two different weighty commands (trash, move, copy, undo, redo) this close (ms):
     /// the second is held back. 0 turns that off.
     pub keyboard_guard_ms: u64,
-    /// Into and out of folders, the new list slides in and the old one fades out.
+    /// Into and out of folders, the new list slides in and the old one fades out; panels ease
+    /// into place when the layout changes.
     pub transitions: bool,
     /// How long a transition takes (ms).
     pub transition_ms: u64,

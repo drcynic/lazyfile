@@ -174,8 +174,8 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let now = SystemTime::now();
     // dates are shaded by age relative to this folder: its newest item brightest
     let ages = dates::age_range(app.view.iter().filter_map(|&i| app.entries[i].modified), now);
-    // two panels switching: the size and date fade in as this list widens
-    let fade = if app.panel_shown() { across(app).unwrap_or(1.0) } else { 1.0 };
+    // the list getting wider (Tab, leaving a file being read): the size and date fade in
+    let fade = across(app).unwrap_or(1.0);
     let ctx = RowCtx { now, size_w, ages, fade, max_size: app.cfg.size_bars.then_some(max_size).filter(|&m| m > 0) };
     let w = list.width as usize;
     let mut lines = Vec::with_capacity(h);
@@ -757,9 +757,9 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     (Line::from(spans).style(Style::default().bg(bg)), fixed)
 }
 
-/// How far two panels are in switching sides (eased, 0 to 1); None when they aren't.
+/// How far the active list has come in getting wider (eased, 0 to 1); None when it isn't.
 pub(super) fn across(app: &App) -> Option<f32> {
-    super::layout::slide_progress(app).filter(|(_, k)| *k == crate::app::Slide::Across).map(|(x, _)| x)
+    app.anim.widening(if app.active_left { super::layout::PanelId::ListLeft } else { super::layout::PanelId::ListRight })
 }
 
 /// Fade spans toward the background `bg`: `k` 1 as they are, 0 gone.

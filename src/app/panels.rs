@@ -35,10 +35,6 @@ impl App {
         }
         if self.panel.is_some() && self.active_left == left {
             self.active_left = !left;
-            // just opened: it slides open (on that side); else the wide list moves across
-            if !self.slide.is_some_and(|(t, k)| k == Slide::Open && t.elapsed() < SLIDE) {
-                self.slide = Some((Instant::now(), Slide::Across));
-            }
         }
     }
 
@@ -55,11 +51,7 @@ impl App {
         if self.hits.width > 0 && self.hits.width < 80 {
             return self.fail("Too narrow for a second panel");
         }
-        // a fresh pair: the sides as when two panels were last closed (`active_left` stays);
-        // the layout slides open
-        if self.panel.is_none() {
-            self.slide = Some((Instant::now(), Slide::Open));
-        }
+        // a fresh pair: the sides as when two panels were last closed (`active_left` stays)
         self.panel = Some(Panel::at(dir));
         self.refresh_panel();
         self.reading = false;
@@ -105,7 +97,6 @@ impl App {
         }
         if !self.active_left {
             self.swap_panel();
-            self.slide = None;
         }
         let Some(right) = self.panel.as_ref().map(|p| p.dir.clone()) else { return };
         let left = self.cwd.clone();
@@ -432,7 +423,6 @@ impl App {
             return self.info("One list: tab opens a second");
         }
         self.active_left = !self.active_left;
-        self.slide = Some((Instant::now(), Slide::Across));
     }
 
     pub fn swap_panel(&mut self) {
@@ -457,7 +447,6 @@ impl App {
         self.panel = Some(mine);
         self.refresh_panel();
         self.active_left = !self.active_left;
-        self.slide = Some((Instant::now(), Slide::Across));
     }
 
     /// Read the panel's folder again (after operations, on reload).
