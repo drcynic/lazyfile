@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **`commander` is the default key scheme** (typing filters, commands on Shift+letter).
+  If you used the old default, put `keys = "vim"` in the config to keep the vim keys.
 - Dates are shaded more for recent changes: the folder's newest date is brighter, and
   minutes, hours and days apart differ more clearly than months and years apart (the
   newest is still the brightest and the oldest the dimmest, per folder).

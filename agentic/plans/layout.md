@@ -37,7 +37,7 @@ to where it goes.
 | Fades | Columns and frames fade in and out instead of popping, by blending colors. Only on truecolor terminals; elsewhere they switch | Terminal cells can't be partly transparent; colors can be blended |
 | Frame colors | Animate too (active ↔ inactive) | Shows the focus moving |
 | Idle | Redraw at about 60 fps only while something moves; otherwise only on events, as now | No CPU when nothing happens |
-| Off switch | Config `animations = true`; `false` jumps to the target at once | Slow SSH, screen readers, taste |
+| Off switch | The existing `transitions` (on/off) and `transition_ms` settings; off jumps to the target at once | Slow SSH, screen readers, taste |
 | Path header (later) | Going into or out of a folder whose path is too long to show, the shown part of the path in the frame title scrolls, so you see which part stays and which goes | Makes deep paths readable while moving |
 
 ## Stages
@@ -50,7 +50,7 @@ to where it goes.
       transition comes from this.
 - [ ] 3. Width-driven content: list columns drop by width and state; check every panel
       at narrow widths.
-- [ ] 4. Fades for columns and frame colors (truecolor only); the `animations` setting.
+- [ ] 4. Fades for columns and frame colors (truecolor only); with `transitions` / `transition_ms`.
 - [ ] 5. The path header scrolling.
 
 ## Open questions

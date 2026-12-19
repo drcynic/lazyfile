@@ -38,18 +38,22 @@ should make clear where each panel comes from and goes: see [layout.md](layout.m
 | One concept per job | The jump list and the move picker are one panel ([navigation.md](navigation.md)). Help, the command palette and contextual command hints are one panel ([commands.md](commands.md)). Selection, search results, doubles and piped lists can all be collections ([collections.md](collections.md)) | Fewer things to learn; one filter, one ranking and one set of keys each |
 | Where panels go | **Left is "where"** (navigation). **The middle is the active list.** **Right is "what and how"** (preview, commands and help, or the other list) | One rule for the layout manager, and it can be learned once |
 | Keys keep their meaning | Context changes what is *shown* (sections, hints, suggestions), never what a key does | Keys that change meaning with context bite sooner or later |
-| Age shading | Shade dates by absolute age on a log scale (minutes, hours, days, weeks, months, older) instead of normalizing between the folder's newest and oldest item | Today one two-year-old file squeezes everything recent into the same shade. Absolute age stays stable and makes "today" stand out in any folder |
+| Age shading | Keep the shading normalized between the folder's newest and oldest item (the newest is always brightest), but bend the curve toward the recent end, widen the range, and lower the floor from an hour to a minute | Log age already makes one very old file matter little. What hid recent differences was the narrow range (60 % to 30 %, so a day apart was about 9 %), the even room per order of magnitude, and everything in the last hour looking the same |
 | Default key scheme | `commander` becomes the default (`keys` in the config). `vim` stays one setting away | Quick search by plain typing beats hjkl for anyone who sometimes uses arrow keys. The cost (commands on Shift are less discoverable) is what [commands.md](commands.md) pays back, so both should ship close together |
 | Transitions | Subtle and fast; ideally nobody notices them, but the app feels calmer than others. Always with a setting to turn them off | See [layout.md](layout.md) |
 
 ## Order
 
-- [ ] 1. **Quick wins.**
-      - Age shading by absolute log age (`dates::log_age` exists; `ui/list.rs` normalizes
-        it between the folder's lo/hi now). Pick fixed points for the brightest
-        (under an hour) and the dimmest (over a year).
-      - `keys = "commander"` as the default (config.rs, default_config.toml, README order,
-        CHANGELOG with a note for users who relied on the old default).
+- [x] 1. **Quick wins.**
+      - Age shading: normalized as before, the curve bent toward recent files.
+        Built: `dates::freshness` and `age_range`, shared by the list and the compare
+        view. `log_age` counts minutes (floor one minute, was an hour); the newest date
+        85 % (was 60 %), the oldest 30 %; brightness falls with x^0.8 of the normalized
+        log age. With a newest file of now and an oldest of three years: now 85 %,
+        10 minutes 72 %, an hour 65 %, a day 53 %, a week 46 %, a month 42 %, a year 33 %.
+      - `keys = "commander"` as the default (config.rs, default_config.toml, the README's
+        keys section with commander first, help text, CHANGELOG with a note for users of
+        the old default). Tests that relied on vim as the default now set it.
 - [ ] 2. **Layout manager and transitions:** [layout.md](layout.md). Everything after it
       adds or moves panels.
 - [ ] 3. **Command panel** (help, palette, context): [commands.md](commands.md). Fixes the

@@ -671,7 +671,7 @@ fn the_zip_command_packs_the_focused_folder() {
 #[test]
 fn bang_opens_the_command_line_for_a_shell_command_in_vim() {
     // (US keyboard: ! is Shift+1, which sends to space 1; on others it stays the shell)
-    let (_d, mut app) = fixture_with(Config { keyboard_layout: "fr".into(), ..Config::default() });
+    let (_d, mut app) = fixture_with(Config { keyboard_layout: "fr".into(), keys: "vim".into(), ..Config::default() });
     app.on_key(ch('!'));
     assert!(matches!(app.mode, Mode::Command));
     assert_eq!(app.cmd.input.text(), "!");
@@ -1028,7 +1028,7 @@ fn vim_labels() {
 
 #[test]
 fn bindings_from_the_config() {
-    let toml = "unbind = [\"d\"]\n[bindings]\ntrash = \"x\"\ngoto = \"ctrl-o\"\nfilter = \"f\"\n";
+    let toml = "keys = \"vim\"\nunbind = [\"d\"]\n[bindings]\ntrash = \"x\"\ngoto = \"ctrl-o\"\nfilter = \"f\"\n";
     let cfg: Config = toml::from_str(toml).unwrap();
     assert_eq!(cfg.keys, "vim");
     let (d, mut app) = fixture_with(cfg);
@@ -1053,7 +1053,7 @@ fn bindings_from_the_config() {
 
 #[test]
 fn enter_after_typing_a_filter_opens_the_match() {
-    let (d, mut app) = fixture_with(Config::default());
+    let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
     app.on_key(ch('/'));
     app.on_key(ch('s'));
     app.on_key(ch('r'));
@@ -4057,7 +4057,7 @@ fn shift_digit_goes_to_a_bookmark_and_never_moves_anything() {
 
 #[test]
 fn vim_shift_digit_goes_plain_digit_does_nothing_and_minus_goes_back() {
-    let (d, mut app) = fixture_with(Config::default());
+    let (d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
     let r = root(&d);
     let src = r.join("src");
     let i = app.bookmarks.add(&src);

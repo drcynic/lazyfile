@@ -118,7 +118,7 @@ impl Default for Config {
             confirm_trash: "folders".into(),
             edit_max_bytes: 1024 * 1024,
             wrap: true,
-            keys: "vim".into(),
+            keys: "commander".into(),
             editor: "quick".into(),
             editor_command: String::new(),
             unbind: Vec::new(),

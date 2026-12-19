@@ -358,7 +358,7 @@ pub const HELP: &[(&str, &str)] = &[
     (":", "Command line (:sort size), :!cmd in the shell"),
     ("esc", "Clear filter, selection, then one panel"),
     ("?", "These keys"),
-    ("keys = …", "Config: \"vim\" (default) or \"commander\""),
+    ("keys = …", "Config: \"commander\" (default) or \"vim\""),
     ("", "Selection (kept across folders)"),
     ("space ins", "Toggle select and move down"),
     ("shift-↑↓", "Extend selection"),

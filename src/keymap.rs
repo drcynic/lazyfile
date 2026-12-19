@@ -355,7 +355,7 @@ mod tests {
             assert!(readme.contains(&format!("| `{}`", a.name)), "README: no row for {}", a.name);
         }
         // the config example under "Files & configuration"
-        let from = readme.find("keys = \"vim\"              #").expect("config example");
+        let from = readme.find("keys = \"commander\"        #").expect("config example");
         let start = readme[..from].rfind("```toml").expect("its start") + 7;
         let end = start + readme[start..].find("```").expect("its end");
         let cfg: Result<crate::config::Config, _> = toml::from_str(&readme[start..end]);

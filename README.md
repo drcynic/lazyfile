@@ -4,7 +4,7 @@ A fast, keyboard-driven, single-panel file manager for the terminal, in the spir
 [lazyissue](https://github.com/pixtur/lazyissue) and lazygit.
 
 For people who want the speed of Total Commander or ranger in a terminal, without a
-long learning curve: vim keys (or Total Commander's type-to-filter), single-letter
+long learning curve: Total Commander's type-to-filter (or vim keys), single-letter
 commands, and undo for everything.
 
 *An independent project, not affiliated with lazygit, Total Commander or Double Commander.*
@@ -24,7 +24,7 @@ commands, and undo for everything.
 - **Integrated preview** for images, videos (with seek bar), PDFs, Markdown, source code
   with syntax highlighting, archives and folders.
 - **Integrated text editor.** Fix a config line in the preview pane without leaving.
-- **Intuitive.** Vim keys or Total Commander's type-to-filter, the keys you need always
+- **Intuitive.** Total Commander's type-to-filter or vim keys, the keys you need always
   shown at the bottom. And it tries to be nice to look at.
 
 ![Markdown preview](docs/screenshots/preview.png)
@@ -196,7 +196,12 @@ Two key schemes (and a variant); `keys` in the config picks one. The arrows, `En
 keys and Total Commander's F2/F5/F6/F7/F8 work in both. The footer and the help (`?`)
 show the keys of the scheme in use.
 
-**`vim`** (the default):
+**`commander`** (the default), as in Total Commander: plain keys go into the
+quick filter at once, and **commands are Shift+letter** (the filter ignores case, so
+capitals are free): `R` rename, `D` trash, `M` move, … `G` goes to a path, `H` shows
+hidden files, `Shift+1`…`9` go to a [bookmark](#jump-list).
+
+**`vim`** (`keys = "vim"`):
 
 - `j` `k` down and up, `h` up a folder, `l` into a folder (or read the file; `l` again
   edits it), `gg` and `G` to the first and last row, `J` `K` extend the selection;
@@ -213,23 +218,19 @@ show the keys of the scheme in use.
   path is `Ctrl+L`; `Shift+1`…`9` go to a [bookmark](#jump-list) (digits alone do nothing),
   `-` back to the folder before (and again back, as `cd -`). `!` is `Shift+1` on many
   keyboards, so a shell command is `:!`.
-- **Keyboard guard.** Mashed keys or a cat on the keyboard shouldn't empty a folder.
-  When two *different* weighty commands (trash, delete, move, copy, undo, redo) come
-  within half a second, the second is held back with a note ("Cat on the keyboard?
-  Skipped the move, too fast after the trash").
-  The first one ran as usual and `u` undoes it. The same command twice (`D` `D`) is
-  fine, and nothing waits: there's no delay on any key. `keyboard_guard_ms` sets the
-  time (0: off). It works the same in both key schemes.
-
-**`commander`** (`keys = "commander"`), as in Total Commander: plain keys go into the
-quick filter at once, and **commands are Shift+letter** (the filter ignores case, so
-capitals are free): `R` rename, `D` trash, `M` move, … `G` goes to a path, `H` shows
-hidden files, `Shift+1`…`9` go to a [bookmark](#jump-list).
 
 The quick filter, in both: rows that don't match stay in place but fade to about 20 %,
 and the cursor only stops on matches. `*` joins parts (`c*toml`), `^` anchors at the
 start. `Esc` clears the filter; `Backspace` deletes from it (and, in the commander
 scheme, goes up a folder when it is empty).
+
+**Keyboard guard.** Mashed keys or a cat on the keyboard shouldn't empty a folder.
+When two *different* weighty commands (trash, delete, move, copy, undo, redo) come
+within half a second, the second is held back with a note ("Cat on the keyboard?
+Skipped the move, too fast after the trash").
+The first one ran as usual and undo (`U`, vim: `u`) takes it back. The same command twice (`D` `D`) is
+fine, and nothing waits: there's no delay on any key. `keyboard_guard_ms` sets the
+time (0: off). It works the same in both key schemes.
 
 ### Selection across folders
 
@@ -1130,7 +1131,7 @@ search_skip = [".git", "node_modules"]  # folder names the search never reads (n
 confirm_trash = "folders" # the trash asks first for: "folders" (and several items), "multiple", "always"
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
 wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
-keys = "vim"              # "vim-direct": d m c r n t without Shift; "commander": typing filters, commands on Shift
+keys = "commander"        # typing filters, commands on Shift; "vim": h j k l, / filters; "vim-direct": d m c r n t without Shift too
 editor = "quick"          # → on a file being read: "quick" edit, or "external" (below)
 editor_command = ""       # the editor for E (and editor = "external"); empty: $VISUAL, $EDITOR, vi
 unbind = []               # built-in keys taken away, e.g. ["d"]

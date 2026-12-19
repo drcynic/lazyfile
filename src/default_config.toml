@@ -19,7 +19,7 @@ search_skip = [".git", "node_modules"]  # folder names the search never reads (n
 confirm_trash = "folders" # the trash asks first for: "folders" (and several items), "multiple", "always"
 edit_max_bytes = 1048576  # quick edit opens text files up to this size
 wrap = true               # long lines wrap in the preview and quick edit (Alt+Z toggles)
-keys = "vim"              # "vim-direct": d m c r n t without Shift; "commander": typing filters, commands on Shift
+keys = "commander"        # typing filters, commands on Shift; "vim": h j k l, / filters; "vim-direct": d m c r n t without Shift too
 editor = "quick"          # → on a file being read: "quick" edit, or "external" (below)
 editor_command = ""       # the editor for E (and editor = "external"); empty: $VISUAL, $EDITOR, vi
 unbind = []               # built-in keys taken away, e.g. ["d"]
