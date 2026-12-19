@@ -40,6 +40,7 @@ use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture, Event, KeyEventKind};
 use ratatui::crossterm::event::{KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
 use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -281,22 +282,31 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
                 Err(_) => break,
             }
         }
-        terminal.draw(|f| ui::draw(f, app))?;
-        if app.image_mode == app::ImageMode::Direct {
-            let font = app.picker.as_ref().map(|p| (p.font_size().width, p.font_size().height)).unwrap_or((8, 16));
-            let want = match (&app.image_slot, &app.preview) {
-                (Some((path, rect)), Some(p)) if p.path == *path => match (&p.png, &p.body) {
-                    (Some(png), preview::Body::Image(img)) => Some((path, *rect, png.as_slice(), (img.width(), img.height()))),
+        // one frame at a time: terminals that know synchronized output (mode 2026) hold the
+        // screen until the frame is complete, so a half-drawn one never shows; the others
+        // ignore it
+        let _ = execute!(std::io::stdout(), BeginSynchronizedUpdate);
+        let drawn = terminal.draw(|f| ui::draw(f, app)).map(|_| ());
+        let drawn = drawn.and_then(|_| {
+            if app.image_mode == app::ImageMode::Direct {
+                let font = app.picker.as_ref().map(|p| (p.font_size().width, p.font_size().height)).unwrap_or((8, 16));
+                let want = match (&app.image_slot, &app.preview) {
+                    (Some((path, rect)), Some(p)) if p.path == *path => match (&p.png, &p.body) {
+                        (Some(png), preview::Body::Image(img)) => Some((path, *rect, png.as_slice(), (img.width(), img.height()))),
+                        _ => None,
+                    },
                     _ => None,
-                },
-                _ => None,
-            };
-            // the next preview still on its way: the picture shown stays until it's there
-            // (taking it away first would leave the panel empty for a moment)
-            if want.is_some() || !app.preview_waiting {
-                direct.sync(&mut std::io::stdout(), want, font)?;
+                };
+                // the next preview still on its way: the picture shown stays until it's there
+                // (taking it away first would leave the panel empty for a moment)
+                if want.is_some() || !app.preview_waiting {
+                    direct.sync(&mut std::io::stdout(), want, font)?;
+                }
             }
-        }
+            Ok(())
+        });
+        let _ = execute!(std::io::stdout(), EndSynchronizedUpdate);
+        drawn?;
         let frame = if app.animating() { 16 } else { 100 };
         if event::poll(Duration::from_millis(frame))? {
             // everything waiting, read at once: a paste the terminal typed in comes as keys
