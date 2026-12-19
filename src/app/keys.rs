@@ -120,6 +120,7 @@ impl App {
             crate::keymap::Target::Named("compare") => self.start_compare(),
             crate::keymap::Target::Named("snapshot") => self.write_snapshot(),
             crate::keymap::Target::Named("find_duplicates") => self.find_duplicates(),
+            crate::keymap::Target::Named("journal") => self.show_journal(),
             crate::keymap::Target::Named("collect") => self.collect(),
             crate::keymap::Target::Named("uncollect") => self.uncollect(),
             crate::keymap::Target::Named("config") => self.open_config(),
@@ -317,6 +318,14 @@ impl App {
             }
             Err(e) => self.fail(format!("Can't change the collection: {e}")),
         }
+    }
+
+    /// `:journal`: what lazyfile did to files, in the command output (the newest last).
+    pub(super) fn show_journal(&mut self) {
+        let Some(p) = self.journal_path.clone() else { return self.fail("No journal is kept") };
+        let lines = crate::audit::lines(&p, JOURNAL_OPS);
+        let cwd = self.cwd.clone();
+        self.cmd.show_text("journal", &cwd, lines);
     }
 
     /// `:find_duplicates`: the files in the focused folder (or this one) with the same
@@ -949,3 +958,6 @@ fn output_path(line: &str, dir: &Path) -> Option<PathBuf> {
     let p = if p.is_absolute() { p } else { dir.join(p) };
     std::fs::symlink_metadata(&p).is_ok().then_some(p)
 }
+
+/// Operations `:journal` shows (the newest).
+const JOURNAL_OPS: usize = 300;

@@ -1001,6 +1001,8 @@ pub struct App {
     pub collection: Option<PathBuf>,
     /// Where collections are made.
     pub(crate) collections_dir: Option<PathBuf>,
+    /// The journal of operations (`:journal` reads it).
+    pub(crate) journal_path: Option<PathBuf>,
     /// With two panels: the active list is the left one. Kept when they close: they open
     /// on the same sides again.
     pub active_left: bool,
@@ -1099,6 +1101,7 @@ impl App {
             jump_parked: None,
             collection: None,
             collections_dir: env.collections.clone(),
+            journal_path: env.journal.clone(),
             dupes: cfg.duplicates.then(|| {
                 let dtx = tx.clone();
                 crate::dupes::spawn(env.hashes.clone(), move |p, c| {

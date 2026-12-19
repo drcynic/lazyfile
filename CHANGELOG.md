@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `:journal`: what lazyfile did to files, read from its journal: each operation with its time,
+  every path (from → to; undos say what came back from the trash), and how it ended, a
+  failed step and why included.
 - In a collection, what you select counts as here (its rows come from many folders): `M` / `C`
   go to the other list or ask where, as in a folder, instead of "move here"; the Selection
   box no longer repeats the rows; selected elsewhere, the hint says `C` adds to the collection.

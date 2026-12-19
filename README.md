@@ -653,7 +653,9 @@ Every operation can be undone with `U` (and redone with `Y`), **also after a res
 Deleting means moving to the system trash; undo takes the items back out. Before
 undoing, lazyfile checks that nothing changed since: a copy that was edited afterwards
 isn't removed, a file isn't moved back over a new file of the same name. Every step is
-written to a journal before it runs.
+written to a journal before it runs. **`:journal`** reads it back: what lazyfile did, operation
+by operation, every path from → to (an undo too: "restored ~/Pictures/photo-001.jpg (from the
+trash)"), and how each ended, a failed step and why included.
 
 Moving a single file in view to the trash asks nothing (undo is one key away). A folder,
 several items, or items in other folders (a selection) ask first. The question for a
@@ -979,6 +981,7 @@ a file (not in the dialogs, the search or quick edit).
 | `config_reset` | | | The config file back to the defaults (`u` brings the old one back) |
 | `snapshot` | | | A snapshot of the focused folder, written beside it ([Snapshots](#snapshots)) |
 | `find_duplicates` | | | Files with the same content in the focused folder (or this one): groups, in the command output ([Preview](#preview)) |
+| `journal` | | | What lazyfile did to files: every operation, each path (from → to), how it ended, the newest last, in the command output |
 | `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
 | `extract` | | | Unpack each archive beside it (zip, tar, tar.gz); the archive stays ([Archives](#archives)). Also `:unpack` |
 | `unzip` | | | Unpack each archive beside it, then the archive to the trash: the way back from `zip` ([Archives](#archives)) |

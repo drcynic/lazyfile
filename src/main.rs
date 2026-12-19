@@ -1,5 +1,6 @@
 mod app;
 mod collection;
+mod audit;
 mod command;
 mod compare;
 mod archive;
