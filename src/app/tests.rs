@@ -5011,3 +5011,34 @@ fn question_mark_opens_help_where_it_means_nothing_typed() {
     app.on_key(ch('?'));
     assert_eq!(matches!(app.mode, Mode::Command), cfg!(windows));
 }
+
+#[test]
+fn a_new_folder_path_makes_only_what_is_missing() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::create_dir(r.join("TestFolder")).unwrap();
+    // "TestFolder/B": B in the folder that is there
+    app.on_key(ch('N'));
+    type_text(&mut app, "TestFolder/B");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(!app.message.as_ref().is_some_and(|m| m.1), "{:?}", app.message);
+    assert!(r.join("TestFolder/B").is_dir());
+    // "x/y/z": all three, and one undo takes them all (the folder that was there stays)
+    app.on_key(ch('N'));
+    type_text(&mut app, "x/y/z");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(r.join("x/y/z").is_dir());
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(!r.join("x").exists(), "one undo removes what was made");
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(!r.join("TestFolder/B").exists() && r.join("TestFolder").is_dir());
+    // there already: said so, nothing made
+    app.on_key(ch('N'));
+    type_text(&mut app, "TestFolder");
+    app.on_key(key(KeyCode::Enter));
+    assert!(app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("exists")), "{:?}", app.message);
+}

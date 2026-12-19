@@ -371,6 +371,17 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
         Request::Trash { paths } => paths.iter().try_for_each(|p| do_step(Planned::Trash(p.clone()), &mut batch, ctx)),
         Request::Delete { paths } => paths.iter().try_for_each(|p| do_step(Planned::Delete(p.clone()), &mut batch, ctx)),
         Request::Rename { pairs } => rename_all(&pairs, &mut batch, ctx),
+        // a folder: the missing folders on the way made too, the outermost first (one batch:
+        // undone together, the innermost first)
+        Request::Create { path, dir: true } => {
+            let mut missing: Vec<PathBuf> = path.ancestors().take_while(|p| !exists(p)).map(Path::to_path_buf).collect();
+            missing.reverse();
+            if missing.is_empty() {
+                Err(anyhow!("{} exists", path.display()))
+            } else {
+                missing.into_iter().try_for_each(|p| do_step(Planned::Create(p, true), &mut batch, ctx))
+            }
+        }
         Request::Create { path, dir } => do_step(Planned::Create(path, dir), &mut batch, ctx),
         Request::Write { path, content, expect } => {
             // the new content goes to a file first: the journal and the step name files only

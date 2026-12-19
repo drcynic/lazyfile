@@ -693,14 +693,15 @@ impl App {
                     self.fail("A file name can't contain /");
                     return;
                 }
-                // "a/b/c" makes nested folders: only the first is recorded (undo removes it if still empty)
-                let first = text.split('/').next().unwrap_or(text);
-                let path = self.cwd.join(first);
-                self.focus_after = Some(path.clone());
-                self.send(Request::Create { path: path.clone(), dir: kind == InputKind::NewFolder });
-                if let Some(rest) = text.split_once('/').map(|(_, r)| r).filter(|r| !r.is_empty()) {
-                    let _ = std::fs::create_dir_all(path.join(rest));
+                // "a/b/c" makes the folders of it that are missing (`a` may be there already),
+                // journaled as one step: one undo removes them
+                let path = self.cwd.join(text.trim_matches('/'));
+                if ops::exists(&path) {
+                    return self.fail(format!("{} exists already", text.trim_matches('/')));
                 }
+                let first = text.split('/').find(|s| !s.is_empty()).unwrap_or(text);
+                self.focus_after = Some(self.cwd.join(first));
+                self.send(Request::Create { path, dir: kind == InputKind::NewFolder });
             }
             InputKind::Rename => {
                 let Some(from) = target else { return };

@@ -757,10 +757,8 @@ impl App {
         let Some(h) = self.jump_parked.take() else { return };
         self.mode = Mode::History(h);
         let Some(parent) = parent.filter(|_| !name.is_empty()) else { return };
-        if name.contains(['/', '\\']) {
-            return self.fail("A folder name can't contain / (one folder at a time here)");
-        }
-        let path = parent.join(name);
+        // ("a/b": the folders missing on the way made too)
+        let path = parent.join(name.replace('\\', "/").trim_matches('/'));
         if ops::exists(&path) {
             return self.fail(format!("{name} exists already"));
         }

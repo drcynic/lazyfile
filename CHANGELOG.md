@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A new folder named like `TestFolder/B` makes only the folders missing on the way (it said
+  "TestFolder exists" before); they are one step for undo. `F7` in the jump list takes such
+  a path too.
 - `?` opens the help where typing it would mean nothing: the jump list and the filter,
   compare, an empty search or command line, and name prompts on Windows. It is still typed
   in search patterns, shell commands, quick edit and (on Linux and macOS) file names.
