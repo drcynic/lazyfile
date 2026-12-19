@@ -2,6 +2,8 @@
 
 > **Superseded** (2026-12-15) by [two-panels.md](two-panels.md) (issue #21): too
 > cumbersome in use, since you can't work in the panel. Kept for the decisions' history.
+> Picking a target with `M` / `C` came back (2026-12-19) in the jump list, as part of the
+> move flow rather than a panel of its own: [navigation.md](navigation.md).
 
 Issue #2. A thin second column showing another space: where files go. Classic two-panel
 sorting without giving up the single-panel layout. Experimental: if it doesn't earn its

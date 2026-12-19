@@ -7,6 +7,11 @@ no sidebar.
 
 Written 2026-12-18 from a design talk with the user. Stages 1 to 5 built, most of 6 with 4.
 
+> **Grown on** (2026-12-19) by [navigation.md](navigation.md): the jump list moved to a
+> column on the left, finds folders from a folder index, is the move / copy picker for
+> `M` / `C` with one panel, and goes into folders with `→` (opening as the other list
+> moved to `Ctrl+→`). The decisions below are kept; where they differ, navigation.md wins.
+
 ## Why spaces go
 
 Spaces did three jobs at once: bookmarks, recent places (with the place inside each),
@@ -112,6 +117,7 @@ and move targets. What happened in daily use:
       After: the jump list moved to the right, in the preview's column (one list or both
       of two panels stay; with two it no longer takes the other list's place), framed
       like the lists.
+      Later moved again, to the left ([navigation.md](navigation.md) stage 3).
 - [x] 5. Selection box below the active list, with the out-of-sight rule, the row per
       folder, the height limit.
       Built: `ui/sidebar.rs` (`selection_out_of_sight`, `selection_box_height`,
