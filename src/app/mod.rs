@@ -774,7 +774,6 @@ pub struct App {
     arrived: Instant,
     pub error: Option<String>,
     pub message: Option<(String, bool, Instant)>,
-    pub help: bool,
     pub quit: bool,
     /// Whether the terminal window has the focus (as the terminal reports it; one that
     /// doesn't report it always counts as focused). Without it everything is drawn dimmed.
@@ -1082,7 +1081,6 @@ impl App {
             follow: true,
             error: None,
             message: None,
-            help: false,
             quit: false,
             focused: true,
             quit_when_idle: false,

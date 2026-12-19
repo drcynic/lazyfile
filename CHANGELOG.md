@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The help window is gone: the command panel is the help. `?` and `F1` open it, choosing from
+  it at once. The footer shows only a few hints for the moment and `: commands`.
 - The command panel's recent list ranks commands by how often and how recently you ran them
   (the last one stays first, to run it again), kept between runs.
 - Tab: in the list that becomes the other one, the fading size and date columns no longer cut

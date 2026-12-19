@@ -81,26 +81,6 @@ fn four_size_steps_share_a_row_of_braille() {
 }
 
 #[test]
-fn every_key_shows_in_the_help_whatever_the_height() {
-    for (w, h) in [(220u16, 30u16), (150, 45), (100, 90)] {
-        for (vim, direct) in [(false, false), (true, false), (true, true)] {
-            let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
-            t.draw(|f| draw_help(f, f.area(), vim, direct, '`', &[])).unwrap();
-            let buf = t.backend().buffer();
-            let text: String = (0..h).map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n").collect();
-            for (k, d) in HELP {
-                assert!(text.contains(d), "{w}x{h} vim {vim}: {k} {d} missing\n{text}");
-            }
-            assert!(text.contains("ctrl-x") && text.contains("Swap sides"));
-            // the vim keys without Shift, but what changes files with it (vim-direct:
-            // without too)
-            assert_eq!(text.contains("m  F6"), direct, "{text}");
-            assert_eq!(text.contains("M  F6"), !direct, "{text}");
-        }
-    }
-}
-
-#[test]
 fn folders_wrap_after_a_slash() {
     assert_eq!(wrap_path("~/project/build/output/", 12), ["~/project/", "build/", "output/"]);
     assert_eq!(wrap_path("a/averyveryverylongname/", 8), ["a/", "averyver", "yverylon", "gname/"]);
@@ -432,4 +412,19 @@ fn the_path_slides_into_and_out_of_a_folder() {
     let still = text(path_title(&app, 500));
     app.turn = Some(crate::app::Turn { start: std::time::Instant::now(), deeper: true, from: deep.clone(), old: Vec::new() });
     assert_eq!(text(path_title(&app, 500)), still);
+}
+
+#[test]
+fn vim_labels() {
+    use super::footer::vim_label;
+    // what changes files keeps its Shift; vim-direct drops it as for the rest
+    assert_eq!(vim_label("M  F6", false), "M  F6");
+    assert_eq!(vim_label("D  del  F8", false), "D  del  F8");
+    assert_eq!(vim_label("M  F6", true), "m  F6");
+    assert_eq!(vim_label("S", false), "s");
+    assert_eq!(vim_label("H", false), ".");
+    assert_eq!(vim_label("G  ctrl-l", false), "ctrl-l");
+    assert_eq!(vim_label("tab  ⇧↑↓ J K", false), "tab  ⇧↑↓ J K");
+    assert_eq!(vim_label("type", false), "/");
+    assert_eq!(vim_label("ctrl-c", false), "ctrl-c");
 }

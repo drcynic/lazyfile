@@ -400,7 +400,7 @@ impl App {
                 c.swap();
                 self.active_left = !self.active_left;
             }
-            KeyCode::Char('?') => self.help = true,
+            KeyCode::Char('?') => self.open_help(),
             _ => {}
         }
     }

@@ -214,9 +214,6 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         }
         draw_footer(f, footer, app);
         draw_toast(f, main, app);
-        if app.help {
-            draw_help(f, area, app.cfg.vim_keys(), app.cfg.direct_keys(), app.jump_key, &app.keymap.shown);
-        }
         app.image_slot = None;
         app.anim.forget();
         return;
@@ -274,11 +271,8 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         draw_multi_rename(f, main, app);
     }
     draw_toast(f, main, app);
-    if app.help {
-        draw_help(f, area, app.cfg.vim_keys(), app.cfg.direct_keys(), app.jump_key, &app.keymap.shown);
-    }
     // a directly placed image would cover popups
-    if app.help || !matches!(app.mode, Mode::Normal | Mode::Search(_)) {
+    if !matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         app.image_slot = None;
     }
 }
@@ -310,6 +304,6 @@ use preview_view::*;
 use footer::*;
 use dialogs::*;
 use layout::{layout, rect_of, LayoutInput, PanelId};
-pub use footer::{braille_bar, vim_label};
+pub use footer::braille_bar;
 pub use dialogs::lit_color;
 pub use compare_view::grouped;

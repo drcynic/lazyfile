@@ -72,7 +72,14 @@ separate palette, `?` stays help" in [command-line.md](command-line.md#named-com
       the session as `command_runs`; two lazyfiles merge by the larger count and the
       later time; an old session's `commands` become one run each. Only commands run
       from `:` count, not keys.
-- [ ] 4. The help window and `?` / F1 go; the footer shrinks; README and CHANGELOG.
+- [x] 4. The help window and `?` / F1 go; the footer shrinks; README and CHANGELOG.
+      Built: `draw_help` and `HELP` are gone. Assumption (the F1 question): `?` and F1
+      stay, but open the command panel (`App::open_help`), choosing from it at once and
+      also over a shell command's output. The list's footer: three or four hints for the
+      moment (nothing selected: filter, enter, two panels; a selection here: two panels,
+      trash, clear; selected elsewhere: move here, copy here, clear; two panels: move,
+      copy, switch) and `: commands`. The footers of the dialogs, the search, reading and
+      quick edit stay as they are until stage 6.
 - [ ] 5. Help topics: `docs/help/*.md`, drill in and out, the README linking them.
 - [ ] 6. Modes as context: the jump list, search, rename and quick edit open the panel
       with their commands first (needs [docked-dialogs.md](docked-dialogs.md) for the

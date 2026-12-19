@@ -109,13 +109,14 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         &[("type", "filter"), ("↑↓", "matches"), ("enter →", "open"), ("esc", "clear"), ("bksp", "delete")]
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
+    // the list: a few hints for the moment, the rest is in the command panel (`:`)
     } else if !app.selection.is_empty() && app.selection_dirs().iter().all(|d| *d == app.cwd) {
         // everything selected is here: two panels to move it elsewhere
-        &[("tab", "two panels"), ("P", "copy paths"), ("R", "rename"), ("D", "trash"), ("spc", "select"), ("esc", "clear selection"), ("A", "all"), ("?", "help")]
+        &[("tab", "two panels"), ("D", "trash"), ("esc", "clear selection"), (":", "commands")]
     } else if !app.selection.is_empty() {
-        &[("M", "move here"), ("C", "copy here"), ("P", "copy paths"), ("D", "trash"), ("esc", "clear selection"), ("?", "help")]
+        &[("M", "move here"), ("C", "copy here"), ("esc", "clear selection"), (":", "commands")]
     } else {
-        &[("type", "filter"), ("spc", "select"), ("←", "up"), ("→", "enter/read"), ("tab", "two panels"), ("R", "rename"), ("N", "new folder"), ("D", "trash"), ("U", "undo"), ("?", "help")]
+        &[("type", "filter"), ("→", "enter/read"), ("tab", "two panels"), (":", "commands")]
     };
     let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
     // keys = "vim": / filters, h and l move, commands without Shift
@@ -135,11 +136,9 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         let to = if app.selection_elsewhere() { "here".to_string() } else { format!("→ {}", app.panel_name()) };
         let (m, c) = if app.cfg.direct_keys() { ("m", "c") } else { ("M", "C") };
         hints.retain(|(k, _)| !k.eq_ignore_ascii_case("M") && !k.eq_ignore_ascii_case("C") && k != "tab");
-        hints.splice(0..0, [(m.into(), format!("move {to}")), (c.into(), format!("copy {to}")), ("tab".into(), "switch".into()), ("^x".into(), "swap sides".into()), ("esc".into(), "one panel".into())]);
-        if !app.selection.is_empty() {
-            // Esc clears the selection first
-            hints.retain(|(k, d)| !(k == "esc" && d == "one panel"));
-        }
+        // (the other hints of the moment after these, as room allows)
+        hints.retain(|(k, _)| k != "type" && !k.starts_with('→') && !k.starts_with("l "));
+        hints.splice(0..0, [(m.into(), format!("move {to}")), (c.into(), format!("copy {to}")), ("tab".into(), "switch".into())]);
     }
     let room = (area.width as usize).saturating_sub(right.width() + 1);
     let mut spans = vec![Span::raw(" ")];

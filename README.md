@@ -193,8 +193,8 @@ end
 ### Keys: vim or commander
 
 Two key schemes (and a variant); `keys` in the config picks one. The arrows, `Enter`, `Space`, the Ctrl
-keys and Total Commander's F2/F5/F6/F7/F8 work in both. The footer and the help (`?`)
-show the keys of the scheme in use.
+keys and Total Commander's F2/F5/F6/F7/F8 work in both. The footer and the command panel
+(`:`, also `?` and `F1`) show the keys of the scheme in use.
 
 **`commander`** (the default), as in Total Commander: plain keys go into the
 quick filter at once, and **commands are Shift+letter** (the filter ignores case, so
@@ -743,9 +743,9 @@ as long.
 
 ## Keyboard shortcuts
 
-`?` shows them all in the app, for the scheme in use. The table below writes the
-commands as in the `commander` scheme (`S`, `M`, `R`, …); with the `vim` keys, the
-default, they need no Shift (`s`, …) except what changes files (`D` `M` `C` `R` `N` `T`
+The command panel (`:`, `?` or `F1`) shows them all in the app, for the scheme in use. The
+table below writes the commands as in the `commander` scheme (`S`, `M`, `R`, …); with the
+`vim` keys they need no Shift (`s`, …) except what changes files (`D` `M` `C` `R` `N` `T`
 keep it; not with `vim-direct`), `/` starts the filter, `.` toggles hidden files (see
 [Keys](#keys-vim-or-commander)).
 
@@ -879,7 +879,7 @@ Keys are written `x`, `X` (Shift+x), `ctrl-x`, `alt-x`, `shift-x`, `F1`…`F12`,
 `esc`, `tab`, `shift-tab`, `space`, `backspace`, `del`, `ins`, `left`, `right`, `up`, `down`, `home`,
 `end`, `pgup`, `pgdn`. A key you bind wins over what it did before. Mistakes (an unknown
 action or key, a key bound twice, a key that had another action) are shown at start;
-the help (`?`) lists your bindings at the end. They work in the list and while reading
+the command panel shows your bindings with the keys of each command. They work in the list and while reading
 a file (not in the dialogs, the search or quick edit).
 
 | Action | commander | vim | |
@@ -903,7 +903,7 @@ a file (not in the dialogs, the search or quick edit).
 | `search` | `ctrl-f` | `ctrl-f` | Search below this folder |
 | `goto` | `G` | `ctrl-l` | Go to a path |
 | `command_line` | `:` | `:` | Command line |
-| `help` | `?` | `?` | Help |
+| `help` | `?` | `?` | The command panel, which is the help (also `F1`) |
 | `bookmark_1` … `bookmark_9` | | | Go to bookmark 1 … 9 (`Shift+1…9` in both schemes) |
 | `bookmark` | `W` | `W` | Bookmark the focused folder (on a file: this folder) |
 | `select` | `space` | `space` | Toggle select and move down |

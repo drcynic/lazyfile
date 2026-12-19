@@ -43,7 +43,7 @@ pub const ACTIONS: &[Action] = &[
     a("search", "ctrl-f", "", "Search below this folder"),
     a("goto", "G", "ctrl-l", "Go to a path"),
     a("command_line", ":", "", "Command line"),
-    a("help", "?", "", "Help"),
+    a("help", "?", "", "The command panel, which is the help: every command and key"),
     a("bookmark_1", "", "", "Go to bookmark 1"),
     a("bookmark_2", "", "", "Go to bookmark 2"),
     a("bookmark_3", "", "", "Go to bookmark 3"),
@@ -620,57 +620,6 @@ mod command_list {
         }
         for n in NOTES {
             assert!(!n.key.is_empty() && n.what.len() > 3, "{}", n.key);
-        }
-    }
-
-    /// The help window's keys, as written there ("alt-← →", "D  del  F8"), as single keys
-    /// in the spelling of the action list.
-    fn keys_of(written: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        for part in written.split("  ") {
-            let mut prefix = String::new();
-            for tok in part.split(' ').filter(|t| !t.is_empty() && *t != "(vim)") {
-                let (pre, rest) = match tok.rfind('-') {
-                    Some(i) if i > 0 && i + 1 < tok.len() => (format!("{}-", &tok[..i]), &tok[i + 1..]),
-                    _ => (String::new(), tok),
-                };
-                if !pre.is_empty() {
-                    prefix = pre;
-                }
-                // "↑↓": two keys
-                let names: Vec<&str> = match rest {
-                    "↑↓" => vec!["up", "down"],
-                    "←" => vec!["left"],
-                    "→" => vec!["right"],
-                    "PgUp" => vec!["pgup"],
-                    "PgDn" => vec!["pgdn"],
-                    "Home" => vec!["home"],
-                    "End" => vec!["end"],
-                    r => vec![r],
-                };
-                out.extend(names.into_iter().map(|n| format!("{prefix}{n}")));
-            }
-        }
-        out
-    }
-
-    #[test]
-    fn every_key_in_the_help_has_a_command_or_a_note() {
-        let known = |k: &str| {
-            ACTIONS.iter().any(|a| a.key == k || a.vim == k || a.extra_keys().contains(&k))
-                || k.strip_prefix(':').is_some_and(|n| crate::command::find(n).is_some())
-        };
-        for (written, what) in crate::ui::dialogs::HELP {
-            if written.is_empty() || NOTES.iter().any(|n| keys_of(n.key) == keys_of(written)) {
-                continue;
-            }
-            for k in keys_of(written) {
-                assert!(known(&k), "help row {written:?} ({what}): {k:?} is no command's key and no note");
-            }
-        }
-        // and the other way: each note is in the help (until the panel replaces it)
-        for n in NOTES {
-            assert!(crate::ui::dialogs::HELP.iter().any(|(k, _)| keys_of(k) == keys_of(n.key)) || n.key == "esc", "note {:?} not in the help", n.key);
         }
     }
 

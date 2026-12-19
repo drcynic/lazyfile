@@ -220,10 +220,6 @@ impl App {
                 self.offset = self.offset.saturating_sub(3);
             }
             MouseEventKind::Down(MouseButton::Left) => {
-                if self.help {
-                    self.help = false;
-                    return;
-                }
                 if let Some((_, facet)) = self.hits.preview_facets.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y).cloned() {
                     self.search_folder_for(facet);
                     return;

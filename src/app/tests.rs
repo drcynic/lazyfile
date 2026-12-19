@@ -1036,21 +1036,6 @@ fn vim_keys_commands_need_no_shift_but_changes_do() {
 }
 
 #[test]
-fn vim_labels() {
-    use crate::ui::vim_label;
-    // what changes files keeps its Shift; vim-direct drops it as for the rest
-    assert_eq!(vim_label("M  F6", false), "M  F6");
-    assert_eq!(vim_label("D  del  F8", false), "D  del  F8");
-    assert_eq!(vim_label("M  F6", true), "m  F6");
-    assert_eq!(vim_label("S", false), "s");
-    assert_eq!(vim_label("H", false), ".");
-    assert_eq!(vim_label("G  ctrl-l", false), "ctrl-l");
-    assert_eq!(vim_label("tab  ⇧↑↓ J K", false), "tab  ⇧↑↓ J K");
-    assert_eq!(vim_label("type", false), "/");
-    assert_eq!(vim_label("ctrl-c", false), "ctrl-c");
-}
-
-#[test]
 fn bindings_from_the_config() {
     let toml = "keys = \"vim\"\nunbind = [\"d\"]\n[bindings]\ntrash = \"x\"\ngoto = \"ctrl-o\"\nfilter = \"f\"\n";
     let cfg: Config = toml::from_str(toml).unwrap();
@@ -4335,4 +4320,35 @@ fn frames_fade_between_active_and_quiet_on_tab() {
     assert!(active != SURFACE1 && active != LAVENDER && other != SURFACE1 && other != LAVENDER, "on the way: {active:?} {other:?}");
     app.anim.clock = Some(t0 + Duration::from_secs(2));
     assert_eq!(corners(&mut app), (LAVENDER, SURFACE1), "then the other way round");
+}
+
+#[test]
+fn question_mark_and_f1_open_the_command_panel_and_the_footer_points_there() {
+    let (_d, mut app) = fixture();
+    let screen = |app: &mut App| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..30).map(|y| (0..140).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n").collect::<String>()
+    };
+    // the list's footer: a few hints and where the rest is
+    let s = screen(&mut app);
+    let footer = s.lines().last().unwrap();
+    assert!(footer.contains(": commands") && footer.contains("filter"), "{footer}");
+    assert!(!footer.contains("rename") && !footer.contains("new folder"), "the rest is in the panel: {footer}");
+    for k in [ch('?'), key(KeyCode::F(1))] {
+        app.mode = Mode::Normal;
+        // even with a shell command's output on the line, the panel shows, choosing
+        app.cmd.run = None;
+        app.on_key(k);
+        assert!(matches!(app.mode, Mode::Command) && app.cmd_list_shown() && app.cmd.listing);
+        let s = screen(&mut app);
+        assert!(s.contains("Commands") && s.contains("moving"), "{s}");
+    }
+    // vim-direct: what changes files without Shift there too
+    let (_d, mut app) = fixture_with(Config { keys: "vim-direct".into(), ..Config::default() });
+    app.on_key(ch('?'));
+    app.cmd.input.set("move");
+    let s = screen(&mut app);
+    assert!(s.lines().any(|l| l.contains("move") && l.contains(" m F6")), "{s}");
 }

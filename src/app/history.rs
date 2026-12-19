@@ -222,6 +222,16 @@ impl App {
         self.mode = Mode::Command;
     }
 
+    /// `?` and F1: the command panel, which is the help, choosing from it at once (also
+    /// when the last shell command's output would show on an empty line).
+    pub fn open_help(&mut self) {
+        self.open_command();
+        self.cmd.input.set("");
+        self.cmd.back = None;
+        self.cmd.listing = true;
+        self.cmd.pick = 0;
+    }
+
     pub(super) fn on_command_key(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let alt = k.modifiers.contains(KeyModifiers::ALT);

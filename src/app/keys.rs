@@ -59,10 +59,6 @@ impl App {
         if let Mode::Search(s) = &mut self.mode {
             s.follow = true;
         }
-        if self.help {
-            self.help = false;
-            return;
-        }
         // `/` while reading: finding in the text (before the bindings and the vim keys:
         // n and N step through the matches)
         if !self.reading {
@@ -368,7 +364,7 @@ impl App {
         }
         let text = self.cmd.input.text();
         let t = text.trim_start();
-        if t.is_empty() { self.cmd.run.is_none() } else { !t.starts_with('!') }
+        if t.is_empty() { self.cmd.run.is_none() || self.cmd.listing } else { !t.starts_with('!') }
     }
 
     /// The command line has the focus and shows the last shell command's output.
@@ -674,7 +670,7 @@ impl App {
             KeyCode::Char('c') if ctrl => self.copy_files(),
             KeyCode::Char('v') if ctrl => self.paste_files(),
             KeyCode::Char('g') if ctrl => self.drag(),
-            KeyCode::F(1) => self.help = true,
+            KeyCode::F(1) => self.open_help(),
             KeyCode::F(10) => self.request_quit(),
             KeyCode::Char('q') if ctrl => self.request_quit(),
             KeyCode::Char('r') if ctrl => {
@@ -702,7 +698,7 @@ impl App {
 
     pub(super) fn on_char(&mut self, c: char) {
         match c {
-            '?' => self.help = true,
+            '?' => self.open_help(),
             '/' => self.start_search(),
             c if c == self.jump_key && !self.backtick_echo() => self.open_jump(),
             c if c == self.jump_key => {}
