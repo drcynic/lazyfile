@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Prompts (new folder, new file, go to, a bookmark's name) dock across the list, at its top
+  or bottom, away from the cursor.
 - The "names taken" and "quit while working" questions dock at the bottom of the list
   instead of floating in the middle of the screen.
 - The rename dialog for several items takes the list's place instead of covering the screen.

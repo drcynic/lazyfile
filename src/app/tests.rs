@@ -4634,3 +4634,19 @@ fn names_taken_docks_at_the_lists_bottom() {
     assert!(title > list.y + 2, "the list's first rows stay");
     assert_eq!(buf[(list.x - 1, title)].symbol(), "╭", "as wide as the list");
 }
+
+#[test]
+fn input_prompts_dock_on_the_lists_side_away_from_the_cursor() {
+    let (_d, mut app) = fixture();
+    app.on_key(ch('N'));
+    let draw = |app: &mut App| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..20).find(|&y| (0..120).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>().contains("New folder")).unwrap()
+    };
+    // the cursor at the top: the prompt at the bottom, the focused row in view
+    let y = draw(&mut app);
+    assert!(y > app.hits.list.y + app.hits.list.height / 2, "at the bottom: {y}");
+    assert!(app.hits.list.x > 0 && y > app.hits.list.y + 1);
+}

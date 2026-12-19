@@ -42,7 +42,11 @@ stage 6 of [commands.md](commands.md).
       (ui/dialogs.rs) puts "names taken" and "quit while working" at the bottom of the
       list's column (over the selection box, when one shows) across its width; a list
       too narrow for them falls back to centered (answers "narrow terminals" for these).
-- [ ] 4. Input prompts (new folder, go to, bookmark name) the same way.
+- [x] 4. Input prompts (new folder, go to, bookmark name) the same way.
+      Built: `draw_input` gets the list's column; the prompt spans it, three rows, at the
+      top or the bottom, whichever is away from the cursor. Not done: while the jump
+      list asks for a new folder's name (`F7`) the jump panel hides (it is drawn from
+      `Mode::History`; the list waits in `jump_parked`).
 - [ ] 5. Each one as a context for the command panel.
 
 ## Open questions

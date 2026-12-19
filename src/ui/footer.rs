@@ -298,15 +298,12 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
     {
         return draw_rename_in_row(f, row, input, app);
     }
-    let w = area.width.saturating_sub(4).min(80);
-    // rename: over the focused row; others: near the top of the list
-    let row_y = if *kind == InputKind::Rename && app.parked_search.is_none() && app.cursor >= app.hits.list_offset {
-        app.hits.list.y + (app.cursor - app.hits.list_offset) as u16
-    } else {
-        area.y + 2
-    };
-    let y = row_y.saturating_sub(1).max(area.y).min(area.y + area.height.saturating_sub(3));
-    let r = Rect { x: area.x + (area.width - w) / 2, y, width: w, height: 3 };
+    // others (and rename out of view): docked across the list, at its top or its bottom,
+    // whichever is away from the cursor (the focused row stays in view)
+    let h = 3.min(area.height);
+    let cursor_y = app.hits.list.y + app.cursor.saturating_sub(app.hits.list_offset) as u16;
+    let at_bottom = cursor_y < area.y + area.height / 2;
+    let r = if at_bottom { Rect { y: area.bottom() - h, height: h, ..area } } else { Rect { height: h, ..area } };
     f.render_widget(Clear, r);
     let block = panel_block(LAVENDER).style(Style::default().bg(MANTLE)).title(Span::styled(format!(" {title} "), fg(BLUE).bold()));
     let inner = block.inner(r);
