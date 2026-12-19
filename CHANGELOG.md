@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- File icons are colored by family: media pink, text green, code blue, archives orange,
+  documents red. Within a family the shade says what it is: video and sound strong, photos
+  medium, GIFs and drawings light; compiled code strong, scripts medium, shell and markup
+  light; prose strong, data medium, settings and logs light.
 - Wrapped text in the preview (Markdown too) scrolls by the rows you see, not by lines: a
   long paragraph no longer jumps by its whole height.
 - Going into a folder in the jump list (`→`): the folder is the heading, the search row

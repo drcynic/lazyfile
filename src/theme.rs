@@ -96,19 +96,64 @@ pub fn kind_of(name: &str, is_dir: bool) -> Kind {
     }
 }
 
+/// A family of file colors: one hue, from strong to light.
+struct Family {
+    strong: Color,
+    medium: Color,
+    light: Color,
+}
+
+/// Media (video, sound, pictures): pink.
+const MEDIA: Family = Family { strong: Color::Rgb(0xee, 0x72, 0xb8), medium: Color::Rgb(0xf2, 0x9c, 0xd2), light: Color::Rgb(0xf5, 0xc6, 0xe6) };
+/// Text (prose, data, settings): green.
+const WORDS: Family = Family { strong: Color::Rgb(0x7c, 0xd6, 0x74), medium: Color::Rgb(0xa6, 0xe3, 0xa1), light: Color::Rgb(0xcb, 0xea, 0xc4) };
+/// Code: blue, toward cyan (folders have the plain blue).
+const CODE: Family = Family { strong: Color::Rgb(0x45, 0xb4, 0xe8), medium: Color::Rgb(0x7c, 0xc8, 0xee), light: Color::Rgb(0xb2, 0xdf, 0xf3) };
+/// Archives and disk images: orange.
+const PACKED: Family = Family { strong: Color::Rgb(0xf5, 0x93, 0x5a), medium: Color::Rgb(0xfa, 0xb3, 0x87), light: Color::Rgb(0xf8, 0xd0, 0xb2) };
+/// Documents (PDF, office): red.
+const PAPERS: Family = Family { strong: Color::Rgb(0xf0, 0x6e, 0x88), medium: Color::Rgb(0xf3, 0x96, 0xab), light: Color::Rgb(0xf2, 0xbd, 0xc8) };
+
+/// The color of a kind of file: its family's middle shade ([`file_color`] picks the shade
+/// by the extension).
 pub fn kind_color(k: Kind) -> Color {
     match k {
         Kind::Dir => BLUE,
-        Kind::Image => MAUVE,
-        Kind::Video => PINK,
-        Kind::Audio => TEAL,
-        Kind::Pdf => RED,
-        Kind::Archive => PEACH,
-        Kind::Code => GREEN,
-        Kind::Text => TEXT,
-        Kind::Doc => SAPPHIRE,
+        Kind::Image => MEDIA.medium,
+        Kind::Video | Kind::Audio => MEDIA.strong,
+        Kind::Pdf => PAPERS.strong,
+        Kind::Archive => PACKED.strong,
+        Kind::Code => CODE.medium,
+        Kind::Text => WORDS.medium,
+        Kind::Doc => PAPERS.medium,
         Kind::Exec => YELLOW,
         Kind::Other => SUBTEXT,
+    }
+}
+
+/// The color of a file's icon: its kind's family (media pink, text green, code blue,
+/// archives orange, documents red), strong to light by what it is: video and sound
+/// strong, photos medium, GIFs and drawings light; compiled languages strong, scripts
+/// medium, shell and markup light; prose strong, data medium, settings and logs light.
+pub fn file_color(name: &str, kind: Kind) -> Color {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let e = ext.as_str();
+    match kind {
+        Kind::Video | Kind::Audio => MEDIA.strong,
+        Kind::Image if matches!(e, "gif" | "svg" | "ico") => MEDIA.light,
+        Kind::Image => MEDIA.medium,
+        Kind::Code if matches!(e, "sh" | "zsh" | "bash" | "fish" | "ps1" | "html" | "htm" | "css" | "scss") => CODE.light,
+        Kind::Code if matches!(e, "py" | "js" | "ts" | "tsx" | "jsx" | "rb" | "php" | "lua" | "ex" | "exs" | "clj" | "r" | "jl" | "sql" | "vue" | "svelte") => CODE.medium,
+        Kind::Code => CODE.strong,
+        Kind::Text if matches!(e, "txt" | "md" | "markdown" | "rst") => WORDS.strong,
+        Kind::Text if matches!(e, "csv" | "tsv" | "json" | "jsonl" | "xml" | "yaml" | "yml") => WORDS.medium,
+        Kind::Text => WORDS.light,
+        Kind::Archive if matches!(e, "iso" | "dmg" | "deb" | "rpm") => PACKED.light,
+        Kind::Archive => PACKED.strong,
+        // design files are pictures in the making
+        Kind::Doc if matches!(e, "psd" | "fig" | "blend" | "afdesign") => MEDIA.strong,
+        Kind::Doc if matches!(e, "rtf" | "epub") => PAPERS.light,
+        k => kind_color(k),
     }
 }
 

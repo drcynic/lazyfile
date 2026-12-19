@@ -765,7 +765,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     // the filter shades non-matching rows to about 20 %
     let shade = |c: Color| if dim { blend(c, BASE, 0.22) } else { c };
     // names gray with a hint of the kind's color (folders bold and plain gray)
-    let icon_color = if e.broken { RED } else { kind_color(e.kind) };
+    let icon_color = if e.broken { RED } else { crate::theme::file_color(&e.name, e.kind) };
     let name_base = if e.broken {
         RED
     } else if selected {

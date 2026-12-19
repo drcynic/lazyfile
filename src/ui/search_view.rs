@@ -149,7 +149,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         };
         let name_start = path.rfind('/').map(|i| i + 1).unwrap_or(0);
         let kind = kind_of(&path[name_start..], *is_dir);
-        let mut spans = vec![row_mark(selected, cursor), Span::styled(format!("{} ", file_icon(&path[name_start..], kind)), fg(kind_color(kind)))];
+        let mut spans = vec![row_mark(selected, cursor), Span::styled(format!("{} ", file_icon(&path[name_start..], kind)), fg(crate::theme::file_color(&path[name_start..], kind)))];
         // the size: files from the listing, folders when counted already
         // reading a file: names only
         let size = if app.reading {

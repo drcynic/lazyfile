@@ -82,7 +82,7 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 bg = blend(GREEN, BASE, 0.45 * k.max(0.0));
             }
             let lead = |room: usize| {
-                let mut v = vec![Span::raw(" "), Span::styled(format!("{icon} "), fg(dim(kind_color(e.kind))))];
+                let mut v = vec![Span::raw(" "), Span::styled(format!("{icon} "), fg(dim(crate::theme::file_color(&e.name, e.kind))))];
                 let busy = app.busy(&e.path);
                 let mut names = name_spans(&label, e.is_dir, room.saturating_sub(if busy.is_some() { 2 } else { 0 }), style, bg);
                 if let Some(now) = busy {

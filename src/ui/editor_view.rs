@@ -12,7 +12,7 @@ pub(super) fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
     let name = ed.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let kind = kind_of(&name, false);
     let mut head = vec![
-        Span::styled(format!("{} ", file_icon(&name, kind)), fg(kind_color(kind))),
+        Span::styled(format!("{} ", file_icon(&name, kind)), fg(crate::theme::file_color(&name, kind))),
         Span::styled(trunc(&name, (area.width as usize).saturating_sub(24)), fg(LAVENDER).bold()),
         Span::styled("  editing", fg(PEACH)),
     ];

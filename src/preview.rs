@@ -305,7 +305,7 @@ fn folder(path: &Path, p: &mut Preview) {
         .take(200)
         .map(|(d, n)| {
             let k = theme::kind_of(&n, d);
-            let mut v = vec![Span::styled(format!("{} ", theme::file_icon(&n, k)), Style::default().fg(theme::kind_color(k)))];
+            let mut v = vec![Span::styled(format!("{} ", theme::file_icon(&n, k)), Style::default().fg(theme::file_color(&n, k)))];
             v.extend(item_name(n, d));
             Line::from(v)
         })
@@ -369,7 +369,7 @@ fn archive(path: &Path, format: crate::archive::Format, p: &mut Preview) {
         .map(|(n, d, count, bytes)| {
             let k = theme::kind_of(&n, d);
             let info = if d { format!("  {count} · {}", human_size(bytes)) } else { format!("  {}", human_size(bytes)) };
-            let mut v = vec![Span::styled(format!("{} ", theme::file_icon(&n, k)), Style::default().fg(theme::kind_color(k)))];
+            let mut v = vec![Span::styled(format!("{} ", theme::file_icon(&n, k)), Style::default().fg(theme::file_color(&n, k)))];
             v.extend(item_name(n, d));
             v.push(Span::styled(info, Style::default().fg(theme::OVERLAY0)));
             Line::from(v)

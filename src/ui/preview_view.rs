@@ -24,7 +24,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     let Some(e) = app.preview_entry() else { return };
     let width = area.width as usize;
     let mut lines = vec![Line::from(vec![
-        Span::styled(format!("{} ", file_icon(&e.name, e.kind)), fg(kind_color(e.kind))),
+        Span::styled(format!("{} ", file_icon(&e.name, e.kind)), fg(crate::theme::file_color(&e.name, e.kind))),
         Span::styled(trunc(&e.name, width.saturating_sub(3)), fg(if app.reading { LAVENDER } else { TEXT }).bold()),
     ])];
     let kv = |k: &str, v: String| {
