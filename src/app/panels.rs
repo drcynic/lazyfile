@@ -50,7 +50,17 @@ impl App {
                 if other == here {
                     return self.info(format!("The other list shows {} already", name(&here)));
                 }
-                self.open_panel(&here);
+                // a visit there: its old folder in its history (back after Tab brings it)
+                if let Some(p) = self.panel.as_mut() {
+                    let old = std::mem::replace(&mut p.dir, here.clone());
+                    p.back.retain(|q| *q != old);
+                    p.back.push(old);
+                    p.forward.clear();
+                    p.filter.clear();
+                    p.offset = 0;
+                    p.focus = None;
+                }
+                self.refresh_panel();
                 self.info(format!("The other list shows {} too", name(&here)));
             } else {
                 if other == self.cwd {

@@ -6209,6 +6209,7 @@ fn ctrl_arrows_send_folders_with_spaces_between_far_apart_places() {
     let b = d.path().join("other drive").join("_backup Tom");
     std::fs::create_dir_all(a.join("inner folder")).unwrap();
     std::fs::create_dir_all(&b).unwrap();
+    std::fs::write(a.join("z notes.txt"), "x").unwrap();
     app.go_to(&a);
     settle(&mut app);
     app.active_left = false;
@@ -6224,4 +6225,17 @@ fn ctrl_arrows_send_folders_with_spaces_between_far_apart_places() {
     settle(&mut app);
     assert_eq!(app.cwd, b);
     assert!(!app.active_left, "the right list stays active");
+    // sent there, Tab, back: the other list's folder as it was
+    app.go_to(&a);
+    settle(&mut app);
+    app.open_panel(&b);
+    app.on_key(key(KeyCode::End));
+    app.on_key(ctrl(KeyCode::Left));
+    settle(&mut app);
+    assert_eq!(app.panel.as_ref().unwrap().dir, a);
+    app.on_key(key(KeyCode::Tab));
+    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+    settle(&mut app);
+    assert_eq!(app.cwd, b, "back where it was");
+    assert_eq!(app.panel.as_ref().unwrap().dir, a);
 }
