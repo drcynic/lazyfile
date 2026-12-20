@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A bookmark picked in the jump list (`Enter` or its digit) goes to its own folder;
+  `Shift+1…9` in the list still go back to where you were inside it. Looking through the
+  jump list no longer changes that place.
 - `:journal`: what lazyfile did to files, read from its journal: each operation with its time,
   every path (from → to; undos say what came back from the trash), and how it ended, a
   failed step and why included.

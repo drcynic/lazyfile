@@ -3891,17 +3891,20 @@ fn jump_list_bookmarks_numbers_and_digits() {
     backtick(&mut app);
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.cwd, r);
-    // inside, then away: 3 goes back to where you were in it
+    // inside, then away: 3 in the jump list picks the bookmark itself
     app.go_to(&photos.join("2024"));
     app.go_to(&r);
     backtick(&mut app);
     app.on_key(ch('3'));
     assert!(matches!(app.mode, Mode::Normal));
-    assert_eq!(app.cwd, photos.join("2024"));
+    assert_eq!(app.cwd, photos);
     assert_eq!(app.back.last(), Some(&r), "a visit: back goes where you were");
-    // already in it: to its own folder
-    backtick(&mut app);
-    app.on_key(ch('3'));
+    // Shift+3 in the list: back to where you were in it; again: its own folder
+    app.go_to(&photos.join("2024"));
+    app.go_to(&r);
+    app.on_key(ch('#'));
+    assert_eq!(app.cwd, photos.join("2024"));
+    app.on_key(ch('#'));
     assert_eq!(app.cwd, photos);
     // a number no bookmark has: says so, and the list closes (the next ` opens it again)
     backtick(&mut app);
@@ -4076,12 +4079,26 @@ fn bookmarks_remember_the_place_inside() {
     std::fs::create_dir(r.join("src/deep")).unwrap();
     app.go_to(&r.join("src/deep"));
     app.go_to(&r);
-    // the jump list, Enter on it: back where we were in it
+    // the jump list: passing over it (which shows src) leaves the place it remembers
+    backtick(&mut app);
+    type_text(&mut app, "sr");
+    assert!(app.filter.is_empty(), "the jump list's text stays in the jump list");
+    assert_eq!(app.jump_focused().unwrap().kind, JumpKind::Bookmark(0));
+    app.history_follow();
+    assert_eq!(app.cwd, r.join("src"), "the bookmark itself is shown");
+    app.on_key(key(KeyCode::Esc));
+    // (the first Esc clears the text)
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(app.cwd, r);
+    assert_eq!(app.bookmarks.list[0].target(), r.join("src/deep"));
+    // Enter on it: the bookmark itself, not the place inside
     backtick(&mut app);
     jump_down_to(&mut app, JumpKind::Bookmark(0));
     app.on_key(key(KeyCode::Enter));
-    assert_eq!(app.cwd, r.join("src/deep"));
+    assert_eq!(app.cwd, r.join("src"));
     assert!(matches!(app.mode, Mode::Normal));
+    assert!(app.filter.is_empty());
 }
 
 #[test]

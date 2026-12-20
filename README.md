@@ -282,8 +282,9 @@ the active list.
   [folder index](#files--configuration) (folders below your home and bookmarks, walked in
   the background), ranked by how well the name matches, how near home or a bookmark the
   folder is, and whether you were there lately.
-- **`1`…`9`** go to the bookmark with that number: back to where you were inside it; if
-  you're already in it, to its own folder. Digits filter only inside a folder you went into.
+- **`1`…`9`** go to the bookmark with that number, its own folder (as `Enter` on its row
+  does). `Shift+1`…`9` in the list are the other way: back to where you were inside it.
+  Digits filter only inside a folder you went into.
 - **`→` goes into** the folder under the cursor (the focused row says how many folders it
   holds): the folder becomes the heading, with the search under it and its subfolders
   hanging from it (typing filters them), the cursor on the first one, while the list beside

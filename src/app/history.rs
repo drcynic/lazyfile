@@ -73,7 +73,7 @@ impl App {
         }
         let mut rows = vec![JumpRow::plain(h.origin.clone(), JumpKind::Here)];
         for (i, b) in self.bookmarks.list.iter().enumerate() {
-            rows.push(JumpRow { path: b.root.clone(), go: b.target(), kind: JumpKind::Bookmark(i), key: b.key, label: b.name() });
+            rows.push(JumpRow { path: b.root.clone(), go: b.root.clone(), kind: JumpKind::Bookmark(i), key: b.key, label: b.name() });
         }
         for d in &self.drives {
             if !rows[1..].iter().any(|r| r.path == d.root) {
@@ -208,8 +208,9 @@ impl App {
         }
     }
 
-    /// A digit in the jump popup (or Shift+digit in the list, later): go to bookmark
-    /// `key`, back to where you were in it; already in it, to its own folder.
+    /// Shift+digit in the list: go to bookmark `key`, back to where you were in it; already
+    /// in it, to its own folder. A digit in the jump popup: to its own folder (picking a
+    /// bookmark there picks the place).
     pub(super) fn jump_to_key(&mut self, key: u8) {
         if matches!(&self.mode, Mode::History(h) if h.send.is_some()) {
             return match self.bookmarks.by_key(key) {
@@ -229,18 +230,18 @@ impl App {
             }
             return self.info(format!("No bookmark {key} (⇧{key} on a row in the jump list gives it that number)"));
         };
-        let origin = match std::mem::replace(&mut self.mode, Mode::Normal) {
-            Mode::History(h) => h.origin,
+        let (origin, picked) = match std::mem::replace(&mut self.mode, Mode::Normal) {
+            Mode::History(h) => (h.origin, true),
             other => {
                 self.mode = other;
-                self.cwd.clone()
+                (self.cwd.clone(), false)
             }
         };
         if self.cwd != origin {
             self.look_at(&origin);
         }
         let b = &self.bookmarks.list[i];
-        let dest = if self.bookmarks.containing(&origin) == Some(i) { b.root.clone() } else { b.target() };
+        let dest = if picked || self.bookmarks.containing(&origin) == Some(i) { b.root.clone() } else { b.target() };
         if !dest.is_dir() {
             return self.fail(format!("{} isn't there any more", crate::ui::tilde(&dest)));
         }
@@ -675,6 +676,8 @@ impl App {
             // stay here: that is a visit, and where the list was opened is before it
             KeyCode::Enter => {
                 let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+                let here = self.cwd.clone();
+                self.bookmarks.visit(&here);
                 if self.cwd != h.origin {
                     self.back.retain(|p| *p != h.origin);
                     self.back.push(h.origin);

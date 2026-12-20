@@ -79,7 +79,11 @@ impl App {
             self.anchor = None;
         }
         let focus = focus.map(|s| s.to_string()).or_else(|| self.remembered.get(dir).cloned());
-        self.bookmarks.visit(dir);
+        // (a look while stepping through the jump list isn't a visit: a bookmark keeps where
+        // you were in it)
+        if !self.stepping {
+            self.bookmarks.visit(dir);
+        }
         if self.archive.is_some() || self.collection.is_some() {
             // nothing to watch inside an archive (a collection is reloaded after each change)
             self.watcher = None;
