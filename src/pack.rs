@@ -26,13 +26,15 @@ const STORED: &[&str] = &[
 
 /// Pack `folder` into the zip file `out` (created; must not exist). `progress` gets the
 /// bytes read as they go; `cancel` stops it (the half-written file is removed).
+#[cfg(test)]
 pub fn zip_folder(folder: &Path, out: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Packed> {
-    zip_items(&[folder.to_path_buf()], out, cancel, progress)
+    zip_items(&[folder.to_path_buf()], out, cancel, progress, &mut |_| {})
 }
 
 /// Pack files and folders into the zip file `out`, each at its top by its name (`:pack`).
-/// Two with the same name: refused before anything is written.
-pub fn zip_items(items: &[std::path::PathBuf], out: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Packed> {
+/// Two with the same name: refused before anything is written. `at` gets each file as
+/// it starts: the items in the order given, inside each folder by name, depth first.
+pub fn zip_items(items: &[std::path::PathBuf], out: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64), at: &mut dyn FnMut(&Path)) -> Result<Packed> {
     let mut names = std::collections::HashSet::new();
     for i in items {
         let n = i.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -42,54 +44,48 @@ pub fn zip_items(items: &[std::path::PathBuf], out: &Path, cancel: &AtomicBool, 
     }
     // only a file made here is removed when it fails
     let file = std::fs::OpenOptions::new().write(true).create_new(true).open(out).with_context(|| out.display().to_string())?;
-    let res = write(file, items, cancel, progress);
+    let res = write(file, items, cancel, progress, at);
     if res.is_err() {
         let _ = std::fs::remove_file(out);
     }
     res
 }
 
-fn write(file: std::fs::File, items: &[std::path::PathBuf], cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Packed> {
+fn write(file: std::fs::File, items: &[std::path::PathBuf], cancel: &AtomicBool, progress: &mut dyn FnMut(u64), at: &mut dyn FnMut(&Path)) -> Result<Packed> {
     let mut zip = ZipWriter::new(std::io::BufWriter::new(file));
     let mut packed = Packed::new();
-    let mut stack = Vec::new();
     let mut buf = vec![0u8; 1 << 20];
-    // the items: files and links at the top at once, folders walked below
+    // the items in the order given; a folder's items by name, depth first (the order the
+    // lists tell done from waiting by)
     for item in items {
         let top = item.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "folder".into());
-        let m = std::fs::symlink_metadata(item).with_context(|| item.display().to_string())?;
-        if m.is_dir() {
-            stack.push((item.clone(), top));
-        } else {
-            add(&mut zip, &mut packed, item, &m, top, &mut buf, cancel, progress)?;
-        }
-    }
-    // (walked in the order given)
-    stack.reverse();
-    while let Some((dir, name)) = stack.pop() {
-        let meta = std::fs::symlink_metadata(&dir)?;
-        zip.add_directory(format!("{name}/"), options(&meta, CompressionMethod::Stored))?;
-        packed.insert(format!("{name}/"), (0, 0));
-        let mut entries: Vec<_> = std::fs::read_dir(&dir).with_context(|| dir.display().to_string())?.collect::<std::io::Result<_>>()?;
-        entries.sort_by_key(|e| e.file_name());
-        for e in entries {
-            if cancel.load(Ordering::Relaxed) {
-                bail!("cancelled");
-            }
-            let path = e.path();
-            let m = std::fs::symlink_metadata(&path)?;
-            let entry = format!("{name}/{}", e.file_name().to_string_lossy());
-            if m.is_dir() {
-                stack.push((path, entry));
-            } else {
-                add(&mut zip, &mut packed, &path, &m, entry, &mut buf, cancel, progress)?;
-            }
-        }
+        walk(&mut zip, &mut packed, item, top, &mut buf, cancel, progress, at)?;
     }
     let w = zip.finish()?;
     let f = w.into_inner().map_err(|e| e.into_error())?;
     f.sync_all()?;
     Ok(packed)
+}
+
+/// `path` as `entry`: a folder with everything below it, by name.
+#[allow(clippy::too_many_arguments)]
+fn walk<W: Write + std::io::Seek>(zip: &mut ZipWriter<W>, packed: &mut Packed, path: &Path, entry: String, buf: &mut [u8], cancel: &AtomicBool, progress: &mut dyn FnMut(u64), at: &mut dyn FnMut(&Path)) -> Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        bail!("cancelled");
+    }
+    let m = std::fs::symlink_metadata(path).with_context(|| path.display().to_string())?;
+    if !m.is_dir() {
+        at(path);
+        return add(zip, packed, path, &m, entry, buf, cancel, progress);
+    }
+    zip.add_directory(format!("{entry}/"), options(&m, CompressionMethod::Stored))?;
+    packed.insert(format!("{entry}/"), (0, 0));
+    let mut entries: Vec<_> = std::fs::read_dir(path).with_context(|| path.display().to_string())?.collect::<std::io::Result<_>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        walk(zip, packed, &e.path(), format!("{entry}/{}", e.file_name().to_string_lossy()), buf, cancel, progress, at)?;
+    }
+    Ok(())
 }
 
 /// A file (read, its CRC-32 noted) or a link (stored as a link) as `entry`; sockets and

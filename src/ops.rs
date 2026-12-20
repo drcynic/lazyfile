@@ -554,7 +554,7 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
                 bail!("{} is there (left from an earlier try?): remove it first", part.display());
             }
             let cancel: &AtomicBool = ctx.cancel;
-            let packed = crate::pack::zip_folder(&from, &part, cancel, &mut |n| report(ctx, n, false))?;
+            let packed = crate::pack::zip_items(std::slice::from_ref(&from), &part, cancel, &mut |n| report(ctx, n, false), &mut |p| packing(std::slice::from_ref(&from), p))?;
             if let Err(e) = crate::pack::check(&part, &packed, cancel, &mut |n| report(ctx, n, false)) {
                 let _ = std::fs::remove_file(&part);
                 return Err(e.context(format!("checking the zip of {}: the folder stays", from.display())));
@@ -576,7 +576,7 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
                 bail!("{} is there (left from an earlier try?): remove it first", part.display());
             }
             let cancel: &AtomicBool = ctx.cancel;
-            let packed = crate::pack::zip_items(&from, &part, cancel, &mut |n| report(ctx, n, false))?;
+            let packed = crate::pack::zip_items(&from, &part, cancel, &mut |n| report(ctx, n, false), &mut |p| packing(&from, p))?;
             if let Err(e) = crate::pack::check(&part, &packed, cancel, &mut |n| report(ctx, n, false)) {
                 let _ = std::fs::remove_file(&part);
                 return Err(e.context(format!("checking {}", to.display())));
@@ -1277,6 +1277,18 @@ thread_local! {
     static NAMES: std::cell::Cell<(Names, usize)> = const { std::cell::Cell::new((Names::Refuse, 0)) };
     /// The items whose names the target can't hold, found by the running request.
     static BAD_NAMES: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A zip being written got to file `p` of one of `items`: that item is the one worked on,
+/// `p` where in it (sent with the next report), as a copy says it.
+fn packing(items: &[PathBuf], p: &Path) {
+    let Some(top) = items.iter().find(|t| p.starts_with(t)) else { return };
+    let name = top.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    PROGRESS.with(|g| {
+        let mut g = g.borrow_mut();
+        g.current = name;
+        g.within = p.strip_prefix(top).map(Path::to_path_buf).unwrap_or_default();
+    });
 }
 
 /// The next item of a batch starts: one progress (bytes done and the item's name), sent now.
@@ -2197,6 +2209,22 @@ mod tests {
         t.ok(copy(Names::Replace));
         assert!(t.p("stick/r/what_/x.txt").exists() && t.p("stick/r/fine/y.txt").exists());
         crate::drives::TEST_FS.with(|f| *f.borrow_mut() = None);
+    }
+
+    #[test]
+    fn packing_says_which_item_and_where_in_it() {
+        let t = setup();
+        for f in ["a/z.txt", "a/b/1.txt", "c/2.txt"] {
+            t.write(f, f);
+        }
+        let seen = t.run_reporting(Request::Pack { sources: vec![t.p("a"), t.p("c")], to: t.p("out.zip") });
+        let mut at: Vec<(String, PathBuf)> = seen.iter().filter(|p| !p.within.as_os_str().is_empty()).map(|p| (p.current.clone(), p.within.clone())).collect();
+        at.dedup();
+        // each item named as it's packed; inside, by name and depth first
+        assert_eq!(at, [("a".into(), "b/1.txt".into()), ("a".into(), "z.txt".into()), ("c".into(), "2.txt".into())]);
+        // zipping a folder too
+        let seen = t.run_reporting(Request::Zip { folders: vec![t.p("c")] });
+        assert!(seen.iter().any(|p| p.current == "c" && p.within == Path::new("2.txt")));
     }
 }
 

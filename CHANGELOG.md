@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `:pack` and zipping a folder update the queue marks as they go: the item being packed
+  spins, the rows inside it show what's packed, what's being packed and what waits (they
+  stayed "waiting" until the end). Folders go into a zip by name, depth first.
 - A list that scrolls shows where its selected rows (yellow) and the focused file's copies
   (teal) are, as braille dots in the column left of its frame (four to a row of the
   screen), in both lists. Nothing shows when the list fits.
