@@ -78,7 +78,8 @@ impl App {
             self.cursor = 0;
             self.anchor = None;
         }
-        let focus = focus.map(|s| s.to_string()).or_else(|| self.remembered.get(dir).cloned());
+        let from_top = std::mem::take(&mut self.from_top);
+        let focus = focus.map(|s| s.to_string()).or_else(|| if from_top { None } else { self.remembered.get(dir).cloned() });
         // (a look while stepping through the jump list isn't a visit: a bookmark keeps where
         // you were in it)
         if !self.stepping {

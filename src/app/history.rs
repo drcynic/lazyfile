@@ -20,8 +20,10 @@ impl App {
         self.info(if back { "Nothing before this in the history" } else { "Nothing after this in the history" });
     }
 
-    /// Show `dir` without it counting as a visit.
+    /// Show `dir` without it counting as a visit. Looked at from the jump list (not where
+    /// it was opened): from its top row.
     pub(super) fn look_at(&mut self, dir: &Path) {
+        self.from_top = matches!(&self.mode, Mode::History(h) if h.origin != dir);
         self.stepping = true;
         self.go_to(dir);
         self.stepping = false;
@@ -246,6 +248,8 @@ impl App {
             return self.fail(format!("{} isn't there any more", crate::ui::tilde(&dest)));
         }
         if dest != self.cwd {
+            // picked in the jump list: from the top (Shift+digit: where you were in it)
+            self.from_top = picked;
             self.go_to(&dest);
         }
     }
@@ -804,6 +808,7 @@ impl App {
             return self.fail(format!("No folder {}", crate::ui::tilde(&dest)));
         }
         self.mode = Mode::Normal;
+        self.from_top = true;
         self.go_to(&dest);
     }
 

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A folder picked in the jump list starts on its top row, not on the row you were on there
+  long ago; `Shift+1…9`, `←` and `Esc` still come back to that row.
 - The tab at the start of the path line (a bookmark or drive) ends in a shaded `/`, like
   every folder after it.
 - `:pack`: the selection, files and folders together, into one new zip (checked like `:zip`),

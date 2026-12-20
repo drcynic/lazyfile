@@ -5254,3 +5254,39 @@ fn pack_puts_files_and_folders_into_one_new_zip() {
     settle(&mut app);
     assert!(dest.join("code.zip").is_file(), "{:?}", app.message);
 }
+
+#[test]
+fn a_folder_picked_in_the_jump_list_starts_at_its_top_row() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let on = |app: &App| app.focused().map(|e| e.name.clone()).unwrap_or_default();
+    // in root, on beta.rs; then away
+    app.cursor = app.view.iter().position(|&i| app.entries[i].name == "beta.rs").unwrap();
+    app.go_to(&r.join("src"));
+    settle(&mut app);
+    // back by a typed path in the jump list: the top row, not beta.rs
+    backtick(&mut app);
+    type_text(&mut app, "..");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert_eq!(app.cwd, r);
+    assert_eq!(app.cursor, 0, "on {}", on(&app));
+    // Esc in the jump list: back on the row you were on
+    app.cursor = app.view.iter().position(|&i| app.entries[i].name == "beta.rs").unwrap();
+    backtick(&mut app);
+    app.on_key(key(KeyCode::Down));
+    settle(&mut app);
+    app.on_key(key(KeyCode::Esc));
+    settle(&mut app);
+    assert_eq!(app.cwd, r);
+    assert_eq!(on(&app), "beta.rs");
+    // Shift+digit: where you were, on the row you were on
+    let i = app.bookmarks.add(&r);
+    app.bookmarks.set_key(i, Some(1));
+    app.go_to(&r.join("src"));
+    settle(&mut app);
+    app.on_key(ch('!'));
+    settle(&mut app);
+    assert_eq!(app.cwd, r);
+    assert_eq!(on(&app), "beta.rs");
+}

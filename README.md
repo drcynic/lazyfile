@@ -277,7 +277,8 @@ the lists move right, one or both of two panels, and the preview stays while the
 the active list. No row is focused when it opens: the list still shows where you are.
 
 - **Type to filter** (the name shown and the path); `↑↓` show each folder in the list at
-  once, `Enter` stays there, `Esc` (or `` ` `` again) goes back where you were.
+  once, `Enter` stays there, `Esc` (or `` ` `` again) goes back where you were. A folder
+  picked here starts on its top row (`Shift+1`…`9` and `Esc` come back to the row you were on).
 - **Folders you never visited** show too, under "found": the best matches by name from the
   [folder index](#files--configuration) (folders below your home and bookmarks, walked in
   the background), ranked by how well the name matches, how near home or a bookmark the

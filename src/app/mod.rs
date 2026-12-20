@@ -1003,6 +1003,9 @@ pub struct App {
     pub collection: Option<PathBuf>,
     /// Where the collection shown was opened from: ← goes back there.
     pub(crate) collection_from: Option<PathBuf>,
+    /// The next folder shown starts on its top row, not where you were in it (picked in
+    /// the jump list: why that row had the focus is long forgotten).
+    pub(crate) from_top: bool,
     /// Where collections are made.
     pub(crate) collections_dir: Option<PathBuf>,
     /// Moves sent from the collection shown (collection, the label, the items): their rows
@@ -1108,6 +1111,7 @@ impl App {
             jump_parked: None,
             collection: None,
             collection_from: None,
+            from_top: false,
             collections_dir: env.collections.clone(),
             uncollecting: Vec::new(),
             journal_path: env.journal.clone(),
