@@ -851,6 +851,7 @@ impl App {
     pub fn on_msg(&mut self, m: Msg) {
         match m {
             Msg::Duplicates(folder, checked, groups) => self.show_duplicates(folder, checked, groups),
+            Msg::Missing(to, checked, probable, missing) => self.show_missing(to, checked, probable, missing),
             Msg::Copies(p, c) => {
                 if c.is_empty() {
                     self.has_copies.remove(&p);

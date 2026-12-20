@@ -5664,3 +5664,40 @@ fn the_copies_of_the_focused_file_get_a_dot_in_both_panels() {
     let screen = screen_text(&mut app);
     assert!(screen.contains("•2026-06-16.mp4") && screen.contains(" other.mp4") && screen.contains(" clip-002.mp4"), "{screen}");
 }
+
+#[test]
+fn collect_missing_then_copy_keeps_the_copies_at_hand() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::create_dir_all(r.join("phone")).unwrap();
+    std::fs::create_dir_all(r.join("target/sorted")).unwrap();
+    std::fs::write(r.join("phone/IMG_0001.jpg"), "new photo, nowhere else").unwrap();
+    std::fs::write(r.join("phone/IMG_0002.jpg"), "already sorted").unwrap();
+    std::fs::copy(r.join("phone/IMG_0002.jpg"), r.join("target/sorted/beach.jpg")).unwrap();
+    std::fs::create_dir_all(r.join("target/inbox")).unwrap();
+    app.go_to(&r.join("phone"));
+    settle(&mut app);
+    app.open_panel(&r.join("target"));
+    settle(&mut app);
+    app.collect_missing();
+    let t = Instant::now();
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    while crate::collection::count(&c) == 0 && t.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("phone/IMG_0001.jpg")], "only what the target lacks");
+    // copied from the collection into the target's inbox: the collection holds the copies
+    app.close_panel();
+    app.open_collection();
+    settle(&mut app);
+    app.send(Request::Copy { sources: vec![r.join("phone/IMG_0001.jpg")], dest: r.join("target/inbox"), conflict: Conflict::KeepBoth });
+    settle(&mut app);
+    assert!(r.join("target/inbox/IMG_0001.jpg").exists() && r.join("phone/IMG_0001.jpg").exists());
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("target/inbox/IMG_0001.jpg")]);
+    // undone: the copy goes, the collection holds the original again
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("phone/IMG_0001.jpg")]);
+}

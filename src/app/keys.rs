@@ -149,6 +149,7 @@ impl App {
             crate::keymap::Target::Named("collect") => self.collect(),
             crate::keymap::Target::Named("replace_collection") => self.replace_collection(),
             crate::keymap::Target::Named("collect_copies") => self.collect_copies(),
+            crate::keymap::Target::Named("collect_missing") => self.collect_missing(),
             crate::keymap::Target::Named("uncollect") => self.uncollect(),
             crate::keymap::Target::Named("config") => self.open_config(),
             crate::keymap::Target::Named("config_reset") => self.reset_config(),
@@ -322,6 +323,42 @@ impl App {
             Some(_) => self.info("No copies of it are known (the duplicate index has none)"),
             None if self.dupes.is_none() => self.fail("The duplicate index is off (duplicates = false)"),
             None => self.info("Still looking for its copies: try again in a moment"),
+        }
+    }
+
+    /// `:collect_missing`: with two panels, the files below this folder whose content is
+    /// nowhere below the other one become the collection (found in the background).
+    pub(super) fn collect_missing(&mut self) {
+        let Some(to) = self.panel.as_ref().map(|p| p.dir.clone()) else {
+            return self.fail("collect_missing compares two panels: open the other folder beside this one (Tab)");
+        };
+        if self.archive.is_some() || self.collection.is_some() || crate::collection::is_collection(&to) {
+            return self.fail("collect_missing compares two folders");
+        }
+        let from = self.cwd.clone();
+        if from.starts_with(&to) || to.starts_with(&from) {
+            return self.fail("One folder is inside the other: nothing to compare");
+        }
+        let Some(d) = &self.dupes else { return self.fail("The duplicate index is off (duplicates = false)") };
+        let tx = self.tx.clone();
+        let t = to.clone();
+        let reply = Box::new(move |checked, probable, missing| {
+            let _ = tx.send(Msg::Missing(t, checked, probable, missing));
+        });
+        let _ = d.send(crate::dupes::Job::Missing { from: from.clone(), to: to.clone(), skip: self.cfg.search_skip.clone(), reply });
+        self.info(format!("Looking for what {} has that {} doesn't… (in the background)", crate::ui::tilde(&from), crate::ui::tilde(&to)));
+    }
+
+    /// What `collect_missing` found: the collection, or that nothing is missing.
+    pub(super) fn show_missing(&mut self, to: PathBuf, checked: usize, probable: usize, missing: Vec<PathBuf>) {
+        let by_date = if probable > 0 { format!("; {probable} matched by size and date, not read") } else { String::new() };
+        if missing.is_empty() {
+            return self.info(format!("All {checked} files are in {} already{by_date}", crate::ui::tilde(&to)));
+        }
+        let n = missing.len();
+        self.replace_collection_with(missing);
+        if !matches!(self.mode, Mode::Confirm { .. }) {
+            self.info(format!("{n} of {checked} files are missing in {}: they are the collection now (:collection shows it){by_date}", crate::ui::tilde(&to)));
         }
     }
 

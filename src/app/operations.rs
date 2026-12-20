@@ -25,6 +25,14 @@ impl App {
         {
             self.uncollecting.push((c.clone(), req.label(), sources.clone()));
         }
+        // copied out of the collection shown: its rows follow the copies (see op_done), so
+        // what was copied stays at hand (to rename and sort there)
+        if let (Request::Copy { sources, .. }, Some(c)) = (&req, &self.collection)
+            && !sources.is_empty()
+            && sources.iter().all(|s| self.entries.iter().any(|e| e.path == *s))
+        {
+            self.recollecting.push((c.clone(), req.label(), sources.clone()));
+        }
         // which lane: what is quick doesn't wait behind a long copy, unless it touches
         // what is queued there; whatever touches what the quick lane has follows it
         let touches = req.touches();
@@ -420,6 +428,33 @@ impl App {
             let (c, _, _) = self.uncollecting.remove(i);
             if !moved_from.is_empty() {
                 batch.collection = Some(c);
+            }
+        }
+        // (an undone copy says Uncopied, from and to as they were)
+        let copied: Vec<(PathBuf, PathBuf)> = batch
+            .steps
+            .iter()
+            .filter_map(|s| match s {
+                ops::Step::Copied { from, to, .. } | ops::Step::Uncopied { from, to } => Some((from.clone(), to.clone())),
+                _ => None,
+            })
+            .collect();
+        if kind == DoneKind::Do
+            && !copied.is_empty()
+            && let Some(i) = self.recollecting.iter().position(|(_, label, sources)| *label == batch.label && copied.iter().any(|(f, _)| sources.contains(f)))
+        {
+            let (c, _, _) = self.recollecting.remove(i);
+            batch.collection = Some(c);
+        }
+        // copied from a collection: its rows are the copies now (undone: the originals again)
+        if !copied.is_empty()
+            && let Some(c) = batch.collection.clone()
+        {
+            for (from, to) in &copied {
+                let _ = if kind == DoneKind::Undo { crate::collection::moved(&c, to, from) } else { crate::collection::moved(&c, from, to) };
+            }
+            if self.collection.as_ref() == Some(&c) {
+                self.reload();
             }
         }
         // collections keep their files: rows follow what moved (every collection, the

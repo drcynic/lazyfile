@@ -432,6 +432,16 @@ you take it out.
   where they are: taking out of the collection and trashing are never the same key.
 - **`:replace_collection`** makes the selection (or a search's hits) the whole collection,
   after a question; `U` brings the old list back.
+- **`:collect_missing`** (two panels) makes the files below this folder that the other
+  folder doesn't have the collection, after a question. Made for bringing new photos from
+  a phone onto a drive where the older ones were renamed and sorted: a file counts as
+  there when something below the other folder has its content, whatever its name or
+  folder. A size nothing over there has is new without reading anything; the same size
+  and date (renaming and copying keep the date) count as there, not read either; only a
+  same size with another date is read to decide. Then `:collection`, `A`, and `C` into an
+  inbox folder over there: **copied out of the collection, its rows become the copies**,
+  so what came in stays at hand to rename and sort (`U` undoes the copy, and the rows are
+  the originals again).
 - **`:drop_collection`** empties it, after a question. Its file goes to the trash, so `U`
   brings it back; the files in it stay.
 - `←` (Backspace) goes back to the folder you opened it from, on the row focused if it is
@@ -984,6 +994,7 @@ a file (not in the dialogs, the search or quick edit).
 | `uncollect` | `X` | `X` | Take the selection (or the focused row) out of the collection: the files stay |
 | `replace_collection` | | | Replace the collection with the selection (or a search's hits), after a question (`U` brings the old list back); the files stay |
 | `collect_copies` | | | The collection becomes the focused file and its copies elsewhere, after a question: to sort out which to keep |
+| `collect_missing` | | | Two panels: the files below this folder whose content is nowhere below the other one become the collection, after a question; renamed ones count as there |
 | `drop_collection` | | | Empty the collection, after a question (its file to the trash: `U` brings it back); the files stay |
 | `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |

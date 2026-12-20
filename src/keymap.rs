@@ -61,6 +61,7 @@ pub const ACTIONS: &[Action] = &[
     a("uncollect", "X", "X", "Take the selection (or the focused row) out of this collection: the files stay"),
     a("replace_collection", "", "", "Replace the collection with the selection (or a search's hits), after a question: U brings the old list back"),
     a("collect_copies", "", "", "The collection becomes the file and its copies elsewhere (the same content), after a question: to sort out which to keep"),
+    a("collect_missing", "", "", "Two panels: the files below this folder whose content is nowhere below the other become the collection (renamed ones count as there)"),
     a("drop_collection", "", "", "Empty the collection, after a question: its file to the trash (U brings it back); the files stay"),
     a("move", "M", "", "Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere)"),
     a("copy", "C", "", "Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere)"),
@@ -269,7 +270,7 @@ fn area_of(name: &str) -> Option<Area> {
         "up" | "down" | "parent" | "enter" | "open" | "top" | "bottom" | "page_up" | "page_down" | "half_page_up" | "half_page_down" | "filter" | "search" => Moving,
         "home_folder" | "back" | "forward" | "jump" | "goto" | "bookmark" => Places,
         n if n.starts_with("bookmark_") => Places,
-        "select" | "select_all" | "collect" | "replace_collection" | "collect_copies" | "collection" | "uncollect" | "drop_collection" => Selection,
+        "select" | "select_all" | "collect" | "replace_collection" | "collect_copies" | "collect_missing" | "collection" | "uncollect" | "drop_collection" => Selection,
         "move" | "copy" | "rename" | "duplicate" | "new_folder" | "new_file" | "trash" | "delete" | "undo" | "redo" | "edit" | "open_external" | "copy_paths" | "clipboard_copy" | "clipboard_paste" | "drag" | "chmod" | "snapshot" | "find_duplicates" | "journal" => Files,
         "zip" | "pack" | "extract" | "unzip" => Archives,
         "two_panels" | "panel" | "swap_panel" | "swap_sides" | "compare" => TwoPanels,
@@ -296,6 +297,7 @@ fn when_of(name: &str) -> &'static [When] {
         "uncollect" | "drop_collection" => &[InCollection],
         "collect" | "replace_collection" => &[Selected],
         "collect_copies" => &[HasCopies],
+        "collect_missing" => &[TwoPanels],
         _ => &[],
     }
 }

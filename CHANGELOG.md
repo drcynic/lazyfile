@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- `:collect_missing` (two panels): the files below this folder whose content is nowhere
+  below the other one become the collection; renamed or moved ones count as there (size
+  first, then size and date, then content). Copied out of the collection, its rows become
+  the copies (to rename and sort them there); `U` brings the originals back.
 - The copies of the focused file (and the folders holding them) get a green dot after the
   icon, in both lists; with two panels both folders' files are known to the duplicate index.
 - Search: the folders it doesn't read (`search_skip`) are noted as "ignoring some ▴", in the

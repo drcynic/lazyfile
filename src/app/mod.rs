@@ -29,6 +29,9 @@ pub enum Msg {
     Copies(PathBuf, Vec<PathBuf>),
     /// `:find_duplicates` done: the folder, how many files were checked, the groups.
     Duplicates(PathBuf, usize, Vec<Vec<PathBuf>>),
+    /// `:collect_missing` done: the other folder, checked, matched by size and date, the
+    /// missing files.
+    Missing(PathBuf, usize, usize, Vec<PathBuf>),
     /// The folder index, read from its file (false) or walked (true).
     Folders(crate::folders::FolderIndex, bool),
     /// From the file operation worker.
@@ -1013,6 +1016,8 @@ pub struct App {
     /// Moves sent from the collection shown (collection, the label, the items): their rows
     /// leave it once moved.
     pub(crate) uncollecting: Vec<(PathBuf, String, Vec<PathBuf>)>,
+    /// Copies under way out of the collection shown: (collection, label, sources).
+    pub(crate) recollecting: Vec<(PathBuf, String, Vec<PathBuf>)>,
     /// The journal of operations (`:journal` reads it).
     pub(crate) journal_path: Option<PathBuf>,
     /// With two panels: the active list is the left one. Kept when they close: they open
@@ -1121,6 +1126,7 @@ impl App {
             from_top: false,
             collections_dir: env.collections.clone(),
             uncollecting: Vec::new(),
+            recollecting: Vec::new(),
             journal_path: env.journal.clone(),
             dupes: cfg.duplicates.then(|| {
                 let dtx = tx.clone();
