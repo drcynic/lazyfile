@@ -447,6 +447,8 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     }
     // on the border beside the rows only, so the rounded corners stay
     scrollbar(f, Rect { y: list.y, height: list.height, ..list_area }, c.view.len(), h, c.offset, border);
+    let total = c.view.len();
+    grab_into(&mut app.hits.scrollbars, Rect { y: list.y, height: list.height, ..list_area }, crate::app::Scrolls::Compare, total, h);
     // two equal halves (name, size, date) and the state between them; the dates go
     // when a half gets narrow
     const MID: usize = 4;

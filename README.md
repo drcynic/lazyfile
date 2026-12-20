@@ -734,9 +734,10 @@ runs shell commands in the shown folder. See [docs/keys.md](docs/keys.md#command
 
 Wheel scrolls, click focuses, double click opens, Ctrl+click or right click selects,
 Shift+click selects a range (where the terminal passes it on: most keep Shift+click for
-selecting text); a click on the narrow list of two panels switches to it. The list's
-scrollbar (and the rename dialog's) can be dragged; a click on it jumps there. The cursor
-stays where it was.
+selecting text); a click on the narrow list of two panels switches to it. The
+scrollbars of the list, the search results, the rename dialog and `:compare` can be
+dragged; a click on one jumps there. The cursor stays where it was (in `:compare` it is
+what moves).
 
 ## Preview
 

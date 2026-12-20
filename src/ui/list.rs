@@ -403,9 +403,14 @@ pub(super) fn scroll_ticks(f: &mut Frame, x: u16, rows: Rect, total: usize, mark
 /// A scrollbar drawn at the right edge of `area` can be dragged: where it is, for the
 /// mouse (none when nothing scrolls).
 pub(super) fn grab_bar(app: &mut App, area: Rect, scrolls: crate::app::Scrolls, total: usize, view: usize) {
+    grab_into(&mut app.hits.scrollbars, area, scrolls, total, view);
+}
+
+/// The same, into the frame's list of bars (while what scrolls is borrowed).
+pub(super) fn grab_into(bars: &mut Vec<crate::app::ScrollBar>, area: Rect, scrolls: crate::app::Scrolls, total: usize, view: usize) {
     if total > view && area.width > 0 {
         let at = Rect { x: area.right() - 1, width: 1, ..area };
-        app.hits.scrollbars.push(crate::app::ScrollBar { at, scrolls, total, view });
+        bars.push(crate::app::ScrollBar { at, scrolls, total, view });
     }
 }
 

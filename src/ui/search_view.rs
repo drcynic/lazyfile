@@ -137,6 +137,8 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     }
     s.offset = s.offset.min(s.hits.len().saturating_sub(h));
     scrollbar(f, Rect { y: list.y, height: list.height, ..area }, s.hits.len(), h, s.offset, border);
+    let total = s.hits.len();
+    grab_into(&mut app.hits.scrollbars, Rect { y: list.y, height: list.height, ..area }, crate::app::Scrolls::Search, total, h);
     let mut lines = Vec::new();
     let shown: Vec<(usize, usize)> = s.hits.iter().copied().enumerate().skip(s.offset).take(h).collect();
     for (row, i) in shown {

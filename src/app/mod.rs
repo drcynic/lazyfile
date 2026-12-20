@@ -644,6 +644,9 @@ impl Panel {
 pub enum Scrolls {
     List,
     RenameNames,
+    Search,
+    /// (moves its cursor: the pairs follow it)
+    Compare,
 }
 
 /// A scrollbar as drawn: its column, what it scrolls, rows in all and rows shown.

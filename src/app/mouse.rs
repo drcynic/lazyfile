@@ -367,6 +367,18 @@ impl App {
                     d.scroll = offset;
                 }
             }
+            crate::app::Scrolls::Search => {
+                if let Some(s) = self.search_mut() {
+                    s.follow = false;
+                    s.offset = offset;
+                }
+            }
+            crate::app::Scrolls::Compare => {
+                if let Mode::Compare(c) = &mut self.mode {
+                    c.cursor = (k * b.total.saturating_sub(1) as f32).round() as usize;
+                }
+                self.ask_diff();
+            }
         }
     }
 

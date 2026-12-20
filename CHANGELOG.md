@@ -6,8 +6,9 @@
   as text and as regex. A new preset for camera names: regex `(DSC|IMG_)_*(\d+)_*(.*)$`
   into `$T $3 $P ($2)` (`IMG_0381_beach.JPG` → `2015-08-14 beach Kraków, PL (0381).JPG`).
   A regex group that matches nothing no longer leaves a double space in the new name.
-- The list's scrollbar can be dragged with the mouse, and a click on it jumps there; so can
-  the rename dialog's. The cursor stays where it was.
+- The scrollbars of the list, the search results, the rename dialog and `:compare` can be
+  dragged with the mouse, and a click on one jumps there. The cursor stays where it was
+  (in `:compare` it moves through the pairs).
 - Rename dialog (several items): every name has a checkbox, checked by default. `Tab` into
   the names, then `Space` (or a click on the row) leaves one out: it keeps its name, and
   `$n` counts only the names that are renamed.

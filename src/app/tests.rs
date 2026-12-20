@@ -6419,3 +6419,27 @@ fn the_scrollbar_can_be_dragged() {
     assert_eq!(app.offset, max);
     assert!(screen_row(&term, "f100.txt").contains("f100"));
 }
+
+#[test]
+fn the_search_results_scrollbar_can_be_dragged() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dir = r.join("many");
+    std::fs::create_dir(&dir).unwrap();
+    for i in 1..=100 {
+        std::fs::write(dir.join(format!("shot{i:03}.txt")), "x").unwrap();
+    }
+    app.on_key(ch('/'));
+    type_text(&mut app, "shot");
+    wait_search(&mut app);
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = *app.hits.scrollbars.iter().find(|b| b.scrolls == crate::app::Scrolls::Search).expect("the search's bar");
+    let mouse = |kind, y| MouseEvent { kind, column: b.at.x, row: y, modifiers: KeyModifiers::NONE };
+    app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), b.at.bottom() - 1));
+    app.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), b.at.bottom() - 1));
+    assert_eq!(app.search().unwrap().offset, b.total - b.view);
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    assert_eq!(app.search().unwrap().offset, b.total - b.view, "stays there when drawn");
+    assert!(matches!(app.mode, Mode::Search(_)));
+}
