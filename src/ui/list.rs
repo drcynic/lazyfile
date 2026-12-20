@@ -466,7 +466,7 @@ fn path_parts(app: &App, dir: &Path, muted: f32) -> PathParts {
     let mut head: Vec<Span<'static>> = Vec::new();
     // the bookmark or drive the folder is in (the deeper one, when a bookmark is on a drive)
     let space = app.bookmarks.containing(dir).map(|i| &app.bookmarks.list[i]).map(|b| (b.root.clone(), b.name()));
-    let drive = app.drives.iter().filter(|d| dir.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len()).map(|d| (d.root.clone(), d.label.clone()));
+    let drive = app.drives.iter().filter(|d| dir.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len()).map(|d| (d.root.clone(), d.short_name()));
     let place = match (space, drive) {
         (Some(s), Some(d)) => Some(if d.0.as_os_str().len() > s.0.as_os_str().len() { d } else { s }),
         (s, d) => s.or(d),

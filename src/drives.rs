@@ -28,6 +28,15 @@ impl Drive {
     pub fn free_share(&self) -> f64 {
         if self.total == 0 { 1.0 } else { self.free as f64 / self.total as f64 }
     }
+
+    /// Its short name, for the path line: a drive letter alone (`C:`, not `C: Windows`),
+    /// else the label.
+    pub fn short_name(&self) -> String {
+        match self.label.split_once(' ') {
+            Some((letter, _)) if letter.len() == 2 && letter.ends_with(':') => letter.to_string(),
+            _ => self.label.clone(),
+        }
+    }
 }
 
 /// The file system's UUID of a block device (`/dev/sdb1`), from `/dev/disk/by-uuid`:
@@ -430,6 +439,14 @@ pub fn watch(roots: Vec<PathBuf>, phones: bool, out: impl Fn(Vec<Drive>) + Send 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_path_line_names_a_drive_letter_alone() {
+        let d = |label: &str| Drive { root: PathBuf::from("x"), label: label.into(), fs: String::new(), dev: String::new(), free: 1, total: 2, read_only: false, internal: false };
+        assert_eq!(d("C: Windows").short_name(), "C:");
+        assert_eq!(d("D:").short_name(), "D:");
+        assert_eq!(d("My Card").short_name(), "My Card");
+    }
 
     #[test]
     fn finds_drives_in_the_mount_table() {
