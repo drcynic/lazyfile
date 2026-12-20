@@ -303,10 +303,12 @@ the active list. No row is focused when it opens: the list still shows where you
     are), at the end, without a number;
   - `Shift+1`…`9` gives the row that number (a folder that isn't a bookmark yet becomes
     one); a bookmark that had the number loses it. A number changes only when you change it;
+    its own number again takes it off (the bookmark stays);
   - `Shift+↑↓` moves a bookmark up or down (its number goes along);
   - `F2` gives it a name of its own (empty: the folder's name again);
-  - `Del` removes it, `Ctrl+Z` brings it back.
-- **`Del` on a drive** ejects it (see [Drives](#drives)).
+  - `Del` removes it (only the bookmark; the folder stays), `Ctrl+Z` brings it back.
+- **`Ctrl+E` on a drive** ejects it (see [Drives](#drives)). `Del` never does.
+- Capital letters don't filter (the filter ignores case); `Shift+Q` quits lazyfile.
 - `W` in the list bookmarks the focused folder (on a file: the one shown), at the end,
   without a number.
 
@@ -338,7 +340,7 @@ Before copying onto another disk, lazyfile checks, and refuses before writing an
 The message names the first files in the way; deselect them, rename them (`R`) or
 pack them, and send again.
 
-**Eject:** `Del` on the drive in the [jump list](#jump-list). lazyfile waits until running copies are
+**Eject:** `Ctrl+E` on the drive in the [jump list](#jump-list). lazyfile waits until running copies are
 done, leaves the drive if you're on it, unmounts it (which writes out what's still
 cached) and powers the stick off, through `udisksctl` when installed (else `gio` or
 `umount`). The message tells you when it's safe to pull out.

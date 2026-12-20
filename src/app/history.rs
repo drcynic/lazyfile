@@ -256,13 +256,20 @@ impl App {
 
     /// Shift+digit on a jump row: that row gets number `key` (a folder that isn't a
     /// bookmark yet becomes one).
-    fn jump_set_key(&mut self, key: u8) {
+    pub(super) fn jump_set_key(&mut self, key: u8) {
         let Some(row) = self.jump_focused() else { return };
         let i = match row.kind {
             JumpKind::Bookmark(i) => i,
             JumpKind::Typed => return,
             _ => self.bookmarks.add(&row.path),
         };
+        // its number again: off (the bookmark stays)
+        if self.bookmarks.list[i].key == Some(key) {
+            self.bookmarks.set_key(i, None);
+            let name = self.bookmarks.list[i].name();
+            self.jump_cursor_to_bookmark(i);
+            return self.info(format!("{name} has no number now (still a bookmark)"));
+        }
         let took = self.bookmarks.set_key(i, Some(key)).map(|j| self.bookmarks.list[j].name());
         let name = self.bookmarks.list[i].name();
         self.jump_cursor_to_bookmark(i);
@@ -543,6 +550,16 @@ impl App {
         }
         let echo = k.code == KeyCode::Char(self.jump_key) && !typed && self.backtick_echo();
         let jump = KeyCode::Char(self.jump_key);
+        // Ctrl+E on a drive: eject it (elsewhere: the end of the typed text)
+        if k.code == KeyCode::Char('e') && k.modifiers.contains(KeyModifiers::CONTROL) && let Some(JumpRow { kind: JumpKind::Drive, path, .. }) = self.jump_focused() {
+            // back where the list was opened: the drive may be left
+            let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+            if self.cwd != h.origin {
+                self.look_at(&h.origin);
+            }
+            self.eject_drive(&path);
+            return;
+        }
         let Mode::History(h) = &mut self.mode else { return };
         match k.code {
             KeyCode::Esc if !h.filter.is_empty() => {
@@ -619,14 +636,8 @@ impl App {
                         self.history_clamp();
                         self.info(format!("Removed the bookmark {label} (ctrl-z brings it back)"));
                     }
-                    Some(JumpRow { kind: JumpKind::Drive, path, .. }) => {
-                        // back where the list was opened: the drive may be left
-                        let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
-                        if self.cwd != h.origin {
-                            self.look_at(&h.origin);
-                        }
-                        self.eject_drive(&path);
-                    }
+                    // (a drive: Ctrl+E ejects it; Del, the key of deleting, never does)
+                    Some(JumpRow { kind: JumpKind::Drive, .. }) => self.info("Ctrl+E ejects the drive"),
                     _ => {}
                 }
                 return;
@@ -704,6 +715,10 @@ impl App {
                 h.filter.pop();
                 h.cursor = 0;
             }
+            // capitals: not for filtering (it ignores case); Q quits (in a typed path they
+            // are part of it)
+            KeyCode::Char('Q') if !ctrl_alt && !typed => return self.request_quit(),
+            KeyCode::Char(c) if !ctrl_alt && !typed && c.is_uppercase() => {}
             // a space only in a path (a filter has none)
             KeyCode::Char(c) if !ctrl_alt && (c != ' ' || typed) => {
                 h.filter.push(c);

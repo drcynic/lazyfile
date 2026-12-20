@@ -68,6 +68,18 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     };
     let hints = mode_hints(app);
     let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
+    // the jump list: what the focused row has of its own (a bookmark goes, a drive ejects)
+    if matches!(app.mode, Mode::History(_)) {
+        let own = match app.jump_focused().map(|r| r.kind) {
+            Some(crate::app::JumpKind::Bookmark(_)) => Some(("del", "unbookmark")),
+            Some(crate::app::JumpKind::Drive) if app.drives.iter().any(|d| !d.internal && app.jump_focused().is_some_and(|r| r.path == d.root)) => Some(("ctrl-e", "eject")),
+            _ => None,
+        };
+        if let Some((k, d)) = own {
+            let at = hints.iter().position(|(k, _)| k == "esc").unwrap_or(hints.len());
+            hints.insert(at, (k.into(), d.into()));
+        }
+    }
     // keys = "vim": / filters, h and l move, commands without Shift
     if app.cfg.vim_keys() && matches!(app.mode, Mode::Normal) && !app.filtering {
         for (k, _) in hints.iter_mut() {
@@ -328,7 +340,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if sending == 1 {
         &[("type", "filter"), ("1-9", "copy there"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "copy here"), ("esc", "cancel")]
     } else if jump.is_some() {
-        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("del", "remove / eject"), ("esc", "back")]
+        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("esc", "back")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         // what ↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {

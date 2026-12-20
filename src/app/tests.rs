@@ -2193,10 +2193,15 @@ fn eject_waits_for_running_copies() {
     app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: false }]));
     // a copy still running: ejecting only notes it (no unmount command runs here)
     app.pending = 1;
-    // Delete on the drive in the jump list ejects it; the list closes
+    // Delete on the drive does nothing (the key of deleting); the footer names Ctrl+E
     backtick(&mut app);
     jump_down_to(&mut app, JumpKind::Drive);
     app.on_key(key(KeyCode::Delete));
+    assert!(app.eject_after.is_none() && matches!(app.mode, Mode::History(_)));
+    let screen = screen_text(&mut app);
+    assert!(screen.contains("ctrl-e eject") && !screen.contains("remove"), "{screen}");
+    // Ctrl+E ejects it; the list closes
+    app.on_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL));
     assert_eq!(app.eject_after.as_deref(), Some(stick.as_path()));
     assert!(app.message.as_ref().is_some_and(|m| m.0.contains("when the copying is done")));
     assert!(matches!(app.mode, Mode::Normal));
@@ -5491,4 +5496,29 @@ fn a_long_panel_name_is_shortened_in_the_footer() {
     let screen = screen_text(&mut app);
     let footer = screen.lines().last().unwrap_or_default().to_string();
     assert!(!footer.contains("Keep_the-drive-with-holiday-videos") && footer.contains("move → Keep_th"), "{footer}");
+}
+
+#[test]
+fn in_the_jump_list_capitals_dont_filter_q_quits_and_its_number_again_unsets_it() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.bookmarks.add(&r.join("src"));
+    backtick(&mut app);
+    // a capital: not into the filter
+    app.on_key(ch('S'));
+    assert!(matches!(&app.mode, Mode::History(h) if h.filter.is_empty()));
+    // Shift+9 numbers the bookmark; again: the number goes, the bookmark stays
+    jump_down_to(&mut app, JumpKind::Bookmark(0));
+    let i = app.bookmarks.list.iter().position(|b| b.root == r.join("src")).unwrap();
+    while !matches!(app.jump_focused().map(|r| r.kind), Some(JumpKind::Bookmark(j)) if j == i) {
+        app.on_key(key(KeyCode::Down));
+    }
+    app.jump_set_key(9);
+    assert_eq!(app.bookmarks.list[i].key, Some(9));
+    app.jump_set_key(9);
+    assert_eq!(app.bookmarks.list[i].key, None);
+    assert!(app.bookmarks.list.iter().any(|b| b.root == r.join("src")));
+    // Q quits
+    app.on_key(ch('Q'));
+    assert!(app.quit);
 }

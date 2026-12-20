@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Jump list: `Ctrl+E` ejects a drive (`Del`, the key of deleting, no longer does). The
+  footer names only what the focused row has: `del unbookmark` on a bookmark, `ctrl-e
+  eject` on a drive.
+- Jump list: capitals no longer go into the filter, and `Shift+Q` quits from there.
+  `Shift+1`…`9` on the bookmark that has that number takes the number off.
 - Two panels: a long folder name in the footer's move and copy hints is shortened in the
   middle (`move → Keep_UB…videos`).
 - The path line names an external drive with its icon and label (`D:ESD-USB/`, the label
