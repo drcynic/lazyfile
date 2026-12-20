@@ -5990,3 +5990,28 @@ fn screen_row(term: &ratatui::Terminal<ratatui::backend::TestBackend>, text: &st
     cells.chunks(w).map(|r| r.concat()).find(|l| l.contains(text)).map(|l| l.trim_start_matches(['│', '┃', ' ']).to_string()).unwrap_or_default()
 }
 
+#[test]
+fn inverting_the_selection_swaps_the_rows_here_and_keeps_the_rest() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    // the rows shown (hidden files aren't)
+    let rows: Vec<PathBuf> = (0..app.view.len()).filter_map(|i| app.row(i).map(|e| e.path.clone())).collect();
+    assert!(rows.len() >= 3);
+    // one selected here, one in another folder
+    let elsewhere = r.join("src/main.rs");
+    app.selection.insert(rows[0].clone());
+    app.selection.insert(elsewhere.clone());
+    app.on_key(ch(':'));
+    app.cmd.input.set("invert_selection");
+    app.on_key(key(KeyCode::Enter));
+    assert!(!app.selection.contains(&rows[0]));
+    assert!(rows[1..].iter().all(|p| app.selection.contains(p)));
+    assert!(app.selection.contains(&elsewhere), "other folders keep theirs");
+    // again: back as it was
+    app.on_key(ch(':'));
+    app.cmd.input.set("invert_selection");
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.selection.len(), 2);
+    assert!(app.selection.contains(&rows[0]));
+}
+

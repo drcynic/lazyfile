@@ -146,6 +146,7 @@ impl App {
             crate::keymap::Target::Named("snapshot") => self.write_snapshot(),
             crate::keymap::Target::Named("find_duplicates") => self.find_duplicates(),
             crate::keymap::Target::Named("journal") => self.show_journal(),
+            crate::keymap::Target::Named("invert_selection") => self.invert_selection(),
             crate::keymap::Target::Named("collect") => self.collect(),
             crate::keymap::Target::Named("replace_collection") => self.replace_collection(),
             crate::keymap::Target::Named("collect_copies") => self.collect_copies(),

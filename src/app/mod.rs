@@ -1421,6 +1421,24 @@ impl App {
         }
     }
 
+    /// The rows shown here (the filter's matches, if one is typed) swap: selected ones
+    /// unselected, the others selected. What's selected in other folders stays.
+    pub fn invert_selection(&mut self) {
+        let rows: Vec<PathBuf> =
+            (0..self.view.len()).filter(|&r| self.filter.is_empty() || self.is_match(r)).filter_map(|r| self.row(r).map(|e| e.path.clone())).collect();
+        let (mut on, mut off) = (0, 0);
+        for p in rows {
+            if self.selection.remove(&p) {
+                off += 1;
+            } else {
+                self.selection.insert(p);
+                on += 1;
+            }
+        }
+        let elsewhere = if self.selection_elsewhere() { " (the selection in other folders stays)" } else { "" };
+        self.info(format!("Inverted: {on} selected, {off} unselected{elsewhere}"));
+    }
+
     /// Selected paths, or the focused one when nothing is selected.
     pub fn targets(&self) -> Vec<PathBuf> {
         if self.selection.is_empty() { self.focused().map(|e| vec![e.path.clone()]).unwrap_or_default() } else { self.selection.iter().cloned().collect() }

@@ -33,6 +33,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `Space` `Insert` | Select and move down |
 | `Shift+↑↓` | Extend the selection |
 | `A` | Select all matches (again: none) |
+| `:invert_selection` | Invert the selection among the rows shown (a key of your own: [below](#your-own-keys)) |
 | `Esc` | Clear the filter, then the selection, then back to one panel |
 | `M` `F6` | Move: the selection (else the focused item) to a folder you pick in the [jump list](../README.md#jump-list); a selection made in another folder comes here; with [two panels](panels.md#two-panels): to the other list |
 | `C` `F5` | Copy, the same way |
@@ -111,6 +112,7 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `bookmark` | `W` | `W` | Bookmark the focused folder (on a file: this folder) |
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
+| `invert_selection` | | | Invert the selection here: selected rows (of the matches) unselected, the others selected; elsewhere it stays |
 | `collect` | | | Add the selection (or a search's hits, or the command output's paths) to the [collection](../README.md#collections) |
 | `collection` | | | Open the collection |
 | `uncollect` | `X` | `X` | Take the selection (or the focused row) out of the collection: the files stay |

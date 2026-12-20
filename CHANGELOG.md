@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `:invert_selection`: the rows shown (the filter's matches) swap, selected ones unselected and
+  the others selected; what's selected in other folders stays. No key by default: bind one
+  in the config (`[bindings] invert_selection = "alt-i"`).
 - The marks of a running copy (the waiting dot, the spinner) sit before the icon, in the
   column between the frame and the icon, in both lists; the names keep their room.
 - Copying or moving a selection from several folders (search hits, a collection) asks
