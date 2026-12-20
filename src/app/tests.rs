@@ -6314,3 +6314,36 @@ fn renaming_several_hides_the_other_list_until_done() {
     assert!(screen(&mut term, &mut app).contains("only-over-there"), "and back after");
     assert!(app.panel.is_some());
 }
+
+#[test]
+fn shift_moves_select_from_an_unselected_row_and_unselect_from_a_selected_one() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dir = r.join("many");
+    std::fs::create_dir(&dir).unwrap();
+    for i in 1..=40 {
+        std::fs::write(dir.join(format!("f{i:02}.txt")), "x").unwrap();
+    }
+    app.go_to(&dir);
+    settle(&mut app);
+    app.hits.list.height = 10;
+    let shift = |c| KeyEvent::new(c, KeyModifiers::SHIFT);
+    // Shift+PageDown from the first: a page selected
+    app.on_key(shift(KeyCode::PageDown));
+    assert_eq!(app.cursor, 9);
+    assert_eq!(app.selection.len(), 10);
+    // Shift+End keeps going, from the same start
+    app.on_key(shift(KeyCode::End));
+    assert_eq!(app.selection.len(), 40);
+    // a plain move ends it; Shift+↓ from a selected row unselects
+    app.on_key(key(KeyCode::Home));
+    app.on_key(shift(KeyCode::Down));
+    app.on_key(shift(KeyCode::Down));
+    assert_eq!(app.selection.len(), 37, "the first three unselected");
+    assert!(!app.selection.contains(&dir.join("f03.txt")) && app.selection.contains(&dir.join("f04.txt")));
+    // a new start (after a plain move) on an unselected row: Shift+PageUp selects again
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Up));
+    app.on_key(shift(KeyCode::PageUp));
+    assert_eq!(app.selection.len(), 40);
+}

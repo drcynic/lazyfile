@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `Shift+PgUp/PgDn` and `Shift+Home/End` extend the selection too, as `Shift+↑↓` do. Started
+  on a selected row, they unselect instead, so a run of selected items can be trimmed.
 - Rename dialog (several items): plain `↑↓` always go from field to field; earlier renames
   and presets come with `Ctrl+↑↓` (or `Shift+↑↓`) in Rename to.
 - Renaming several files hides the other list while the rename dialog is open (it has no

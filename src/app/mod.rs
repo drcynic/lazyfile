@@ -862,7 +862,9 @@ pub struct App {
     pub filter: String,
     pub selection: BTreeSet<PathBuf>,
     /// Anchor of a Shift+arrow range selection.
-    anchor: Option<usize>,
+    /// Shift+moves: the row they started on, and whether they select (it wasn't
+    /// selected) or unselect (it was).
+    anchor: Option<(usize, bool)>,
     pub show_hidden: bool,
     pub sort: Sort,
     /// The focused name per folder, to come back to it.

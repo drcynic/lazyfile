@@ -31,7 +31,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `:` | [Command line](#command-line): lazyfile commands, `:!cmd` shell commands |
 | `G` `Ctrl+L` | Go to a path (Tab completes) |
 | `Space` `Insert` | Select and move down |
-| `Shift+↑↓` | Extend the selection |
+| `Shift+↑↓` `Shift+PgUp/PgDn` `Shift+Home/End` | Extend the selection from the row you started on; started on a selected row, they unselect instead |
 | `A` | Select all matches (again: none) |
 | `:invert_selection` | Invert the selection among the rows shown (a key of your own: [below](#your-own-keys)) |
 | `Esc` | Clear the filter, then the selection, then back to one panel |

@@ -997,11 +997,21 @@ impl App {
             self.anchor = None;
         }
         match k.code {
-            KeyCode::Up | KeyCode::Down if shift => {
-                let a = *self.anchor.get_or_insert(self.cursor);
-                self.move_cursor(if k.code == KeyCode::Up { -1 } else { 1 });
-                // extend from the anchor: everything between is selected
-                self.select_range(a, self.cursor, true);
+            KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home | KeyCode::End if shift && !ctrl && !alt => {
+                // started on an unselected row: selects; on a selected one: unselects
+                let start = self.cursor;
+                let selected = self.row(start).is_some_and(|e| self.selection.contains(&e.path));
+                let (a, on) = *self.anchor.get_or_insert((start, !selected));
+                match k.code {
+                    KeyCode::Up => self.move_cursor(-1),
+                    KeyCode::Down => self.move_cursor(1),
+                    KeyCode::PageUp => self.move_cursor(-page),
+                    KeyCode::PageDown => self.move_cursor(page),
+                    KeyCode::Home => self.cursor_to_end(false),
+                    _ => self.cursor_to_end(true),
+                }
+                // everything between the anchor and here
+                self.select_range(a, self.cursor, on);
             }
             KeyCode::Up => self.move_cursor(-1),
             KeyCode::Down => self.move_cursor(1),
