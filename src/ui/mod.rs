@@ -82,6 +82,47 @@ pub fn fold_path(path: &str, max: usize) -> Vec<Option<usize>> {
     (0..end).map(Some).chain(std::iter::once(None)).chain((start..chars.len()).map(Some)).collect()
 }
 
+/// How many blank columns go after the `…` of a folded path, so the name ends at the edge of
+/// `room` as in every other folded row (whole folders leave a few columns over).
+pub fn fold_pad(path: &str, fold: &[Option<usize>], room: usize) -> usize {
+    if fold.first().is_none_or(|a| a.is_none()) || !fold.contains(&None) {
+        return 0;
+    }
+    let chars: Vec<char> = path.chars().collect();
+    let width: usize = fold.iter().map(|a| a.map_or(1, |i| chars[i].width().unwrap_or(0))).sum();
+    room.saturating_sub(width)
+}
+
+/// The folder part of `folder` + `name` in `room` columns, folded as the search folds its
+/// paths (whole folders, `…` between, shaded toward it, the name ending at the edge). Empty
+/// when the name alone fills the room.
+pub fn folder_spans(folder: &str, name: &str, room: usize, style: Style, bg: Color) -> Vec<Span<'static>> {
+    let full = format!("{folder}{name}");
+    let fold = fold_path(&full, room);
+    if fold.first() == Some(&None) {
+        return Vec::new();
+    }
+    let pad = fold_pad(&full, &fold, room);
+    let chars: Vec<char> = full.chars().collect();
+    let name_at = folder.chars().count();
+    let mut out = Vec::new();
+    let mut run = String::new();
+    for a in &fold {
+        match a {
+            None => {
+                out.push(Span::styled(std::mem::take(&mut run), style));
+                out.push(Span::styled("…", fg(SUBTEXT)));
+                out.push(Span::raw(" ".repeat(pad)));
+            }
+            Some(i) if *i < name_at => run.push(chars[*i]),
+            _ => {}
+        }
+    }
+    out.push(Span::styled(run, style));
+    out.retain(|s| !s.content.is_empty());
+    list::shade_cut(out, bg)
+}
+
 /// A path in lines of at most `room` characters, broken after a `/` where it can be (a
 /// longer name is broken where it must).
 pub fn wrap_path(path: &str, room: usize) -> Vec<String> {

@@ -426,7 +426,7 @@ you take it out.
 - **`:collection`** opens it. So does its row at the top of the [jump list](#jump-list),
   which says how many paths it holds; `M` / `C` onto that row add the files to it
   (nothing moves).
-- **`:uncollect`** takes the selection (or the focused row) out of it. The files stay
+- **`X`** (`:uncollect`) takes the selection (or the focused row) out of it. The files stay
   where they are: taking out of the collection and trashing are never the same key.
 - **`:drop_collection`** empties it, after a question. Its file goes to the trash, so `U`
   brings it back; the files in it stay.
@@ -977,7 +977,7 @@ a file (not in the dialogs, the search or quick edit).
 | `select_all` | `A` | `a` | Select all matches (again: none) |
 | `collect` | | | Add the selection (or a search's hits, or the command output's paths) to the [collection](#collections) |
 | `collection` | | | Open the collection |
-| `uncollect` | | | Take the selection (or the focused row) out of the collection: the files stay |
+| `uncollect` | `X` | `X` | Take the selection (or the focused row) out of the collection: the files stay |
 | `drop_collection` | | | Empty the collection, after a question (its file to the trash: `U` brings it back); the files stay |
 | `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |

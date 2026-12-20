@@ -429,3 +429,22 @@ fn vim_labels() {
     assert_eq!(vim_label("type", false), "/");
     assert_eq!(vim_label("ctrl-c", false), "ctrl-c");
 }
+
+#[test]
+fn a_folded_path_ends_at_the_edge() {
+    // whole folders leave columns over: they go after the `…`, the name ends at the edge
+    let p = "Tests/TiXL.DebugClient/obj/Release/net10.0-windows/TiXL.DebugClient.csproj.FileListAbsolute.txt";
+    let chars: Vec<char> = p.chars().collect();
+    for room in 60..90 {
+        let fold = fold_path(p, room);
+        let width: usize = fold.iter().map(|a| a.map_or(1, |i| unicode_width::UnicodeWidthChar::width(chars[i]).unwrap_or(0))).sum();
+        assert_eq!(width + fold_pad(p, &fold, room), room, "at {room}");
+    }
+    // not folded: nothing added
+    assert_eq!(fold_pad("a/b.txt", &fold_path("a/b.txt", 40), 40), 0);
+    // the folder part of a collection row: the same fold, then the name fills the rest
+    let spans = folder_spans("Tests/TiXL.DebugClient/obj/Release/net10.0-windows/", "TiXL.DebugClient.csproj.FileListAbsolute.txt", 70, Style::default(), BASE);
+    let w: usize = spans.iter().map(|s| s.width()).sum();
+    assert_eq!(w + "TiXL.DebugClient.csproj.FileListAbsolute.txt".len(), 70);
+    assert!(spans.iter().any(|s| s.content == "…"));
+}

@@ -372,6 +372,9 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if !app.filter.is_empty() {
         &[("type", "filter"), ("↑↓", "matches"), ("enter", "open"), ("spc", "select"), ("esc", "clear filter")]
     // the list: a few hints for the moment, the rest is in the command panel (`:`)
+    } else if app.collection.is_some() && app.selection_here() {
+        // in the collection, its rows selected: out of it, or to the trash
+        &[("X", "uncollect"), ("tab", "two panels"), ("D", "trash"), ("esc", "clear selection"), (":", "commands")]
     } else if app.selection_here() {
         // everything selected is here: two panels to move it elsewhere
         &[("tab", "two panels"), ("D", "trash"), ("esc", "clear selection"), (":", "commands")]
@@ -380,6 +383,8 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         &[("C", "add here"), ("esc", "clear selection"), (":", "commands")]
     } else if !app.selection.is_empty() {
         &[("M", "move here"), ("C", "copy here"), ("esc", "clear selection"), (":", "commands")]
+    } else if app.collection.is_some() {
+        &[("type", "filter"), ("X", "uncollect"), ("tab", "two panels"), (":", "commands")]
     } else {
         &[("type", "filter"), ("→", "enter/read"), ("tab", "two panels"), (":", "commands")]
     }

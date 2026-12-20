@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Folded paths end at one edge again: the columns whole folders leave over go after the `…`
+  (lost when folding stopped cutting folders in two). The collection's rows fold the same way.
+- `X` takes the selection (or the focused row) out of the collection (`:uncollect`); the
+  footer says so there.
 - `:` in the search opens the command line, the search kept on screen (its hits and filter;
   the commands where the preview was): `:collect` adds its hits (or the selected ones) to the
   collection and comes back to it, as `Esc` does. In the text looked for

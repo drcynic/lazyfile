@@ -58,7 +58,7 @@ pub const ACTIONS: &[Action] = &[
     a("select_all", "A", "a", "Select all matches (again: none)"),
     a("collect", "", "", "Add the selection (or a search's hits, or the command output's paths) to the collection"),
     a("collection", "", "", "Open the collection: the paths collected (it lasts until dropped)"),
-    a("uncollect", "", "", "Take the selection (or the focused row) out of this collection: the files stay"),
+    a("uncollect", "X", "X", "Take the selection (or the focused row) out of this collection: the files stay"),
     a("drop_collection", "", "", "Empty the collection, after a question: its file to the trash (U brings it back); the files stay"),
     a("move", "M", "", "Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere)"),
     a("copy", "C", "", "Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere)"),

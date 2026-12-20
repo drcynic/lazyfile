@@ -2854,7 +2854,7 @@ fn deep_hits_fold_in_the_middle_and_the_preview_names_the_folder() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("project/build/") && screen.contains("…/") && screen.contains("licenses/EULA.pdf"), "start, …, end");
+    assert!(screen.contains("project/build/") && screen.contains("…") && screen.contains("licenses/EULA.pdf"), "start, …, end");
     assert!(screen.contains("Folder"), "the whole folder in the preview");
 }
 
@@ -5042,6 +5042,15 @@ fn the_collection_is_added_to_and_lasts_until_dropped() {
     let ctx = app.context();
     let here: Vec<&str> = crate::keymap::ACTIONS.iter().filter(|a| a.fits(&ctx)).map(|a| a.name).collect();
     assert!(here.contains(&"uncollect") && here.contains(&"drop_collection"), "{here:?}");
+    assert!(screen_text(&mut app).contains("X uncollect"), "the footer says so");
+    // X takes the focused row out (the file stays)
+    let first = app.focused().unwrap().path.clone();
+    app.on_key(ch('X'));
+    assert_eq!(crate::collection::count(&c), 2);
+    assert!(first.exists());
+    crate::collection::add(&c, std::slice::from_ref(&first)).unwrap();
+    app.reload();
+    settle(&mut app);
     // ← back: it stays
     app.go_up();
     settle(&mut app);

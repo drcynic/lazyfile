@@ -982,6 +982,7 @@ impl App {
             'G' => self.start_input(InputKind::GoTo),
             'W' => self.bookmark_here(),
             'P' => self.copy_paths(),
+            'X' => self.uncollect(),
             'E' => {
                 if let Some(e) = self.focused().filter(|e| !e.is_dir) {
                     self.edit = Some(e.path.clone());

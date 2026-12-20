@@ -890,15 +890,10 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         hint_w
     };
     let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint_w + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 } + 2 * usize::from(copied));
-    // the folder gets what the name leaves, cut at its start (its end says most)
-    let folder = folder.map(|f| {
-        let room = name_room.saturating_sub(name_w);
-        if f.width() <= room { f } else if room > 4 { trunc_start(&f, room) } else { String::new() }
-    });
-    let name_room = name_room.saturating_sub(folder.as_ref().map_or(0, |f| f.width()));
-    if let Some(f) = folder.filter(|f| !f.is_empty()) {
-        spans.push(Span::styled(f, fg(shade(blend(name_color, BASE, 0.5)))));
-    }
+    // the folder gets what the name leaves, folded as the search folds its paths
+    let folder = folder.map(|f| crate::ui::folder_spans(&f, &name, name_room, fg(shade(blend(name_color, BASE, 0.5))), bg)).unwrap_or_default();
+    let name_room = name_room.saturating_sub(folder.iter().map(|s| s.width()).sum());
+    spans.extend(folder);
     let shown = trunc_middle(&name, name_room);
     let mut style = fg(name_color);
     if e.is_dir {

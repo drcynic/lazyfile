@@ -179,9 +179,13 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         // long paths fold in the middle: where they start, …, where they end
         let chars: Vec<char> = path.chars().collect();
         let name_at = path[..name_start].chars().count();
-        for at in fold_path(path, room) {
+        let fold = fold_path(path, room);
+        // (the columns whole folders leave over go after the `…`: names end at one edge)
+        let pad = fold_pad(path, &fold, room);
+        for at in fold {
             let Some(at) = at else {
                 spans.push(Span::styled("…", fg(SUBTEXT)));
+                spans.push(Span::raw(" ".repeat(pad)));
                 continue;
             };
             let c = chars[at];
