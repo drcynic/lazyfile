@@ -145,6 +145,9 @@ pub enum Mode {
     QuitBusy,
     /// Names exist in the target folder: skip, overwrite or keep both.
     Conflict { request: Request, clashes: Vec<PathBuf> },
+    /// A copy or move refused for names the target can't hold (nothing was copied):
+    /// the request, to send again with a rule, those items, and whether to collect them.
+    Names { request: Request, bad: Vec<PathBuf>, collect: bool },
     /// Renaming several items.
     MultiRename(Box<crate::rename::Dialog>),
     /// Searching below the shown folder.

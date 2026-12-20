@@ -126,9 +126,9 @@ impl App {
         }
         let clashes = ops::clashes(&sources, &dest);
         let request = if moving {
-            Request::Move { sources, dest, conflict: Conflict::Skip }
+            Request::Move { sources, dest, conflict: Conflict::Skip, names: ops::Names::Refuse }
         } else {
-            Request::Copy { sources, dest, conflict: Conflict::Skip }
+            Request::Copy { sources, dest, conflict: Conflict::Skip, names: ops::Names::Refuse }
         };
         if clashes.is_empty() {
             self.start_transfer(request);
@@ -145,11 +145,26 @@ impl App {
     pub(super) fn resolve_conflict(&mut self, choice: Conflict) {
         let Mode::Conflict { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
         let request = match request {
-            Request::Copy { sources, dest, .. } => Request::Copy { sources, dest, conflict: choice },
-            Request::Move { sources, dest, .. } => Request::Move { sources, dest, conflict: choice },
+            Request::Copy { sources, dest, names, .. } => Request::Copy { sources, dest, conflict: choice, names },
+            Request::Move { sources, dest, names, .. } => Request::Move { sources, dest, conflict: choice, names },
             r => r,
         };
         self.start_transfer(request);
+    }
+
+    /// Names the target can't hold, the choice made: sent again, those items left out or
+    /// copied with `_` (a copy only); and collected, if asked.
+    pub(super) fn resolve_names(&mut self, rule: ops::Names) {
+        if matches!(&self.mode, Mode::Names { request: Request::Move { .. }, .. }) {
+            return self.info("A move can't leave out or rename: copy instead (C), the originals stay");
+        }
+        let Mode::Names { request, bad, collect } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        if collect {
+            self.add_to_collection(&bad, false);
+        }
+        if let Request::Copy { sources, dest, conflict, .. } = request {
+            self.send(Request::Copy { sources, dest, conflict, names: rule });
+        }
     }
 
     pub(super) fn clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
@@ -893,7 +908,7 @@ impl App {
             Mode::Search(s) => s.input.text().is_empty() && s.grep.text().is_empty(),
             Mode::Input { kind: InputKind::BookmarkName, .. } => false,
             Mode::Input { .. } => cfg!(windows),
-            Mode::Compare(_) | Mode::Conflict { .. } => true,
+            Mode::Compare(_) | Mode::Conflict { .. } | Mode::Names { .. } => true,
             _ => false,
         }
     }
@@ -956,6 +971,24 @@ impl App {
                 self.back_from_question();
             }
             Mode::QuitBusy => self.on_quit_busy_key(k),
+            Mode::Names { .. } => match k.code {
+                KeyCode::Char('s' | 'S') => self.resolve_names(ops::Names::Skip),
+                KeyCode::Char('r' | 'R') => self.resolve_names(ops::Names::Replace),
+                KeyCode::Char('l' | 'L') => {
+                    if let Mode::Names { collect, .. } = &mut self.mode {
+                        *collect = !*collect;
+                    }
+                }
+                KeyCode::Esc | KeyCode::Char('c' | 'C') => {
+                    let Mode::Names { bad, collect, .. } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+                    if collect {
+                        self.add_to_collection(&bad, false);
+                    } else {
+                        self.info("Cancelled: nothing copied");
+                    }
+                }
+                _ => {}
+            },
             Mode::Conflict { .. } => match k.code {
                 KeyCode::Char('s') | KeyCode::Char('S') => self.resolve_conflict(Conflict::Skip),
                 KeyCode::Char('o') | KeyCode::Char('O') => self.resolve_conflict(Conflict::Overwrite),

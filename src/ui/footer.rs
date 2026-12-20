@@ -378,6 +378,8 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         &[("enter", "rename"), ("esc", "cancel"), ("ctrl-u", "clear")]
     } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
+    } else if let Mode::Names { request, .. } = &app.mode {
+        if matches!(request, crate::ops::Request::Move { .. }) { &[("l", "collect"), ("esc", "cancel")] } else { &[("s", "skip"), ("r", "replace with _"), ("l", "collect"), ("esc", "cancel")] }
     } else if let Mode::Conflict { .. } = app.mode {
         &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
     } else if app.filtering {

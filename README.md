@@ -339,11 +339,15 @@ drive you're on). A drive you use often can be a bookmark with a number like any
 Before copying onto another disk, lazyfile checks, and refuses before writing anything:
 - that it fits in the free space;
 - on FAT32 (most small sticks): that no file is over 4 GB;
-- on FAT32 and exFAT: that every name is allowed there (no `: ? * " < > | \`, no
-  trailing dot or space).
+- on FAT32 and exFAT: that every name is allowed there (no `: ? * " < > | \` or control
+  characters, no trailing dot or space).
 
 The message names the first files in the way; deselect them, rename them (`R`) or
-pack them, and send again.
+pack them, and send again. For names the drive can't hold, it asks instead, listing
+their paths (what can't be seen shown: a Mac folder's custom icon file is `Icon\r`):
+`s` copies the rest without them, `r` copies them with `_` for what the drive can't
+hold, `l` also puts them in the collection to look at later, `Esc` copies nothing. A
+move only offers collecting (its originals would go): copy instead.
 
 **Eject:** `Ctrl+E` on the drive in the [jump list](#jump-list). lazyfile waits until running copies are
 done, leaves the drive if you're on it, unmounts it (which writes out what's still

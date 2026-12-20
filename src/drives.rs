@@ -142,6 +142,10 @@ pub fn fs_type(p: &Path) -> Option<String> {
 /// The file system type holding `p` (from the mount table), e.g. "vfat".
 #[cfg(not(windows))]
 pub fn fs_type(p: &Path) -> Option<String> {
+    #[cfg(test)]
+    if let Some(fs) = TEST_FS.with(|t| t.borrow().clone()) {
+        return Some(fs);
+    }
     let p = std::fs::canonicalize(p).ok()?;
     let text = std::fs::read_to_string("/proc/mounts").ok()?;
     text.lines()
@@ -154,6 +158,12 @@ pub fn fs_type(p: &Path) -> Option<String> {
         .filter(|(mp, _)| p.starts_with(mp))
         .max_by_key(|(mp, _)| mp.as_os_str().len())
         .map(|(_, fs)| fs)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the file system every path is on (a FAT drive, without one).
+    pub static TEST_FS: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 /// FAT32 holds no file of 4 GiB or more.
@@ -170,7 +180,7 @@ pub fn check_fit(items: &[(String, u64, bool)], fs: &str, free: Option<u64>, tar
         return Some(format!("Not enough room on {target}: needs {}, {} free", human(needed), human(free)));
     }
     let first = |v: &[&String]| {
-        let mut s = v.iter().take(3).map(|n| n.as_str()).collect::<Vec<_>>().join(", ");
+        let mut s = v.iter().take(3).map(|n| visible_name(n)).collect::<Vec<_>>().join(", ");
         if v.len() > 3 {
             s.push_str(", …");
         }
@@ -190,6 +200,34 @@ pub fn check_fit(items: &[(String, u64, bool)], fs: &str, free: Option<u64>, tar
         }
     }
     None
+}
+
+/// Whether a file system has FAT's rules for names (FAT, exFAT).
+pub fn fat_names(fs: &str) -> bool {
+    matches!(fs, "vfat" | "msdos" | "fat" | "fat32" | "exfat")
+}
+
+/// A name FAT and exFAT accept: each character they can't hold as `_` (a trailing dot or
+/// space too).
+pub fn fat_name(name: &str) -> String {
+    let mut s: String = name.chars().map(|c| if c < ' ' || "\"*/:<>?\\|".contains(c) { '_' } else { c }).collect();
+    // (dots and spaces are one byte each)
+    let keep = s.trim_end_matches(['.', ' ']).len();
+    let n = s.len() - keep;
+    s.truncate(keep);
+    s.push_str(&"_".repeat(n));
+    s
+}
+
+/// A name with what can't be seen made visible (`Icon\r`: the carriage return a Mac
+/// folder's custom icon file ends in), a trailing space as `␠`.
+pub fn visible_name(name: &str) -> String {
+    let mut s: String = name.chars().map(|c| if c < ' ' || c == '\u{7f}' { c.escape_default().to_string() } else { c.to_string() }).collect();
+    if s.ends_with(' ') {
+        s.pop();
+        s.push('␠');
+    }
+    s
 }
 
 /// A name FAT and exFAT accept.

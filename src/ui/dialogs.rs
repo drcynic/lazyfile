@@ -248,6 +248,51 @@ pub(super) fn draw_conflict(f: &mut Frame, list: Rect, main: Rect, app: &App) {
     );
 }
 
+/// A copy or move refused for names the target can't hold: which (their paths, what
+/// can't be seen made visible), and the ways on.
+pub(super) fn draw_names(f: &mut Frame, list: Rect, main: Rect, app: &App) {
+    let Mode::Names { request, bad, collect } = &app.mode else { return };
+    let moving = matches!(request, crate::ops::Request::Move { .. });
+    let (verb, dest) = match request {
+        crate::ops::Request::Copy { dest, .. } | crate::ops::Request::Move { dest, .. } => (if moving { "Move" } else { "Copy" }, dest.clone()),
+        _ => ("Copy", std::path::PathBuf::new()),
+    };
+    let n = bad.len();
+    let fs = crate::drives::fs_type(&dest).unwrap_or_default();
+    let mut lines = vec![
+        Line::styled(format!(" {} ({fs}) can't hold {n} name{}:", dest.file_name().unwrap_or_default().to_string_lossy(), if n == 1 { "" } else { "s" }), fg(TEXT)),
+        Line::styled(" (no : ? * \" < > | \\ or control characters, no trailing dot or space)", fg(OVERLAY0)),
+        Line::raw(""),
+    ];
+    for p in bad.iter().take(8) {
+        lines.push(Line::styled(format!("   {}", crate::ops::shown_path(p, &dest)), fg(PEACH)));
+    }
+    if n > 8 {
+        lines.push(Line::styled(format!("   … and {} more", n - 8), fg(OVERLAY0)));
+    }
+    lines.push(Line::raw(""));
+    let all = if n == 1 { "it".to_string() } else { format!("all {n}") };
+    let mut keys: Vec<(String, String)> = Vec::new();
+    if moving {
+        lines.push(Line::styled(" A move can't leave out or rename (the originals would go): copy instead.", fg(SUBTEXT)));
+    } else {
+        keys.push(("s".into(), format!("skip {all}, copy the rest")));
+        keys.push(("r".into(), format!("replace what it can't hold with _ ({all})")));
+    }
+    keys.push(("l".into(), format!("[{}] collect {all} (to look at later)", if *collect { "x" } else { " " })));
+    keys.push(("esc".into(), "cancel: nothing copied".into()));
+    for (k, d) in keys {
+        lines.push(Line::from(vec![Span::styled(format!("   {k:<5}"), fg(LAVENDER).bold()), Span::styled(d, fg(SUBTEXT))]));
+    }
+    let w = lines.iter().map(|l| l.width()).max().unwrap_or(40) as u16 + 4;
+    let r = docked_bottom(list, main, w.max(40), lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    f.render_widget(
+        Paragraph::new(lines).block(panel_block(PEACH).style(Style::default().bg(BASE)).title(Span::styled(format!(" {verb}: names the drive can't hold "), fg(PEACH).bold()))),
+        r,
+    );
+}
+
 /// Quit asked while something runs: what runs, and the three ways on.
 pub(super) fn draw_quit_busy(f: &mut Frame, list: Rect, main: Rect, app: &App) {
     let mut lines = vec![Line::raw("")];

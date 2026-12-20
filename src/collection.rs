@@ -38,14 +38,20 @@ pub fn name(p: &Path) -> String {
 
 /// The paths it holds, in order (each once).
 pub fn read(p: &Path) -> std::io::Result<Vec<PathBuf>> {
-    let f = std::fs::File::open(p)?;
-    let mut lines = BufReader::new(f).lines().map_while(Result::ok);
-    if lines.next().as_deref().map(str::trim_end) != Some(HEADER) {
+    // (split by hand: `lines()` would take a name's last \r for a line end)
+    let bytes = std::fs::read(p)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines = text.split('\n').map(str::to_string);
+    let head = lines.next().unwrap_or_default();
+    if head.trim_end() != HEADER {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "not a collection"));
     }
+    // edited where lines end in \r\n (the header says): that \r isn't the path's; else a
+    // name may end in one (a Mac folder's custom icon file: `Icon\r`)
+    let crlf = head.ends_with('\r');
     let mut out: Vec<PathBuf> = Vec::new();
     for l in lines {
-        let l = l.trim_end_matches('\r');
+        let l = if crlf { l.strip_suffix('\r').unwrap_or(&l) } else { &l };
         if !l.is_empty() && !out.iter().any(|o| o.as_os_str() == l) {
             out.push(PathBuf::from(l));
         }
@@ -77,7 +83,8 @@ pub fn write(p: &Path, paths: &[PathBuf]) -> std::io::Result<()> {
         writeln!(w, "{HEADER}")?;
         for q in paths {
             let s = q.to_string_lossy();
-            if !s.contains(['\n', '\r']) {
+            // (a line each: a name with a line break can't be kept)
+            if !s.contains('\n') {
                 writeln!(w, "{s}")?;
             }
         }
@@ -219,4 +226,17 @@ mod tests {
         assert!(!is_collection(&fake));
     }
 
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_ending_in_a_carriage_return_is_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let c = d.path().join("c.lfcollection");
+        let icon = d.path().join("photos/Icon\r");
+        write(&c, &[icon.clone(), d.path().join("a.txt")]).unwrap();
+        assert_eq!(read(&c).unwrap(), [icon, d.path().join("a.txt")]);
+        // a file edited with \r\n line ends: those aren't part of the paths
+        std::fs::write(&c, format!("{HEADER}\r\n/x/a.txt\r\n")).unwrap();
+        assert_eq!(read(&c).unwrap(), [PathBuf::from("/x/a.txt")]);
+    }
 }

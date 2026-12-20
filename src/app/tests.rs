@@ -2600,10 +2600,10 @@ fn renames_and_moves_on_one_drive_pass_a_copy_unless_they_touch_it() {
     app.transfer_paths(vec![r.join("big")], out.clone(), false);
     // free of the copy: these go ahead
     app.send(Request::Rename { pairs: vec![(r.join("alpha.txt"), r.join("first.txt"))] });
-    app.send(Request::Move { sources: vec![r.join("beta.rs")], dest: r.join("src"), conflict: ops::Conflict::Skip });
+    app.send(Request::Move { sources: vec![r.join("beta.rs")], dest: r.join("src"), conflict: ops::Conflict::Skip, names: ops::Names::Refuse });
     // the copy's own source, and the name it is about to make: these wait for it
     app.send(Request::Rename { pairs: vec![(r.join("Cargo.toml"), out.join("big"))] });
-    app.send(Request::Move { sources: vec![r.join("big").join("f0.bin")], dest: r.clone(), conflict: ops::Conflict::Skip });
+    app.send(Request::Move { sources: vec![r.join("big").join("f0.bin")], dest: r.clone(), conflict: ops::Conflict::Skip, names: ops::Names::Refuse });
     let mut order = Vec::new();
     let t = Instant::now();
     while app.pending > 0 && t.elapsed() < Duration::from_secs(10) {
@@ -3481,7 +3481,7 @@ fn items_in_a_running_copy_are_marked_until_done() {
     app.on_msg(Msg::Ops(ops::Event::Progress(prog(&name(b)))));
     assert_eq!((app.busy(a), app.busy(b)), (None, Some(true)));
     // all done: no marks
-    app.on_msg(Msg::Ops(ops::Event::Done { batch: ops::Batch::new("Copy 2 items"), error: None, kind: DoneKind::Do }));
+    app.on_msg(Msg::Ops(ops::Event::Done { batch: ops::Batch::new("Copy 2 items"), error: None, kind: DoneKind::Do, names: None }));
     assert_eq!((app.busy(a), app.busy(b)), (None, None));
 }
 
@@ -3554,7 +3554,7 @@ fn moving_away_items_above_and_at_the_cursor_lands_on_the_next_one_left() {
     assert_eq!(app.focused().map(|e| e.name.as_str()), Some("f06.txt"));
     // two above it and the focused one go
     let gone: Vec<PathBuf> = ["f02.txt", "f03.txt", "f06.txt"].iter().map(|n| dir.join(n)).collect();
-    app.send(Request::Move { sources: gone, dest: out, conflict: ops::Conflict::Skip });
+    app.send(Request::Move { sources: gone, dest: out, conflict: ops::Conflict::Skip, names: ops::Names::Refuse });
     settle(&mut app);
     app.reload();
     let t = Instant::now();
@@ -5339,7 +5339,7 @@ fn moving_out_of_a_collection_takes_the_rows_along() {
     app.go_to(&r);
     settle(&mut app);
     app.open_panel(&c);
-    app.send(Request::Move { sources: vec![r.join("alpha.txt")], dest: dest.clone(), conflict: ops::Conflict::Skip });
+    app.send(Request::Move { sources: vec![r.join("alpha.txt")], dest: dest.clone(), conflict: ops::Conflict::Skip, names: ops::Names::Refuse });
     settle(&mut app);
     assert_eq!(crate::collection::read(&c).unwrap()[0], dest.join("alpha.txt"));
     assert!(app.panel.as_ref().unwrap().entries.iter().any(|e| e.path == dest.join("alpha.txt") && !e.broken), "the other list shows it where it is now");
@@ -5699,7 +5699,7 @@ fn collect_missing_then_copy_keeps_the_copies_at_hand() {
     app.close_panel();
     app.open_collection();
     settle(&mut app);
-    app.send(Request::Copy { sources: vec![r.join("phone/IMG_0001.jpg")], dest: r.join("target/inbox"), conflict: Conflict::KeepBoth });
+    app.send(Request::Copy { sources: vec![r.join("phone/IMG_0001.jpg")], dest: r.join("target/inbox"), conflict: Conflict::KeepBoth, names: ops::Names::Refuse });
     settle(&mut app);
     assert!(r.join("target/inbox/IMG_0001.jpg").exists() && r.join("phone/IMG_0001.jpg").exists());
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("target/inbox/IMG_0001.jpg")]);
@@ -5884,4 +5884,31 @@ fn compare_one_way_and_a_read_only_side() {
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("Nothing goes to the left.") && screen.contains("[ shows both ways") && screen.contains("only ◀"), "{screen}");
+}
+
+#[cfg(unix)]
+#[test]
+fn names_the_drive_cant_hold_are_asked_about_and_can_be_collected() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::create_dir_all(r.join("stick")).unwrap();
+    let icon = r.join("src/Icon\r");
+    std::fs::create_dir_all(r.join("src")).unwrap();
+    std::fs::write(&icon, "icon").unwrap();
+    let request = Request::Copy { sources: vec![r.join("src")], dest: r.join("stick"), conflict: ops::Conflict::Skip, names: ops::Names::Refuse };
+    // refused by the worker (nothing copied): asked, the paths shown
+    let failed = Some("stick (exfat) can't hold 1 name: src/Icon\\r".to_string());
+    app.on_msg(Msg::Ops(ops::Event::Done { batch: ops::Batch::new("Copy 1 item"), error: failed, kind: DoneKind::Do, names: Some((request, vec![icon.clone()])) }));
+    assert!(matches!(app.mode, Mode::Names { .. }));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("src/Icon\\r") && screen.contains("replace what it can't hold with _") && screen.contains("[ ] collect it"), "{screen}");
+    // l: collected too; esc: nothing copied, the path in the collection
+    app.on_key(ch('l'));
+    assert!(matches!(app.mode, Mode::Names { collect: true, .. }));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    assert_eq!(crate::collection::read(&c).unwrap(), [icon]);
 }

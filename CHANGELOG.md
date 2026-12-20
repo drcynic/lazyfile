@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Copying onto a FAT or exFAT drive with names it can't hold asks instead of stopping: the
+  paths are listed (what can't be seen shown, `Icon\r`), `s` copies the rest, `r` copies
+  them with `_`, `l` also collects them, `Esc` copies nothing. A move only offers collecting.
+- Collections keep paths whose names end in a carriage return (was: left out, or cut).
 - `:compare`: a side on a read-only drive says so in the title, gets nothing proposed towards
   it, and `<` / `>` towards it say why. `]` and `[` list only the rows going to the right or
   to the left (again: both), said in the bottom rule.

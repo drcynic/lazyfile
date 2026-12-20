@@ -1028,19 +1028,33 @@ impl App {
                     self.preview_waiting = false;
                 }
             }
-            Msg::Ops(ops::Event::Done { batch, error, kind }) => {
+            Msg::Ops(ops::Event::Done { batch, error, kind, names }) => {
                 self.lane_main.pop_front();
                 self.busy_done.clear();
                 self.busy_changed();
-                self.op_done(batch, error, kind)
+                self.op_done(batch, error, kind);
+                self.ask_names(names);
             }
             // the quick lane's progress isn't shown: it's over at once
             Msg::QuickOps(ops::Event::Progress(_)) => {}
-            Msg::QuickOps(ops::Event::Done { batch, error, kind }) => {
+            Msg::QuickOps(ops::Event::Done { batch, error, kind, names }) => {
                 self.lane_quick.pop_front();
                 self.busy_changed();
-                self.op_done(batch, error, kind)
+                self.op_done(batch, error, kind);
+                self.ask_names(names);
             }
+        }
+    }
+}
+
+impl App {
+    /// A copy or move came back refused for names the target can't hold: what to do
+    /// with them is asked (nothing was copied).
+    fn ask_names(&mut self, names: Option<(ops::Request, Vec<PathBuf>)>) {
+        if let Some((request, bad)) = names
+            && matches!(self.mode, Mode::Normal)
+        {
+            self.mode = Mode::Names { request, bad, collect: false };
         }
     }
 }
