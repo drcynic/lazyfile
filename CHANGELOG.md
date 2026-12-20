@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- While the jump list has the focus, the list's cursor row is faded (a faint bar, its
+  text not lifted), so the jump list's cursor is the one the eye finds.
 - A drive mounted read-only (a Mac drive on Linux) no longer marks its folders `(writable
   by all)`: the permissions don't decide there. The items aren't marked read-only one by
   one either; the list's frame says `read-only` where the free space goes.

@@ -449,3 +449,20 @@ fn a_folded_path_ends_at_the_edge() {
     assert_eq!(w + "TiXL.DebugClient.csproj.FileListAbsolute.txt".len(), 70);
     assert!(spans.iter().any(|s| s.content == "…"));
 }
+
+#[test]
+fn the_list_cursor_fades_while_the_jump_list_has_the_focus() {
+    let (_d, mut app) = crate::app::tests::fixture();
+    let shot = |app: &mut App| {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        t.draw(|f| draw(f, app)).unwrap();
+        t.backend().buffer().clone()
+    };
+    let quiet = blend(LAVENDER, BASE, super::list::QUIET_CURSOR_TINT);
+    let before = shot(&mut app);
+    assert!(before.content().iter().any(|c| c.bg == cursor_bg()) && !before.content().iter().any(|c| c.bg == quiet));
+    app.on_key(crate::app::tests::ch('`'));
+    assert!(matches!(app.mode, crate::app::Mode::History(_)), "the jump list is open");
+    let during = shot(&mut app);
+    assert!(during.content().iter().any(|c| c.bg == quiet), "the list's cursor faded");
+}

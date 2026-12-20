@@ -58,6 +58,10 @@ pub(super) fn unlift(c: Color) -> Color {
     Color::Rgb(u(r), u(g), u(b))
 }
 
+/// The list's cursor while the go-to panel has the focus: faded, so the panel's cursor is
+/// the one the eye finds; the list's still shows where you are.
+pub(super) const QUIET_CURSOR_TINT: f32 = 0.10;
+
 /// The cursor's bar in the other list (two panels): barely there, so the active list's
 /// cursor is the one the eye finds.
 pub(super) fn other_cursor_bg() -> Color {
@@ -788,9 +792,13 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     let dim = !app.filter.is_empty() && !matched;
     let selected = app.selection.contains(&e.path);
     let cursor = r == app.cursor;
+    // the go-to panel has the focus: the cursor faded, not lifted
+    let quiet = cursor && matches!(app.mode, Mode::History(_)) && !app.reading;
     let mut bg = match (selected, cursor) {
+        (true, true) if quiet => blend(YELLOW, BASE, SELECT_TINT + 0.04),
         (true, true) => blend(YELLOW, BASE, 0.30),
         (true, false) => blend(YELLOW, BASE, SELECT_TINT),
+        (false, true) if quiet => blend(LAVENDER, BASE, QUIET_CURSOR_TINT),
         (false, true) => cursor_bg(),
         (false, false) => BASE,
     };
@@ -859,7 +867,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
 
     let icon = file_icon(&e.name, e.kind);
     let mut spans = vec![
-        row_mark(selected, cursor),
+        if quiet && !selected { Span::styled("▌", fg(blend(LAVENDER, BASE, 0.4))) } else { row_mark(selected, cursor) },
         Span::styled(icon.to_string(), fg(shade(if ignored_here { blend(icon_color, BASE, 0.75) } else { icon_color }))),
         // the focused file's content is here too (a folder: somewhere inside): a green dot
         // in the gap after the icon
@@ -977,7 +985,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     let pad = w.saturating_sub(used + right_w);
     spans.push(Span::raw(" ".repeat(pad)));
     if app.reading {
-        if cursor {
+        if cursor && !quiet {
             lift_row(&mut spans);
         }
         return (Line::from(spans).style(Style::default().bg(bg)), 0);
@@ -1013,7 +1021,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     fade_spans(&mut right, bg, ctx.fade.min(cols_k));
     let fixed: usize = right.iter().map(|s| s.content.width()).sum();
     spans.extend(right);
-    if cursor {
+    if cursor && !quiet {
         lift_row(&mut spans);
     }
     (Line::from(spans).style(Style::default().bg(bg)), fixed)
