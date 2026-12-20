@@ -24,6 +24,28 @@ pub struct Entry {
     pub uid: u32,
 }
 
+/// What the file system holding a folder says about permissions there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fs {
+    /// It keeps real permissions ([`real_modes`]).
+    pub modes: bool,
+    /// Mounted read-only: nothing there can be written, whatever the permissions say (so
+    /// the items aren't marked read-only or writable by all one by one; the frame says it).
+    pub read_only: bool,
+}
+
+impl Fs {
+    /// A file system that can be written, with or without real permissions.
+    pub fn writable(modes: bool) -> Fs {
+        Fs { modes, read_only: false }
+    }
+
+    /// The file system holding `dir`.
+    pub fn of(dir: &Path) -> Fs {
+        Fs { modes: real_modes(dir), read_only: crate::drives::read_only(dir) }
+    }
+}
+
 /// What is unusual about an item's permissions (only exceptions: a file you can read and
 /// write has none). Shown in the list as `(read-only)`, `(executable)`, ….
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,9 +93,12 @@ impl Perm {
     /// From an item's metadata (a link's: its target's). `modes`: the file system keeps
     /// real permissions (not FAT, exFAT, NTFS through FUSE, a phone: there everything
     /// reads as executable and writable by all, so those two aren't said).
+    /// On a read-only mount, writing isn't up to the permissions: neither read-only nor
+    /// writable by all is said.
     #[cfg(unix)]
-    pub fn of(meta: &std::fs::Metadata, modes: bool) -> Perm {
+    pub fn of(meta: &std::fs::Metadata, fs: Fs) -> Perm {
         use std::os::unix::fs::MetadataExt;
+        let modes = fs.modes;
         let (mode, is_dir) = (meta.mode(), meta.is_dir());
         let (euid, groups) = (me().0, &me().1);
         let mut f = 0;
@@ -88,7 +113,7 @@ impl Perm {
             } & 7;
             if bits & 4 == 0 || (is_dir && bits & 1 == 0) {
                 f |= Self::NO_ACCESS;
-            } else if bits & 2 == 0 {
+            } else if bits & 2 == 0 && !fs.read_only {
                 f |= Self::READ_ONLY;
             }
             if modes && !is_dir && bits & 1 != 0 {
@@ -104,7 +129,7 @@ impl Perm {
         if !is_dir && mode & 0o2000 != 0 {
             f |= Self::SETGID;
         }
-        if modes && mode & 0o002 != 0 && !(is_dir && mode & 0o1000 != 0) {
+        if modes && !fs.read_only && mode & 0o002 != 0 && !(is_dir && mode & 0o1000 != 0) {
             f |= Self::ALL_WRITE;
         }
         Perm(f)
@@ -113,8 +138,8 @@ impl Perm {
     /// Windows: the read-only attribute, on files only (on a folder Explorer uses it to
     /// mark a customized one, Documents or Pictures; writing into it works).
     #[cfg(not(unix))]
-    pub fn of(meta: &std::fs::Metadata, _modes: bool) -> Perm {
-        Perm(if !meta.is_dir() && meta.permissions().readonly() { Self::READ_ONLY } else { 0 })
+    pub fn of(meta: &std::fs::Metadata, fs: Fs) -> Perm {
+        Perm(if !meta.is_dir() && !fs.read_only && meta.permissions().readonly() { Self::READ_ONLY } else { 0 })
     }
 }
 
@@ -231,27 +256,27 @@ pub fn real_modes(_dir: &Path) -> bool {
 impl Entry {
     pub fn from_path(path: &Path) -> Option<Entry> {
         // (asked one by one, often in the same folder: the last folder's answer kept)
-        static LAST: std::sync::Mutex<Option<(PathBuf, bool)>> = std::sync::Mutex::new(None);
-        let modes = match path.parent() {
-            None => true,
+        static LAST: std::sync::Mutex<Option<(PathBuf, Fs)>> = std::sync::Mutex::new(None);
+        let fs = match path.parent() {
+            None => Fs::writable(true),
             Some(dir) => {
                 let mut last = LAST.lock().unwrap();
                 match &*last {
                     Some((d, m)) if d == dir => *m,
                     _ => {
-                        let m = real_modes(dir);
+                        let m = Fs::of(dir);
                         *last = Some((dir.to_path_buf(), m));
                         m
                     }
                 }
             }
         };
-        Self::from_path_in(path, modes)
+        Self::from_path_in(path, fs)
     }
 
     /// As [`from_path`](Self::from_path), knowing whether its file system keeps real
     /// permissions (asked once per folder).
-    pub fn from_path_in(path: &Path, modes: bool) -> Option<Entry> {
+    pub fn from_path_in(path: &Path, fs: Fs) -> Option<Entry> {
         let name = path.file_name()?.to_string_lossy().into_owned();
         let lmeta = std::fs::symlink_metadata(path).ok()?;
         let is_symlink = lmeta.file_type().is_symlink();
@@ -275,7 +300,7 @@ impl Entry {
             size: if is_dir { 0 } else { meta.len() },
             modified: meta.modified().ok(),
             empty: false,
-            perm: if broken { Perm::default() } else { Perm::of(&meta, modes) },
+            perm: if broken { Perm::default() } else { Perm::of(&meta, fs) },
             mode: mode_of(&meta).map(|m| m.0),
             uid: mode_of(&meta).map_or(0, |m| m.1),
         })
@@ -347,10 +372,10 @@ pub fn read_dir(dir: &Path) -> std::io::Result<Vec<Entry>> {
             };
         }
     };
-    let modes = real_modes(dir);
+    let fs = Fs::of(dir);
     for e in rd {
         let Ok(e) = e else { continue };
-        if let Some(entry) = Entry::from_path_in(&e.path(), modes) {
+        if let Some(entry) = Entry::from_path_in(&e.path(), fs) {
             out.push(entry);
         }
     }
@@ -519,7 +544,7 @@ mod tests {
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
             p
         };
-        let words = |p: &Path, modes: bool| Entry::from_path_in(p, modes).unwrap().perm.words().into_iter().map(|(w, _)| w).collect::<Vec<_>>();
+        let words = |p: &Path, modes: bool| Entry::from_path_in(p, Fs::writable(modes)).unwrap().perm.words().into_iter().map(|(w, _)| w).collect::<Vec<_>>();
         let plain = set("plain.txt", 0o644, false);
         let script = set("run.sh", 0o755, false);
         let locked = set("key", 0o400, false);
@@ -535,9 +560,15 @@ mod tests {
         assert_eq!(words(&script, true), ["executable"]);
         assert_eq!(words(&script, false), Vec::<&str>::new(), "FAT and friends: not said");
         assert_eq!(words(&open, true), ["writable by all"]);
+        let on_read_only = |p: &Path| Entry::from_path_in(p, Fs { modes: true, read_only: true }).unwrap().perm.words().into_iter().map(|(w, _)| w).collect::<Vec<_>>();
+        assert!(on_read_only(&open).is_empty(), "a read-only mount: nobody writes it, whatever the bits say");
+        assert_eq!(on_read_only(&script), ["executable"]);
+        if !as_root {
+            assert!(on_read_only(&locked).is_empty(), "read-only is said once, in the frame");
+        }
         if suid_ok {
             assert_eq!(words(&suid, true), ["executable", "set-uid"]);
-            assert!(Entry::from_path_in(&suid, true).unwrap().perm.words()[1].1, "worth a second look");
+            assert!(Entry::from_path_in(&suid, Fs::writable(true)).unwrap().perm.words()[1].1, "worth a second look");
         }
         assert!(words(&shared, true).is_empty(), "the sticky bit: writable by all on purpose");
         if !as_root {

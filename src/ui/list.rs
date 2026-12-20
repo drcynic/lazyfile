@@ -178,13 +178,14 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         block = block.title(Line::from(git_title).right_aligned());
     }
     // bottom left: the free space of the drive this folder is on (colored as it runs low,
-    // like the drives in the jump list); left out when the frame is too narrow for both
-    if let Some((free, total)) = app.free_space() {
-        let text = format!("{} free", crate::listing::rough_size(free));
+    // like the drives in the jump list), or that it is mounted read-only; left out when
+    // the frame is too narrow for both
+    if let Some((free, total, read_only)) = app.free_space() {
+        let text = if read_only { "read-only".to_string() } else { format!("{} free", crate::listing::rough_size(free)) };
         let used: usize = bottom.iter().map(|(t, _)| t.width() + 3).sum::<usize>() + 3;
         if (area.width as usize) > used + text.width() + 6 {
             let share = if total == 0 { 1.0 } else { free as f64 / total as f64 };
-            let c = free_color(share, app.cfg.drive_low_free);
+            let c = if read_only { PEACH } else { free_color(share, app.cfg.drive_low_free) };
             block = block.title_bottom(Line::from(vec![Span::styled("─ ", fg(border)), Span::styled(text, fg(c)), Span::raw(" ")]).left_aligned());
         }
     }

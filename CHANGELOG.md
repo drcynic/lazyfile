@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A drive mounted read-only (a Mac drive on Linux) no longer marks its folders `(writable
+  by all)`: the permissions don't decide there. The items aren't marked read-only one by
+  one either; the list's frame says `read-only` where the free space goes.
 - `:snapshot` takes the selection: one snapshot of the selected items (also from other
   folders), standing in the deepest folder holding them all and named after it. Select on
   a read-only drive, go somewhere writable, `:snapshot`. Before, the selection was ignored.

@@ -769,7 +769,7 @@ pub(crate) fn is_archive(e: &Entry) -> bool {
 /// Staying this long in a folder makes it a visit, also when only passing through.
 const DWELL: Duration = Duration::from_millis(700);
 /// The last free-space reading: the folder, and its drive's (free, total) bytes.
-type FreeHere = Arc<std::sync::Mutex<Option<(PathBuf, Option<(u64, u64)>)>>>;
+type FreeHere = Arc<std::sync::Mutex<Option<(PathBuf, Option<(u64, u64, bool)>)>>>;
 
 /// How often the free space of the shown folder's drive is read again.
 const FREE_EVERY: Duration = Duration::from_secs(5);

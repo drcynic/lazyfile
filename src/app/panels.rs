@@ -81,7 +81,7 @@ impl App {
     /// cursor, filter and history; this one becomes the target. The selection stays.
     /// Free and total bytes on the drive of the shown folder (inside an archive: of the
     /// archive's folder), as last read; read again every few seconds, in a thread.
-    pub fn free_space(&mut self) -> Option<(u64, u64)> {
+    pub fn free_space(&mut self) -> Option<(u64, u64, bool)> {
         let dir = match &self.archive {
             Some(a) => a.parent().map(Path::to_path_buf).unwrap_or_else(|| self.cwd.clone()),
             None => self.cwd.clone(),
@@ -92,7 +92,7 @@ impl App {
             let slot = self.free_here.clone();
             let d = dir.clone();
             std::thread::spawn(move || {
-                let space = crate::drives::space(&d);
+                let space = crate::drives::space(&d).map(|(free, total)| (free, total, crate::drives::read_only(&d)));
                 if let Ok(mut s) = slot.lock() {
                     *s = Some((d, space));
                 }

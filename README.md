@@ -184,7 +184,7 @@ end
 - **Center:** the folder: folders first, then files, with icon, size and date.
   The frame turns yellow while anything is selected. Bottom left: the free space of
   the drive the folder is on (also the system drive), orange and then red when it runs
-  low (`drive_low_free`); bottom right: the order, hidden files, the count. Below it,
+  low (`drive_low_free`), or `read-only` when it is mounted so; bottom right: the order, hidden files, the count. Below it,
   while something selected is elsewhere, the [selection box](#selection-across-folders).
 - **Right:** the [preview](#preview) of the focused item.
 - **Footer:** the keys that matter right now, and the last undoable action or the
@@ -573,6 +573,8 @@ folders below, no files, too (`shell/  (no files)`, once their size is counted).
 Unusual **permissions** are said the same way, for you: `(read-only)`, `(no access)`,
 `(executable)`, and in peach `(set-uid)`, `(set-gid)`, `(writable by all)`; joined with
 the rest (`photos/  (empty, read-only)`). A file you can read and write says nothing.
+On a drive mounted read-only, the items aren't marked read-only or writable by all one
+by one (the permissions don't decide there); the frame says `read-only` once.
 On FAT, exFAT and NTFS drives, where every file looks executable, only read-only and no
 access are said. The preview shows the whole mode (`Mode  rwxr-xr-x (755)`, with the
 owner when it isn't you). `permission_marks = false` turns the words off.
