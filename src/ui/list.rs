@@ -109,7 +109,9 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         None => path_title(app, area.width as usize * 3 / 4),
     });
     title.push(Span::raw(" "));
-    // in a git repository: its branch, ahead / behind its upstream
+    // in a git repository: its branch, ahead / behind its upstream (at the right end of the
+    // top line, apart from the path)
+    let mut git_title: Vec<Span> = Vec::new();
     if let Some(g) = app.git.as_deref()
         && let Some(b) = &g.branch
     {
@@ -120,14 +122,14 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         if g.behind > 0 {
             s.push_str(&format!(" ↓{}", g.behind));
         }
-        title.push(Span::styled(s, fg(blend(MAUVE, BASE, 0.8))));
+        git_title.push(Span::styled(s, fg(blend(MAUVE, BASE, 0.8))));
         if g.changed() > 0 {
-            title.push(Span::styled(format!(" · {} changed", g.changed()), fg(blend(PEACH, BASE, 0.7))));
+            git_title.push(Span::styled(format!(" · {} changed", g.changed()), fg(blend(PEACH, BASE, 0.7))));
         }
         if g.ignored(&app.cwd) {
-            title.push(Span::styled(" · ignored", fg(blend(TEXT, BASE, 0.45)).italic()));
+            git_title.push(Span::styled(" · ignored", fg(blend(TEXT, BASE, 0.45)).italic()));
         }
-        title.push(Span::raw(" "));
+        git_title.push(Span::raw(" "));
     }
     if !app.filter.is_empty() || app.filtering {
         let none = !app.filter.is_empty() && app.match_count() == 0;
@@ -169,6 +171,12 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let bottom: Vec<(String, Color)> = bottom.into_iter().map(|(t, c, _)| (t, c)).collect();
     let mut block = panel_block(border).title(Line::from(title)).title_bottom(segs(&bottom, border));
+    if !git_title.is_empty() {
+        // (a bit of rule after it, as the bottom line's segments)
+        git_title.insert(0, Span::raw(" "));
+        git_title.push(Span::styled("─", fg(border)));
+        block = block.title(Line::from(git_title).right_aligned());
+    }
     // bottom left: the free space of the drive this folder is on (colored as it runs low,
     // like the drives in the jump list); left out when the frame is too narrow for both
     if let Some((free, total)) = app.free_space() {

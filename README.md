@@ -766,7 +766,7 @@ would be everything); the title says `· ignored`.
 
 Safe in a repository from anywhere (a download, a stick): lazyfile runs `git status`
 so that nothing the repository's own config names is run (its `core.fsmonitor`
-command, its filters). Submodules aren't looked into. The list's title shows the branch, how far it is ahead or
+command, its filters). Submodules aren't looked into. The right end of the list's top line shows the branch, how far it is ahead or
 behind its upstream, and how many files changed (`⎇ main ↑1 · 3 changed`). It's one
 `git status` per repository, run in the background each time the folder is read
 (`Ctrl+R` reads it again); git never takes a lock for it. Without git, or with
