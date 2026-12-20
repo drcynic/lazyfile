@@ -79,13 +79,13 @@ pub(super) fn draw_selection_box(f: &mut Frame, area: Rect, app: &mut App) {
         for p in items {
             let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| tilde(p));
             let dir = p.is_dir() && std::fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink());
-            let parent = p.parent().map(|d| tilde(d)).unwrap_or_default();
+            let parent = p.parent().map(tilde).unwrap_or_default();
             rows.push((p.clone(), if dir { format!("{name}/") } else { name }, parent, None));
         }
     } else {
         for (d, count) in by_dir(app) {
             let name = d.file_name().map(|s| format!("{}/", s.to_string_lossy())).unwrap_or_else(|| tilde(&d));
-            let parent = d.parent().map(|p| tilde(p)).unwrap_or_default();
+            let parent = d.parent().map(tilde).unwrap_or_default();
             rows.push((d, name, parent, Some(count)));
         }
     }

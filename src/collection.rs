@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(rows.iter().map(|e| (e.name.as_str(), e.broken)).collect::<Vec<_>>(), [("photo-001.jpg", false), ("notes.txt", false), ("old.txt", true)]);
         assert_eq!(rows[0].path, a, "the real path");
         // a second of the same name gets a number
-        let c2 = create(&dir, "selection 2026-12-19", &[a.clone()]).unwrap();
+        let c2 = create(&dir, "selection 2026-12-19", std::slice::from_ref(&a)).unwrap();
         assert_ne!(c, c2);
         assert_eq!(list(&dir).len(), 2);
         // add, remove, moved

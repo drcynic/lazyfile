@@ -453,8 +453,8 @@ mod tests {
             ix.record(p);
         }
         assert!(!ix.files.contains_key(&e), "empty files aren't indexed");
-        assert_eq!(ix.copies_of(&a), [b.clone()]);
-        assert_eq!(ix.copies_of(&b), [a.clone()]);
+        assert_eq!(ix.copies_of(&a), std::slice::from_ref(&b));
+        assert_eq!(ix.copies_of(&b), std::slice::from_ref(&a));
         assert!(ix.copies_of(&c).is_empty());
     }
 
@@ -481,7 +481,7 @@ mod tests {
         write(&b, b"one");
         let mut ix = HashIndex::default();
         ix.record(&b);
-        assert_eq!(ix.copies_of(&a), [b.clone()]);
+        assert_eq!(ix.copies_of(&a), std::slice::from_ref(&b));
         // b changes (another size): no copy any more
         write(&b, b"other");
         assert!(ix.copies_of(&a).is_empty());
