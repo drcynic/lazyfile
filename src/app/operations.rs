@@ -321,7 +321,8 @@ impl App {
             return;
         }
         // a folder (not a link to one) takes all inside it: asks first, unless told not to
-        let folders = paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())).count();
+        // (one without a single file below, hidden ones counted, takes nothing: no question)
+        let folders = paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) && has_files_below(p)).count();
         if !self.cfg.ask_trash(paths.len(), elsewhere > 0, folders > 0) {
             self.send(Request::Trash { paths });
             return;
@@ -987,4 +988,26 @@ impl App {
         }
         Some(self.progress.as_ref().is_some_and(|p| p.current == name))
     }
+}
+
+/// Whether anything but folders is below `dir` (hidden files and links count; links are
+/// not followed). Unreadable, or more than a few thousand folders: yes, to be safe.
+fn has_files_below(dir: &Path) -> bool {
+    let mut stack = vec![dir.to_path_buf()];
+    let mut seen = 0;
+    while let Some(d) = stack.pop() {
+        seen += 1;
+        if seen > 5000 {
+            return true;
+        }
+        let Ok(rd) = std::fs::read_dir(&d) else { return true };
+        for e in rd {
+            let Ok(e) = e else { return true };
+            match e.file_type() {
+                Ok(t) if t.is_dir() => stack.push(e.path()),
+                _ => return true,
+            }
+        }
+    }
+    false
 }

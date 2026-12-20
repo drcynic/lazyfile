@@ -5719,3 +5719,25 @@ fn also_in_leaves_out_copies_on_another_external_drive() {
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("sorted/") && !screen.contains("stick/backup/"), "{screen}");
 }
+
+#[test]
+fn a_folder_without_files_goes_without_a_question_unless_a_hidden_file_is_in_it() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::create_dir_all(r.join("empty-tree/a/b")).unwrap();
+    std::fs::create_dir_all(r.join("quiet/sub")).unwrap();
+    std::fs::write(r.join("quiet/sub/.hidden"), "x").unwrap();
+    app.reload();
+    settle(&mut app);
+    // only folders below: no question, straight to the trash
+    type_text(&mut app, "empty-tree");
+    app.on_key(key(KeyCode::Delete));
+    assert!(!matches!(app.mode, Mode::Confirm { .. }), "nothing in it to lose");
+    settle(&mut app);
+    assert!(!r.join("empty-tree").exists());
+    // a hidden file deep inside: asks
+    app.on_key(key(KeyCode::Esc));
+    type_text(&mut app, "quiet");
+    app.on_key(key(KeyCode::Delete));
+    assert!(matches!(app.mode, Mode::Confirm { .. }), "a hidden file counts");
+}

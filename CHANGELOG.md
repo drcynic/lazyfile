@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The trash no longer asks for a folder without a single file below it (hidden files count).
 - Preview: "Also in" leaves out copies on an external drive (unless the file is on that drive
   too). Beside the list a video shows its length instead of the seek bar (scrubbing stays
   in the wide view); rows that repeat show once, counted (`4 × pcm_s24be`).
