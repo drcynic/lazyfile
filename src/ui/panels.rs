@@ -20,7 +20,9 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         let text = if read_only { "read-only".to_string() } else { format!("{} free", crate::listing::rough_size(free)) };
         if (area.width as usize) > text.width() + 8 {
             let share = if total == 0 { 1.0 } else { free as f64 / total as f64 };
-            let c = if read_only { PEACH } else { free_color(share, app.cfg.drive_low_free) };
+            // quiet, as the rest of this frame; only a drive running low stands out
+            let low = !read_only && share < app.cfg.drive_low_free;
+            let c = if low { free_color(share, app.cfg.drive_low_free) } else { OVERLAY0 };
             block = block.title_bottom(Line::from(vec![Span::styled("─ ", fg(line_c)), Span::styled(text, fg(c)), Span::raw(" ")]).left_aligned());
         }
     }
