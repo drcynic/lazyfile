@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Go to: long paths of bookmarks and recent folders keep their start and drop the middle
+  (`Backup/…/texts/demo reviews/` instead of `…ckup/archive/texts/demo reviews/`); a folder
+  on a removable drive starts with the drive's name, as in the breadcrumb.
 - The list's frame shows how much the selection is: `103 selected · 812.4M` (`≥` while
   folders are still being counted). Items inside a selected folder are counted once.
 - A folder selected and something inside it too: the rows inside a selected folder get a

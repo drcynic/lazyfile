@@ -466,3 +466,16 @@ fn the_list_cursor_fades_while_the_jump_list_has_the_focus() {
     let during = shot(&mut app);
     assert!(during.content().iter().any(|c| c.bg == quiet), "the list's cursor faded");
 }
+
+#[test]
+fn a_long_parent_keeps_its_start_and_as_much_of_its_end_as_fits() {
+    use crate::ui::panels::cut_middle;
+    let p = "Backup/archive/texts/demo reviews/";
+    assert_eq!(cut_middle(p, 60), p, "room: whole");
+    assert_eq!(cut_middle(p, 24), "Backup/…/demo reviews/");
+    assert_eq!(cut_middle(p, 30), "Backup/…/texts/demo reviews/");
+    assert_eq!(cut_middle("/home/user/a/b/c/", 13), "/home/…/b/c/", "/ goes with its folder");
+    assert_eq!(cut_middle("~/very/long/folder/name/", 9), "~/…/name/");
+    assert!(cut_middle(p, 6).starts_with('…') && cut_middle(p, 6).chars().count() <= 6, "too narrow: its end");
+    assert_eq!(cut_middle(p, 2), "");
+}

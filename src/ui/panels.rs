@@ -384,10 +384,14 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             // (inside a folder gone into: its name says it)
             String::new()
         } else {
-            crate::app::history_parent(&r.path)
+            on_drive(app, &r.path).unwrap_or_else(|| crate::app::history_parent(&r.path))
         };
         let room = w.saturating_sub(name.width() + here.width());
-        let parent = if room > 2 { trunc_start(&parent_full, room) } else { String::new() };
+        let parent = if own || drive.is_some() {
+            if room > 2 { trunc_start(&parent_full, room) } else { String::new() }
+        } else {
+            cut_middle(&parent_full, room)
+        };
         let pad = w.saturating_sub(parent.width() + name.width() + here.width());
         // the filter's matches, underlined in orange (as in the list); an own name puts
         // the name first
@@ -410,16 +414,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             mark(&parent, low.map_or(dim, |c| dim.fg(c)), &[], 0, &mut spans);
             spans.push(Span::styled(more, dim));        } else {
             // (matched by the name only: underlined there)
-            let pl = parent_full.chars().count();
-            let rg: Vec<(usize, usize)> = ranges(&name).into_iter().map(|(a, b)| (a + pl, b + pl)).collect();
-            let cut = parent_full.chars().count() - parent.chars().count();
-            // a cut parent starts with "…": its first character matches nothing
-            let skip_first = if cut > 0 { usize::MAX / 2 } else { 0 };
-            let first: String = parent.chars().take(1).collect();
-            let rest: String = parent.chars().skip(1).collect();
-            mark(&first, dim, &rg, skip_first, &mut spans);
-            mark(&rest, dim, &rg, cut + 1, &mut spans);
-            mark(&name, bright, &rg, parent_full.chars().count(), &mut spans);
+            spans.push(Span::styled(parent, dim));
+            mark(&name, bright, &ranges(&name), 0, &mut spans);
             spans.push(Span::styled(here, dim.italic()));
             spans.push(Span::raw(" ".repeat(pad)));
             spans.push(Span::styled(more, dim));
@@ -468,3 +464,58 @@ pub(super) fn draw_sidebar(f: &mut Frame, area: Rect, app: &mut App) {
         draw_selection(f, Rect { y, height: bottom - y, ..body }, app);
     }
 }
+
+/// The parent of `path` on a drive that comes and goes, starting with the drive's name
+/// (as the breadcrumb does): `Tom-Backup/texts/`. None: not on one.
+fn on_drive(app: &App, path: &std::path::Path) -> Option<String> {
+    let parent = path.parent()?;
+    let d = app.drives.iter().filter(|d| !d.internal && parent.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len())?;
+    let rest = parent.strip_prefix(&d.root).ok()?;
+    let mut s = format!("{}/", d.label);
+    for c in rest.components() {
+        s.push_str(&c.as_os_str().to_string_lossy());
+        s.push('/');
+    }
+    Some(s)
+}
+
+/// A parent path in `room` columns, its start kept (where it is: `~/`, a drive, `/`)
+/// and as many folders of its end as fit, `…` between: `Tom-Backup/…/texts/`. Too narrow
+/// even for that: its end only; for nothing at all: empty.
+pub(crate) fn cut_middle(s: &str, room: usize) -> String {
+    if s.width() <= room {
+        return s.to_string();
+    }
+    if room <= 2 {
+        return String::new();
+    }
+    // the folders, each with its "/" (a leading "/" one of its own)
+    let mut parts: Vec<&str> = Vec::new();
+    let mut from = 0;
+    for (i, c) in s.char_indices() {
+        if c == '/' {
+            parts.push(&s[from..=i]);
+            from = i + 1;
+        }
+    }
+    if from < s.len() {
+        parts.push(&s[from..]);
+    }
+    // the start: "/" goes with the folder after it (/home/)
+    let head_n = if parts.first() == Some(&"/") { 2 } else { 1 };
+    if parts.len() > head_n {
+        let head: String = parts[..head_n].concat();
+        let mut tail = String::new();
+        for p in parts[head_n..].iter().rev() {
+            if head.width() + 2 + p.width() + tail.width() > room {
+                break;
+            }
+            tail.insert_str(0, p);
+        }
+        if head.width() + 2 <= room {
+            return format!("{head}…/{tail}");
+        }
+    }
+    trunc_start(s, room)
+}
+
