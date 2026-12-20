@@ -773,8 +773,9 @@ impl App {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         match k.code {
             KeyCode::Esc => self.mode = Mode::Normal,
-            // in "Rename to": the setups used before, and the built-in ones
-            KeyCode::Up | KeyCode::Down if d.field == 1 && !alt && !ctrl => d.step_recall(k.code == KeyCode::Up),
+            // in "Rename to", with Ctrl or Shift: the setups used before, and the built-in
+            // ones (plain ↑↓ go from field to field, everywhere)
+            KeyCode::Up | KeyCode::Down if d.field == 1 && !alt && (ctrl || k.modifiers.contains(KeyModifiers::SHIFT)) => d.step_recall(k.code == KeyCode::Up),
             KeyCode::Tab | KeyCode::Down => d.next_field(false),
             KeyCode::BackTab | KeyCode::Up => d.next_field(true),
             KeyCode::PageUp => d.scroll = d.scroll.saturating_sub(10),

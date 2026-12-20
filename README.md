@@ -705,8 +705,8 @@ Every key and action, your own bindings, the command line and the mouse:
 
 `R` (`r`) with several items selected opens the rename dialog in the list's place: match
 (text or regex), new name with the current name, numbers, when (`$T`) and where (`$P`) a
-photo was taken, plain letters; every new name shown live. `↑` brings back earlier renames
-and presets, `Ctrl+E` edits the names in `$EDITOR`.
+photo was taken, plain letters; every new name shown live. `↑↓` go from field to field,
+`Ctrl+↑` (or `Shift+↑`) in Rename to brings back earlier renames and presets, `Ctrl+E` edits the names in `$EDITOR`.
 
 All fields, placeholders and presets: **[docs/renaming.md](docs/renaming.md)**.
 

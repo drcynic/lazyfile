@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Rename dialog (several items): plain `↑↓` always go from field to field; earlier renames
+  and presets come with `Ctrl+↑↓` (or `Shift+↑↓`) in Rename to.
 - Renaming several files hides the other list while the rename dialog is open (it has no
   part in it); it comes back as it was afterwards.
 - The `/` after folder names is shaded like a file's extension.

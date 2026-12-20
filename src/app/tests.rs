@@ -3505,6 +3505,7 @@ fn items_in_a_running_copy_are_marked_until_done() {
 
 #[test]
 fn rename_setups_come_back_with_up_and_presets_after_them() {
+    // (Ctrl+↑↓; plain ↑↓ go from field to field: checked at the end)
     let (d, mut app) = fixture();
     let r = root(&d);
     let dir = r.join("pics");
@@ -3528,22 +3529,34 @@ fn rename_setups_come_back_with_up_and_presets_after_them() {
         _ => panic!("the dialog"),
     };
     assert_eq!(to(&app), "$&", "opens as always");
-    app.on_key(key(KeyCode::Up));
+    app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL));
     assert_eq!(to(&app), "x $n");
-    app.on_key(key(KeyCode::Up));
+    app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL));
     assert_eq!(to(&app), "$T", "then the presets");
     for _ in 0..3 {
-        app.on_key(key(KeyCode::Up));
+        app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL));
     }
     assert_eq!(to(&app), "_", "the last preset: spaces to underscores");
     let Mode::MultiRename(dlg) = &app.mode else { panic!() };
     assert_eq!(dlg.setup().find, " ");
-    app.on_key(key(KeyCode::Up));
+    app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL));
     assert_eq!(to(&app), "_", "stays at the end");
     for _ in 0..5 {
-        app.on_key(key(KeyCode::Down));
+        app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::CONTROL));
     }
     assert_eq!(to(&app), "$&", "back to what was typed");
+    // plain ↑↓: the next field and back, the text as it was
+    let Mode::MultiRename(dlg) = &app.mode else { panic!() };
+    assert_eq!(dlg.field, 1);
+    app.on_key(key(KeyCode::Down));
+    let Mode::MultiRename(dlg) = &app.mode else { panic!() };
+    assert_ne!(dlg.field, 1);
+    app.on_key(key(KeyCode::Up));
+    let Mode::MultiRename(dlg) = &app.mode else { panic!() };
+    assert_eq!(dlg.field, 1);
+    assert_eq!(to(&app), "$&");
+    app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    assert_ne!(to(&app), "$&", "Shift+↑ recalls too");
     app.on_key(key(KeyCode::Esc));
     // kept across sessions
     app.save_session();

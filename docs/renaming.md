@@ -49,7 +49,8 @@ red and block the rename.
 
 ## Earlier renames and presets
 
-`↑` in Rename to brings back earlier renames, all fields and switches; the last 20 are
+`Ctrl+↑` (or `Shift+↑`) in Rename to brings back earlier renames (`Ctrl+↓` steps back;
+plain `↑↓` go from field to field), all fields and switches; the last 20 are
 kept. After them come presets:
 
 | Preset | Makes |
