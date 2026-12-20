@@ -5779,3 +5779,26 @@ fn an_empty_compare_view_says_why_and_what_f_shows() {
     assert!(screen.contains("No changed files.") && screen.contains("f switches the view: 1 new · 1 moved"), "{screen}");
     assert!(screen.contains("none listed") && !screen.contains("no differences"), "{screen}");
 }
+
+#[test]
+fn the_selection_shows_in_the_other_list() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    std::fs::write(a.join("picked.txt"), "x").unwrap();
+    std::fs::write(a.join("other.txt"), "x").unwrap();
+    app.selection.insert(a.join("picked.txt"));
+    // selected on the left, the right list active: the narrow list still marks it
+    app.go_to(&b);
+    app.open_panel(&a);
+    settle(&mut app);
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 12)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let row_of = |name: &str| (0..buf.area.height).find(|&y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>().contains(name)).unwrap();
+    let dot_in = |y: u16| (0..buf.area.width).any(|x| buf[(x, y)].symbol() == "•" && buf[(x, y)].fg == crate::theme::YELLOW);
+    assert!(dot_in(row_of("picked.txt")), "a yellow dot before the selected one");
+    assert!(!dot_in(row_of("other.txt")));
+}

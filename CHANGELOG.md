@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Two panels: selected items keep a yellow dot before their icon in the narrow list, so a
+  selection made on one side stays in sight while the other is active.
 - `:compare`: the line joining a moved row's two halves ends in an arrow at the right half:
   `→` when it became that row (renamed, or moved whole), `⇥` when it went inside it.
 - `:compare`: an empty list says why and what `f` would show: `No changed files. f: 2 new,

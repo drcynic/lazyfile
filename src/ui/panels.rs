@@ -93,6 +93,11 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 v.push(Span::raw(" ".repeat(room.saturating_sub(used))));
                 // a little quieter than the active list
                 fade_spans(&mut v, bg, 0.85);
+                // selected: a yellow dot in the gap before the icon, in full (the
+                // selection stays in sight while the other list is active)
+                if app.selection.contains(&e.path) {
+                    v[0] = Span::styled("•", fg(YELLOW));
+                }
                 v
             };
             let mut row = lead(w.saturating_sub(icon_w));

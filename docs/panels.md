@@ -6,7 +6,8 @@
 was when two panels were last closed (at first on the right). `Ctrl+←` on a folder opens
 it as a second, narrow list on the left, `Ctrl+→` on the right; on a file, the second
 list opens where it was last. The list you're in stays active and wide; its cursor row
-is brighter, the narrow list's only a faint bar.
+is brighter, the narrow list's only a faint bar. Selected items keep a yellow dot before
+their icon in the narrow list, so a selection stays in sight from the other side.
 
 | Key | |
 |---|---|
