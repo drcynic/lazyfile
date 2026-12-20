@@ -308,6 +308,7 @@ impl App {
             Mode::Compare(_) => ("compare", Some("compare")),
             Mode::Conflict { .. } => ("names taken", None),
             Mode::Names { .. } => ("names the drive can't hold", None),
+            Mode::KeepFolders { .. } => ("keep their folders?", None),
             _ => return self.open_help(),
         };
         let keys = crate::ui::mode_hints(self);

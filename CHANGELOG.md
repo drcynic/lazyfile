@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Copying or moving a selection from several folders (search hits, a collection) asks
+  whether to keep their folders: `f` recreates them in the target, starting at the deepest
+  folder the items share, and makes missing folders as needed (one undo takes them back too).
+  `Enter` puts everything into one folder, as before.
 - Inside a folder being copied, the list marks what's copied (no mark), what's being copied (a
   spinner) and what still waits (a dot), like the folder's own row. A folder's items are now
   copied by name.

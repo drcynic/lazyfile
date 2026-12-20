@@ -124,11 +124,22 @@ impl App {
             self.fail(format!("Can't put {} into itself", s.file_name().unwrap_or_default().to_string_lossy()));
             return;
         }
-        let clashes = ops::clashes(&sources, &dest);
+        // from several folders: keep them, or all into one? asked (never guessed)
+        if let Some(from) = ops::keep_from(&sources) {
+            self.mode = Mode::KeepFolders { sources, dest, moving, from };
+            return;
+        }
+        self.send_transfer(sources, dest, moving, None);
+    }
+
+    /// Copy or move, the clashes asked about first; `under`: the items keep their
+    /// folders from there on.
+    pub(super) fn send_transfer(&mut self, sources: Vec<PathBuf>, dest: PathBuf, moving: bool, under: Option<PathBuf>) {
+        let clashes = ops::clashes(&sources, &dest, under.as_deref());
         let request = if moving {
-            Request::Move { sources, dest, conflict: Conflict::Skip, names: ops::Names::Refuse }
+            Request::Move { sources, dest, conflict: Conflict::Skip, names: ops::Names::Refuse, under }
         } else {
-            Request::Copy { sources, dest, conflict: Conflict::Skip, names: ops::Names::Refuse }
+            Request::Copy { sources, dest, conflict: Conflict::Skip, names: ops::Names::Refuse, under }
         };
         if clashes.is_empty() {
             self.start_transfer(request);
@@ -145,8 +156,8 @@ impl App {
     pub(super) fn resolve_conflict(&mut self, choice: Conflict) {
         let Mode::Conflict { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
         let request = match request {
-            Request::Copy { sources, dest, names, .. } => Request::Copy { sources, dest, conflict: choice, names },
-            Request::Move { sources, dest, names, .. } => Request::Move { sources, dest, conflict: choice, names },
+            Request::Copy { sources, dest, names, under, .. } => Request::Copy { sources, dest, conflict: choice, names, under },
+            Request::Move { sources, dest, names, under, .. } => Request::Move { sources, dest, conflict: choice, names, under },
             r => r,
         };
         self.start_transfer(request);
@@ -162,8 +173,8 @@ impl App {
         if collect {
             self.add_to_collection(&bad, false);
         }
-        if let Request::Copy { sources, dest, conflict, .. } = request {
-            self.send(Request::Copy { sources, dest, conflict, names: rule });
+        if let Request::Copy { sources, dest, conflict, under, .. } = request {
+            self.send(Request::Copy { sources, dest, conflict, names: rule, under });
         }
     }
 
@@ -908,7 +919,7 @@ impl App {
             Mode::Search(s) => s.input.text().is_empty() && s.grep.text().is_empty(),
             Mode::Input { kind: InputKind::BookmarkName, .. } => false,
             Mode::Input { .. } => cfg!(windows),
-            Mode::Compare(_) | Mode::Conflict { .. } | Mode::Names { .. } => true,
+            Mode::Compare(_) | Mode::Conflict { .. } | Mode::Names { .. } | Mode::KeepFolders { .. } => true,
             _ => false,
         }
     }
@@ -971,6 +982,18 @@ impl App {
                 self.back_from_question();
             }
             Mode::QuitBusy => self.on_quit_busy_key(k),
+            Mode::KeepFolders { .. } => match k.code {
+                KeyCode::Char('f' | 'F') | KeyCode::Enter | KeyCode::Char('o' | 'O') => {
+                    let Mode::KeepFolders { sources, dest, moving, from } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+                    let keep = matches!(k.code, KeyCode::Char('f' | 'F'));
+                    self.send_transfer(sources, dest, moving, keep.then_some(from));
+                }
+                KeyCode::Esc | KeyCode::Char('c' | 'C') => {
+                    self.mode = Mode::Normal;
+                    self.info("Cancelled");
+                }
+                _ => {}
+            },
             Mode::Names { .. } => match k.code {
                 KeyCode::Char('s' | 'S') => self.resolve_names(ops::Names::Skip),
                 KeyCode::Char('r' | 'R') => self.resolve_names(ops::Names::Replace),

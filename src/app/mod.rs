@@ -148,6 +148,9 @@ pub enum Mode {
     /// A copy or move refused for names the target can't hold (nothing was copied):
     /// the request, to send again with a rule, those items, and whether to collect them.
     Names { request: Request, bad: Vec<PathBuf>, collect: bool },
+    /// A copy or move of items from several folders: keep their folders (from `from` on)
+    /// or all into one?
+    KeepFolders { sources: Vec<PathBuf>, dest: PathBuf, moving: bool, from: PathBuf },
     /// Renaming several items.
     MultiRename(Box<crate::rename::Dialog>),
     /// Searching below the shown folder.

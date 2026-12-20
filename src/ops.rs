@@ -150,8 +150,10 @@ pub enum Names {
 
 #[derive(Clone, Debug)]
 pub enum Request {
-    Copy { sources: Vec<PathBuf>, dest: PathBuf, conflict: Conflict, names: Names },
-    Move { sources: Vec<PathBuf>, dest: PathBuf, conflict: Conflict, names: Names },
+    /// `under`: the items keep their folders from there on (`under/a/b/x.txt` goes to
+    /// `dest/a/b/x.txt`, the folders made as needed); None: all straight into `dest`.
+    Copy { sources: Vec<PathBuf>, dest: PathBuf, conflict: Conflict, names: Names, under: Option<PathBuf> },
+    Move { sources: Vec<PathBuf>, dest: PathBuf, conflict: Conflict, names: Names, under: Option<PathBuf> },
     Trash { paths: Vec<PathBuf> },
     Delete { paths: Vec<PathBuf> },
     Rename { pairs: Vec<(PathBuf, PathBuf)> },
@@ -184,13 +186,13 @@ impl Request {
     /// run side by side: sources, and what they become (`dest/<name>`, not all of
     /// `dest`). `None`: anything (undo and redo).
     pub fn touches(&self) -> Option<Vec<PathBuf>> {
-        let into = |sources: &[PathBuf], dest: &Path| {
+        let into = |sources: &[PathBuf], dest: &Path, under: Option<&Path>| {
             let mut v = sources.to_vec();
-            v.extend(sources.iter().filter_map(|s| s.file_name()).map(|n| dest.join(n)));
+            v.extend(sources.iter().filter_map(|s| Some(folder_for(s, dest, under).join(s.file_name()?))));
             v
         };
         Some(match self {
-            Request::Copy { sources, dest, .. } | Request::Move { sources, dest, .. } => into(sources, dest),
+            Request::Copy { sources, dest, under, .. } | Request::Move { sources, dest, under, .. } => into(sources, dest, under.as_deref()),
             Request::Trash { paths } | Request::Delete { paths } | Request::Chmod { paths, .. } => paths.clone(),
             Request::Rename { pairs } => pairs.iter().flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path.clone()],
@@ -400,9 +402,9 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
     };
     NAMES.with(|n| n.set((names, 0)));
     let res = match req {
-        Request::Copy { sources, dest, conflict, .. } => transfer(&sources, &dest, conflict, false, &mut batch, ctx),
+        Request::Copy { sources, dest, conflict, under, .. } => transfer(&sources, &dest, conflict, false, under.as_deref(), &mut batch, ctx),
         Request::Duplicate { source, target } => duplicate(&source, &target, &mut batch, ctx),
-        Request::Move { sources, dest, conflict, .. } => transfer(&sources, &dest, conflict, true, &mut batch, ctx),
+        Request::Move { sources, dest, conflict, under, .. } => transfer(&sources, &dest, conflict, true, under.as_deref(), &mut batch, ctx),
         Request::Trash { paths } => paths.iter().try_for_each(|p| do_step(Planned::Trash(p.clone()), &mut batch, ctx)),
         Request::Delete { paths } => paths.iter().try_for_each(|p| do_step(Planned::Delete(p.clone()), &mut batch, ctx)),
         Request::Rename { pairs } => rename_all(&pairs, &mut batch, ctx),
@@ -650,17 +652,45 @@ pub fn real_path(p: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// Where `src` would land in `dest` and whether that name is taken.
-pub fn clashes(sources: &[PathBuf], dest: &Path) -> Vec<PathBuf> {
+pub fn clashes(sources: &[PathBuf], dest: &Path, under: Option<&Path>) -> Vec<PathBuf> {
     sources
         .iter()
         .filter_map(|s| {
-            let t = dest.join(s.file_name()?);
+            let t = folder_for(s, dest, under).join(s.file_name()?);
             (t != *s && exists(&t)).then_some(t)
         })
         .collect()
 }
 
-fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+/// The folder an item goes into: `dest`, or with its folders kept from `under` on
+/// (`under/a/b/x.txt`: `dest/a/b`).
+pub fn folder_for(src: &Path, dest: &Path, under: Option<&Path>) -> PathBuf {
+    match (under, src.parent()) {
+        (Some(u), Some(parent)) => parent.strip_prefix(u).map_or_else(|_| dest.to_path_buf(), |rel| dest.join(rel)),
+        _ => dest.to_path_buf(),
+    }
+}
+
+/// Where the items of a selection from several folders start to differ, for keeping
+/// their folders: the folder holding the deepest folder they share, so that one is
+/// made too (`…/Reviews/a/x.txt` and `…/Reviews/b/y.txt`: from `…` on, `Reviews/a/x.txt`).
+/// None: one folder holds them all (nothing to keep).
+pub fn keep_from(sources: &[PathBuf]) -> Option<PathBuf> {
+    let first = sources.first()?.parent()?;
+    if sources.iter().all(|s| s.parent() == Some(first)) {
+        return None;
+    }
+    let mut shared = first.to_path_buf();
+    for s in sources {
+        while !s.starts_with(&shared) {
+            shared = shared.parent()?.to_path_buf();
+        }
+    }
+    Some(shared.parent().map_or(shared.clone(), Path::to_path_buf))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, under: Option<&Path>, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     if !dest.is_dir() {
         bail!("{} is not a folder", dest.display());
     }
@@ -681,6 +711,14 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
             Names::Refuse => {
                 let mut bad = Vec::new();
                 for s in &crossing {
+                    // the folders kept on the way count too
+                    if let (Some(u), Some(parent)) = (under, s.parent()) {
+                        for a in parent.ancestors().take_while(|a| a.starts_with(u) && *a != u) {
+                            if a.file_name().is_some_and(|n| !crate::drives::fat_name_ok(&n.to_string_lossy())) && !bad.contains(&a.to_path_buf()) {
+                                bad.push(a.to_path_buf());
+                            }
+                        }
+                    }
                     bad_names_below(s, &mut bad);
                 }
                 if !bad.is_empty() {
@@ -709,10 +747,42 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     // (what crosses to another disk is copied: its bytes, a move's too, so the time left shows;
     // a rename on the same disk is instant and counts nothing)
     let total: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
-    let prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), dest: Some(dest.to_path_buf()) };
+    // (folders kept: the items land below dest, not in it; shown when all is done)
+    let prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), dest: under.is_none().then(|| dest.to_path_buf()) };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
+    let top = dest;
     for src in sources {
         let Some(name) = src.file_name() else { continue };
+        // its folders kept: made as needed, the outermost first (each a step: undone too);
+        // their names under the copy's rule, like the items'
+        let kept;
+        let dest = match under {
+            None => top,
+            Some(u) => {
+                let rel = src.parent().and_then(|p| p.strip_prefix(u).ok()).unwrap_or(Path::new(""));
+                let mut d = top.to_path_buf();
+                let mut from = u.to_path_buf();
+                let mut left_out = false;
+                for c in rel.iter() {
+                    let Some(n) = target_name(&c.to_string_lossy(), &d, &from) else {
+                        left_out = true;
+                        break;
+                    };
+                    from.push(c);
+                    d.push(n);
+                    if !exists(&d) {
+                        do_step(Planned::Create(d.clone(), true), batch, ctx)?;
+                    } else if !d.is_dir() {
+                        bail!("{} is in the way of a folder", d.display());
+                    }
+                }
+                if left_out {
+                    continue;
+                }
+                kept = d;
+                kept.as_path()
+            }
+        };
         // a name the target can't hold, asked about: left out, or with _
         let fixed;
         let name = match target_name(&name.to_string_lossy(), dest, src.parent().unwrap_or(Path::new(""))) {
@@ -1519,7 +1589,7 @@ mod tests {
         };
         let mut ctx = Ctx { trash: &t.trash, journal: &t.journal, cancel: &cancel, progress: &mut p };
         // (a move to another drive copies the same way; on one drive it is a rename)
-        let (b, e) = run(Request::Copy { sources: vec![t.p("videos")], dest: t.p("stick"), conflict: Conflict::Skip, names: Names::Refuse }, &mut ctx);
+        let (b, e) = run(Request::Copy { sources: vec![t.p("videos")], dest: t.p("stick"), conflict: Conflict::Skip, names: Names::Refuse, under: None }, &mut ctx);
         assert!(e.is_some(), "stopped");
         assert!(b.steps.is_empty());
         assert!(!t.p("stick/videos").exists(), "the partial copy went");
@@ -1575,7 +1645,7 @@ mod tests {
         t.write("a/one.txt", "1");
         t.write("a/sub/two.txt", "2");
         fs::create_dir(t.p("b")).unwrap();
-        let b = t.ok(Request::Copy { sources: vec![t.p("a")], dest: t.p("b"), conflict: Conflict::Skip, names: Names::Refuse });
+        let b = t.ok(Request::Copy { sources: vec![t.p("a")], dest: t.p("b"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         assert_eq!(t.read("b/a/sub/two.txt"), "2");
         assert_eq!(t.read("a/one.txt"), "1");
         let inv = t.ok(Request::Undo(b));
@@ -1652,7 +1722,7 @@ mod tests {
         let old = SystemTime::now() - Duration::from_secs(3600 * 24 * 30);
         fs::File::options().write(true).open(t.p("f.txt")).unwrap().set_modified(old).unwrap();
         fs::create_dir(t.p("d")).unwrap();
-        t.ok(Request::Copy { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse });
+        t.ok(Request::Copy { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         let m = fs::metadata(t.p("d/f.txt")).unwrap().modified().unwrap();
         assert!(m.duration_since(old).unwrap_or_default() < Duration::from_secs(2));
     }
@@ -1661,7 +1731,7 @@ mod tests {
     fn copy_into_same_folder_duplicates() {
         let t = setup();
         t.write("f.txt", "x");
-        t.ok(Request::Copy { sources: vec![t.p("f.txt")], dest: t.root.clone(), conflict: Conflict::Skip, names: Names::Refuse });
+        t.ok(Request::Copy { sources: vec![t.p("f.txt")], dest: t.root.clone(), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         assert_eq!(t.read("f (2).txt"), "x");
     }
 
@@ -1670,7 +1740,7 @@ mod tests {
         let t = setup();
         t.write("f.txt", "x");
         fs::create_dir(t.p("d")).unwrap();
-        let b = t.ok(Request::Copy { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse });
+        let b = t.ok(Request::Copy { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         t.write("d/f.txt", "changed!");
         let (_, e) = t.run(Request::Undo(b));
         assert!(e.unwrap().contains("changed"));
@@ -1682,7 +1752,7 @@ mod tests {
         let t = setup();
         t.write("f.txt", "x");
         fs::create_dir(t.p("d")).unwrap();
-        let b = t.ok(Request::Move { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse });
+        let b = t.ok(Request::Move { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         assert!(!t.p("f.txt").exists());
         assert_eq!(t.read("d/f.txt"), "x");
         t.ok(Request::Undo(b));
@@ -1695,7 +1765,7 @@ mod tests {
         let t = setup();
         t.write("f.txt", "x");
         fs::create_dir(t.p("d")).unwrap();
-        let b = t.ok(Request::Move { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse });
+        let b = t.ok(Request::Move { sources: vec![t.p("f.txt")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         t.write("f.txt", "new");
         let (_, e) = t.run(Request::Undo(b));
         assert!(e.is_some());
@@ -1707,7 +1777,7 @@ mod tests {
     fn move_into_itself_refused() {
         let t = setup();
         fs::create_dir_all(t.p("a/b")).unwrap();
-        let (_, e) = t.run(Request::Move { sources: vec![t.p("a")], dest: t.p("a/b"), conflict: Conflict::Skip, names: Names::Refuse });
+        let (_, e) = t.run(Request::Move { sources: vec![t.p("a")], dest: t.p("a/b"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         assert!(e.unwrap().contains("itself"));
         assert!(t.p("a/b").exists());
     }
@@ -1718,7 +1788,7 @@ mod tests {
         t.write("a/sub/f.txt", "abc");
         t.write("a/g.txt", "x");
         fs::create_dir(t.p("d")).unwrap();
-        t.ok(Request::Copy { sources: vec![t.p("a")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse });
+        t.ok(Request::Copy { sources: vec![t.p("a")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         assert!(same_tree(&t.p("a"), &t.p("d/a")));
         // one byte short, one file missing: not the same
         fs::write(t.p("d/a/sub/f.txt"), "ab").unwrap();
@@ -1734,7 +1804,7 @@ mod tests {
         let t = setup();
         t.write("a/sub/f.txt", "x");
         std::os::unix::fs::symlink(t.p("a/sub"), t.p("into")).unwrap();
-        let (_, err) = t.run(Request::Copy { sources: vec![t.p("a")], dest: t.p("into"), conflict: Conflict::Skip, names: Names::Refuse });
+        let (_, err) = t.run(Request::Copy { sources: vec![t.p("a")], dest: t.p("into"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         assert!(err.is_some_and(|e| e.contains("into itself")));
         assert!(!t.p("a/sub/a").exists(), "nothing copied");
     }
@@ -1745,12 +1815,12 @@ mod tests {
         t.write("f.txt", "new");
         t.write("d/f.txt", "old");
         let src = vec![t.p("f.txt")];
-        assert_eq!(clashes(&src, &t.p("d")), vec![t.p("d/f.txt")]);
-        t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse });
+        assert_eq!(clashes(&src, &t.p("d"), None), vec![t.p("d/f.txt")]);
+        t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         assert_eq!(t.read("d/f.txt"), "old");
-        t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::KeepBoth, names: Names::Refuse });
+        t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::KeepBoth, names: Names::Refuse, under: None });
         assert_eq!(t.read("d/f (2).txt"), "new");
-        let b = t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::Overwrite, names: Names::Refuse });
+        let b = t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::Overwrite, names: Names::Refuse, under: None });
         assert_eq!(t.read("d/f.txt"), "new");
         // undo: the copy goes, the old file comes back from the trash
         t.ok(Request::Undo(b));
@@ -1922,7 +1992,7 @@ mod tests {
         t.write("target/big.txt", "data");
         fs::create_dir(t.p("d")).unwrap();
         std::os::unix::fs::symlink(t.p("target"), t.p("link")).unwrap();
-        t.ok(Request::Copy { sources: vec![t.p("link")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse });
+        t.ok(Request::Copy { sources: vec![t.p("link")], dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         assert!(fs::symlink_metadata(t.p("d/link")).unwrap().file_type().is_symlink());
     }
 
@@ -1999,7 +2069,7 @@ mod tests {
         }
         fs::create_dir(t.p("out")).unwrap();
         let sources = (0..3).map(|i| t.p(&format!("src/item{i}"))).collect();
-        let seen = t.run_reporting(Request::Copy { sources, dest: t.p("out"), conflict: Conflict::Skip, names: Names::Refuse });
+        let seen = t.run_reporting(Request::Copy { sources, dest: t.p("out"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         let mut last_done = 0;
         let mut started = false;
         for p in &seen {
@@ -2017,15 +2087,15 @@ mod tests {
         let t = setup();
         t.write("a/x.txt", "x");
         fs::create_dir(t.p("b")).unwrap();
-        let copy = Request::Copy { sources: vec![t.p("a/x.txt")], dest: t.p("b"), conflict: Conflict::Skip, names: Names::Refuse };
+        let copy = Request::Copy { sources: vec![t.p("a/x.txt")], dest: t.p("b"), conflict: Conflict::Skip, names: Names::Refuse, under: None };
         assert_eq!(copy.touches(), Some(vec![t.p("a/x.txt"), t.p("b/x.txt")]));
         let in_b = Some(vec![t.p("b/other.txt")]);
         assert!(!overlap(&copy.touches(), &in_b), "another name in the same folder is free");
         assert!(overlap(&copy.touches(), &Some(vec![t.p("a")])), "the folder holding a source isn't");
         assert!(overlap(&copy.touches(), &Request::Undo(Batch::new("x")).touches()), "undo touches anything");
-        assert!(Request::Move { sources: vec![t.p("a/x.txt")], dest: t.p("b"), conflict: Conflict::Skip, names: Names::Refuse }.quick());
+        assert!(Request::Move { sources: vec![t.p("a/x.txt")], dest: t.p("b"), conflict: Conflict::Skip, names: Names::Refuse, under: None }.quick());
         assert!(!copy.quick());
-        assert!(!Request::Move { sources: vec![t.p("gone")], dest: t.p("b"), conflict: Conflict::Skip, names: Names::Refuse }.quick());
+        assert!(!Request::Move { sources: vec![t.p("gone")], dest: t.p("b"), conflict: Conflict::Skip, names: Names::Refuse, under: None }.quick());
     }
 
     #[cfg(unix)]
@@ -2038,7 +2108,7 @@ mod tests {
         t.write("src/deep/a:b.txt", "colon");
         t.write("stick/.keep", "");
         crate::drives::TEST_FS.with(|f| *f.borrow_mut() = Some("exfat".into()));
-        let copy = |names| Request::Copy { sources: vec![t.p("src")], dest: t.p("stick"), conflict: Conflict::Skip, names };
+        let copy = |names| Request::Copy { sources: vec![t.p("src")], dest: t.p("stick"), conflict: Conflict::Skip, names, under: None };
         // refused: nothing copied, the paths told (what can't be seen made visible)
         let (_, e) = t.run(copy(Names::Refuse));
         let bad = take_bad_names();
@@ -2072,10 +2142,61 @@ mod tests {
             t.write(f, "x");
         }
         fs::create_dir(t.p("out")).unwrap();
-        let seen = t.run_reporting(Request::Copy { sources: vec![t.p("v")], dest: t.p("out"), conflict: Conflict::Skip, names: Names::Refuse });
+        let seen = t.run_reporting(Request::Copy { sources: vec![t.p("v")], dest: t.p("out"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
         let mut within: Vec<PathBuf> = seen.iter().map(|p| p.within.clone()).filter(|w| !w.as_os_str().is_empty()).collect();
         within.dedup();
         // depth first, by name: what sorts before the file being copied is done
         assert_eq!(within, ["a/1.txt", "b/1.txt", "b/2.txt", "c.txt"].map(PathBuf::from));
     }
+
+    #[test]
+    fn items_from_several_folders_keep_their_folders() {
+        let t = setup();
+        for f in ["reviews/a 2001/rating.txt", "reviews/b 2002/rating.txt", "reviews/c/deep/rating.txt", "reviews/c/deep/other.txt"] {
+            t.write(f, f);
+        }
+        let src: Vec<PathBuf> = ["reviews/a 2001/rating.txt", "reviews/b 2002/rating.txt", "reviews/c/deep/rating.txt"].map(|f| t.p(f)).to_vec();
+        // from the folder holding the one they share: that one is made too
+        assert_eq!(keep_from(&src), Some(t.root.clone()));
+        assert_eq!(keep_from(&src[..1]), None, "one folder: nothing to keep");
+        // a folder there already is used (and stays when undone)
+        t.write("out/reviews/b 2002/notes.txt", "mine");
+        let under = keep_from(&src);
+        assert_eq!(clashes(&src, &t.p("out"), under.as_deref()), Vec::<PathBuf>::new());
+        let b = t.ok(Request::Copy { sources: src.clone(), dest: t.p("out"), conflict: Conflict::Skip, names: Names::Refuse, under: under.clone() });
+        for f in ["a 2001/rating.txt", "b 2002/rating.txt", "c/deep/rating.txt"] {
+            assert_eq!(fs::read_to_string(t.p(&format!("out/reviews/{f}"))).unwrap(), format!("reviews/{f}"));
+        }
+        assert!(!t.p("out/reviews/c/deep/other.txt").exists(), "only what was selected");
+        // copied again: clashes found where they go
+        assert_eq!(clashes(&src, &t.p("out"), under.as_deref()).len(), 3);
+        // undone: the copies and the folders made for them; what was there stays
+        t.ok(Request::Undo(b));
+        assert!(!t.p("out/reviews/a 2001").exists() && !t.p("out/reviews/c").exists());
+        assert!(t.p("out/reviews/b 2002/notes.txt").exists());
+        assert!(!t.p("out/reviews/b 2002/rating.txt").exists());
+        // a move: the same places, the originals gone
+        t.ok(Request::Move { sources: src.clone(), dest: t.p("out"), conflict: Conflict::Skip, names: Names::Refuse, under });
+        assert!(t.p("out/reviews/c/deep/rating.txt").exists() && !t.p("reviews/c/deep/rating.txt").exists());
+        assert!(t.p("reviews/c/deep/other.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_kept_folder_a_fat_drive_cant_name_is_asked_about() {
+        let t = setup();
+        t.write("r/what?/x.txt", "x");
+        t.write("r/fine/y.txt", "y");
+        t.write("stick/.keep", "");
+        crate::drives::TEST_FS.with(|f| *f.borrow_mut() = Some("exfat".into()));
+        let src = vec![t.p("r/what?/x.txt"), t.p("r/fine/y.txt")];
+        let copy = |names| Request::Copy { sources: src.clone(), dest: t.p("stick"), conflict: Conflict::Skip, names, under: keep_from(&src) };
+        let (_, e) = t.run(copy(Names::Refuse));
+        assert_eq!(take_bad_names(), [t.p("r/what?")]);
+        assert!(e.is_some() && !t.p("stick/r").exists());
+        t.ok(copy(Names::Replace));
+        assert!(t.p("stick/r/what_/x.txt").exists() && t.p("stick/r/fine/y.txt").exists());
+        crate::drives::TEST_FS.with(|f| *f.borrow_mut() = None);
+    }
 }
+

@@ -2600,10 +2600,10 @@ fn renames_and_moves_on_one_drive_pass_a_copy_unless_they_touch_it() {
     app.transfer_paths(vec![r.join("big")], out.clone(), false);
     // free of the copy: these go ahead
     app.send(Request::Rename { pairs: vec![(r.join("alpha.txt"), r.join("first.txt"))] });
-    app.send(Request::Move { sources: vec![r.join("beta.rs")], dest: r.join("src"), conflict: ops::Conflict::Skip, names: ops::Names::Refuse });
+    app.send(Request::Move { sources: vec![r.join("beta.rs")], dest: r.join("src"), conflict: ops::Conflict::Skip, names: ops::Names::Refuse, under: None });
     // the copy's own source, and the name it is about to make: these wait for it
     app.send(Request::Rename { pairs: vec![(r.join("Cargo.toml"), out.join("big"))] });
-    app.send(Request::Move { sources: vec![r.join("big").join("f0.bin")], dest: r.clone(), conflict: ops::Conflict::Skip, names: ops::Names::Refuse });
+    app.send(Request::Move { sources: vec![r.join("big").join("f0.bin")], dest: r.clone(), conflict: ops::Conflict::Skip, names: ops::Names::Refuse, under: None });
     let mut order = Vec::new();
     let t = Instant::now();
     while app.pending > 0 && t.elapsed() < Duration::from_secs(10) {
@@ -3554,7 +3554,7 @@ fn moving_away_items_above_and_at_the_cursor_lands_on_the_next_one_left() {
     assert_eq!(app.focused().map(|e| e.name.as_str()), Some("f06.txt"));
     // two above it and the focused one go
     let gone: Vec<PathBuf> = ["f02.txt", "f03.txt", "f06.txt"].iter().map(|n| dir.join(n)).collect();
-    app.send(Request::Move { sources: gone, dest: out, conflict: ops::Conflict::Skip, names: ops::Names::Refuse });
+    app.send(Request::Move { sources: gone, dest: out, conflict: ops::Conflict::Skip, names: ops::Names::Refuse, under: None });
     settle(&mut app);
     app.reload();
     let t = Instant::now();
@@ -5297,6 +5297,9 @@ fn copying_from_a_collection_goes_to_the_other_list() {
     assert!(!screen.contains("copy here"), "{screen}");
     // C: copied into the other list's folder, the collection unchanged
     app.on_key(ch('C'));
+    // from two folders: asked; all into one
+    assert!(matches!(app.mode, Mode::KeepFolders { .. }));
+    app.on_key(key(KeyCode::Enter));
     settle(&mut app);
     assert!(dest.join("alpha.txt").exists() && dest.join("main.rs").exists());
     assert_eq!(crate::collection::read(&c).unwrap().len(), 2);
@@ -5318,6 +5321,9 @@ fn moving_out_of_a_collection_takes_the_rows_along() {
     app.active_left = true;
     app.select_all();
     app.on_key(ch('M'));
+    // from two folders: asked; all into one
+    assert!(matches!(app.mode, Mode::KeepFolders { .. }));
+    app.on_key(key(KeyCode::Enter));
     settle(&mut app);
     assert!(dest.join("alpha.txt").exists() && !r.join("alpha.txt").exists(), "moved, not copied");
     assert!(crate::collection::read(&c).unwrap().is_empty());
@@ -5339,7 +5345,7 @@ fn moving_out_of_a_collection_takes_the_rows_along() {
     app.go_to(&r);
     settle(&mut app);
     app.open_panel(&c);
-    app.send(Request::Move { sources: vec![r.join("alpha.txt")], dest: dest.clone(), conflict: ops::Conflict::Skip, names: ops::Names::Refuse });
+    app.send(Request::Move { sources: vec![r.join("alpha.txt")], dest: dest.clone(), conflict: ops::Conflict::Skip, names: ops::Names::Refuse, under: None });
     settle(&mut app);
     assert_eq!(crate::collection::read(&c).unwrap()[0], dest.join("alpha.txt"));
     assert!(app.panel.as_ref().unwrap().entries.iter().any(|e| e.path == dest.join("alpha.txt") && !e.broken), "the other list shows it where it is now");
@@ -5699,7 +5705,7 @@ fn collect_missing_then_copy_keeps_the_copies_at_hand() {
     app.close_panel();
     app.open_collection();
     settle(&mut app);
-    app.send(Request::Copy { sources: vec![r.join("phone/IMG_0001.jpg")], dest: r.join("target/inbox"), conflict: Conflict::KeepBoth, names: ops::Names::Refuse });
+    app.send(Request::Copy { sources: vec![r.join("phone/IMG_0001.jpg")], dest: r.join("target/inbox"), conflict: Conflict::KeepBoth, names: ops::Names::Refuse, under: None });
     settle(&mut app);
     assert!(r.join("target/inbox/IMG_0001.jpg").exists() && r.join("phone/IMG_0001.jpg").exists());
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("target/inbox/IMG_0001.jpg")]);
@@ -5895,7 +5901,7 @@ fn names_the_drive_cant_hold_are_asked_about_and_can_be_collected() {
     let icon = r.join("src/Icon\r");
     std::fs::create_dir_all(r.join("src")).unwrap();
     std::fs::write(&icon, "icon").unwrap();
-    let request = Request::Copy { sources: vec![r.join("src")], dest: r.join("stick"), conflict: ops::Conflict::Skip, names: ops::Names::Refuse };
+    let request = Request::Copy { sources: vec![r.join("src")], dest: r.join("stick"), conflict: ops::Conflict::Skip, names: ops::Names::Refuse, under: None };
     // refused by the worker (nothing copied): asked, the paths shown
     let failed = Some("stick (exfat) can't hold 1 name: src/Icon\\r".to_string());
     app.on_msg(Msg::Ops(ops::Event::Done { batch: ops::Batch::new("Copy 1 item"), error: failed, kind: DoneKind::Do, names: Some((request, vec![icon.clone()])) }));
@@ -5946,5 +5952,33 @@ fn inside_a_folder_being_copied_rows_are_marked_too() {
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("2.mov ·"), "{screen}");
+}
+
+#[test]
+fn copying_hits_from_several_folders_asks_to_keep_their_folders() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for f in ["reviews/a/rating.txt", "reviews/b/rating.txt"] {
+        std::fs::create_dir_all(r.join(f).parent().unwrap()).unwrap();
+        std::fs::write(r.join(f), f).unwrap();
+    }
+    let out = r.join("out");
+    std::fs::create_dir(&out).unwrap();
+    app.selection.insert(r.join("reviews/a/rating.txt"));
+    app.selection.insert(r.join("reviews/b/rating.txt"));
+    app.transfer_paths(app.selection.iter().cloned().collect(), out.clone(), false);
+    assert!(matches!(app.mode, Mode::KeepFolders { .. }));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("2 items from 2 folders") && screen.contains("keep their folders") && screen.contains("out/reviews/"), "{screen}");
+    // f: each in its folder, nothing clashing
+    app.on_key(ch('f'));
+    settle(&mut app);
+    assert!(out.join("reviews/a/rating.txt").exists() && out.join("reviews/b/rating.txt").exists());
+    // one undo: all of it
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(!out.join("reviews").exists());
 }
 

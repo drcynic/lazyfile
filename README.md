@@ -255,6 +255,21 @@ how many are selected in it (8 rows at most, a third of the column). Click a row
 there (on an item: its folder, the cursor on it). Where you selected, the list is the
 selection, so the box stays away.
 
+**Copying or moving a selection from several folders** asks first: `f` keeps their
+folders, `Enter` puts everything into the one folder, `Esc` cancels. The dialog shows
+where the first item would go either way. Keeping the folders starts at the deepest
+folder the items share, and that folder is made too:
+
+```text
+selected:  Reviews/a 2001/rating.txt   Reviews/b 2002/rating.txt
+f:         backup/Reviews/a 2001/rating.txt   backup/Reviews/b 2002/rating.txt
+Enter:     backup/rating.txt   backup/rating.txt  (a clash: asked about)
+```
+
+Folders are made as needed, and folders there already are used. One undo takes back the
+copies and the folders made for them. Search hits are the usual case: search for the
+file name, `A` selects all hits, then `C`.
+
 ### Moving and copying with one panel
 
 There is no second panel. Instead:

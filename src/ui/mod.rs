@@ -311,6 +311,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         // docked at the list's bottom (the names it lists stay in view above)
         Mode::Conflict { .. } => draw_conflict(f, list_full, main, app),
         Mode::Names { .. } => draw_names(f, list_full, main, app),
+        Mode::KeepFolders { .. } => draw_keep_folders(f, list_full, main, app),
         Mode::QuitBusy => draw_quit_busy(f, list_full, main, app),
         Mode::MultiRename(_) => {}
         _ => {}

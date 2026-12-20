@@ -293,6 +293,45 @@ pub(super) fn draw_names(f: &mut Frame, list: Rect, main: Rect, app: &App) {
     );
 }
 
+/// Items from several folders copied or moved: keep their folders, or all into one?
+/// Where the first would go either way.
+pub(super) fn draw_keep_folders(f: &mut Frame, list: Rect, main: Rect, app: &App) {
+    let Mode::KeepFolders { sources, dest, moving, from } = &app.mode else { return };
+    let verb = if *moving { "Move" } else { "Copy" };
+    let n = sources.len();
+    let mut folders: Vec<&Path> = sources.iter().filter_map(|s| s.parent()).collect();
+    folders.sort();
+    folders.dedup();
+    let dest_name = dest.file_name().map_or_else(|| dest.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let mut lines = vec![
+        Line::styled(format!(" {n} item{} from {} folders, into {dest_name}/:", if n == 1 { "" } else { "s" }, folders.len()), fg(TEXT)),
+        Line::raw(""),
+    ];
+    let shown = |p: &Path| {
+        let s = p.strip_prefix(dest.parent().unwrap_or(dest)).unwrap_or(p).display().to_string();
+        trunc(&s, 70)
+    };
+    if let Some(first) = sources.first() {
+        let name = first.file_name().unwrap_or_default();
+        let kept = crate::ops::folder_for(first, dest, Some(from)).join(name);
+        lines.push(Line::from(vec![Span::styled("   f      ".to_string(), fg(LAVENDER).bold()), Span::styled("keep their folders (made as needed):".to_string(), fg(SUBTEXT))]));
+        lines.push(Line::styled(format!("            {}", shown(&kept)), fg(PEACH)));
+        if n > 1 {
+            lines.push(Line::styled(format!("            … and {} more, each in its folder", n - 1), fg(OVERLAY0)));
+        }
+        lines.push(Line::from(vec![Span::styled("   enter  ".to_string(), fg(LAVENDER).bold()), Span::styled("all into one folder:".to_string(), fg(SUBTEXT))]));
+        lines.push(Line::styled(format!("            {}", shown(&dest.join(name))), fg(PEACH)));
+    }
+    lines.push(Line::from(vec![Span::styled("   esc    ".to_string(), fg(LAVENDER).bold()), Span::styled("cancel".to_string(), fg(SUBTEXT))]));
+    let w = lines.iter().map(|l| l.width()).max().unwrap_or(40) as u16 + 4;
+    let r = docked_bottom(list, main, w.max(40), lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    f.render_widget(
+        Paragraph::new(lines).block(panel_block(PEACH).style(Style::default().bg(BASE)).title(Span::styled(format!(" {verb}: keep their folders? "), fg(PEACH).bold()))),
+        r,
+    );
+}
+
 /// Quit asked while something runs: what runs, and the three ways on.
 pub(super) fn draw_quit_busy(f: &mut Frame, list: Rect, main: Rect, app: &App) {
     let mut lines = vec![Line::raw("")];

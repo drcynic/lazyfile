@@ -169,7 +169,7 @@ mod tests {
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let mut progress = |_: &ops::Progress| {};
         let mut ctx = ops::Ctx { trash: &trash, journal: &journal, cancel: &cancel, progress: &mut progress };
-        ops::run(Request::Move { sources: vec![root.join("photo-001.jpg")], dest: root.join("sorted"), conflict: ops::Conflict::Skip, names: ops::Names::Refuse }, &mut ctx);
+        ops::run(Request::Move { sources: vec![root.join("photo-001.jpg")], dest: root.join("sorted"), conflict: ops::Conflict::Skip, names: ops::Names::Refuse, under: None }, &mut ctx);
         ops::run(Request::Create { path: root.join("new/inner"), dir: true }, &mut ctx);
         // fails: there already
         ops::run(Request::Create { path: root.join("new"), dir: false }, &mut ctx);

@@ -53,7 +53,7 @@ again to drop the filter.
 | Key | |
 |---|---|
 | `↑` `↓` | move between hits |
-| `Space` | select (hits from many folders, then move them at once) |
+| `Space` | select (hits from many folders, then move them at once; copying or moving asks whether to keep their folders) |
 | `Enter` | open the file with its app, or enter the folder |
 | `Esc` | close the search at the hit's folder, the hit focused |
 | `Backspace` (nothing typed) | drop a filter, then leave the search |
