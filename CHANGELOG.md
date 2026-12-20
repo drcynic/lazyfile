@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `:replace_collection`: the collection becomes the selection (or a search's hits), after a
+  question; `U` brings the old list back.
 - Jump list: an external drive shows the USB icon in the number column (none when it has
   a number).
 - Jump list: `Ctrl+E` ejects a drive (`Del`, the key of deleting, no longer does). The

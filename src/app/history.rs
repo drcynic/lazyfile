@@ -412,7 +412,7 @@ impl App {
                         // (a command runs on the list: a parked mode is left)
                         // (but `collect` from a search collects its hits, and the search comes back)
                         let mut back_to_search = None;
-                        if action.name == "collect"
+                        if matches!(action.name, "collect" | "replace_collection")
                             && let Some((m, shown)) = self.mode_parked.take()
                             && let Mode::Search(s) = *m
                         {
@@ -424,7 +424,9 @@ impl App {
                         self.mode = Mode::Normal;
                         match self.run_named(action, &args) {
                             Ok(()) => {
+                                // (a question asked: it first; the search stays parked)
                                 if let Some(shown) = back_to_search
+                                    && matches!(self.mode, Mode::Normal)
                                     && let Some(s) = self.parked_search.take()
                                 {
                                     self.mode = Mode::Search(s);

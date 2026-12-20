@@ -145,6 +145,7 @@ impl App {
             crate::keymap::Target::Named("find_duplicates") => self.find_duplicates(),
             crate::keymap::Target::Named("journal") => self.show_journal(),
             crate::keymap::Target::Named("collect") => self.collect(),
+            crate::keymap::Target::Named("replace_collection") => self.replace_collection(),
             crate::keymap::Target::Named("uncollect") => self.uncollect(),
             crate::keymap::Target::Named("config") => self.open_config(),
             crate::keymap::Target::Named("config_reset") => self.reset_config(),
@@ -294,6 +295,33 @@ impl App {
     /// paths in the command output shown (relative ones from its folder). Where you are
     /// stays (a search too): `:collection` opens it.
     pub(super) fn collect(&mut self) {
+        let Some(paths) = self.paths_to_collect() else { return };
+        self.add_to_collection(&paths, false);
+    }
+
+    /// `:replace_collection`: the collection becomes the selection (or a search's hits, or
+    /// the command output's paths), after a question; the old list kept (U brings it back).
+    pub(super) fn replace_collection(&mut self) {
+        let Some(dir) = self.collections_dir.clone() else { return };
+        let Some(paths) = self.paths_to_collect() else { return };
+        let c = crate::collection::the(&dir);
+        let had = crate::collection::count(&c);
+        if had == 0 {
+            // (nothing to lose: no question)
+            let _ = crate::collection::write(&c, &[]);
+            return self.add_to_collection(&paths, false);
+        }
+        let Some(expect) = ops::Stamp::of(&c) else { return self.fail("Can't read the collection") };
+        for p in &paths {
+            self.selection.remove(p);
+        }
+        let (n, s) = (paths.len(), if had == 1 { "" } else { "s" });
+        let question = format!("Replace the collection ({had} path{s}) with these {n}? The files stay where they are; U brings the old list back.");
+        self.mode = Mode::Confirm { question, request: Request::Write { path: c, content: crate::collection::text(&paths), expect }, dont_ask: false };
+    }
+
+    /// What `collect` takes: the selection, a search's hits, or the command output's paths.
+    fn paths_to_collect(&mut self) -> Option<Vec<PathBuf>> {
         let paths: Vec<PathBuf> = if !self.selection.is_empty() {
             self.ordered_selection()
         } else if let Some(s) = self.search() {
@@ -301,12 +329,14 @@ impl App {
         } else if let Some(run) = &self.cmd.run {
             run.lines.iter().filter_map(|l| output_path(l, &run.dir)).collect()
         } else {
-            return self.fail("Nothing to collect: select something (space), search, or run a command that lists paths");
+            self.fail("Nothing to collect: select something (space), search, or run a command that lists paths");
+            return None;
         };
         if paths.is_empty() {
-            return self.fail("No paths to collect");
+            self.fail("No paths to collect");
+            return None;
         }
-        self.add_to_collection(&paths, false);
+        Some(paths)
     }
 
     /// `paths` added to the collection (those it has stay where they are); `open`: shown.

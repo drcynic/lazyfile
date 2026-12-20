@@ -430,6 +430,8 @@ you take it out.
   (nothing moves).
 - **`X`** (`:uncollect`) takes the selection (or the focused row) out of it. The files stay
   where they are: taking out of the collection and trashing are never the same key.
+- **`:replace_collection`** makes the selection (or a search's hits) the whole collection,
+  after a question; `U` brings the old list back.
 - **`:drop_collection`** empties it, after a question. Its file goes to the trash, so `U`
   brings it back; the files in it stay.
 - `←` (Backspace) goes back to the folder you opened it from, on the row focused if it is
@@ -980,6 +982,7 @@ a file (not in the dialogs, the search or quick edit).
 | `collect` | | | Add the selection (or a search's hits, or the command output's paths) to the [collection](#collections) |
 | `collection` | | | Open the collection |
 | `uncollect` | `X` | `X` | Take the selection (or the focused row) out of the collection: the files stay |
+| `replace_collection` | | | Replace the collection with the selection (or a search's hits), after a question (`U` brings the old list back); the files stay |
 | `drop_collection` | | | Empty the collection, after a question (its file to the trash: `U` brings it back); the files stay |
 | `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |

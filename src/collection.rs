@@ -54,6 +54,19 @@ pub fn read(p: &Path) -> std::io::Result<Vec<PathBuf>> {
 }
 
 /// Written whole (a temporary file, then renamed).
+/// The text of a collection of `paths` (what [`write`] writes).
+pub fn text(paths: &[PathBuf]) -> Vec<u8> {
+    let mut out = format!("{HEADER}\n");
+    for q in paths {
+        let s = q.to_string_lossy();
+        if !s.contains(['\n', '\r']) {
+            out.push_str(&s);
+            out.push('\n');
+        }
+    }
+    out.into_bytes()
+}
+
 pub fn write(p: &Path, paths: &[PathBuf]) -> std::io::Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;

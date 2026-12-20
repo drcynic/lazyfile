@@ -5540,3 +5540,28 @@ fn an_external_drive_has_its_icon_in_the_number_column() {
         assert!(!screen.contains(&format!("{icon} C: Windows")), "a built-in disk: none");
     }
 }
+
+#[test]
+fn the_collection_can_be_replaced_and_u_brings_the_old_list_back() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    // empty: replacing is adding, no question
+    app.selection.insert(r.join("alpha.txt"));
+    app.selection.insert(r.join("beta.rs"));
+    app.replace_collection();
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(crate::collection::count(&c), 2);
+    // not empty: a question, then only the selection is in it
+    app.selection.insert(r.join("src/main.rs"));
+    app.replace_collection();
+    assert!(matches!(app.mode, Mode::Confirm { .. }));
+    app.on_key(key(KeyCode::Char('y')));
+    settle(&mut app);
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("src/main.rs")]);
+    assert!(r.join("alpha.txt").exists(), "the files stay");
+    // U: the old list again
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("alpha.txt"), r.join("beta.rs")]);
+}
