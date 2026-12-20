@@ -188,7 +188,7 @@ end
   while something selected is elsewhere, the [selection box](#selection-across-folders).
 - **Right:** the [preview](#preview) of the focused item.
 - **Footer:** the keys that matter right now, and the last undoable action or the
-  progress of a running copy: a bar, the item being copied (after a few seconds the time left instead, `~20 min left`), and `ctrl-c stop`. In the lists, items still waiting in an operation carry a quiet dot `·`, the one worked on a spinner; done ones lose it. Inside a folder being copied too: what's copied has no mark, the folder and file on the way a spinner, the rest a dot (copies go by name, depth first) (press it
+  progress of a running copy: a bar, the item being copied (after a few seconds the time left instead, `~20 min left`), and `ctrl-c stop`. In the lists, items still waiting in an operation carry a quiet dot `·` before the icon, the one worked on a spinner; done ones lose it. Inside a folder being copied too: what's copied has no mark, the folder and file on the way a spinner, the rest a dot (copies go by name, depth first) (press it
   or click it; `Esc` never stops a copy). Quitting while something runs asks first:
   wait until it's done and then quit, stop it and quit, or keep working. New folders and files, renames, and moves on
   the same drive don't wait for a running copy, unless they touch what it touches (its

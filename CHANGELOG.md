@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The marks of a running copy (the waiting dot, the spinner) sit before the icon, in the
+  column between the frame and the icon, in both lists; the names keep their room.
 - Copying or moving a selection from several folders (search hits, a collection) asks
   whether to keep their folders: `f` recreates them in the target, starting at the deepest
   folder the items share, and makes missing folders as needed (one undo takes them back too).

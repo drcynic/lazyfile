@@ -83,11 +83,7 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
             }
             let lead = |room: usize| {
                 let mut v = vec![Span::raw(" "), Span::styled(icon.to_string(), fg(dim(crate::theme::file_color(&e.name, e.kind)))), if app.twin(&e.path) { Span::styled("•", fg(GREEN)) } else { Span::raw(" ") }];
-                let busy = app.busy(&e.path);
-                let mut names = name_spans(&label, e.is_dir, room.saturating_sub(if busy.is_some() { 2 } else { 0 }), style, bg);
-                if let Some(now) = busy {
-                    names.push(busy_mark(now, bg));
-                }
+                let names = name_spans(&label, e.is_dir, room, style, bg);
                 let used: usize = names.iter().map(|s| s.width()).sum();
                 v.extend(names);
                 v.push(Span::raw(" ".repeat(room.saturating_sub(used))));
@@ -95,8 +91,11 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 fade_spans(&mut v, bg, 0.85);
                 // selected: a yellow dot in the gap before the icon, in full (the
                 // selection stays in sight while the other list is active)
+                // in a queued operation: its mark there instead (in full too)
                 if app.selection.contains(&e.path) {
                     v[0] = Span::styled("•", fg(YELLOW));
+                } else if let Some(now) = app.busy(&e.path) {
+                    v[0] = busy_mark(now, bg);
                 }
                 v
             };

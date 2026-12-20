@@ -3475,8 +3475,8 @@ fn items_in_a_running_copy_are_marked_until_done() {
     assert_eq!((app.busy(a), app.busy(b)), (Some(true), Some(false)), "the first worked on, the second waits");
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains(&format!("{} ·", name(b))), "a dot after the waiting one");
+    let row = screen_row(&term, &name(b));
+    assert!(row.trim_start().starts_with('·') && !row.contains(&format!("{} ·", name(b))), "a dot before the waiting one's icon: {row}");
     // the next one: the first is done
     app.on_msg(Msg::Ops(ops::Event::Progress(prog(&name(b)))));
     assert_eq!((app.busy(a), app.busy(b)), (None, Some(true)));
@@ -5950,8 +5950,8 @@ fn inside_a_folder_being_copied_rows_are_marked_too() {
     app.go_to(&v.join("b"));
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("2.mov ·"), "{screen}");
+    let row = screen_row(&term, "2.mov");
+    assert!(row.trim_start().starts_with('·'), "in the gutter: {row}");
 }
 
 #[test]
@@ -5980,5 +5980,13 @@ fn copying_hits_from_several_folders_asks_to_keep_their_folders() {
     app.on_key(ch('U'));
     settle(&mut app);
     assert!(!out.join("reviews").exists());
+}
+
+/// The screen's line showing `text`, from the frame on (the first one; empty: none).
+fn screen_row(term: &ratatui::Terminal<ratatui::backend::TestBackend>, text: &str) -> String {
+    let buf = term.backend().buffer();
+    let w = buf.area.width as usize;
+    let cells: Vec<&str> = buf.content().iter().map(|c| c.symbol()).collect();
+    cells.chunks(w).map(|r| r.concat()).find(|l| l.contains(text)).map(|l| l.trim_start_matches(['│', '┃', ' ']).to_string()).unwrap_or_default()
 }
 

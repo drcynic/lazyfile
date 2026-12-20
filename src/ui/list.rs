@@ -866,8 +866,15 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     let right_w = right_w + bar_w + git_w;
 
     let icon = file_icon(&e.name, e.kind);
+    let busy = app.busy(&e.path);
     let mut spans = vec![
-        if quiet && !selected { Span::styled("▌", fg(blend(LAVENDER, BASE, 0.4))) } else { row_mark(selected, cursor) },
+        // in a queued operation: its mark in the gutter before the icon (a selected row
+        // keeps its bar; the cursor's row shows by its background)
+        match busy {
+            Some(now) if !selected => busy_mark(now, bg),
+            _ if quiet && !selected => Span::styled("▌", fg(blend(LAVENDER, BASE, 0.4))),
+            _ => row_mark(selected, cursor),
+        },
         Span::styled(icon.to_string(), fg(shade(if ignored_here { blend(icon_color, BASE, 0.75) } else { icon_color }))),
         // the focused file's content is here too (a folder: somewhere inside): a green dot
         // in the gap after the icon
@@ -906,11 +913,10 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         words.extend(e.perm.words());
     }
     let hint_w = if words.is_empty() { 0 } else { 4 + words.iter().map(|(w, _)| w.width()).sum::<usize>() + 2 * (words.len() - 1) };
-    let busy = app.busy(&e.path);
     // the same content is in another folder too (the duplicate index said so)
     let copied = app.has_copies.contains(&e.path) && app.collection.is_none();
     // narrow: the notes go before the name gets short (at least 10 of its characters stay)
-    let room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 } + 2 * usize::from(copied));
+    let room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + usize::from(app.enterable.contains_key(&e.path)) + 2 * usize::from(copied));
     let name_w = e.name.width() + usize::from(e.is_dir);
     let hint_w = if hint_w > 0 && room < hint_w + name_w.min(10) {
         words.clear();
@@ -918,7 +924,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     } else {
         hint_w
     };
-    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint_w + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 } + 2 * usize::from(copied));
+    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint_w + usize::from(app.enterable.contains_key(&e.path)) + 2 * usize::from(copied));
     // the folder gets what the name leaves, folded as the search folds its paths
     let folder = folder.map(|f| crate::ui::folder_spans(&f, &name, name_room, fg(shade(blend(name_color, BASE, 0.5))), bg)).unwrap_or_default();
     let name_room = name_room.saturating_sub(folder.iter().map(|s| s.width()).sum());
@@ -977,9 +983,6 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     }
     if e.is_dir && app.has_selection_below(&e.path) {
         spans.push(Span::styled(" ●", fg(YELLOW)));
-    }
-    if let Some(now) = busy {
-        spans.push(busy_mark(now, bg));
     }
     let used: usize = spans.iter().map(|s| s.width()).sum();
     let pad = w.saturating_sub(used + right_w);
@@ -1044,15 +1047,15 @@ pub(super) fn fade_spans(spans: &mut [Span<'static>], bg: Color, k: f32) {
     }
 }
 
-/// An item in a queued operation: a spinner while it's worked on, a quiet dot while it
-/// waits.
+/// An item in a queued operation, one column (the gutter before the icon): a spinner
+/// while it's worked on, a quiet dot while it waits.
 pub(super) fn busy_mark(now: bool, bg: Color) -> Span<'static> {
     if now {
         const SPIN: [char; 8] = ['⣾', '⣽', '⣻', '⢿', '⡿', '⣟', '⣯', '⣷'];
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-        Span::styled(format!(" {}", SPIN[(ms / 100 % 8) as usize]), fg(YELLOW))
+        Span::styled(SPIN[(ms / 100 % 8) as usize].to_string(), fg(YELLOW))
     } else {
-        Span::styled(" ·", fg(blend(YELLOW, bg, 0.6)).bold())
+        Span::styled("·", fg(blend(YELLOW, bg, 0.6)).bold())
     }
 }
 
