@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `←` in a collection goes back to the folder it was opened from (not to the folder the
+  collections are kept in), on the focused row if it is there.
 - `M` in a collection takes the moved rows out of it along with the files (undo brings both
   back). Moved any other way, a file stays in every collection that has it, at its new path:
   not only the one in the active list.

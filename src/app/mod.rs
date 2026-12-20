@@ -999,6 +999,8 @@ pub struct App {
     pub archive: Option<PathBuf>,
     /// The shown "folder" is this collection (a list of real paths, `collection.rs`).
     pub collection: Option<PathBuf>,
+    /// Where the collection shown was opened from: ← goes back there.
+    pub(crate) collection_from: Option<PathBuf>,
     /// Where collections are made.
     pub(crate) collections_dir: Option<PathBuf>,
     /// Moves sent from the collection shown (collection, the label, the items): their rows
@@ -1103,6 +1105,7 @@ impl App {
             parked_search: None,
             jump_parked: None,
             collection: None,
+            collection_from: None,
             collections_dir: env.collections.clone(),
             uncollecting: Vec::new(),
             journal_path: env.journal.clone(),

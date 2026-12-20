@@ -63,6 +63,10 @@ impl App {
         if changed && self.cfg.transitions && !self.list_shot.is_empty() && matches!(self.mode, Mode::Normal) {
             self.turn_from = Some((!self.cwd.starts_with(dir), self.cwd.clone(), std::mem::take(&mut self.list_shot)));
         }
+        // a collection opened from a folder: ← goes back there (not to where it is kept)
+        if changed && self.collection.is_none() && !dir.is_dir() && crate::collection::is_collection(dir) {
+            self.collection_from = Some(self.cwd.clone());
+        }
         self.cwd = dir.to_path_buf();
         self.archive = if dir.is_dir() { None } else { crate::archive::split(dir).map(|(a, _)| a) };
         self.collection = (self.archive.is_none() && !dir.is_dir() && crate::collection::is_collection(dir)).then(|| dir.to_path_buf());
@@ -348,6 +352,14 @@ impl App {
     // ----- navigation -----
 
     pub fn go_up(&mut self) {
+        // out of a collection: back to the folder it was opened from, on the row
+        // focused if it is there
+        if self.collection.is_some()
+            && let Some(from) = self.collection_from.clone().filter(|p| *p != self.cwd && listable(p))
+        {
+            let here = self.focused().filter(|e| e.path.parent() == Some(from.as_path())).map(|e| e.name.clone());
+            return self.load_dir(&from, here.as_deref());
+        }
         if let Some(parent) = self.cwd.parent().map(|p| p.to_path_buf()) {
             let name = self.cwd.file_name().map(|n| n.to_string_lossy().into_owned());
             self.load_dir(&parent, name.as_deref());

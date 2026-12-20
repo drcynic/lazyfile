@@ -4863,9 +4863,9 @@ fn collections_are_in_the_jump_list_and_take_what_is_sent_to_them() {
     app.history_follow();
     app.on_key(key(KeyCode::Enter));
     assert_eq!(app.collection.as_ref(), Some(&c));
-    // ← leaves it for the folder it is in
+    // ← goes back to the folder it was opened from
     app.go_up();
-    assert_eq!(app.cwd, dir);
+    assert_eq!(app.cwd, r);
     assert!(app.collection.is_none());
 }
 
@@ -5111,4 +5111,40 @@ fn moving_out_of_a_collection_takes_the_rows_along() {
     settle(&mut app);
     assert_eq!(crate::collection::read(&c).unwrap()[0], dest.join("alpha.txt"));
     assert!(app.panel.as_ref().unwrap().entries.iter().any(|e| e.path == dest.join("alpha.txt") && !e.broken), "the other list shows it where it is now");
+}
+
+#[test]
+fn leaving_a_collection_goes_back_where_it_was_opened() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let side = d.path().join("side/collections");
+    let c = crate::collection::create(&side, "picked", &[r.join("alpha.txt"), r.join("src/main.rs")]).unwrap();
+    app.go_to(&r.join("src"));
+    settle(&mut app);
+    app.go_to(&c);
+    settle(&mut app);
+    // ← : back to the folder it was opened from, not to where collections are kept
+    app.go_up();
+    settle(&mut app);
+    assert_eq!(app.cwd, r.join("src"));
+    // on the row that was focused, when it is in that folder
+    app.go_to(&c);
+    settle(&mut app);
+    app.go_to(&r);
+    settle(&mut app);
+    app.go_to(&c);
+    settle(&mut app);
+    app.cursor = app.entries.iter().position(|e| e.name == "alpha.txt").unwrap();
+    app.go_up();
+    settle(&mut app);
+    assert_eq!(app.cwd, r);
+    assert_eq!(app.focused().unwrap().name, "alpha.txt");
+    // opened with nothing before it: the folder it is kept in
+    app.collection_from = None;
+    app.go_to(&c);
+    settle(&mut app);
+    app.collection_from = None;
+    app.go_up();
+    settle(&mut app);
+    assert_eq!(app.cwd, side);
 }

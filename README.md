@@ -416,9 +416,10 @@ a file stays in every collection that has it, under its new path. One that is go
   files stay where they are: removing from a collection and trashing are never the same key.
 - **In the [jump list](#jump-list)** the newest collections have a section of their own.
   `M` / `C` onto a collection there add the files to it (nothing moves).
-- `←` leaves a collection for the folder it is kept in. Collections are small text files
-  (`name.collection`: a header line, then one path per line) in the state folder
-  (`collections/`, the newest 30); one copied elsewhere opens there too.
+- `←` (Backspace) goes back to the folder you opened the collection from, on the row
+  focused if it is there. The collection stays saved: the jump list has it. Collections
+  are small text files (`name.collection`: a header line, then one path per line) in the
+  state folder (`collections/`, the newest 30); one copied elsewhere opens there too.
 
 ### Two panels
 
