@@ -303,6 +303,7 @@ const fn n(key: &'static str, what: &'static str, area: Area) -> Note {
 pub const NOTES: &[Note] = &[
     n("esc", "Clear the filter, then the selection, then back to one panel", Area::Moving),
     n("backspace", "With a filter: deletes from it first (commander: up a folder when empty)", Area::Moving),
+    n("ctrl-n ctrl-p", "Next / previous match while typing (as ↓ ↑): filter, search, commands", Area::Moving),
     n("-", "The folder before, and again back (cd -); vim keys only", Area::Places),
     n("shift-↑↓", "Extend the selection", Area::Selection),
     n("ctrl-c", "While copying: cancel", Area::Files),

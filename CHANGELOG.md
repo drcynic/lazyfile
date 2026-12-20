@@ -219,6 +219,10 @@
 - While a slow previewer makes the next picture, the one before stays in place (for at
   most 0.6 s) instead of the panel going empty, so holding `j` through a series of pictures
   doesn't blink.
+- `Ctrl+N` and `Ctrl+P` go to the next and previous match wherever `↓` `↑` do while
+  typing: the quick filter, the search, the command line, finding in a file
+  being read (as in vim's completion, fzf and the shell). A binding of them in the config
+  still wins in the list.
 - `Tab` opens two panels: the focused folder (on a file: this folder) as a second list
   on the right; this one stays on the left, active. With two it switches lists, as before. The
   spaces picker moved to `Shift+Tab` (also with one list); in a config, `shift-tab` is
