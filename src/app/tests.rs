@@ -4870,8 +4870,14 @@ fn a_previewed_file_says_where_its_copies_are() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("Also in") && screen.contains("sorted/2024") && screen.contains("same content"), "{screen}");
+    assert!(screen.contains("Also in ─") && screen.contains("sorted/2024/photo-001.jpg"), "{screen}");
     assert!(screen.contains("photo-001.jpg ≡"), "the row is marked");
+    // :collect_copies: the collection is the file and its copy
+    let ctx = app.context();
+    assert!(ctx.has_copies);
+    app.collect_copies();
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    assert_eq!(crate::collection::read(&c).unwrap(), [me.clone(), r.join("sorted/2024/photo-001.jpg")]);
     // the other one (same size, other bytes): nothing
     app.on_key(key(KeyCode::Esc));
     type_text(&mut app, "002");

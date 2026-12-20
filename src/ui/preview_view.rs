@@ -23,6 +23,30 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let Some(e) = app.preview_entry() else { return };
     let width = area.width as usize;
+    // the same content elsewhere (the duplicate index): a section of its own at the bottom,
+    // the whole path a row each (it comes late: the rows above don't move for it)
+    let area = match app.copies.as_ref().filter(|(p, c)| *p == e.path && !c.is_empty()) {
+        Some((_, copies)) if area.height > 8 => {
+            let n = copies.len();
+            let rows = n.min(5).min((area.height as usize - 6) / 2);
+            let mut also = vec![section_title("Also in", area.width, Some(n))];
+            for c in copies.iter().take(rows) {
+                let name = c.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let folder = format!("{}/", crate::ui::tilde(c.parent().unwrap_or(c)).trim_end_matches('/'));
+                let mut spans = crate::ui::folder_spans(&folder, &name, width, fg(TEAL), BASE);
+                let left = width.saturating_sub(spans.iter().map(|s| s.width()).sum());
+                spans.push(Span::styled(trunc_middle(&name, left), fg(if c.file_name() == e.path.file_name() { SUBTEXT } else { TEXT })));
+                also.push(Line::from(spans));
+            }
+            if n > rows {
+                also.push(Line::styled(format!("and {} more · :collect_copies lists them", n - rows), fg(OVERLAY0)));
+            }
+            let h = also.len() as u16;
+            f.render_widget(Paragraph::new(also), Rect { y: area.y + area.height - h, height: h, ..area });
+            Rect { height: area.height - h - 1, ..area }
+        }
+        _ => area,
+    };
     let mut lines = vec![Line::from(vec![
         Span::styled(format!("{} ", file_icon(&e.name, e.kind)), fg(crate::theme::file_color(&e.name, e.kind))),
         Span::styled(trunc(&e.name, width.saturating_sub(3)), fg(if app.reading { LAVENDER } else { TEXT }).bold()),
@@ -124,30 +148,6 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     if e.is_symlink {
         let target = std::fs::read_link(&e.path).map(|t| t.display().to_string()).unwrap_or_default();
         lines.push(kv(if e.broken { "Broken" } else { "Link to" }, target));
-    }
-    // the same content elsewhere (the duplicate index): where, a row each (three at most)
-    if let Some((_, copies)) = app.copies.as_ref().filter(|(p, c)| *p == e.path && !c.is_empty()) {
-        let n = copies.len();
-        for (i, c) in copies.iter().take(3).enumerate() {
-            let k = if i == 0 { "Also in" } else { "" };
-            // (cut at the start: the end of the path says where)
-            let folder = crate::ui::tilde(c.parent().unwrap_or(c));
-            let mut l = Line::from(vec![Span::styled(format!("{k:<10}"), fg(OVERLAY0)), Span::styled(trunc_start(&folder, width.saturating_sub(10)), fg(SUBTEXT))]);
-            if c.file_name() != e.path.file_name() {
-                l.spans.push(Span::styled(format!(" as {}", c.file_name().unwrap_or_default().to_string_lossy()), fg(OVERLAY0)));
-            }
-            for s in l.spans.iter_mut().skip(1) {
-                if s.style.fg != Some(OVERLAY0) {
-                    s.style = s.style.fg(TEAL);
-                }
-            }
-            lines.push(l);
-        }
-        if n > 3 {
-            lines.push(kv("", format!("and {} more (same content)", n - 3)));
-        } else {
-            lines.push(Line::styled(format!("{:10}same content", ""), fg(OVERLAY0)));
-        }
     }
     let preview = app.preview.clone().filter(|p| p.path == e.path);
     if let Some(p) = &preview {

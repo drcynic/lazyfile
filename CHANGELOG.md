@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Preview: "Also in" (the copies of a file elsewhere) is a section at the bottom, each copy
+  as its whole path; the facts above no longer move when it arrives. `:collect_copies`
+  makes the file and its copies the collection.
 - `:replace_collection`: the collection becomes the selection (or a search's hits), after a
   question; `U` brings the old list back.
 - Jump list: an external drive shows the USB icon in the number column (none when it has

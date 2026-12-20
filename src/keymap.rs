@@ -60,6 +60,7 @@ pub const ACTIONS: &[Action] = &[
     a("collection", "", "", "Open the collection: the paths collected (it lasts until dropped)"),
     a("uncollect", "X", "X", "Take the selection (or the focused row) out of this collection: the files stay"),
     a("replace_collection", "", "", "Replace the collection with the selection (or a search's hits), after a question: U brings the old list back"),
+    a("collect_copies", "", "", "The collection becomes the file and its copies elsewhere (the same content), after a question: to sort out which to keep"),
     a("drop_collection", "", "", "Empty the collection, after a question: its file to the trash (U brings it back); the files stay"),
     a("move", "M", "", "Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere)"),
     a("copy", "C", "", "Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere)"),
@@ -186,6 +187,8 @@ pub enum When {
     Reading,
     /// The list shows a collection.
     InCollection,
+    /// The focused file has copies elsewhere (the duplicate index).
+    HasCopies,
 }
 
 /// The facts [`When`] conditions are checked against.
@@ -200,6 +203,7 @@ pub struct Context {
     pub in_archive: bool,
     pub reading: bool,
     pub in_collection: bool,
+    pub has_copies: bool,
 }
 
 impl When {
@@ -214,6 +218,7 @@ impl When {
             When::InArchive => c.in_archive,
             When::Reading => c.reading,
             When::InCollection => c.in_collection,
+            When::HasCopies => c.has_copies,
         }
     }
 }
@@ -264,7 +269,7 @@ fn area_of(name: &str) -> Option<Area> {
         "up" | "down" | "parent" | "enter" | "open" | "top" | "bottom" | "page_up" | "page_down" | "half_page_up" | "half_page_down" | "filter" | "search" => Moving,
         "home_folder" | "back" | "forward" | "jump" | "goto" | "bookmark" => Places,
         n if n.starts_with("bookmark_") => Places,
-        "select" | "select_all" | "collect" | "replace_collection" | "collection" | "uncollect" | "drop_collection" => Selection,
+        "select" | "select_all" | "collect" | "replace_collection" | "collect_copies" | "collection" | "uncollect" | "drop_collection" => Selection,
         "move" | "copy" | "rename" | "duplicate" | "new_folder" | "new_file" | "trash" | "delete" | "undo" | "redo" | "edit" | "open_external" | "copy_paths" | "clipboard_copy" | "clipboard_paste" | "drag" | "chmod" | "snapshot" | "find_duplicates" | "journal" => Files,
         "zip" | "pack" | "extract" | "unzip" => Archives,
         "two_panels" | "panel" | "swap_panel" | "swap_sides" | "compare" => TwoPanels,
@@ -290,6 +295,7 @@ fn when_of(name: &str) -> &'static [When] {
         "wrap" => &[Reading],
         "uncollect" | "drop_collection" => &[InCollection],
         "collect" | "replace_collection" => &[Selected],
+        "collect_copies" => &[HasCopies],
         _ => &[],
     }
 }

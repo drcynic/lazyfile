@@ -146,6 +146,7 @@ impl App {
             crate::keymap::Target::Named("journal") => self.show_journal(),
             crate::keymap::Target::Named("collect") => self.collect(),
             crate::keymap::Target::Named("replace_collection") => self.replace_collection(),
+            crate::keymap::Target::Named("collect_copies") => self.collect_copies(),
             crate::keymap::Target::Named("uncollect") => self.uncollect(),
             crate::keymap::Target::Named("config") => self.open_config(),
             crate::keymap::Target::Named("config_reset") => self.reset_config(),
@@ -302,8 +303,29 @@ impl App {
     /// `:replace_collection`: the collection becomes the selection (or a search's hits, or
     /// the command output's paths), after a question; the old list kept (U brings it back).
     pub(super) fn replace_collection(&mut self) {
-        let Some(dir) = self.collections_dir.clone() else { return };
         let Some(paths) = self.paths_to_collect() else { return };
+        self.replace_collection_with(paths);
+    }
+
+    /// `:collect_copies`: the collection becomes the file shown and its copies elsewhere
+    /// (the duplicate index found them), to sort out which to keep.
+    pub(super) fn collect_copies(&mut self) {
+        let Some(e) = self.focused().filter(|e| !e.is_dir) else { return self.fail("Copies: focus a file") };
+        let path = e.path.clone();
+        match self.copies.as_ref().filter(|(p, _)| *p == path) {
+            Some((_, c)) if !c.is_empty() => {
+                let paths: Vec<PathBuf> = std::iter::once(path).chain(c.iter().cloned()).collect();
+                self.replace_collection_with(paths);
+            }
+            Some(_) => self.info("No copies of it are known (the duplicate index has none)"),
+            None if self.dupes.is_none() => self.fail("The duplicate index is off (duplicates = false)"),
+            None => self.info("Still looking for its copies: try again in a moment"),
+        }
+    }
+
+    /// The collection becomes `paths`, after a question when it has some (U undoes).
+    fn replace_collection_with(&mut self, paths: Vec<PathBuf>) {
+        let Some(dir) = self.collections_dir.clone() else { return };
         let c = crate::collection::the(&dir);
         let had = crate::collection::count(&c);
         if had == 0 {
@@ -623,6 +645,7 @@ impl App {
             in_archive: self.archive.is_some(),
             reading: self.reading,
             in_collection: self.collection.is_some(),
+            has_copies: focus.is_some_and(|e| self.has_copies.contains(&e.path)),
         }
     }
 

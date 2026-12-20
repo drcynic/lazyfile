@@ -983,6 +983,7 @@ a file (not in the dialogs, the search or quick edit).
 | `collection` | | | Open the collection |
 | `uncollect` | `X` | `X` | Take the selection (or the focused row) out of the collection: the files stay |
 | `replace_collection` | | | Replace the collection with the selection (or a search's hits), after a question (`U` brings the old list back); the files stay |
+| `collect_copies` | | | The collection becomes the focused file and its copies elsewhere, after a question: to sort out which to keep |
 | `drop_collection` | | | Empty the collection, after a question (its file to the trash: `U` brings it back); the files stay |
 | `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
@@ -1094,8 +1095,9 @@ the row.
 ## Preview
 
 - **Copies elsewhere:** when a file's content is in another folder too, the facts say
-  "Also in ~/Pictures/2024" (three at most, then how many more), and its row in the list
-  gets a `≡`. lazyfile knows the files you previewed, copied or moved: their sizes and
+  so in a section "Also in" at the bottom of the preview (each copy's whole path, five at
+  most, then how many more), and its row in the list gets a `≡`. `:collect_copies` makes
+  the file and its copies the collection, to sort out which to keep. lazyfile knows the files you previewed, copied or moved: their sizes and
   hashes (xxh3) are kept in the state folder (`hashes.txt`), checked in the background
   (size first, then the first and last 64 KB, then everything), never over a network.
   Hard links and links are never copies. `duplicates = false` turns it off.
