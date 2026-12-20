@@ -3231,7 +3231,7 @@ fn markdown_preview_maps_back_to_the_source() {
 }
 
 #[test]
-fn sending_to_another_disk_copies() {
+fn moving_to_another_disk_copies_then_trashes_the_source() {
     // two temporary folders on different file systems, when the machine has them
     let shm = std::path::Path::new("/dev/shm");
     let (d, mut app) = fixture();
@@ -3241,12 +3241,19 @@ fn sending_to_another_disk_copies() {
         return;
     }
     let stick = other.path().to_path_buf();
-    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: stick.clone(), label: "STICK".into(), fs: "tmpfs".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: false }]));
+    app.bookmarks.add(&stick);
+    app.bookmarks.set_key(0, Some(3));
     type_text(&mut app, "alpha");
-    app.on_key(KeyEvent::new(KeyCode::Char('('), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
-    app.on_key(ch('y'));
+    app.on_key(key(KeyCode::Esc));
+    // M 3: moved onto the other disk (copied, then the original goes to the trash)
+    app.on_key(ch('M'));
+    app.on_key(ch('3'));
     settle(&mut app);
-    assert!(stick.join("alpha.txt").exists() && r.join("alpha.txt").exists(), "copied, the original stays");
+    assert!(stick.join("alpha.txt").exists() && !r.join("alpha.txt").exists(), "moved across");
+    // undone like every move
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(r.join("alpha.txt").exists() && !stick.join("alpha.txt").exists(), "back");
 }
 
 #[test]
