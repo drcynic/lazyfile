@@ -1390,9 +1390,29 @@ impl App {
         if let Some(e) = self.row(r) {
             let p = e.path.clone();
             if !self.selection.remove(&p) {
-                self.selection.insert(p);
+                self.selection.insert(p.clone());
+                // selected inside a selected folder (or a folder holding selected items):
+                // said, since every action takes the whole folder
+                let name = |q: &Path| q.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                if let Some(outer) = self.selected_through(&p) {
+                    let outer = name(outer);
+                    self.info(format!("{} is inside {outer}, which is selected too: actions take all of {outer}", name(&p)));
+                } else if self.has_selection_below(&p) {
+                    let n = self.selection.iter().filter(|q| **q != p && q.starts_with(&p)).count();
+                    self.info(format!("{} holds {n} selected item{}: actions take all of {}", name(&p), if n == 1 { "" } else { "s" }, name(&p)));
+                }
             }
         }
+    }
+
+    /// The selected folder `p` is inside (not `p` itself), if any.
+    pub fn selected_through(&self, p: &Path) -> Option<&Path> {
+        p.ancestors().skip(1).find_map(|a| self.selection.get(a)).map(PathBuf::as_path)
+    }
+
+    /// Two of `paths` where one is inside the other (the inner one, the outer one).
+    pub fn nested(paths: &[PathBuf]) -> Option<(&PathBuf, &PathBuf)> {
+        paths.iter().find_map(|p| paths.iter().find(|q| *q != p && p.starts_with(q)).map(|q| (p, q)))
     }
 
     fn select_range(&mut self, a: usize, b: usize, on: bool) {

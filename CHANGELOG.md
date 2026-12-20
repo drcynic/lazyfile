@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- A folder selected and something inside it too: the rows inside a selected folder get a
+  faint yellow dot before their icon, the frame says `inside selected <folder>/`, and
+  selecting there says that actions take the whole folder. Trash asks first ("all of
+  <folder> goes") and no longer fails on the item that went with its folder; copy, move and
+  zip refuse until one of the two is unselected.
 - Prompts (new folder, go to, zip, …) show their keys in their own lower frame, next to the
   field. A narrow prompt leaves out the least important first, then shortens the labels;
   `Enter`, `Esc` and what decides what happens always stay. What doesn't fit goes to the

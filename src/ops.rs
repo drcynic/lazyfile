@@ -407,8 +407,9 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
         Request::Copy { sources, dest, conflict, under, .. } => transfer(&sources, &dest, conflict, false, under.as_deref(), &mut batch, ctx),
         Request::Duplicate { source, target } => duplicate(&source, &target, &mut batch, ctx),
         Request::Move { sources, dest, conflict, under, .. } => transfer(&sources, &dest, conflict, true, under.as_deref(), &mut batch, ctx),
-        Request::Trash { paths } => paths.iter().try_for_each(|p| do_step(Planned::Trash(p.clone()), &mut batch, ctx)),
-        Request::Delete { paths } => paths.iter().try_for_each(|p| do_step(Planned::Delete(p.clone()), &mut batch, ctx)),
+        // (an item inside another of them went with it)
+        Request::Trash { paths } => outermost(&paths).try_for_each(|p| do_step(Planned::Trash(p.clone()), &mut batch, ctx)),
+        Request::Delete { paths } => outermost(&paths).try_for_each(|p| do_step(Planned::Delete(p.clone()), &mut batch, ctx)),
         Request::Rename { pairs } => rename_all(&pairs, &mut batch, ctx),
         // a folder: the missing folders on the way made too, the outermost first (one batch:
         // undone together, the innermost first)
@@ -662,6 +663,11 @@ pub fn clashes(sources: &[PathBuf], dest: &Path, under: Option<&Path>) -> Vec<Pa
             (t != *s && exists(&t)).then_some(t)
         })
         .collect()
+}
+
+/// `paths` without those inside another of them.
+fn outermost(paths: &[PathBuf]) -> impl Iterator<Item = &PathBuf> {
+    paths.iter().filter(|p| !paths.iter().any(|q| q != *p && p.starts_with(q)))
 }
 
 /// The folder an item goes into: `dest`, or with its folders kept from `under` on

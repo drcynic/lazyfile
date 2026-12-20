@@ -153,6 +153,10 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         let dirs = app.selection_dirs().len();
         let s = if dirs > 1 { format!("{} selected in {dirs} folders", app.selection.len()) } else { format!("{} selected", app.selection.len()) };
         bottom.push((s, YELLOW, 3));
+        // this folder is selected, or inside one that is: all shown here goes with it
+        if let Some(outer) = app.selection.get(&app.cwd).map(std::path::PathBuf::as_path).or_else(|| app.selected_through(&app.cwd)) {
+            bottom.push((format!("inside selected {}/", outer.file_name().unwrap_or_default().to_string_lossy()), YELLOW, 4));
+        }
     }
     let mut sort = format!("by {}", app.sort.key.label());
     if app.sort.reverse {
@@ -927,6 +931,8 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         // keeps its bar; the cursor's row shows by its background)
         match busy {
             Some(now) if !selected => busy_mark(now, bg),
+            // inside a selected folder: taken along by what's done to it
+            _ if !selected && app.selected_through(&e.path).is_some() => Span::styled("•", fg(blend(YELLOW, bg, 0.7))),
             _ if quiet && !selected => Span::styled("▌", fg(blend(LAVENDER, BASE, 0.4))),
             _ => row_mark(selected, cursor),
         },

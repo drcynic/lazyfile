@@ -109,6 +109,8 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                     v[0] = Span::styled("•", fg(YELLOW));
                 } else if let Some(now) = app.busy(&e.path) {
                     v[0] = busy_mark(now, bg);
+                } else if app.selected_through(&e.path).is_some() {
+                    v[0] = Span::styled("•", fg(blend(YELLOW, bg, 0.7)));
                 }
                 v
             };

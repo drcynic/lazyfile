@@ -124,6 +124,10 @@ impl App {
             self.fail(format!("Can't put {} into itself", s.file_name().unwrap_or_default().to_string_lossy()));
             return;
         }
+        // one inside another: it would go twice (or be gone halfway); which is meant is yours
+        if let Some((inner, outer)) = App::nested(&sources) {
+            return self.fail(nested_note(inner, outer));
+        }
         // from several folders: keep them, or all into one? asked (never guessed)
         if let Some(from) = ops::keep_from(&sources) {
             self.mode = Mode::KeepFolders { sources, dest, moving, from };
@@ -349,6 +353,13 @@ impl App {
         // a folder (not a link to one) takes all inside it: asks first, unless told not to
         // (one without a single file below, hidden ones counted, takes nothing: no question)
         let folders = paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) && has_files_below(p)).count();
+        // one inside another: asked always, saying the whole folder goes
+        if let Some((inner, outer)) = App::nested(&paths) {
+            let name = |q: &Path| q.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let question = format!("Move {what} to the trash? {} is inside {}: all of {} goes", name(inner), name(outer), name(outer));
+            self.mode = Mode::Confirm { question, request: Request::Trash { paths }, dont_ask: false };
+            return;
+        }
         if !self.cfg.ask_trash(paths.len(), elsewhere > 0, folders > 0) {
             self.send(Request::Trash { paths });
             return;
@@ -1080,6 +1091,13 @@ impl App {
             Some(false)
         }
     }
+}
+
+/// A selection with one item inside another, for actions that can't take both: which,
+/// and how to choose.
+pub(super) fn nested_note(inner: &Path, outer: &Path) -> String {
+    let name = |q: &Path| q.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    format!("{} is inside {}, and both are selected: unselect one (Space) first", name(inner), name(outer))
 }
 
 /// Whether anything but folders is below `dir` (hidden files and links count; links are

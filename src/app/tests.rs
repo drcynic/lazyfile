@@ -6149,3 +6149,37 @@ fn a_narrow_prompt_keeps_the_keys_that_decide_and_the_footer_gets_the_rest() {
     assert!(footer.contains("tab") && !footer.contains("ctrl-t"), "what didn't fit, in the footer: {footer}");
 }
 
+
+#[test]
+fn something_selected_inside_a_selected_folder_is_said_marked_and_asked_about() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let src = r.join("src");
+    std::fs::write(src.join("lib.rs"), "x").unwrap();
+    // the folder selected, then something inside it
+    app.selection.insert(src.clone());
+    app.go_to(&src);
+    settle(&mut app);
+    app.cursor = app.view.iter().position(|&i| app.entries[i].name == "main.rs").unwrap();
+    app.toggle_select(app.cursor);
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("main.rs is inside src, which is selected too")), "{:?}", app.message);
+    // the rest of the folder: a dot before the icon; the frame says where you are
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let row = screen_row(&term, "lib.rs");
+    assert!(row.trim_start().starts_with('•'), "{row}");
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("inside selected src/"), "{screen}");
+    // copy or move: refused, saying which and how
+    app.transfer_paths(app.selection.iter().cloned().collect(), r.join("TestFolder"), false);
+    assert!(app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("both are selected")), "{:?}", app.message);
+    // trash: asked, saying the whole folder goes; yes: it goes (and nothing fails on the
+    // item that went with it)
+    app.trash_targets(false);
+    let Mode::Confirm { question, .. } = &app.mode else { panic!("asked") };
+    assert!(question.contains("all of src goes"), "{question}");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(!src.exists(), "{:?}", app.message);
+    assert!(app.message.as_ref().is_none_or(|m| !m.1), "{:?}", app.message);
+}

@@ -553,6 +553,9 @@ impl App {
         if paths.is_empty() {
             return;
         }
+        if let Some((inner, outer)) = App::nested(&paths) {
+            return self.fail(super::operations::nested_note(inner, outer));
+        }
         if let Some(p) = paths.iter().find(|p| !std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())) {
             return self.fail(format!("{} isn't a folder: only folders are zipped", p.file_name().unwrap_or_default().to_string_lossy()));
         }
@@ -576,6 +579,9 @@ impl App {
         let paths = self.targets();
         if paths.is_empty() {
             return;
+        }
+        if let Some((inner, outer)) = App::nested(&paths) {
+            return self.fail(super::operations::nested_note(inner, outer));
         }
         if self.archive.is_some() {
             return self.fail("Inside an archive: copy out first (C), then zip");
