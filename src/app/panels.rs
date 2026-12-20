@@ -86,10 +86,20 @@ impl App {
             Some(a) => a.parent().map(Path::to_path_buf).unwrap_or_else(|| self.cwd.clone()),
             None => self.cwd.clone(),
         };
-        let due = self.free_asked.as_ref().is_none_or(|(p, t)| *p != dir || t.elapsed() > FREE_EVERY);
+        self.free_space_of(0, dir)
+    }
+
+    /// The same for the other list's folder (two panels).
+    pub fn panel_free_space(&mut self) -> Option<(u64, u64, bool)> {
+        let dir = self.panel.as_ref()?.dir.clone();
+        self.free_space_of(1, dir)
+    }
+
+    fn free_space_of(&mut self, i: usize, dir: PathBuf) -> Option<(u64, u64, bool)> {
+        let due = self.free_asked[i].as_ref().is_none_or(|(p, t)| *p != dir || t.elapsed() > FREE_EVERY);
         if due {
-            self.free_asked = Some((dir.clone(), Instant::now()));
-            let slot = self.free_here.clone();
+            self.free_asked[i] = Some((dir.clone(), Instant::now()));
+            let slot = self.free_here[i].clone();
             let d = dir.clone();
             std::thread::spawn(move || {
                 let space = crate::drives::space(&d).map(|(free, total)| (free, total, crate::drives::read_only(&d)));
@@ -100,7 +110,7 @@ impl App {
         }
         // the last answer, while it's for this folder's drive (a folder beside it shows
         // the same until the new answer comes)
-        self.free_here.lock().ok().and_then(|s| s.as_ref().and_then(|(p, sp)| (*p == dir || crate::drives::same_fs(p, &dir)).then_some(*sp)).flatten())
+        self.free_here[i].lock().ok().and_then(|s| s.as_ref().and_then(|(p, sp)| (*p == dir || crate::drives::same_fs(p, &dir)).then_some(*sp)).flatten())
     }
 
     /// `:compare`: the two panels' folders, the active list's on the left (with the right

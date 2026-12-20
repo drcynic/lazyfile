@@ -164,6 +164,8 @@ pub fn fs_type(p: &Path) -> Option<String> {
 thread_local! {
     /// Tests: the file system every path is on (a FAT drive, without one).
     pub static TEST_FS: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// Tests: folders taken as on a read-only mount (and everything below them).
+    pub static TEST_RO: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// FAT32 holds no file of 4 GiB or more.
@@ -320,6 +322,10 @@ pub fn space(_p: &Path) -> Option<(u64, u64)> {
 /// written, whatever the permissions say).
 #[cfg(unix)]
 pub fn read_only(p: &Path) -> bool {
+    #[cfg(test)]
+    if TEST_RO.with(|t| t.borrow().iter().any(|r| p.starts_with(r))) {
+        return true;
+    }
     use std::os::unix::ffi::OsStrExt;
     let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return false };
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };

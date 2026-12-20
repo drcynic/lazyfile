@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- The narrow list (two panels) shows its drive's free space, or `read-only`, at the bottom
+  left of its frame, as the active list does.
+- `:zip` asks with the whole path in the field and the name selected: typing replaces the
+  name, `→` edits the path, `Tab` completes, `./` counts from the folder shown. When the
+  other list is read-only, the folder shown is offered and the prompt says why; the title
+  checks the path as you type (no such folder, read-only, the name taken).
+- Text fields can hold a selection: typing replaces it, an arrow or `Home`/`End` drops it.
+- The footer showed the general hints in the `:zip` prompt, hiding `Ctrl+T`; it shows the
+  zip's own now.
 - `:zip_each`: each folder into its own zip beside it, checked (was `:zip`, which always
   trashed the folder). It asks first, as `:zip` and `:extract` do: `Enter` keeps the
   originals, only `t` moves them to the trash. `:pack` is now `:zip`; `:unzip` is gone

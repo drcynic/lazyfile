@@ -5410,8 +5410,8 @@ fn zip_puts_files_and_folders_into_one_new_zip() {
     app.selection.insert(r.join("alpha.txt"));
     app.selection.insert(r.join("src"));
     app.start_zip();
-    // the name asked, from the folder they are in
-    assert!(matches!(&app.mode, Mode::Input { kind: InputKind::Zip, input, .. } if input.text() == "root.zip"), "{:?}", app.message);
+    // the name asked, from the folder they are in: the whole path, the name selected
+    assert!(matches!(&app.mode, Mode::Input { kind: InputKind::Zip, input, .. } if input.text().ends_with("/root/root.zip") && input.selected.is_some()), "{:?}", app.message);
     app.on_key(key(KeyCode::Enter));
     settle(&mut app);
     let zip = r.join("root.zip");
@@ -5431,9 +5431,10 @@ fn zip_puts_files_and_folders_into_one_new_zip() {
     app.open_panel(&dest);
     type_text(&mut app, "beta");
     app.start_zip();
-    assert!(matches!(&app.mode, Mode::Input { input, target: Some(t), .. } if input.text() == "beta.zip" && *t == dest));
-    if let Mode::Input { input, .. } = &mut app.mode {
-        *input = TextInput::new("code");
+    assert!(matches!(&app.mode, Mode::Input { input, target: Some(t), .. } if input.text().ends_with("/sorted/beta.zip") && *t == dest));
+    // typing replaces the name; the folder stays
+    for c in "code".chars() {
+        app.on_key(ch(c));
     }
     app.on_key(key(KeyCode::Enter));
     settle(&mut app);
@@ -6087,3 +6088,44 @@ fn a_scrolled_list_ticks_where_the_selection_and_the_copies_are() {
     let buf = term.backend().buffer();
     assert!((list.y..list.y + list.height).all(|y| !buf[(list.x + list.width - 1, y)].symbol().chars().any(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch))));
 }
+
+#[cfg(unix)]
+#[test]
+fn zipping_toward_a_read_only_list_starts_here_and_says_why() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let ro = r.join("archive");
+    std::fs::create_dir(&ro).unwrap();
+    crate::drives::TEST_RO.with(|t| t.borrow_mut().push(ro.clone()));
+    app.open_panel(&ro);
+    app.cursor = app.view.iter().position(|&i| app.entries[i].name == "alpha.txt").unwrap();
+    app.start_zip();
+    // the folder shown instead, said in the title
+    let Mode::Input { input, .. } = &app.mode else { panic!("{:?}", app.message) };
+    assert!(input.text().ends_with("/root/alpha.zip"), "{}", input.text());
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("archive is read-only: here instead"), "{screen}");
+    assert!(screen.contains("ctrl-t") && screen.contains("zip, move them to the trash"), "the zip keys in the footer: {screen}");
+    // the path edited toward it: said at once, and Enter refuses
+    if let Mode::Input { input, .. } = &mut app.mode {
+        input.set(&format!("{}/alpha.zip", ro.display()));
+    }
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("read-only: Enter can't write here"), "{screen}");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(!ro.join("alpha.zip").exists() && app.message.as_ref().is_some_and(|m| m.1 && m.0.contains("read-only")), "{:?}", app.message);
+    // a path from here: ./sub/x (made folders aren't: it must exist)
+    app.start_zip();
+    if let Mode::Input { input, .. } = &mut app.mode {
+        input.set("./src/a");
+    }
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(r.join("src/a.zip").is_file(), "{:?}", app.message);
+    crate::drives::TEST_RO.with(|t| t.borrow_mut().clear());
+}
+

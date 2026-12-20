@@ -13,7 +13,18 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let mut title = vec![Span::raw(" ")];
     title.extend(path_title_of(app, &p.dir, area.width as usize * 3 / 4, leaving.unwrap_or(1.0)));
     title.push(Span::raw(" "));
-    let block = panel_block(line_c).title(Line::from(title));
+    let mut block = panel_block(line_c).title(Line::from(title));
+    // bottom left, as the active list: its drive's free space, or that it is read-only
+    // (where M and C send to: worth knowing before)
+    if let Some((free, total, read_only)) = app.panel_free_space() {
+        let text = if read_only { "read-only".to_string() } else { format!("{} free", crate::listing::rough_size(free)) };
+        if (area.width as usize) > text.width() + 8 {
+            let share = if total == 0 { 1.0 } else { free as f64 / total as f64 };
+            let c = if read_only { PEACH } else { free_color(share, app.cfg.drive_low_free) };
+            block = block.title_bottom(Line::from(vec![Span::styled("─ ", fg(line_c)), Span::styled(text, fg(c)), Span::raw(" ")]).left_aligned());
+        }
+    }
+    let Some(p) = &app.panel else { return };
     let rows = block.inner(area);
     f.render_widget(block, area);
     app.hits.panel_close = Rect::default();

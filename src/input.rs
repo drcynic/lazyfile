@@ -6,12 +6,33 @@ pub struct TextInput {
     pub chars: Vec<char>,
     /// Cursor position in chars.
     pub cursor: usize,
+    /// A selected range (chars, from..to): typing replaces it, an arrow or Home/End drops
+    /// it and puts the cursor at that end.
+    pub selected: Option<(usize, usize)>,
 }
 
 impl TextInput {
     pub fn new(s: &str) -> TextInput {
         let chars: Vec<char> = s.chars().collect();
-        TextInput { cursor: chars.len(), chars }
+        TextInput { cursor: chars.len(), chars, selected: None }
+    }
+
+    /// With `from..to` (chars) selected, the cursor at its end.
+    pub fn with_selected(s: &str, from: usize, to: usize) -> TextInput {
+        let mut t = TextInput::new(s);
+        let to = to.min(t.chars.len());
+        let from = from.min(to);
+        t.selected = Some((from, to));
+        t.cursor = to;
+        t
+    }
+
+    /// The selection taken out (the cursor where it was); false: none.
+    fn cut_selected(&mut self) -> bool {
+        let Some((a, b)) = self.selected.take() else { return false };
+        self.chars.drain(a..b);
+        self.cursor = a;
+        true
     }
 
     /// With the cursor before the extension: renaming usually keeps it.
@@ -32,6 +53,7 @@ impl TextInput {
     }
 
     pub fn insert_str(&mut self, s: &str) {
+        self.cut_selected();
         for c in s.chars().filter(|c| !c.is_control()) {
             self.chars.insert(self.cursor, c);
             self.cursor += 1;
@@ -65,6 +87,29 @@ impl TextInput {
     pub fn on_key(&mut self, k: KeyEvent) -> bool {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let alt = k.modifiers.contains(KeyModifiers::ALT);
+        // something selected: typing replaces it, deleting takes it out, a move drops it
+        if let Some((a, b)) = self.selected {
+            match k.code {
+                KeyCode::Char(_) if !ctrl => {
+                    self.cut_selected();
+                }
+                KeyCode::Backspace | KeyCode::Delete => {
+                    self.cut_selected();
+                    return true;
+                }
+                KeyCode::Left | KeyCode::Home | KeyCode::Right | KeyCode::End if !ctrl && !alt => {
+                    self.selected = None;
+                    self.cursor = match k.code {
+                        KeyCode::Left => a,
+                        KeyCode::Right => b,
+                        KeyCode::Home => 0,
+                        _ => self.chars.len(),
+                    };
+                    return true;
+                }
+                _ => self.selected = None,
+            }
+        }
         match k.code {
             KeyCode::Char('u') if ctrl => {
                 self.chars.drain(..self.cursor);
@@ -131,6 +176,27 @@ mod tests {
         t.on_key(k(KeyCode::End));
         t.on_key(k(KeyCode::Backspace));
         assert_eq!(t.text(), ".jp");
+    }
+
+    #[test]
+    fn a_selection_is_replaced_by_typing_and_dropped_by_moving() {
+        let path = "~/backup/photos.zip";
+        let name_at = path.rfind('/').unwrap() + 1;
+        // typing: the name replaced, the folder stays
+        let mut t = TextInput::with_selected(path, name_at, path.len());
+        t.on_key(k(KeyCode::Char('x')));
+        assert_eq!(t.text(), "~/backup/x");
+        assert!(t.selected.is_none());
+        // → : the cursor at its end, nothing replaced
+        let mut t = TextInput::with_selected(path, name_at, path.len());
+        t.on_key(k(KeyCode::Left));
+        assert_eq!((t.cursor, t.selected), (name_at, None));
+        t.on_key(k(KeyCode::Char('2')));
+        assert_eq!(t.text(), "~/backup/2photos.zip");
+        // backspace: taken out
+        let mut t = TextInput::with_selected(path, name_at, path.len());
+        t.on_key(k(KeyCode::Backspace));
+        assert_eq!(t.text(), "~/backup/");
     }
 
     #[test]

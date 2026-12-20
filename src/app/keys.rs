@@ -578,11 +578,15 @@ impl App {
             return;
         }
         if self.archive.is_some() {
-            return self.fail("Inside an archive: copy out first (C), then pack");
+            return self.fail("Inside an archive: copy out first (C), then zip");
         }
-        let dir = self.target_dir();
+        // where C would copy; that one read-only: the folder shown (the title says why)
+        let mut dir = self.target_dir();
+        if crate::drives::read_only(&dir) && dir != self.cwd && self.cwd.is_dir() && !crate::drives::read_only(&self.cwd) {
+            dir = self.cwd.clone();
+        }
         if !dir.is_dir() {
-            return self.fail("The zip needs a folder to go to: open one as the other list (or pack from a folder)");
+            return self.fail("The zip needs a folder to go to: open one as the other list (or zip from a folder)");
         }
         // one item: its name; several: the folder they are in
         let stem = match paths.as_slice() {
@@ -596,7 +600,29 @@ impl App {
             name = format!("{stem} ({n}).zip");
             n += 1;
         }
-        self.mode = Mode::Input { kind: InputKind::Zip, input: TextInput::for_rename(&name), target: Some(dir) };
+        // the whole path, the name selected: typing replaces the name, an arrow edits it all
+        let folder = crate::ui::tilde(&dir);
+        let full = format!("{}/{name}", folder.trim_end_matches('/'));
+        let len = full.chars().count();
+        let input = TextInput::with_selected(&full, len - name.chars().count(), len);
+        self.mode = Mode::Input { kind: InputKind::Zip, input, target: Some(self.target_dir()) };
+    }
+
+    /// The zip a `:zip` prompt's text names: `~` and a path from the folder shown
+    /// understood, `.zip` added when left out. Err: why it can't be one.
+    pub(crate) fn zip_path(&self, text: &str) -> Result<PathBuf, String> {
+        let text = text.trim();
+        if text.is_empty() || text.ends_with(['/', '\\']) {
+            return Err("name the zip".into());
+        }
+        let p = expand_tilde(text);
+        let p = if p.is_absolute() { p } else { self.cwd.join(p) };
+        let (Some(dir), Some(name)) = (p.parent(), p.file_name()) else { return Err("name the zip".into()) };
+        if !dir.is_dir() {
+            return Err(format!("no folder {}", crate::ui::tilde(dir)));
+        }
+        let name = name.to_string_lossy();
+        Ok(if name.to_lowercase().ends_with(".zip") { p.clone() } else { dir.join(format!("{name}.zip")) })
     }
 
     /// `:extract`: the selected archives (or the focused one) each unpacked beside it;

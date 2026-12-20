@@ -881,12 +881,14 @@ impl App {
                 self.send(Request::Duplicate { source, target });
             }
             InputKind::Zip => {
-                let Some(dir) = target else { return };
-                if text.contains(['/', '\\']) {
-                    return self.fail("A name can't contain /");
+                let to = match self.zip_path(text) {
+                    Ok(to) => to,
+                    Err(e) => return self.fail(format!("Can't zip: {e}")),
+                };
+                let name = to.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                if to.parent().is_some_and(crate::drives::read_only) {
+                    return self.fail(format!("{} is read-only: the zip can't go there", crate::ui::tilde(to.parent().unwrap_or(&to))));
                 }
-                let name = if text.to_lowercase().ends_with(".zip") { text.to_string() } else { format!("{text}.zip") };
-                let to = dir.join(&name);
                 if ops::exists(&to) {
                     return self.fail(format!("{name} exists already"));
                 }

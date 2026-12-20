@@ -977,8 +977,9 @@ pub struct App {
     going_up: bool,
     /// Free and total bytes of the drive holding the shown folder: for which folder, when
     /// asked, the answer (read in a thread: a hung network mount doesn't stop the UI).
-    free_here: FreeHere,
-    free_asked: Option<(PathBuf, Instant)>,
+    /// The free space of the active list's drive [0] and of the other list's [1].
+    free_here: [FreeHere; 2],
+    free_asked: [Option<(PathBuf, Instant)>; 2],
     /// keys = "vim": typing into the quick filter after `/` (Enter keeps it, Esc clears).
     pub filtering: bool,
     /// keys = "vim": the first `g` of `gg`.
@@ -1197,7 +1198,7 @@ impl App {
             lit: Vec::new(),
             going_up: false,
             free_here: Default::default(),
-            free_asked: None,
+            free_asked: [None, None],
             keymap: crate::keymap::Keymap::new(&cfg.bindings, &cfg.unbind, cfg.vim_keys(), cfg.direct_keys()),
             filtering: false,
             g_pending: false,

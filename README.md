@@ -389,7 +389,8 @@ until it's plugged in again. A phone that isn't trusted yet says so: unlock it, 
 listed too. Its folders get sizes like a stick's (counting goes slower over the phone's
 link). `mount_phones = false` turns this off; without the tools nothing happens.
 
-A drive mounted read-only says `read-only` instead of its free space, and lazyfile
+A drive mounted read-only says `read-only` instead of its free space (at the bottom left
+of either list's frame, the narrow one too), and lazyfile
 refuses to change anything on it right away, with a message (Linux mounts Mac drives
 formatted with journaled HFS+ read-only). Copying from it works as usual.
 
@@ -520,11 +521,16 @@ you chose so, the folder moved to the trash). Anything wrong on the way and the 
 stays untouched. `U` undoes it (the zip to the trash, a trashed folder back).
 
 **`:zip`** puts the selection (or the focused item), files and folders together, into
-**one new zip**. It asks for the name: one item offers its own (`photo-001.zip`), several
-the folder they are in (`project.zip`); `.zip` is added when you leave it out. `Enter`
-keeps the originals, `Ctrl+T` moves them to the trash once the zip is checked. The zip
-goes where `C` would copy: into the other list with two panels, else into the folder
-shown. It is written and checked the same way; `U` undoes it. Two items with the same name (from a collection) can't go into one zip.
+**one new zip**. It asks where, with the whole path in the field and the name selected:
+one item offers its own name (`photo-001.zip`), several the folder they are in
+(`project.zip`). Typing replaces the name and keeps the folder; `→` (or `←`, `Home`,
+`End`) drops the selection to edit the path, `Tab` completes folders, and a path without
+`/` at the start counts from the folder shown (`./old/project.zip`). `.zip` is added when
+you leave it out. The folder offered is where `C` would copy (the other list with two
+panels, else the folder shown); when that one is read-only, it's the folder shown, and
+the prompt says why. The prompt's title checks the path as you type (no such folder,
+read-only, the name taken). `Enter` keeps the originals, `Ctrl+T` moves them to the
+trash once the zip is checked. It is written and checked the same way; `U` undoes it. Two items with the same name (from a collection) can't go into one zip.
 
 On an external drive, the trash is on that drive: the space comes back when the trash
 is emptied.

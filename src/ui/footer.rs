@@ -196,6 +196,16 @@ pub(super) fn input_line(inp: &crate::input::TextInput, width: usize) -> Line<'s
     let text: Vec<char> = inp.chars.clone();
     // scroll so the cursor stays visible
     let start = inp.cursor.saturating_sub(width.saturating_sub(2));
+    // a selection: on a lighter ground (typing replaces it), the cursor after it
+    if let Some((a, b)) = inp.selected {
+        let part = |r: std::ops::Range<usize>| -> String { text.get(r.start.max(start)..r.end.max(start)).map(|c| c.iter().collect()).unwrap_or_default() };
+        return Line::from(vec![
+            Span::styled(part(0..a), fg(TEXT)),
+            Span::styled(part(a..b), Style::default().fg(TEXT).bg(blend(LAVENDER, BASE, 0.35))),
+            Span::styled(part(b..text.len()), fg(TEXT)),
+            Span::styled(" ", Style::default().fg(BASE).bg(LAVENDER)),
+        ]);
+    }
     let mut spans = Vec::new();
     let before: String = text[start..inp.cursor].iter().collect();
     spans.push(Span::styled(before, fg(TEXT)));
@@ -237,7 +247,7 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
         InputKind::Rename => format!("Rename {}", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         InputKind::GoTo => "Go to (tab completes)".to_string(),
         InputKind::Duplicate => format!("Duplicate {} as", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-        InputKind::Zip => format!("Zip {} into one new zip in {}", match app.targets().as_slice() { [p] => p.file_name().unwrap_or_default().to_string_lossy().into_owned(), v => format!("{} items", v.len()) }, target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
+        InputKind::Zip => format!("Zip {} into one new zip", match app.targets().as_slice() { [p] => p.file_name().unwrap_or_default().to_string_lossy().into_owned(), v => format!("{} items", v.len()) }),
         InputKind::BookmarkName => format!("Name the bookmark {} (empty: the folder's name)", target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
     };
     // rename: in the focused row itself, where the name is (the list around it stays)
@@ -253,7 +263,29 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
     let at_bottom = cursor_y < area.y + area.height / 2;
     let r = if at_bottom { Rect { y: area.bottom() - h, height: h, ..area } } else { Rect { height: h, ..area } };
     f.render_widget(Clear, r);
-    let block = panel_block(LAVENDER).style(Style::default().bg(MANTLE)).title(Span::styled(format!(" {title} "), fg(BLUE).bold()));
+    let mut head = vec![Span::styled(format!(" {title} "), fg(BLUE).bold())];
+    // a zip: where it would go, checked as you type (Enter refuses what's said in red or peach)
+    if *kind == InputKind::Zip {
+        let (note, c) = match app.zip_path(&input.text()) {
+            Err(e) => (e, RED),
+            Ok(to) => {
+                let dir = to.parent().map(Path::to_path_buf).unwrap_or_default();
+                if crate::drives::read_only(&dir) {
+                    ("read-only: Enter can't write here".to_string(), PEACH)
+                } else if let Some(t) = target.as_ref().filter(|t| **t != dir && crate::drives::read_only(t)) {
+                    (format!("{} is read-only: here instead", t.file_name().unwrap_or_default().to_string_lossy()), OVERLAY0)
+                } else if crate::ops::exists(&to) {
+                    (format!("{} exists already", to.file_name().unwrap_or_default().to_string_lossy()), PEACH)
+                } else {
+                    (String::new(), OVERLAY0)
+                }
+            }
+        };
+        if !note.is_empty() {
+            head.push(Span::styled(format!("{note} "), fg(c)));
+        }
+    }
+    let block = panel_block(LAVENDER).style(Style::default().bg(MANTLE)).title(Line::from(head));
     let inner = block.inner(r);
     f.render_widget(block, r);
     f.render_widget(Paragraph::new(input_line(input, inner.width as usize)), Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner });
@@ -376,12 +408,12 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         }
     } else if let Mode::Input { kind: InputKind::Rename, .. } = app.mode {
         &[("enter", "rename"), ("esc", "cancel"), ("ctrl-u", "clear")]
+    } else if let Mode::Input { kind: InputKind::Zip, .. } = app.mode {
+        &[("enter", "zip, keep them"), ("ctrl-t", "zip, move them to the trash"), ("→", "edit the path"), ("tab", "complete"), ("esc", "cancel")]
     } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
     } else if let Mode::KeepOrTrash { .. } = app.mode {
         &[("enter", "keep"), ("t", "trash"), ("esc", "cancel")]
-    } else if let Mode::Input { kind: InputKind::Zip, .. } = app.mode {
-        &[("enter", "zip, keep them"), ("ctrl-t", "zip, move them to the trash"), ("esc", "cancel")]
     } else if let Mode::KeepFolders { .. } = app.mode {
         &[("f", "keep their folders"), ("enter", "all into one folder"), ("esc", "cancel")]
     } else if let Mode::Names { request, .. } = &app.mode {
