@@ -107,6 +107,7 @@ impl App {
             crate::keymap::Target::Jump => self.open_jump(),
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
             crate::keymap::Target::Named("zip") => self.zip_targets(),
+            crate::keymap::Target::Named("pack") => self.start_pack(),
             crate::keymap::Target::Named("unzip") => self.unzip_targets(false),
             crate::keymap::Target::Named("extract") => self.unzip_targets(true),
             // (from a key: the command line, waiting for the mode)
@@ -400,6 +401,36 @@ impl App {
             let question = format!("Zip {} folders (each into its own zip, then the folders to the trash)?", paths.len());
             self.mode = Mode::Confirm { question, request: Request::Zip { folders: paths }, dont_ask: false };
         }
+    }
+
+    /// `:pack`: the selection (or the focused item), files and folders, into one new zip:
+    /// asks its name; it goes where `C` would copy (the other list, else here). The
+    /// originals stay. Undoable (the zip to the trash).
+    pub(super) fn start_pack(&mut self) {
+        let paths = self.targets();
+        if paths.is_empty() {
+            return;
+        }
+        if self.archive.is_some() {
+            return self.fail("Inside an archive: copy out first (C), then pack");
+        }
+        let dir = self.target_dir();
+        if !dir.is_dir() {
+            return self.fail("The zip needs a folder to go to: open one as the other list (or pack from a folder)");
+        }
+        // one item: its name; several: the folder they are in
+        let stem = match paths.as_slice() {
+            [p] if p.is_dir() => p.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            [p] => p.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+            _ => self.cwd.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+        };
+        let mut name = format!("{stem}.zip");
+        let mut n = 2;
+        while ops::exists(&dir.join(&name)) {
+            name = format!("{stem} ({n}).zip");
+            n += 1;
+        }
+        self.mode = Mode::Input { kind: InputKind::Pack, input: TextInput::for_rename(&name), target: Some(dir) };
     }
 
     /// `:extract` (`keep`) and `:unzip`: the selected archives (or the focused one) each

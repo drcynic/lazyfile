@@ -651,6 +651,13 @@ the original** (every file, its size and checksum). Only then is it renamed and 
 folder moved to the trash. Anything wrong on the way and the folder stays untouched.
 `u` undoes it (the folder back, the zip to the trash).
 
+**`:pack`** puts the selection (or the focused item), files and folders together, into
+**one new zip**, and the originals stay where they are. It asks for the name: one item
+offers its own (`photo-001.zip`), several the folder they are in (`project.zip`); `.zip` is
+added when you leave it out. The zip goes where `C` would copy: into the other list with two
+panels, else into the folder shown. It is written and checked the same way; `u` moves it
+to the trash. Two items with the same name (from a collection) can't go into one zip.
+
 On an external drive, the trash is on that drive: the space comes back when the trash
 is emptied.
 
@@ -990,6 +997,7 @@ a file (not in the dialogs, the search or quick edit).
 | `find_duplicates` | | | Files with the same content in the focused folder (or this one): groups, in the command output ([Preview](#preview)) |
 | `journal` | | | What lazyfile did to files: every operation, each path (from → to), how it ended, the newest last, in the command output |
 | `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](#zipping-folders)) |
+| `pack` | | | The selection (files and folders) into one new zip, named as you say, where `C` would copy; the originals stay ([Zip](#zipping-folders)) |
 | `extract` | | | Unpack each archive beside it (zip, tar, tar.gz); the archive stays ([Archives](#archives)). Also `:unpack` |
 | `unzip` | | | Unpack each archive beside it, then the archive to the trash: the way back from `zip` ([Archives](#archives)) |
 | `chmod` | | | Change permissions of the selection: `644`, `+x`, `g-w`, `a+rX`; `-R` everything inside ([Permissions](#permissions)) |

@@ -94,6 +94,7 @@ pub const ACTIONS: &[Action] = &[
     // without a key: commands (`:index_drive`), which can be bound
     a("index_drive", "", "", "Count this drive in full and keep an index of it"),
     a("zip", "", "", "Each folder into a zip beside it (checked), the folder to the trash"),
+    a("pack", "", "", "The selection (files and folders) into one new zip, named as you say, where C would copy; the originals stay"),
     a("extract", "", "", "Unpack each archive beside it (zip, tar, tar.gz); the archive stays"),
     a("unzip", "", "", "Unpack each archive beside it, then the archive to the trash (the way back from zip)"),
     a("chmod", "", "", "Change permissions: 644, +x, g-w, a+rX (-R: everything inside)"),
@@ -258,7 +259,7 @@ fn area_of(name: &str) -> Option<Area> {
         n if n.starts_with("bookmark_") => Places,
         "select" | "select_all" | "collect" | "uncollect" => Selection,
         "move" | "copy" | "rename" | "duplicate" | "new_folder" | "new_file" | "trash" | "delete" | "undo" | "redo" | "edit" | "open_external" | "copy_paths" | "clipboard_copy" | "clipboard_paste" | "drag" | "chmod" | "snapshot" | "find_duplicates" | "journal" => Files,
-        "zip" | "extract" | "unzip" => Archives,
+        "zip" | "pack" | "extract" | "unzip" => Archives,
         "two_panels" | "panel" | "swap_panel" | "swap_sides" | "compare" => TwoPanels,
         "index_drive" => Drives,
         "hidden" | "sort" | "invert" | "reload" | "wrap" => View,
@@ -272,7 +273,7 @@ fn when_of(name: &str) -> &'static [When] {
     use When::*;
     match name {
         "move" | "copy" => &[SelectedElsewhere, TwoPanels],
-        "rename" | "trash" | "copy_paths" | "clipboard_copy" | "drag" => &[Selected],
+        "rename" | "trash" | "copy_paths" | "clipboard_copy" | "drag" | "pack" => &[Selected],
         "duplicate" | "edit" | "open_external" => &[OnFile],
         "select_all" => &[Selected],
         "zip" => &[OnFolder],

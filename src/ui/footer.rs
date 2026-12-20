@@ -224,6 +224,7 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
         InputKind::Rename => format!("Rename {}", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         InputKind::GoTo => "Go to (tab completes)".to_string(),
         InputKind::Duplicate => format!("Duplicate {} as", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+        InputKind::Pack => format!("Pack {} into a new zip in {}", match app.targets().as_slice() { [p] => p.file_name().unwrap_or_default().to_string_lossy().into_owned(), v => format!("{} items", v.len()) }, target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
         InputKind::BookmarkName => format!("Name the bookmark {} (empty: the folder's name)", target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
     };
     // rename: in the focused row itself, where the name is (the list around it stays)

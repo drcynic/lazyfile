@@ -65,6 +65,7 @@ impl App {
             Request::Rename { pairs } => pairs.iter().map(|(a, _)| a.as_path()).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
             Request::Duplicate { target, .. } => vec![target],
+            Request::Pack { to, .. } => vec![to],
             Request::Zip { folders } => folders.iter().map(PathBuf::as_path).collect(),
             Request::Unzip { archives, .. } => archives.iter().map(PathBuf::as_path).collect(),
             Request::Sync { copies, moves } => copies.iter().map(|c| c.to.as_path()).chain(moves.iter().flat_map(|m| [m.from.as_path(), m.to.as_path()])).collect(),
@@ -503,7 +504,7 @@ impl App {
                     self.sizes.invalidate(from);
                     self.sizes.invalidate(to);
                 }
-                ops::Step::Trashed { path } | ops::Step::Restored { path } | ops::Step::Created { path, .. } | ops::Step::Removed { path, .. } | ops::Step::Deleted { path } | ops::Step::Rewrote { path, .. } => {
+                ops::Step::Trashed { path } | ops::Step::Restored { path } | ops::Step::Created { path, .. } | ops::Step::Removed { path, .. } | ops::Step::Deleted { path } | ops::Step::Rewrote { path, .. } | ops::Step::Archived { to: path, .. } => {
                     self.sizes.invalidate(path)
                 }
                 // (sizes stay; a folder you can't enter any more counts again)
@@ -762,6 +763,23 @@ impl App {
                     return;
                 }
                 self.send(Request::Duplicate { source, target });
+            }
+            InputKind::Pack => {
+                let Some(dir) = target else { return };
+                if text.contains(['/', '\\']) {
+                    return self.fail("A name can't contain /");
+                }
+                let name = if text.to_lowercase().ends_with(".zip") { text.to_string() } else { format!("{text}.zip") };
+                let to = dir.join(&name);
+                if ops::exists(&to) {
+                    return self.fail(format!("{name} exists already"));
+                }
+                let sources = self.targets();
+                if sources.is_empty() {
+                    return;
+                }
+                self.selection.clear();
+                self.send(Request::Pack { sources, to });
             }
             InputKind::BookmarkName | InputKind::JumpFolder => {}
             InputKind::GoTo => {

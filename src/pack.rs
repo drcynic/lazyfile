@@ -27,21 +27,45 @@ const STORED: &[&str] = &[
 /// Pack `folder` into the zip file `out` (created; must not exist). `progress` gets the
 /// bytes read as they go; `cancel` stops it (the half-written file is removed).
 pub fn zip_folder(folder: &Path, out: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Packed> {
+    zip_items(&[folder.to_path_buf()], out, cancel, progress)
+}
+
+/// Pack files and folders into the zip file `out`, each at its top by its name (`:pack`).
+/// Two with the same name: refused before anything is written.
+pub fn zip_items(items: &[std::path::PathBuf], out: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Packed> {
+    let mut names = std::collections::HashSet::new();
+    for i in items {
+        let n = i.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if !names.insert(n) {
+            bail!("two items are named {}: a zip holds one", i.file_name().unwrap_or_default().to_string_lossy());
+        }
+    }
     // only a file made here is removed when it fails
     let file = std::fs::OpenOptions::new().write(true).create_new(true).open(out).with_context(|| out.display().to_string())?;
-    let res = write(file, folder, cancel, progress);
+    let res = write(file, items, cancel, progress);
     if res.is_err() {
         let _ = std::fs::remove_file(out);
     }
     res
 }
 
-fn write(file: std::fs::File, folder: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Packed> {
+fn write(file: std::fs::File, items: &[std::path::PathBuf], cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Packed> {
     let mut zip = ZipWriter::new(std::io::BufWriter::new(file));
     let mut packed = Packed::new();
-    let top = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "folder".into());
-    let mut stack = vec![(folder.to_path_buf(), top)];
+    let mut stack = Vec::new();
     let mut buf = vec![0u8; 1 << 20];
+    // the items: files and links at the top at once, folders walked below
+    for item in items {
+        let top = item.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "folder".into());
+        let m = std::fs::symlink_metadata(item).with_context(|| item.display().to_string())?;
+        if m.is_dir() {
+            stack.push((item.clone(), top));
+        } else {
+            add(&mut zip, &mut packed, item, &m, top, &mut buf, cancel, progress)?;
+        }
+    }
+    // (walked in the order given)
+    stack.reverse();
     while let Some((dir, name)) = stack.pop() {
         let meta = std::fs::symlink_metadata(&dir)?;
         zip.add_directory(format!("{name}/"), options(&meta, CompressionMethod::Stored))?;
@@ -55,41 +79,50 @@ fn write(file: std::fs::File, folder: &Path, cancel: &AtomicBool, progress: &mut
             let path = e.path();
             let m = std::fs::symlink_metadata(&path)?;
             let entry = format!("{name}/{}", e.file_name().to_string_lossy());
-            if m.file_type().is_symlink() {
-                let target = std::fs::read_link(&path)?;
-                zip.add_symlink(&entry, target.to_string_lossy(), options(&m, CompressionMethod::Stored))?;
-                packed.insert(entry, (0, 0));
-            } else if m.is_dir() {
+            if m.is_dir() {
                 stack.push((path, entry));
-            } else if m.is_file() {
-                let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
-                let method = if STORED.contains(&ext.as_str()) { CompressionMethod::Stored } else { CompressionMethod::Deflated };
-                zip.start_file(&entry, options(&m, method).large_file(m.len() >= u32::MAX as u64))?;
-                let mut src = std::fs::File::open(&path).with_context(|| path.display().to_string())?;
-                let mut crc = flate2::Crc::new();
-                let mut size = 0u64;
-                loop {
-                    let n = src.read(&mut buf)?;
-                    if n == 0 {
-                        break;
-                    }
-                    crc.update(&buf[..n]);
-                    zip.write_all(&buf[..n])?;
-                    size += n as u64;
-                    progress(n as u64);
-                    if cancel.load(Ordering::Relaxed) {
-                        bail!("cancelled");
-                    }
-                }
-                packed.insert(entry, (size, crc.sum()));
+            } else {
+                add(&mut zip, &mut packed, &path, &m, entry, &mut buf, cancel, progress)?;
             }
-            // sockets, devices: not files to keep
         }
     }
     let w = zip.finish()?;
     let f = w.into_inner().map_err(|e| e.into_error())?;
     f.sync_all()?;
     Ok(packed)
+}
+
+/// A file (read, its CRC-32 noted) or a link (stored as a link) as `entry`; sockets and
+/// devices are not files to keep.
+#[allow(clippy::too_many_arguments)]
+fn add<W: Write + std::io::Seek>(zip: &mut ZipWriter<W>, packed: &mut Packed, path: &Path, m: &std::fs::Metadata, entry: String, buf: &mut [u8], cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<()> {
+    if m.file_type().is_symlink() {
+        let target = std::fs::read_link(path)?;
+        zip.add_symlink(&entry, target.to_string_lossy(), options(m, CompressionMethod::Stored))?;
+        packed.insert(entry, (0, 0));
+    } else if m.is_file() {
+        let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let method = if STORED.contains(&ext.as_str()) { CompressionMethod::Stored } else { CompressionMethod::Deflated };
+        zip.start_file(&entry, options(m, method).large_file(m.len() >= u32::MAX as u64))?;
+        let mut src = std::fs::File::open(path).with_context(|| path.display().to_string())?;
+        let mut crc = flate2::Crc::new();
+        let mut size = 0u64;
+        loop {
+            let n = src.read(buf)?;
+            if n == 0 {
+                break;
+            }
+            crc.update(&buf[..n]);
+            zip.write_all(&buf[..n])?;
+            size += n as u64;
+            progress(n as u64);
+            if cancel.load(Ordering::Relaxed) {
+                bail!("cancelled");
+            }
+        }
+        packed.insert(entry, (size, crc.sum()));
+    }
+    Ok(())
 }
 
 fn options(m: &std::fs::Metadata, method: CompressionMethod) -> SimpleFileOptions {

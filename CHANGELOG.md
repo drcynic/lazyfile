@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `:pack`: the selection, files and folders together, into one new zip (checked like `:zip`),
+  named as you say, where `C` would copy; the originals stay, `u` trashes the zip.
 - A bookmark picked in the jump list (`Enter` or its digit) goes to its own folder;
   `Shift+1…9` in the list still go back to where you were inside it. Looking through the
   jump list no longer changes that place.

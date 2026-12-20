@@ -132,6 +132,7 @@ fn done_line(v: &Value) -> String {
         "Deleted" => format!("deleted   {} (for good)", path(&f["path"])),
         "Rewrote" => format!("saved     {}", path(&f["path"])),
         "Packed" => format!("zipped    {}", from_to(&f["from"], &f["to"])),
+        "Archived" => format!("packed    {} into {}", f["from"].as_array().map_or(0, Vec::len), path(&f["to"])),
         "Chmoded" => format!("chmod     {} {:o} → {:o}", path(&f["path"]), f["from"].as_u64().unwrap_or(0), f["to"].as_u64().unwrap_or(0)),
         other => format!("{other} {f}"),
     }
@@ -142,6 +143,7 @@ fn planned_line(v: &Value) -> String {
     let Some((kind, f)) = v.as_object().and_then(|o| o.iter().next()) else { return v.to_string() };
     let verb = kind.to_lowercase();
     match f {
+        Value::Array(a) if a.len() >= 2 && a[0].is_array() => format!("pack {} items into {}", a[0].as_array().map_or(0, Vec::len), path(&a[1])),
         Value::Array(a) if a.len() >= 2 && a[1].is_string() => format!("{verb} {}", from_to(&a[0], &a[1])),
         Value::Array(a) if !a.is_empty() => format!("{verb} {}", path(&a[0])),
         Value::String(_) => format!("{verb} {}", path(f)),

@@ -59,6 +59,9 @@ pub enum Step {
     /// A folder packed into a zip (written, read back and checked); `stamp` is the zip
     /// right after. The folder goes to the trash in the next step.
     Packed { from: PathBuf, to: PathBuf, stamp: Stamp },
+    /// Files and folders packed into a new zip (`:pack`; written, read back and checked);
+    /// they stay where they are. `stamp` is the zip right after.
+    Archived { from: Vec<PathBuf>, to: PathBuf, stamp: Stamp },
     /// Permissions changed (`chmod`): the bits before and after.
     Chmoded { path: PathBuf, from: u32, to: u32 },
 }
@@ -67,7 +70,7 @@ impl Step {
     /// The path this step leaves behind (to focus or flash it), if any.
     pub fn result(&self) -> Option<&Path> {
         match self {
-            Step::Moved { to, .. } | Step::Copied { to, .. } | Step::Packed { to, .. } => Some(to),
+            Step::Moved { to, .. } | Step::Copied { to, .. } | Step::Packed { to, .. } | Step::Archived { to, .. } => Some(to),
             Step::Restored { path } | Step::Created { path, .. } | Step::Rewrote { path, .. } | Step::Chmoded { path, .. } => Some(path),
             _ => None,
         }
@@ -146,6 +149,8 @@ pub enum Request {
     Write { path: PathBuf, content: Vec<u8>, expect: Stamp },
     /// Each folder into a zip beside it, checked, then the folder to the trash.
     Zip { folders: Vec<PathBuf> },
+    /// Files and folders into one new zip `to`, checked; they stay (`:pack`).
+    Pack { sources: Vec<PathBuf>, to: PathBuf },
     /// Unpack each archive beside it (one item at its top as it is, several into a
     /// folder named after it); then trash the archive unless `keep` (`:extract`; else
     /// `:unzip`).
@@ -177,6 +182,7 @@ impl Request {
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path.clone()],
             Request::Duplicate { source, target } => vec![source.clone(), target.clone()],
             Request::Sync { copies, moves } => copies.iter().map(|c| (&c.from, &c.to)).chain(moves.iter().map(|m| (&m.from, &m.to))).flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
+            Request::Pack { sources, to } => sources.iter().cloned().chain([to.clone()]).collect(),
             Request::Zip { folders } => folders.iter().flat_map(|f| [f.clone(), f.with_file_name(format!("{}.zip", f.file_name().unwrap_or_default().to_string_lossy()))]).collect(),
             Request::Unzip { archives, .. } => archives.iter().flat_map(|a| [a.clone(), a.with_file_name(crate::archive::unpacked_name(a))]).collect(),
             Request::Undo(_) | Request::Redo(_) => return None,
@@ -207,6 +213,7 @@ impl Request {
                 format!("New {} {}", if *dir { "folder" } else { "file" }, path.file_name().unwrap_or_default().to_string_lossy())
             }
             Request::Write { path, .. } => format!("Save {}", path.file_name().unwrap_or_default().to_string_lossy()),
+            Request::Pack { sources, to } => format!("Pack {} into {}", if sources.len() == 1 { sources[0].file_name().unwrap_or_default().to_string_lossy().into_owned() } else { n(sources.len()) }, to.file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders } if folders.len() == 1 => format!("Zip {}", folders[0].file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders } => format!("Zip {}", n(folders.len())),
             Request::Unzip { archives, keep } => {
@@ -399,6 +406,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
             res
         }
         Request::Zip { folders } => zip_all(&folders, &mut batch, ctx),
+        Request::Pack { sources, to } => pack_all(&sources, &to, &mut batch, ctx),
         Request::Unzip { archives, keep } => unzip_all(&archives, keep, &mut batch, ctx),
         Request::Sync { copies, moves } => sync_all(&copies, &moves, &mut batch, ctx),
         Request::Chmod { paths, spec, recursive } => match crate::modes::parse(&spec) {
@@ -436,6 +444,8 @@ enum Planned {
     Rewrite { path: PathBuf, source: PathBuf, expect: Stamp },
     /// Pack a folder into a zip.
     Pack(PathBuf, PathBuf),
+    /// Pack files and folders into a new zip (they stay).
+    PackAll(Vec<PathBuf>, PathBuf),
     /// Unpack an item of an archive (a path through it, or the archive itself: all of
     /// it) to a new path.
     Extract(PathBuf, PathBuf),
@@ -522,6 +532,28 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
             std::fs::rename(&part, &to)?;
             let stamp = Stamp::of(&to).ok_or_else(|| anyhow!("{} vanished", to.display()))?;
             Step::Packed { from, to, stamp }
+        }
+        Planned::PackAll(from, to) => {
+            let part = to.with_file_name(format!("{}.part", to.file_name().unwrap_or_default().to_string_lossy()));
+            if exists(&to) {
+                bail!("{} exists", to.display());
+            }
+            if exists(&part) {
+                bail!("{} is there (left from an earlier try?): remove it first", part.display());
+            }
+            let cancel: &AtomicBool = ctx.cancel;
+            let packed = crate::pack::zip_items(&from, &part, cancel, &mut |n| report(ctx, n, false))?;
+            if let Err(e) = crate::pack::check(&part, &packed, cancel, &mut |n| report(ctx, n, false)) {
+                let _ = std::fs::remove_file(&part);
+                return Err(e.context(format!("checking {}", to.display())));
+            }
+            if exists(&to) {
+                let _ = std::fs::remove_file(&part);
+                bail!("{} appeared meanwhile", to.display());
+            }
+            std::fs::rename(&part, &to)?;
+            let stamp = Stamp::of(&to).ok_or_else(|| anyhow!("{} vanished", to.display()))?;
+            Step::Archived { from, to, stamp }
         }
         Planned::Extract(from, to) => {
             let (archive, inner) = crate::archive::split(&from).ok_or_else(|| anyhow!("{} isn't in an archive", from.display()))?;
@@ -835,6 +867,30 @@ fn zip_all(folders: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> 
     Ok(())
 }
 
+/// Pack files and folders into one new zip `to` (checked); they stay where they are.
+fn pack_all(sources: &[PathBuf], to: &Path, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    if exists(to) {
+        bail!("{} exists", to.display());
+    }
+    let mut items = Vec::new();
+    for s in sources {
+        std::fs::symlink_metadata(s).with_context(|| s.display().to_string())?;
+        walk_items(s, &mut items);
+    }
+    let bytes: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
+    if let Some(parent) = to.parent()
+        && let Some((free, _)) = crate::drives::space(parent)
+        && free < bytes
+    {
+        bail!("not enough room for the zip ({} free, up to {} needed)", crate::listing::human_size(free), crate::listing::human_size(bytes));
+    }
+    // read twice: packing, then checking
+    let prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), dest: None };
+    PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
+    start_item(ctx, &to.file_name().unwrap_or_default().to_string_lossy());
+    do_step(Planned::PackAll(sources.to_vec(), to.to_path_buf()), batch, ctx)
+}
+
 /// Renames in two phases when names swap (a→b, b→a): through temporary names.
 fn rename_all(pairs: &[(PathBuf, PathBuf)], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     let pairs: Vec<&(PathBuf, PathBuf)> = pairs.iter().filter(|(a, b)| a != b).collect();
@@ -911,7 +967,7 @@ fn invert(b: &Batch, out: &mut Batch, ctx: &mut Ctx) -> Result<()> {
             Step::Removed { path, dir } => Planned::Create(path.clone(), *dir),
             // the zip goes (to the trash), if unchanged; the folder comes back in the
             // step before (undone after this one)
-            Step::Packed { to, stamp, .. } => {
+            Step::Packed { to, stamp, .. } | Step::Archived { to, stamp, .. } => {
                 if Stamp::of(to) != Some(*stamp) {
                     bail!("{} changed since it was made: not removing it", to.display());
                 }

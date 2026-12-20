@@ -5187,3 +5187,40 @@ fn leaving_a_collection_goes_back_where_it_was_opened() {
     settle(&mut app);
     assert_eq!(app.cwd, side);
 }
+
+#[test]
+fn pack_puts_files_and_folders_into_one_new_zip() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.selection.insert(r.join("alpha.txt"));
+    app.selection.insert(r.join("src"));
+    app.start_pack();
+    // the name asked, from the folder they are in
+    assert!(matches!(&app.mode, Mode::Input { kind: InputKind::Pack, input, .. } if input.text() == "root.zip"), "{:?}", app.message);
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    let zip = r.join("root.zip");
+    assert!(zip.is_file(), "{:?}", app.message);
+    assert!(r.join("alpha.txt").exists() && r.join("src/main.rs").exists(), "the originals stay");
+    let mut z = ::zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
+    let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().to_string()).collect();
+    assert!(names.contains(&"alpha.txt".to_string()) && names.contains(&"src/main.rs".to_string()), "{names:?}");
+    assert!(app.selection.is_empty());
+    // undo: the zip to the trash
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(!zip.exists());
+    // with two lists: into the other one; a name typed without .zip gets it
+    let dest = r.join("sorted");
+    std::fs::create_dir(&dest).unwrap();
+    app.open_panel(&dest);
+    type_text(&mut app, "beta");
+    app.start_pack();
+    assert!(matches!(&app.mode, Mode::Input { input, target: Some(t), .. } if input.text() == "beta.zip" && *t == dest));
+    if let Mode::Input { input, .. } = &mut app.mode {
+        *input = TextInput::new("code");
+    }
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(dest.join("code.zip").is_file(), "{:?}", app.message);
+}

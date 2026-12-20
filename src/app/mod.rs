@@ -119,6 +119,8 @@ pub enum InputKind {
     Duplicate,
     /// F2 in the jump popup: a bookmark's own name (empty: the folder's again).
     BookmarkName,
+    /// `:pack`: the name of the new zip, in the folder `target`.
+    Pack,
 }
 
 /// `/` while reading a file: the text looked for (any case), whether it is being typed,
