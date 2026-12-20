@@ -3,7 +3,6 @@ use super::*;
 
 /// The most folders the jump list shows from the folder index.
 const FOUND: usize = 10;
-/// The most collections the jump list shows.
 
 impl App {
     /// Alt+← / Alt+→: the folder before (or after) in the history.
