@@ -161,7 +161,14 @@ pub fn naming(text: &str) -> Option<&str> {
 
 /// The commands matching what's typed, best first, by the shared scorer ([`crate::rank`]):
 /// the name or an alias, then (from three letters) what it does, at half weight.
+#[cfg(test)]
 pub fn matches(typed: &str) -> Vec<&'static crate::keymap::Action> {
+    matches_used(typed, &[])
+}
+
+/// As [`matches`]; matching alike (`c`: every command starting with it), the ones used
+/// come first, in the order of `recent` (the last one run first: [`CmdLine::recent`]).
+pub fn matches_used(typed: &str, recent: &[String]) -> Vec<&'static crate::keymap::Action> {
     let t = typed.to_lowercase();
     let mut v: Vec<(f64, usize, &'static crate::keymap::Action)> = crate::keymap::ACTIONS
         .iter()
@@ -172,7 +179,8 @@ pub fn matches(typed: &str) -> Vec<&'static crate::keymap::Action> {
             [crate::rank::text(a.name, &t), by_alias, by_what].into_iter().flatten().reduce(f64::max).map(|s| (s, i, a))
         })
         .collect();
-    v.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let used = |a: &crate::keymap::Action| recent.iter().position(|n| n == a.name).unwrap_or(usize::MAX);
+    v.sort_by(|a, b| b.0.total_cmp(&a.0).then(used(a.2).cmp(&used(b.2))).then(a.1.cmp(&b.1)));
     v.into_iter().map(|(_, _, a)| a).collect()
 }
 
@@ -471,6 +479,12 @@ mod tests {
         // two yesterday, which beat one two weeks ago
         assert_eq!(c.recent(5, now), ["compare", "sort", "hidden", "zip"]);
         assert_eq!(c.recent(2, now), ["compare", "sort"]);
+        // typed: among the commands that match alike, the used ones first
+        let first = |typed: &str| matches_used(typed, &c.recent(usize::MAX, now))[0].name;
+        assert_eq!(first("c"), "compare", "the last one run");
+        assert_eq!(first("s"), "sort");
+        assert_eq!(first("zip"), "zip", "a better match still wins");
+        assert_ne!(matches("c")[0].name, "compare", "(unused: the table's order)");
         // a month on, yesterday's pair is as old as the rest: the count decides
         assert_eq!(c.recent(5, now + 30 * day)[1], "sort");
         // counted at most USED commands: the lightest go

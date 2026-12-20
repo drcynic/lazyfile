@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Command panel: among commands that match what's typed alike, the recent ones come first
+  (`:c` after `:compare` offers compare first). Before, the table's order decided.
 - `:compare` says how far it got and how long it still takes: `comparing… 34 % · ~25 min
   left` (the two folders' sizes against the bytes passed), and by content, when that is
   more than a minute, `b: by size and date, quicker`. Was only the items counted so far.

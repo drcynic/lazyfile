@@ -733,7 +733,8 @@ impl App {
             return self.panel_rows();
         }
         if let Some(name) = crate::command::naming(&text) {
-            let mut rows: Vec<CmdRow> = crate::command::matches(name).into_iter().map(CmdRow::Cmd).collect();
+            let recent = self.cmd.recent(usize::MAX, crate::command::now_secs());
+            let mut rows: Vec<CmdRow> = crate::command::matches_used(name, &recent).into_iter().map(CmdRow::Cmd).collect();
             let topics = crate::help::matching(name);
             if !topics.is_empty() {
                 rows.push(CmdRow::Head("help"));
@@ -790,7 +791,8 @@ impl App {
 
     /// The commands matching the name being typed in the command line.
     pub fn cmd_matches(&self) -> Vec<&'static crate::keymap::Action> {
-        crate::command::naming(&self.cmd.input.text()).map(crate::command::matches).unwrap_or_default()
+        let recent = self.cmd.recent(usize::MAX, crate::command::now_secs());
+        crate::command::naming(&self.cmd.input.text()).map(|n| crate::command::matches_used(n, &recent)).unwrap_or_default()
     }
 
     /// A key in the list (or while reading a file), after the bindings and the vim keys.

@@ -170,7 +170,9 @@ runs), then **here**: those that fit what is focused or selected (`zip` on a
 folder, `extract` on an archive, `compare` with two panels), then every command by area
 (moving, places, selection, files, archives, two panels, drives, view, reading, mouse),
 each with its keys and what it does, and the keys that are no command (`esc`, the mouse,
-reading a file). So the panel is also the help. Its **help** section has short pages for what needs
+reading a file). So the panel is also the help. Typing filters it, best match first;
+among commands that match alike (`c`: all that start with it), the recent ones lead,
+in the order above. Its **help** section has short pages for what needs
 more than a row: `→` (or `Enter`, or a click) opens one in the panel, `↑↓` scroll it, `←`
 goes back. They are the files in [`docs/help/`](help/): [two panels](help/two-panels.md),
 [the jump list](help/jump-list.md), [archives](help/archives.md),
