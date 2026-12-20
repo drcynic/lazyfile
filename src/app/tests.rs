@@ -5622,3 +5622,36 @@ fn trashing_from_the_search_keeps_it_and_drops_the_rows() {
     settle(&mut app);
     assert!(!r.join("beta.rs").exists());
 }
+
+#[test]
+fn two_panels_mark_what_is_on_the_other_side_too() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for dir in ["left", "right/practice"] {
+        std::fs::create_dir_all(r.join(dir)).unwrap();
+    }
+    std::fs::write(r.join("left/clip-001.mp4"), "same bytes 1").unwrap();
+    std::fs::write(r.join("left/clip-002.mp4"), "same bytes 2").unwrap();
+    std::fs::write(r.join("left/clip-003.mp4"), "only here 33").unwrap();
+    std::fs::write(r.join("right/2026-06-16.mp4"), "same bytes 1").unwrap();
+    std::fs::write(r.join("right/practice/take.mp4"), "same bytes 2").unwrap();
+    app.go_to(&r.join("left"));
+    settle(&mut app);
+    app.open_panel(&r.join("right"));
+    settle(&mut app);
+    app.tick();
+    let t = Instant::now();
+    while app.across.is_empty() && t.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    // the copies on both sides, and the folder holding one; not what is only here
+    for p in ["left/clip-001.mp4", "left/clip-002.mp4", "right/2026-06-16.mp4", "right/practice/take.mp4", "right/practice"] {
+        assert!(app.across.contains(&r.join(p)), "{p}: {:?}", app.across);
+    }
+    assert!(!app.across.contains(&r.join("left/clip-003.mp4")));
+    assert!(!app.across.contains(&r.join("left")) && !app.across.contains(&r.join("right")), "not the panels' own folders");
+    let screen = screen_text(&mut app);
+    assert!(screen.contains("•clip-001.mp4") && screen.contains(" clip-003.mp4"), "{screen}");
+}

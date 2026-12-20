@@ -40,6 +40,7 @@ impl App {
                 let _ = tx.send(Msg::Grep(g, b, done));
             });
         }
+        self.ask_across();
         self.ask_preview();
     }
 
@@ -816,9 +817,49 @@ impl App {
         }
     }
 
+    /// Two panels: which files (and folders) have their content on the other side too,
+    /// asked of the duplicate index once per pair of folders (again after an operation).
+    pub(super) fn ask_across(&mut self) {
+        let Some(other) = self.panel.as_ref().map(|p| p.dir.clone()) else {
+            if self.across_asked.take().is_some() {
+                self.across.clear();
+            }
+            return;
+        };
+        // (in a fixed order: switching sides asks nothing new)
+        let (a, b) = if self.cwd <= other { (self.cwd.clone(), other) } else { (other, self.cwd.clone()) };
+        let pair = (a.clone(), b.clone());
+        if self.across_asked.as_ref() == Some(&pair) || self.archive.is_some() || self.collection.is_some() {
+            return;
+        }
+        let Some(d) = &self.dupes else { return };
+        self.across_asked = Some(pair);
+        let tx = self.tx.clone();
+        let (ra, rb) = (a.clone(), b.clone());
+        let reply = Box::new(move |groups| {
+            let _ = tx.send(Msg::Across(ra, rb, groups));
+        });
+        let _ = d.send(crate::dupes::Job::Across { a, b, skip: self.cfg.search_skip.clone(), reply });
+    }
+
     pub fn on_msg(&mut self, m: Msg) {
         match m {
             Msg::Duplicates(folder, checked, groups) => self.show_duplicates(folder, checked, groups),
+            Msg::Across(a, b, groups) => {
+                // (only for the pair still shown)
+                if self.across_asked.as_ref() == Some(&(a.clone(), b.clone())) {
+                    self.across.clear();
+                    for p in groups.into_iter().flatten() {
+                        let root = if p.starts_with(&a) { &a } else { &b };
+                        let mut q = p.as_path();
+                        while q != root.as_path() && q.starts_with(root) {
+                            self.across.insert(q.to_path_buf());
+                            let Some(up) = q.parent() else { break };
+                            q = up;
+                        }
+                    }
+                }
+            }
             Msg::Copies(p, c) => {
                 if c.is_empty() {
                     self.has_copies.remove(&p);

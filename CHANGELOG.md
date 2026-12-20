@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Two panels: files whose content is also below the other panel's folder, and the folders
+  holding them, get a green dot after the icon (both lists).
 - Search: the folders it doesn't read (`search_skip`) are noted as "ignoring some ▴", in the
   color of the other notes beside it (was "skipped ▴" in mauve).
 - The search (Ctrl+F) stays open through its commands: `D` asks with the hits on screen and
