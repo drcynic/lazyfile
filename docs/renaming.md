@@ -33,6 +33,11 @@ updated as you type.
 Colours show where each part of a new name comes from. Clashes and duplicates show in
 red and block the rename.
 
+Every name has a checkbox, checked by default. To leave one out, `Tab` past the last
+field into the names, move with `↑↓` (`PgUp` `PgDn` `Home` `End`) and press `Space`, or
+click the row. A name left out keeps its name and takes no number: `$n` counts only the
+names that are renamed. `↑` on the first row goes back to the fields.
+
 ## By date and place
 
 `Alt+T` puts `$T` into Rename to: `IMG_4711.JPG` becomes `2026-08-27 140355.JPG`.

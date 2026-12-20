@@ -13,5 +13,7 @@ the fields on the left, every old and new name on the right.
 - `↑↓` go from field to field; `Ctrl+↑` (in any field) brings back earlier renames and a
   few presets.
 - `Ctrl+E` opens all names in `$EDITOR`, one per line.
+- **Leaving one out:** `Tab` into the names, `Space` (or a click) unchecks a row; it
+  keeps its name and takes no number.
 
 Clashes show in red and block the rename. The whole rename is one undo step.

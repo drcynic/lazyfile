@@ -6353,3 +6353,35 @@ fn shift_moves_select_from_an_unselected_row_and_unselect_from_a_selected_one() 
     app.on_key(shift(KeyCode::PageUp));
     assert_eq!(app.selection.len(), 40);
 }
+
+#[test]
+fn a_name_left_out_of_a_rename_keeps_its_name_and_takes_no_number() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.on_key(ch('A'));
+    app.selection.remove(&r.join("src"));
+    app.on_key(ch('R'));
+    app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    type_text(&mut app, "file-$n");
+    // Tab to the names (past "Start numbers at"), ↓ to beta.rs, Space: left out
+    app.on_key(key(KeyCode::Tab));
+    app.on_key(key(KeyCode::Tab));
+    let Mode::MultiRename(dlg) = &app.mode else { panic!() };
+    assert_eq!(dlg.field, crate::rename::LIST);
+    app.on_key(key(KeyCode::Down));
+    app.on_key(ch(' '));
+    // typing there types nothing
+    app.on_key(ch('x'));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    assert!(screen_row(&term, "beta.rs").contains("[ ]") && screen_row(&term, "beta.rs").contains("left out"), "{}", screen_row(&term, "beta.rs"));
+    assert!(screen_row(&term, "alpha.txt").contains("[x]"));
+    let Mode::MultiRename(dlg) = &app.mode else { panic!() };
+    assert_eq!(dlg.start.text(), "1");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    // numbers count only those renamed: 1 and 2, no gap
+    assert!(r.join("file-1.txt").exists(), "{:?}", app.message);
+    assert!(r.join("beta.rs").exists());
+    assert!(r.join("file-2.toml").exists());
+}

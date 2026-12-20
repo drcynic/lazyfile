@@ -769,6 +769,35 @@ impl App {
 
     pub(super) fn on_multi_rename_key(&mut self, k: KeyEvent) {
         let Mode::MultiRename(d) = &mut self.mode else { return };
+        // the list of names: a cursor, Space leaves the row out (or takes it back in);
+        // with a modifier, keys do what they do in every field
+        if d.field == crate::rename::LIST && k.modifiers.is_empty() {
+            let rows = (self.hits.rename_preview.height as usize).max(1);
+            match k.code {
+                // (↑ on the first row: back to the fields)
+                KeyCode::Up if d.row == 0 => d.next_field(true),
+                KeyCode::Up => d.move_row(-1, rows),
+                KeyCode::Down => d.move_row(1, rows),
+                KeyCode::PageUp => d.move_row(-(rows as isize), rows),
+                KeyCode::PageDown => d.move_row(rows as isize, rows),
+                KeyCode::Home => d.move_row(isize::MIN / 2, rows),
+                KeyCode::End => d.move_row(isize::MAX / 2, rows),
+                KeyCode::Char(' ') => {
+                    let i = d.row;
+                    d.toggle_skip(i);
+                    d.move_row(1, rows);
+                }
+                KeyCode::Tab | KeyCode::BackTab | KeyCode::Esc | KeyCode::Enter => return self.multi_rename_common(k),
+                // (nothing to type here)
+                _ => {}
+            }
+            return;
+        }
+        self.multi_rename_common(k)
+    }
+
+    fn multi_rename_common(&mut self, k: KeyEvent) {
+        let Mode::MultiRename(d) = &mut self.mode else { return };
         let alt = k.modifiers.contains(KeyModifiers::ALT);
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         match k.code {
@@ -813,6 +842,8 @@ impl App {
                 self.mode = Mode::Normal;
                 self.apply_rename(pairs);
             }
+            // (the list of names has no text)
+            _ if d.field == crate::rename::LIST => {}
             _ => {
                 d.input().on_key(k);
                 d.want_dates();

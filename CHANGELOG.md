@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Rename dialog (several items): every name has a checkbox, checked by default. `Tab` into
+  the names, then `Space` (or a click on the row) leaves one out: it keeps its name, and
+  `$n` counts only the names that are renamed.
 - `Shift+PgUp/PgDn` and `Shift+Home/End` extend the selection too, as `Shift+↑↓` do. Started
   on a selected row, they unselect instead, so a run of selected items can be trimmed.
 - Rename dialog (several items): plain `↑↓` always go from field to field; earlier renames

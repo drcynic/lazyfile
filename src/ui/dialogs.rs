@@ -144,31 +144,44 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, docked: bool, app: &m
     lines.push(Line::raw(""));
     let key = |k: &str, t: &str| vec![Span::styled(k.to_string(), fg(LAVENDER).bold()), Span::styled(format!(" {t}  "), fg(OVERLAY0))];
     let mut keys = key("enter", "rename");
-    keys.extend(key("tab", "next field"));
+    keys.extend(key("tab", if d.field == crate::rename::LIST { "fields" } else { "next field" }));
     keys.extend(key("esc", "cancel"));
     lines.push(Line::from(keys));
     lines.push(Line::from(key("ctrl-e", "edit all names as text in $EDITOR")));
     lines.push(Line::from(key("ctrl-↑↓", "renames used before, presets")));
+    let skipped = d.skipped.len();
+    let mut spaced = key("space", if d.field == crate::rename::LIST { "in the names: leave one out / back in" } else { "in the names (tab): leave one out" });
+    if skipped > 0 {
+        spaced.push(Span::styled(format!("{skipped} left out"), fg(PEACH)));
+    }
+    lines.push(Line::from(spaced));
     f.render_widget(Paragraph::new(lines), left);
     f.render_widget(Paragraph::new(vec![Line::styled("│", fg(SURFACE1)); cols[1].height as usize]), cols[1]);
 
     // right: every item, old name (muted, matches marked) beside the new one; scrolls
     let right = Rect { x: cols[2].x + 1, width: cols[2].width.saturating_sub(2), ..cols[2] };
-    let half = (right.width as usize).saturating_sub(3) / 2;
+    // each row: a checkbox (unchecked: left out), the old name, the new one
+    const CHECK: usize = 4;
+    let in_list = d.field == crate::rename::LIST;
+    let half = (right.width as usize).saturating_sub(3 + CHECK) / 2;
     let rows = (right.height as usize).saturating_sub(1);
     d.scroll = d.scroll.min(d.items.len().saturating_sub(rows));
     // the rows shown (final once the background pass is done)
     let (preview, total, _final) = d.preview_rows(d.scroll, rows);
     let reading = d.reading_dates();
     let mut out = vec![Line::from(vec![
-        Span::styled(format!("{:<half$}   ", "Old"), fg(OVERLAY0)),
+        Span::styled(format!("{:<CHECK$}{:<half$}   ", "", "Old"), fg(OVERLAY0)),
         Span::styled("New", fg(OVERLAY0)),
         Span::styled(if reading { "  reading dates…" } else { "" }, fg(PEACH).italic()),
     ])];
-    for (p, applied, problem) in preview.iter() {
+    for (k, (p, applied, problem)) in preview.iter().enumerate() {
+        let i = d.scroll + k;
+        let left_out = d.skipped.contains(&i);
         let old = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let new = applied.name();
         let same = problem.is_none() && new == old;
+        let at = in_list && i == d.row;
+        let mut spans = vec![Span::styled(if left_out { "[ ] " } else { "[x] " }, fg(if left_out { OVERLAY0 } else { LAVENDER }))];
         // the old name: muted, matched parts in the match color
         let mut old_parts: Vec<(String, Style)> = Vec::new();
         for (i, c) in old.char_indices() {
@@ -179,11 +192,12 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, docked: bool, app: &m
                 _ => old_parts.push((c.to_string(), st)),
             }
         }
-        let mut spans = fit_parts(old_parts, half);
-        let used: usize = spans.iter().map(|s| s.width()).sum();
+        spans.extend(fit_parts(old_parts, half));
+        let used: usize = spans.iter().map(|s| s.width()).sum::<usize>() - CHECK;
         spans.push(Span::raw(" ".repeat(half.saturating_sub(used))));
         spans.push(Span::styled(" → ", fg(SURFACE1)));
         let new_parts: Vec<(String, Style)> = match problem {
+            _ if left_out => vec![("left out".to_string(), fg(OVERLAY0).italic())],
             Some(pr) => vec![(if new.is_empty() { old.clone() } else { new.clone() }, fg(RED)), (format!("  {pr}"), fg(RED).italic())],
             None if same => vec![(new.clone(), fg(OVERLAY0))],
             None => {
@@ -202,8 +216,9 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, docked: bool, app: &m
                 v
             }
         };
-        spans.extend(fit_parts(new_parts, (right.width as usize).saturating_sub(half + 3)));
-        out.push(Line::from(spans));
+        spans.extend(fit_parts(new_parts, (right.width as usize).saturating_sub(half + 3 + CHECK)));
+        let line = Line::from(spans);
+        out.push(if at { line.style(Style::default().bg(cursor_bg())) } else { line });
     }
     f.render_widget(Paragraph::new(out), right);
     let body = Rect { y: right.y + 1, height: right.height.saturating_sub(1), ..right };

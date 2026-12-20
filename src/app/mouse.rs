@@ -203,6 +203,12 @@ impl App {
                 match m.kind {
                     MouseEventKind::ScrollDown => d.scroll += 3,
                     MouseEventKind::ScrollUp => d.scroll = d.scroll.saturating_sub(3),
+                    // a click on a row: left out, or back in
+                    MouseEventKind::Down(MouseButton::Left) => {
+                        let i = d.scroll + (y - r.y) as usize;
+                        d.toggle_skip(i);
+                        d.row = i.min(d.items.len().saturating_sub(1));
+                    }
                     _ => {}
                 }
             }

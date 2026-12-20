@@ -125,6 +125,9 @@ pub fn built_ins() -> Vec<Setup> {
     ]
 }
 
+/// The field id of the list of names.
+pub const LIST: usize = 5;
+
 pub struct Dialog {
     pub items: Vec<PathBuf>,
     pub find: TextInput,
@@ -132,8 +135,13 @@ pub struct Dialog {
     pub start: TextInput,
     /// The `$T` format (shown while "Rename to" uses `$T`).
     pub date: TextInput,
-    /// 0 match, 1 rename to, 2 start from, 3 date.
+    /// 0 match, 1 rename to, 2 start from, 3 date, 4 place, 5 the list of names.
     pub field: usize,
+    /// The items left out (unchecked in the list): they keep their names, and numbers
+    /// count only the others.
+    pub skipped: HashSet<usize>,
+    /// The list's cursor (while it has the focus).
+    pub row: usize,
     pub regex: bool,
     pub keep_ext: bool,
     /// Letters with accents written plain.
@@ -176,6 +184,8 @@ impl Dialog {
             date: TextInput::new(crate::taken::DEFAULT_FORMAT),
             place: TextInput::new("city"),
             field: 1,
+            skipped: HashSet::new(),
+            row: 0,
             regex: false,
             keep_ext: true,
             plain: false,
@@ -259,7 +269,36 @@ impl Dialog {
             f.push(4);
         }
         f.push(2);
+        // the names: rows checked off there are left out
+        f.push(LIST);
         f
+    }
+
+    /// Item `i` left out, or back in.
+    pub fn toggle_skip(&mut self, i: usize) {
+        if i >= self.items.len() {
+            return;
+        }
+        if !self.skipped.remove(&i) {
+            self.skipped.insert(i);
+        }
+        // the names made for the old set don't hold any more
+        *self.cached.borrow_mut() = None;
+        *self.job.borrow_mut() = None;
+    }
+
+    /// The list's cursor moved by `by` rows, kept in sight (`rows` shown).
+    pub fn move_row(&mut self, by: isize, rows: usize) {
+        let n = self.items.len();
+        if n == 0 {
+            return;
+        }
+        self.row = (self.row as isize + by).clamp(0, n as isize - 1) as usize;
+        if self.row < self.scroll {
+            self.scroll = self.row;
+        } else if rows > 0 && self.row >= self.scroll + rows {
+            self.scroll = self.row + 1 - rows;
+        }
     }
 
     /// `Alt+P`: `$P` into "Rename to" (in place of the plain `$&`).
@@ -343,7 +382,19 @@ impl Dialog {
 
     /// What making the names needs, apart from the dialog (for the background pass).
     fn snapshot(&self) -> Snapshot {
+        // each item's place among those renamed (for the numbers), and how many those are
+        let mut rank = Vec::with_capacity(self.items.len());
+        let mut live = 0;
+        for i in 0..self.items.len() {
+            rank.push(live);
+            if !self.skipped.contains(&i) {
+                live += 1;
+            }
+        }
         Snapshot {
+            skip: (0..self.items.len()).map(|i| self.skipped.contains(&i)).collect(),
+            rank,
+            live,
             items: self.items.clone(),
             rule: self.rule(),
             taken: self.taken.clone(),
@@ -423,6 +474,11 @@ impl Dialog {
 /// What the names are made from (it goes to the background pass).
 struct Snapshot {
     items: Vec<PathBuf>,
+    /// Left out: the name stays.
+    skip: Vec<bool>,
+    /// Place among those renamed, and how many.
+    rank: Vec<usize>,
+    live: usize,
     rule: Rule,
     taken: Option<Vec<Option<Taken>>>,
     places: Option<Vec<Option<crate::places::Place>>>,
@@ -457,10 +513,13 @@ impl Snapshot {
     /// Item `i`'s new name, alone (nothing checked against the others).
     fn name_of(&self, i: usize) -> Result<Applied, String> {
         let p = &self.items[i];
+        if self.skip[i] {
+            return Ok(Applied { parts: vec![(p.file_name().unwrap_or_default().to_string_lossy().into_owned(), Seg::Kept)], ..Default::default() });
+        }
         let (uses_time, uses_place) = (self.uses_time, self.uses_place);
         let (time, file_date) = if uses_time { self.time_of(i) } else { (String::new(), false) };
         let (place, no_place) = if uses_place { self.place_of(i) } else { (String::new(), false) };
-        self.rule.apply_parts(&p.file_name().unwrap_or_default().to_string_lossy(), i, self.items.len(), &time, &place).map(|mut a| {
+        self.rule.apply_parts(&p.file_name().unwrap_or_default().to_string_lossy(), self.rank[i], self.live, &time, &place).map(|mut a| {
             a.file_date = uses_time && file_date;
             a.no_place = uses_place && no_place;
             if a.no_place {
@@ -479,12 +538,15 @@ impl Snapshot {
     fn compute(&self, exists: &dyn Fn(&Path) -> bool) -> Previewed {
         let (uses_time, uses_place) = (self.uses_time, self.uses_place);
         let names: Vec<Result<Applied, String>> = (0..self.items.len()).map(|i| self.name_of(i)).collect();
-        let mut seen: HashSet<PathBuf> = HashSet::new();
-        let sources: HashSet<&PathBuf> = self.items.iter().collect();
+        // those left out keep their names: taken, and no source that frees its name
+        let mut seen: HashSet<PathBuf> = self.items.iter().zip(&self.skip).filter(|(_, s)| **s).map(|(p, _)| p.clone()).collect();
+        let sources: HashSet<&PathBuf> = self.items.iter().zip(&self.skip).filter(|(_, s)| !**s).map(|(p, _)| p).collect();
         self.items
             .iter()
             .zip(names)
-            .map(|(p, r)| match r {
+            .zip(&self.skip)
+            .map(|((p, r), skip)| match r {
+                _ if *skip => (p.clone(), r.unwrap_or_default(), None),
                 Err(e) => (p.clone(), Applied::default(), Some(e)),
                 Ok(mut applied) => {
                     let taken = |t: &PathBuf, seen: &HashSet<PathBuf>| seen.contains(t) || (t != p && exists(t) && !sources.contains(t));
@@ -916,10 +978,10 @@ mod tests {
         }
         std::fs::write(d.path().join("2020-01-02 (2).jpg"), "").unwrap();
         let mut dlg = Dialog::new(items);
-        assert_eq!(dlg.fields(), vec![0, 1, 2], "no date row without $T");
+        assert_eq!(dlg.fields(), vec![0, 1, 2, LIST], "no date row without $T");
         dlg.insert_time();
         assert_eq!(dlg.to.text(), "$T");
-        assert_eq!(dlg.fields(), vec![0, 1, 3, 2], "the date row below Rename to");
+        assert_eq!(dlg.fields(), vec![0, 1, 3, 2, LIST], "the date row below Rename to");
         assert!(dlg.reading_dates());
         // the worker finishes; then fixed dates for the test
         let t = std::time::Instant::now();
@@ -955,7 +1017,7 @@ mod tests {
         assert_eq!(dlg.to.text(), "trip $P");
         dlg.insert_time();
         assert_eq!(dlg.to.text(), "trip $P $T");
-        assert_eq!(dlg.fields(), vec![0, 1, 3, 4, 2], "date and place rows below Rename to");
+        assert_eq!(dlg.fields(), vec![0, 1, 3, 4, 2, LIST], "date and place rows below Rename to");
         let t = std::time::Instant::now();
         while !dlg.poll() && t.elapsed() < std::time::Duration::from_secs(5) {}
         let at = |s: &str| Some(Taken { time: chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap(), exact: true, pos: None });
