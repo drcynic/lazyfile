@@ -6272,3 +6272,32 @@ fn a_drive_picked_in_the_jump_list_goes_back_where_you_were_on_it() {
     assert_eq!(app.cwd, drive);
 }
 
+
+#[test]
+fn renaming_several_hides_the_other_list_until_done() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let out = d.path().join("elsewhere");
+    std::fs::create_dir(&out).unwrap();
+    std::fs::write(out.join("only-over-there.txt"), "x").unwrap();
+    app.open_panel(&out);
+    app.selection.insert(r.join("alpha.txt"));
+    app.selection.insert(r.join("beta.rs"));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+    let screen = |term: &mut ratatui::Terminal<ratatui::backend::TestBackend>, app: &mut App| {
+        // (past the layout's transition)
+        for _ in 0..2 {
+            term.draw(|f| crate::ui::draw(f, app)).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(app.cfg.layout_transition().as_millis() as u64 + 20));
+        }
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content().iter().map(|c| c.symbol()).collect::<String>()
+    };
+    assert!(screen(&mut term, &mut app).contains("only-over-there"));
+    app.on_key(ch('R'));
+    assert!(matches!(app.mode, Mode::MultiRename(_)));
+    assert!(!screen(&mut term, &mut app).contains("only-over-there"), "the other list out of the way");
+    app.on_key(key(KeyCode::Esc));
+    assert!(screen(&mut term, &mut app).contains("only-over-there"), "and back after");
+    assert!(app.panel.is_some());
+}
