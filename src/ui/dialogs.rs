@@ -293,6 +293,19 @@ pub(super) fn draw_names(f: &mut Frame, list: Rect, main: Rect, app: &App) {
     );
 }
 
+/// Zip or extract: the originals kept (Enter) or to the trash afterwards (`t`)?
+pub(super) fn draw_keep_or_trash(f: &mut Frame, list: Rect, main: Rect, app: &App) {
+    let Mode::KeepOrTrash { question, answers, .. } = &app.mode else { return };
+    let mut lines = vec![Line::styled(format!(" {question}"), fg(TEXT)), Line::raw("")];
+    for (k, d) in [("enter", answers[0].as_str()), ("t", answers[1].as_str()), ("esc", "cancel")] {
+        lines.push(Line::from(vec![Span::styled(format!("   {k:<7}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))]));
+    }
+    let w = lines.iter().map(|l| l.width()).max().unwrap_or(40) as u16 + 4;
+    let r = docked_bottom(list, main, w.max(40), lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    f.render_widget(Paragraph::new(lines).block(panel_block(PEACH).style(Style::default().bg(BASE))), r);
+}
+
 /// Items from several folders copied or moved: keep their folders, or all into one?
 /// Where the first would go either way.
 pub(super) fn draw_keep_folders(f: &mut Frame, list: Rect, main: Rect, app: &App) {

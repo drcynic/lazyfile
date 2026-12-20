@@ -237,7 +237,7 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
         InputKind::Rename => format!("Rename {}", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         InputKind::GoTo => "Go to (tab completes)".to_string(),
         InputKind::Duplicate => format!("Duplicate {} as", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-        InputKind::Pack => format!("Pack {} into a new zip in {}", match app.targets().as_slice() { [p] => p.file_name().unwrap_or_default().to_string_lossy().into_owned(), v => format!("{} items", v.len()) }, target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
+        InputKind::Zip => format!("Zip {} into one new zip in {}", match app.targets().as_slice() { [p] => p.file_name().unwrap_or_default().to_string_lossy().into_owned(), v => format!("{} items", v.len()) }, target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
         InputKind::BookmarkName => format!("Name the bookmark {} (empty: the folder's name)", target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
     };
     // rename: in the focused row itself, where the name is (the list around it stays)
@@ -378,6 +378,10 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         &[("enter", "rename"), ("esc", "cancel"), ("ctrl-u", "clear")]
     } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
+    } else if let Mode::KeepOrTrash { .. } = app.mode {
+        &[("enter", "keep"), ("t", "trash"), ("esc", "cancel")]
+    } else if let Mode::Input { kind: InputKind::Zip, .. } = app.mode {
+        &[("enter", "zip, keep them"), ("ctrl-t", "zip, move them to the trash"), ("esc", "cancel")]
     } else if let Mode::KeepFolders { .. } = app.mode {
         &[("f", "keep their folders"), ("enter", "all into one folder"), ("esc", "cancel")]
     } else if let Mode::Names { request, .. } = &app.mode {

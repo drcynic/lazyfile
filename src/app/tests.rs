@@ -665,23 +665,35 @@ fn a_folder_on_a_drive_has_the_drive_as_tab_in_its_title() {
 }
 
 #[test]
-fn the_zip_command_packs_the_focused_folder() {
+fn zip_each_asks_then_keeps_or_trashes_the_folder() {
     let (d, mut app) = fixture();
     let r = root(&d);
+    // asked; Enter: the zip, the folder stays
+    unpack(&mut app, "src", "zip_each", KeyCode::Enter);
+    assert!(r.join("src.zip").exists() && r.join("src").is_dir(), "{:?}", app.message);
+    // the question says both ways
+    std::fs::remove_file(r.join("src.zip")).unwrap();
+    app.reload();
     type_text(&mut app, "src");
     app.on_key(key(KeyCode::Esc));
     app.on_key(ch(':'));
-    app.cmd.input.set("zip");
+    app.cmd.input.set("zip_each");
     app.on_key(key(KeyCode::Enter));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("Zip src into src.zip?") && screen.contains("zip, keep the folder") && screen.contains("zip, move the folder to the trash"), "{screen}");
+    // t: the folder to the trash once the zip is checked
+    app.on_key(ch('t'));
     settle(&mut app);
     assert!(r.join("src.zip").exists() && !r.join("src").exists());
     assert_eq!(app.focused().map(|e| e.name.as_str()), Some("src.zip"), "the zip is focused");
     // a file: refused
     app.on_key(ch(':'));
-    app.cmd.input.set("zip");
+    app.cmd.input.set("zip_each");
     app.on_key(key(KeyCode::Enter));
     settle(&mut app);
-    assert!(!r.join("src.zip.zip").exists());
+    assert!(!r.join("src.zip.zip").exists() && matches!(app.mode, Mode::Normal));
 }
 
 #[test]
@@ -1579,12 +1591,16 @@ fn nothing_moves_out_of_or_into_an_archive_yet() {
 }
 
 /// Focus `name`, then run the command `cmd` on it.
-fn unpack(app: &mut App, name: &str, cmd: &str) {
+/// `cmd` on the item `name`; asked to keep or trash it: `answer` (Enter keeps, `t` trashes).
+fn unpack(app: &mut App, name: &str, cmd: &str, answer: KeyCode) {
     type_text(app, name);
     app.on_key(key(KeyCode::Esc));
     app.on_key(ch(':'));
     app.cmd.input.set(cmd);
     app.on_key(key(KeyCode::Enter));
+    if matches!(app.mode, Mode::KeepOrTrash { .. }) {
+        app.on_key(key(answer));
+    }
     settle(app);
 }
 
@@ -1595,7 +1611,7 @@ fn extract_unpacks_beside_the_archive_and_keeps_it() {
     let zp = make_zip(&r, "mixed.zip", &[("one.txt", "1"), ("two/t.txt", "2")]);
     let before = std::fs::read(&zp).unwrap();
     app.reload();
-    unpack(&mut app, "mixed.zip", "extract");
+    unpack(&mut app, "mixed.zip", "extract", KeyCode::Enter);
     assert!(app.message.as_ref().is_some_and(|m| !m.1 && m.0.starts_with("Extract mixed.zip")), "{:?}", app.message);
     assert_eq!(std::fs::read_to_string(r.join("mixed/two/t.txt")).unwrap(), "2");
     assert_eq!(std::fs::read(&zp).unwrap(), before, "the archive stays as it is");
@@ -1604,12 +1620,12 @@ fn extract_unpacks_beside_the_archive_and_keeps_it() {
     settle(&mut app);
     assert!(!r.join("mixed").exists() && zp.exists());
     // the other name for it
-    unpack(&mut app, "mixed.zip", "unpack");
+    unpack(&mut app, "mixed.zip", "unpack", KeyCode::Enter);
     assert!(r.join("mixed/one.txt").exists() && zp.exists());
 }
 
 #[test]
-fn unzip_unpacks_beside_the_archive_and_undo_brings_it_back() {
+fn extract_with_t_trashes_the_archive_and_undo_brings_it_back() {
     let (d, mut app) = fixture();
     let r = root(&d);
     // one folder at the top (as :zip makes them): out as it is
@@ -1617,7 +1633,7 @@ fn unzip_unpacks_beside_the_archive_and_undo_brings_it_back() {
     // several items: into a folder named after the archive
     make_zip(&r, "mixed.zip", &[("one.txt", "1"), ("two/t.txt", "2")]);
     app.reload();
-    let unzip = |app: &mut App, name: &str| unpack(app, name, "unzip");
+    let unzip = |app: &mut App, name: &str| unpack(app, name, "extract", KeyCode::Char('t'));
     unzip(&mut app, "photos.zip");
     assert_eq!(std::fs::read_to_string(r.join("photos/b/c.jpg")).unwrap(), "c");
     assert!(!r.join("photos.zip").exists(), "the archive to the trash");
@@ -5388,14 +5404,14 @@ fn leaving_a_collection_goes_back_where_it_was_opened() {
 }
 
 #[test]
-fn pack_puts_files_and_folders_into_one_new_zip() {
+fn zip_puts_files_and_folders_into_one_new_zip() {
     let (d, mut app) = fixture();
     let r = root(&d);
     app.selection.insert(r.join("alpha.txt"));
     app.selection.insert(r.join("src"));
-    app.start_pack();
+    app.start_zip();
     // the name asked, from the folder they are in
-    assert!(matches!(&app.mode, Mode::Input { kind: InputKind::Pack, input, .. } if input.text() == "root.zip"), "{:?}", app.message);
+    assert!(matches!(&app.mode, Mode::Input { kind: InputKind::Zip, input, .. } if input.text() == "root.zip"), "{:?}", app.message);
     app.on_key(key(KeyCode::Enter));
     settle(&mut app);
     let zip = r.join("root.zip");
@@ -5414,7 +5430,7 @@ fn pack_puts_files_and_folders_into_one_new_zip() {
     std::fs::create_dir(&dest).unwrap();
     app.open_panel(&dest);
     type_text(&mut app, "beta");
-    app.start_pack();
+    app.start_zip();
     assert!(matches!(&app.mode, Mode::Input { input, target: Some(t), .. } if input.text() == "beta.zip" && *t == dest));
     if let Mode::Input { input, .. } = &mut app.mode {
         *input = TextInput::new("code");
@@ -5422,6 +5438,18 @@ fn pack_puts_files_and_folders_into_one_new_zip() {
     app.on_key(key(KeyCode::Enter));
     settle(&mut app);
     assert!(dest.join("code.zip").is_file(), "{:?}", app.message);
+    // ctrl-t: the originals to the trash once the zip is checked; undo brings them back
+    app.close_panel();
+    settle(&mut app);
+    app.cursor = app.view.iter().position(|&i| app.entries[i].name == "Cargo.toml").unwrap();
+    let gamma = app.focused().unwrap().path.clone();
+    app.start_zip();
+    app.on_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
+    settle(&mut app);
+    assert!(r.join("Cargo.zip").is_file() && !gamma.exists(), "{:?}", app.message);
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(gamma.exists() && !r.join("Cargo.zip").exists());
 }
 
 #[test]

@@ -128,12 +128,11 @@ impl App {
             crate::keymap::Target::Bookmark(n) => self.jump_to_key(n),
             crate::keymap::Target::Jump => self.open_jump(),
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
-            crate::keymap::Target::Named("zip") => self.zip_targets(),
-            crate::keymap::Target::Named("pack") => self.start_pack(),
+            crate::keymap::Target::Named("zip_each") => self.zip_each(),
+            crate::keymap::Target::Named("zip") => self.start_zip(),
             crate::keymap::Target::Named("collection") => self.open_collection(),
             crate::keymap::Target::Named("drop_collection") => self.drop_collection(),
-            crate::keymap::Target::Named("unzip") => self.unzip_targets(false),
-            crate::keymap::Target::Named("extract") => self.unzip_targets(true),
+            crate::keymap::Target::Named("extract") => self.extract(),
             // (from a key: the command line, waiting for the mode)
             crate::keymap::Target::Named("chmod") => {
                 self.open_command();
@@ -547,9 +546,9 @@ impl App {
         }
     }
 
-    /// `:zip`: the selected folders (or the focused one) each into a zip beside it,
-    /// checked, then the folder to the trash. Undoable.
-    pub(super) fn zip_targets(&mut self) {
+    /// `:zip_each`: the selected folders (or the focused one) each into a zip beside it,
+    /// checked; asked first whether the folders stay or go to the trash. Undoable.
+    pub(super) fn zip_each(&mut self) {
         let paths = self.targets();
         if paths.is_empty() {
             return;
@@ -557,18 +556,23 @@ impl App {
         if let Some(p) = paths.iter().find(|p| !std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())) {
             return self.fail(format!("{} isn't a folder: only folders are zipped", p.file_name().unwrap_or_default().to_string_lossy()));
         }
-        if paths.len() == 1 {
-            self.send(Request::Zip { folders: paths });
-        } else {
-            let question = format!("Zip {} folders (each into its own zip, then the folders to the trash)?", paths.len());
-            self.mode = Mode::Confirm { question, request: Request::Zip { folders: paths }, dont_ask: false };
-        }
+        let (question, what) = match paths.as_slice() {
+            [one] => (format!("Zip {} into {}.zip?", one.file_name().unwrap_or_default().to_string_lossy(), one.file_name().unwrap_or_default().to_string_lossy()), "the folder"),
+            many => (format!("Zip {} folders, each into its own zip?", many.len()), "the folders"),
+        };
+        self.mode = Mode::KeepOrTrash {
+            question,
+            keep: Request::Zip { folders: paths.clone(), keep: true },
+            trash: Request::Zip { folders: paths, keep: false },
+            answers: [format!("zip, keep {what}"), format!("zip, move {what} to the trash")],
+        };
     }
 
-    /// `:pack`: the selection (or the focused item), files and folders, into one new zip:
-    /// asks its name; it goes where `C` would copy (the other list, else here). The
-    /// originals stay. Undoable (the zip to the trash).
-    pub(super) fn start_pack(&mut self) {
+    /// `:zip`: the selection (or the focused item), files and folders, into one new zip:
+    /// asks its name; it goes where `C` would copy (the other list, else here). Enter
+    /// keeps the originals, Ctrl+T moves them to the trash once the zip is checked.
+    /// Undoable.
+    pub(super) fn start_zip(&mut self) {
         let paths = self.targets();
         if paths.is_empty() {
             return;
@@ -592,12 +596,13 @@ impl App {
             name = format!("{stem} ({n}).zip");
             n += 1;
         }
-        self.mode = Mode::Input { kind: InputKind::Pack, input: TextInput::for_rename(&name), target: Some(dir) };
+        self.mode = Mode::Input { kind: InputKind::Zip, input: TextInput::for_rename(&name), target: Some(dir) };
     }
 
-    /// `:extract` (`keep`) and `:unzip`: the selected archives (or the focused one) each
-    /// unpacked beside it; `:unzip` then moves the archive to the trash. Undoable.
-    pub(super) fn unzip_targets(&mut self, keep: bool) {
+    /// `:extract`: the selected archives (or the focused one) each unpacked beside it;
+    /// asked first whether the archives stay or go to the trash (inside an archive
+    /// nothing can go: no question). Undoable.
+    pub(super) fn extract(&mut self) {
         let paths = self.targets();
         if paths.is_empty() {
             return;
@@ -606,13 +611,19 @@ impl App {
         if let Some(p) = paths.iter().find(|p| !unpackable(p)) {
             return self.fail(format!("{} isn't an archive: zip (and .jar, .nupkg, …), tar and tar.gz unpack", p.file_name().unwrap_or_default().to_string_lossy()));
         }
-        if paths.len() == 1 {
-            self.send(Request::Unzip { archives: paths, keep });
-        } else {
-            let then = if keep { "" } else { ", then the archives to the trash" };
-            let question = format!("Unpack {} archives (each beside itself{then})?", paths.len());
-            self.mode = Mode::Confirm { question, request: Request::Unzip { archives: paths, keep }, dont_ask: false };
+        if paths.iter().any(|p| ops::in_archive(p)) {
+            return self.send(Request::Unzip { archives: paths, keep: true });
         }
+        let (question, what) = match paths.as_slice() {
+            [one] => (format!("Extract {}?", one.file_name().unwrap_or_default().to_string_lossy()), "the archive"),
+            many => (format!("Extract {} archives, each beside itself?", many.len()), "the archives"),
+        };
+        self.mode = Mode::KeepOrTrash {
+            question,
+            keep: Request::Unzip { archives: paths.clone(), keep: true },
+            trash: Request::Unzip { archives: paths, keep: false },
+            answers: [format!("extract, keep {what}"), format!("extract, move {what} to the trash")],
+        };
     }
 
     /// `:index_drive`: an index for the drive of the shown folder (kept from now on,

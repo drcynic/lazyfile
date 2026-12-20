@@ -163,10 +163,12 @@ pub enum Request {
     /// Replace a file's content (a quick edit saved). `expect`: the file as it was when
     /// loaded; anything else on disk now and nothing is written.
     Write { path: PathBuf, content: Vec<u8>, expect: Stamp },
-    /// Each folder into a zip beside it, checked, then the folder to the trash.
-    Zip { folders: Vec<PathBuf> },
-    /// Files and folders into one new zip `to`, checked; they stay (`:pack`).
-    Pack { sources: Vec<PathBuf>, to: PathBuf },
+    /// Each folder into a zip beside it, checked; then, unless `keep`, the folder to the
+    /// trash (`:zip_each`).
+    Zip { folders: Vec<PathBuf>, keep: bool },
+    /// Files and folders into one new zip `to`, checked; then, unless `keep`, they go to
+    /// the trash (`:zip`).
+    Pack { sources: Vec<PathBuf>, to: PathBuf, keep: bool },
     /// Unpack each archive beside it (one item at its top as it is, several into a
     /// folder named after it); then trash the archive unless `keep` (`:extract`; else
     /// `:unzip`).
@@ -198,8 +200,8 @@ impl Request {
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path.clone()],
             Request::Duplicate { source, target } => vec![source.clone(), target.clone()],
             Request::Sync { copies, moves } => copies.iter().map(|c| (&c.from, &c.to)).chain(moves.iter().map(|m| (&m.from, &m.to))).flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
-            Request::Pack { sources, to } => sources.iter().cloned().chain([to.clone()]).collect(),
-            Request::Zip { folders } => folders.iter().flat_map(|f| [f.clone(), f.with_file_name(format!("{}.zip", f.file_name().unwrap_or_default().to_string_lossy()))]).collect(),
+            Request::Pack { sources, to, .. } => sources.iter().cloned().chain([to.clone()]).collect(),
+            Request::Zip { folders, .. } => folders.iter().flat_map(|f| [f.clone(), f.with_file_name(format!("{}.zip", f.file_name().unwrap_or_default().to_string_lossy()))]).collect(),
             Request::Unzip { archives, .. } => archives.iter().flat_map(|a| [a.clone(), a.with_file_name(crate::archive::unpacked_name(a))]).collect(),
             Request::Undo(_) | Request::Redo(_) => return None,
         })
@@ -229,9 +231,9 @@ impl Request {
                 format!("New {} {}", if *dir { "folder" } else { "file" }, path.file_name().unwrap_or_default().to_string_lossy())
             }
             Request::Write { path, .. } => format!("Save {}", path.file_name().unwrap_or_default().to_string_lossy()),
-            Request::Pack { sources, to } => format!("Pack {} into {}", if sources.len() == 1 { sources[0].file_name().unwrap_or_default().to_string_lossy().into_owned() } else { n(sources.len()) }, to.file_name().unwrap_or_default().to_string_lossy()),
-            Request::Zip { folders } if folders.len() == 1 => format!("Zip {}", folders[0].file_name().unwrap_or_default().to_string_lossy()),
-            Request::Zip { folders } => format!("Zip {}", n(folders.len())),
+            Request::Pack { sources, to, .. } => format!("Zip {} into {}", if sources.len() == 1 { sources[0].file_name().unwrap_or_default().to_string_lossy().into_owned() } else { n(sources.len()) }, to.file_name().unwrap_or_default().to_string_lossy()),
+            Request::Zip { folders, .. } if folders.len() == 1 => format!("Zip {}", folders[0].file_name().unwrap_or_default().to_string_lossy()),
+            Request::Zip { folders, .. } => format!("Zip each of {}", n(folders.len())),
             Request::Unzip { archives, keep } => {
                 let verb = if *keep { "Extract" } else { "Unzip" };
                 match archives.as_slice() {
@@ -431,8 +433,8 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
             let _ = std::fs::remove_file(&staged);
             res
         }
-        Request::Zip { folders } => zip_all(&folders, &mut batch, ctx),
-        Request::Pack { sources, to } => pack_all(&sources, &to, &mut batch, ctx),
+        Request::Zip { folders, keep } => zip_all(&folders, keep, &mut batch, ctx),
+        Request::Pack { sources, to, keep } => pack_all(&sources, &to, keep, &mut batch, ctx),
         Request::Unzip { archives, keep } => unzip_all(&archives, keep, &mut batch, ctx),
         Request::Sync { copies, moves } => sync_all(&copies, &moves, &mut batch, ctx),
         Request::Chmod { paths, spec, recursive } => match crate::modes::parse(&spec) {
@@ -1029,7 +1031,7 @@ fn sync_all(copies: &[SyncCopy], moves: &[SyncMove], batch: &mut Batch, ctx: &mu
 }
 
 /// Zip each folder beside itself (checked), then trash it. Stops at the first error.
-fn zip_all(folders: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+fn zip_all(folders: &[PathBuf], keep: bool, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     let mut items = Vec::new();
     for f in folders {
         let m = std::fs::symlink_metadata(f).with_context(|| f.display().to_string())?;
@@ -1057,13 +1059,17 @@ fn zip_all(folders: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> 
         }
         start_item(ctx, &name);
         do_step(Planned::Pack(f.clone(), to), batch, ctx)?;
-        do_step(Planned::Trash(f.clone()), batch, ctx)?;
+        // (the zip checked first: only then may the folder go)
+        if !keep {
+            do_step(Planned::Trash(f.clone()), batch, ctx)?;
+        }
     }
     Ok(())
 }
 
-/// Pack files and folders into one new zip `to` (checked); they stay where they are.
-fn pack_all(sources: &[PathBuf], to: &Path, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+/// Pack files and folders into one new zip `to` (checked); then, unless `keep`, they go
+/// to the trash.
+fn pack_all(sources: &[PathBuf], to: &Path, keep: bool, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     if exists(to) {
         bail!("{} exists", to.display());
     }
@@ -1083,7 +1089,12 @@ fn pack_all(sources: &[PathBuf], to: &Path, batch: &mut Batch, ctx: &mut Ctx) ->
     let prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), within: PathBuf::new(), dest: None };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     start_item(ctx, &to.file_name().unwrap_or_default().to_string_lossy());
-    do_step(Planned::PackAll(sources.to_vec(), to.to_path_buf()), batch, ctx)
+    do_step(Planned::PackAll(sources.to_vec(), to.to_path_buf()), batch, ctx)?;
+    // (the zip checked first: only then may they go)
+    if !keep {
+        sources.iter().try_for_each(|s| do_step(Planned::Trash(s.clone()), batch, ctx))?;
+    }
+    Ok(())
 }
 
 /// Renames in two phases when names swap (a→b, b→a): through temporary names.
@@ -1854,7 +1865,7 @@ mod tests {
         let t = setup();
         t.write("photos/2026/a.jpg", "jpeg bytes");
         t.write("photos/notes.txt", "notes notes notes");
-        let b = t.ok(Request::Zip { folders: vec![t.p("photos")] });
+        let b = t.ok(Request::Zip { folders: vec![t.p("photos")], keep: false });
         assert!(!t.p("photos").exists(), "the folder went to the trash");
         assert!(t.p("photos.zip").exists() && !t.p("photos.zip.part").exists());
         let mut z = zip::ZipArchive::new(fs::File::open(t.p("photos.zip")).unwrap()).unwrap();
@@ -1874,14 +1885,14 @@ mod tests {
     fn zip_refuses_files_a_taken_name_and_undo_over_a_changed_zip() {
         let t = setup();
         t.write("f.txt", "x");
-        assert!(t.run(Request::Zip { folders: vec![t.p("f.txt")] }).1.is_some(), "only folders");
+        assert!(t.run(Request::Zip { folders: vec![t.p("f.txt")], keep: false }).1.is_some(), "only folders");
         t.write("p/a", "1");
         t.write("p.zip", "mine");
-        assert!(t.run(Request::Zip { folders: vec![t.p("p")] }).1.is_some());
+        assert!(t.run(Request::Zip { folders: vec![t.p("p")], keep: false }).1.is_some());
         assert_eq!(t.read("p.zip"), "mine", "not overwritten");
         assert!(t.p("p/a").exists(), "the folder stays");
         fs::remove_file(t.p("p.zip")).unwrap();
-        let b = t.ok(Request::Zip { folders: vec![t.p("p")] });
+        let b = t.ok(Request::Zip { folders: vec![t.p("p")], keep: false });
         // the zip changed since: undo brings the folder back, then refuses to remove the
         // zip (nothing is lost)
         fs::write(t.p("p.zip"), "changed").unwrap();
@@ -2217,13 +2228,13 @@ mod tests {
         for f in ["a/z.txt", "a/b/1.txt", "c/2.txt"] {
             t.write(f, f);
         }
-        let seen = t.run_reporting(Request::Pack { sources: vec![t.p("a"), t.p("c")], to: t.p("out.zip") });
+        let seen = t.run_reporting(Request::Pack { sources: vec![t.p("a"), t.p("c")], to: t.p("out.zip"), keep: true });
         let mut at: Vec<(String, PathBuf)> = seen.iter().filter(|p| !p.within.as_os_str().is_empty()).map(|p| (p.current.clone(), p.within.clone())).collect();
         at.dedup();
         // each item named as it's packed; inside, by name and depth first
         assert_eq!(at, [("a".into(), "b/1.txt".into()), ("a".into(), "z.txt".into()), ("c".into(), "2.txt".into())]);
         // zipping a folder too
-        let seen = t.run_reporting(Request::Zip { folders: vec![t.p("c")] });
+        let seen = t.run_reporting(Request::Zip { folders: vec![t.p("c")], keep: true });
         assert!(seen.iter().any(|p| p.current == "c" && p.within == Path::new("2.txt")));
     }
 }

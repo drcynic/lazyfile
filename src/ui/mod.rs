@@ -312,6 +312,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         Mode::Conflict { .. } => draw_conflict(f, list_full, main, app),
         Mode::Names { .. } => draw_names(f, list_full, main, app),
         Mode::KeepFolders { .. } => draw_keep_folders(f, list_full, main, app),
+        Mode::KeepOrTrash { .. } => draw_keep_or_trash(f, list_full, main, app),
         Mode::QuitBusy => draw_quit_busy(f, list_full, main, app),
         Mode::MultiRename(_) => {}
         _ => {}

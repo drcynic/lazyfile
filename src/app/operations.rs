@@ -80,7 +80,7 @@ impl App {
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
             Request::Duplicate { target, .. } => vec![target],
             Request::Pack { to, .. } => vec![to],
-            Request::Zip { folders } => folders.iter().map(PathBuf::as_path).collect(),
+            Request::Zip { folders, .. } => folders.iter().map(PathBuf::as_path).collect(),
             Request::Unzip { archives, .. } => archives.iter().map(PathBuf::as_path).collect(),
             Request::Sync { copies, moves } => copies.iter().map(|c| c.to.as_path()).chain(moves.iter().flat_map(|m| [m.from.as_path(), m.to.as_path()])).collect(),
             Request::Undo(_) | Request::Redo(_) => vec![],
@@ -825,7 +825,8 @@ impl App {
         self.mode = Mode::Input { kind, input, target };
     }
 
-    pub(super) fn finish_input(&mut self) {
+    /// `trash`: Ctrl+T in the `:zip` prompt (the originals go once the zip is checked).
+    pub(super) fn finish_input(&mut self, trash: bool) {
         let Mode::Input { kind, input, target } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
         let text = input.text();
         let text = text.trim();
@@ -879,7 +880,7 @@ impl App {
                 }
                 self.send(Request::Duplicate { source, target });
             }
-            InputKind::Pack => {
+            InputKind::Zip => {
                 let Some(dir) = target else { return };
                 if text.contains(['/', '\\']) {
                     return self.fail("A name can't contain /");
@@ -894,7 +895,7 @@ impl App {
                     return;
                 }
                 self.selection.clear();
-                self.send(Request::Pack { sources, to });
+                self.send(Request::Pack { sources, to, keep: !trash });
             }
             InputKind::BookmarkName | InputKind::JumpFolder => {}
             InputKind::GoTo => {
@@ -919,7 +920,7 @@ impl App {
             Mode::Search(s) => s.input.text().is_empty() && s.grep.text().is_empty(),
             Mode::Input { kind: InputKind::BookmarkName, .. } => false,
             Mode::Input { .. } => cfg!(windows),
-            Mode::Compare(_) | Mode::Conflict { .. } | Mode::Names { .. } | Mode::KeepFolders { .. } => true,
+            Mode::Compare(_) | Mode::Conflict { .. } | Mode::Names { .. } | Mode::KeepFolders { .. } | Mode::KeepOrTrash { .. } => true,
             _ => false,
         }
     }
@@ -941,10 +942,11 @@ impl App {
             Mode::History(_) => self.on_history_key(k),
             Mode::Command => self.on_command_key(k),
             Mode::Compare(_) => self.on_compare_key(k),
-            Mode::Input { input, .. } => match k.code {
+            Mode::Input { input, kind, .. } => match k.code {
                 // (a new folder from the jump list: back to it)
                 KeyCode::Esc => self.mode = self.jump_parked.take().map_or(Mode::Normal, Mode::History),
-                KeyCode::Enter => self.finish_input(),
+                KeyCode::Enter => self.finish_input(false),
+                KeyCode::Char('t') if k.modifiers.contains(KeyModifiers::CONTROL) && *kind == InputKind::Zip => self.finish_input(true),
                 KeyCode::Tab => {
                     // complete a path (go to)
                     let t = input.text();
@@ -982,6 +984,18 @@ impl App {
                 self.back_from_question();
             }
             Mode::QuitBusy => self.on_quit_busy_key(k),
+            Mode::KeepOrTrash { .. } => match k.code {
+                KeyCode::Enter | KeyCode::Char('k' | 'K' | 't' | 'T') => {
+                    let Mode::KeepOrTrash { keep, trash, .. } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+                    self.selection.clear();
+                    self.send(if matches!(k.code, KeyCode::Char('t' | 'T')) { trash } else { keep });
+                }
+                KeyCode::Esc | KeyCode::Char('c' | 'C' | 'q') => {
+                    self.mode = Mode::Normal;
+                    self.info("Cancelled");
+                }
+                _ => {}
+            },
             Mode::KeepFolders { .. } => match k.code {
                 KeyCode::Char('f' | 'F') | KeyCode::Enter | KeyCode::Char('o' | 'O') => {
                     let Mode::KeepFolders { sources, dest, moving, from } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };

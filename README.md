@@ -57,7 +57,7 @@ commands, and undo for everything.
   - [Two panels](#two-panels)
   - [Comparing folders](#comparing-folders)
   - [Snapshots](#snapshots)
-  - [Zipping folders](#zipping-folders)
+  - [Zipping](#zipping)
   - [Undo](#undo)
   - [Folder sizes](#folder-sizes)
   - [Sizes and dates](#sizes-and-dates)
@@ -413,17 +413,15 @@ says it has (and for zips with the right checksum), otherwise it stops and remov
 it wrote. Dates are kept. Links inside an archive aren't made: the message counts them.
 `U` undoes it (the unpacked items go to the trash, if unchanged).
 
-**Unpacking:** two commands unpack an archive (or each selected one) beside itself:
+**Unpacking:** `:extract` (or `:unpack`) unpacks an archive (or each selected one) beside
+itself. It asks first: `Enter` keeps the archive, `t` moves it to the trash once
+everything is out (the way back from [`:zip_each`](#zipping)).
 
-- `:extract` (or `:unpack`) keeps the archive.
-- `:unzip` then moves the archive to the trash: the way back from
-  [`:zip`](#zipping-folders), which replaces a folder with its zip.
-
-An archive that holds one folder (`photos.zip` with `photos/`, as `:zip` makes them)
+An archive that holds one folder (`photos.zip` with `photos/`, as `:zip_each` makes them)
 gives that folder; one with several items gives a folder named after it
 (`pack.tar.gz` → `pack/`), so nothing spills out. When that name is taken, nothing is
-unpacked. `U` undoes either: what came out goes to the trash (and after `:unzip` the
-archive comes back).
+unpacked. `U` undoes it: what came out goes to the trash (and a trashed archive comes
+back).
 
 Nothing inside an archive can be changed yet, and moving out isn't possible (it says
 so; copy instead). The search (`/`) doesn't go into archives. Encrypted zip entries
@@ -502,26 +500,31 @@ Outside programs named in the config (`[[previewers]]`) preview what lazyfile do
 know, such as camera RAW files or 3D models; see
 **[docs/preview.md](docs/preview.md#previewers-of-your-own)**.
 
-### Zipping folders
+### Zipping
 
-`:zip` packs the focused folder (or each selected one) into a zip beside it
-(`photos/` → `photos.zip`), for old projects and package folders that are thousands of
-files nobody opens: one file instead of many makes a drive quicker to count and search.
-The zip holds the folder itself, so unpacking it (`:unzip`) brings the folder back. Photos,
+Two commands make zips. Both ask whether the originals stay; `Enter` always keeps them,
+so nothing goes to the trash by habit.
+
+**`:zip_each`** packs the focused folder (or each selected one) into its own zip beside
+it (`photos/` → `photos.zip`), for old projects and package folders that are thousands
+of files nobody opens: one file instead of many makes a drive quicker to count and
+search. It asks: `Enter` keeps the folders, `t` moves them to the trash once their zips
+are checked. The zip holds the folder itself, so unpacking it (`:extract`) brings the
+folder back. Photos,
 videos and archives are stored as they are, the rest is compressed; symlinks are kept
 as links, empty folders, dates and permissions are kept.
 
 The zip is written as `photos.zip.part`, then **read back in full and checked against
-the original** (every file, its size and checksum). Only then is it renamed and the
-folder moved to the trash. Anything wrong on the way and the folder stays untouched.
-`u` undoes it (the folder back, the zip to the trash).
+the original** (every file, its size and checksum). Only then is it renamed (and, if
+you chose so, the folder moved to the trash). Anything wrong on the way and the folder
+stays untouched. `U` undoes it (the zip to the trash, a trashed folder back).
 
-**`:pack`** puts the selection (or the focused item), files and folders together, into
-**one new zip**, and the originals stay where they are. It asks for the name: one item
-offers its own (`photo-001.zip`), several the folder they are in (`project.zip`); `.zip` is
-added when you leave it out. The zip goes where `C` would copy: into the other list with two
-panels, else into the folder shown. It is written and checked the same way; `u` moves it
-to the trash. Two items with the same name (from a collection) can't go into one zip.
+**`:zip`** puts the selection (or the focused item), files and folders together, into
+**one new zip**. It asks for the name: one item offers its own (`photo-001.zip`), several
+the folder they are in (`project.zip`); `.zip` is added when you leave it out. `Enter`
+keeps the originals, `Ctrl+T` moves them to the trash once the zip is checked. The zip
+goes where `C` would copy: into the other list with two panels, else into the folder
+shown. It is written and checked the same way; `U` undoes it. Two items with the same name (from a collection) can't go into one zip.
 
 On an external drive, the trash is on that drive: the space comes back when the trash
 is emptied.

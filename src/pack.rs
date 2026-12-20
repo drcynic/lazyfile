@@ -1,4 +1,4 @@
-//! Packing a folder into a zip (`:zip`), checked before the folder may go.
+//! Packing a folder into a zip (`:zip_each`), checked before the folder may go.
 //!
 //! - The zip holds the folder itself (`photos/…`), so unpacking it brings the folder back.
 //! - Files already compressed (photos, videos, archives) are stored, the rest deflated.
@@ -31,7 +31,7 @@ pub fn zip_folder(folder: &Path, out: &Path, cancel: &AtomicBool, progress: &mut
     zip_items(&[folder.to_path_buf()], out, cancel, progress, &mut |_| {})
 }
 
-/// Pack files and folders into the zip file `out`, each at its top by its name (`:pack`).
+/// Pack files and folders into the zip file `out`, each at its top by its name (`:zip`).
 /// Two with the same name: refused before anything is written. `at` gets each file as
 /// it starts: the items in the order given, inside each folder by name, depth first.
 pub fn zip_items(items: &[std::path::PathBuf], out: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64), at: &mut dyn FnMut(&Path)) -> Result<Packed> {

@@ -2,7 +2,7 @@
 //! tar and gzip-compressed tar. Listing, browsing as virtual folders (a path that goes
 //! through the archive file: `pack.zip/docs/a.txt`), and unpacking one entry to a
 //! temporary file to preview or open it, or unpacking items into real folders (copy
-//! out, `:unzip`). Nothing is ever written into an archive here.
+//! out, `:extract`). Nothing is ever written into an archive here.
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -584,7 +584,7 @@ fn write_file(mut r: impl Read, size: u64, at: &Path, modified: Option<SystemTim
     Ok(())
 }
 
-/// A zip's date as a moment: zips store the local time without a zone (as `:zip`
+/// A zip's date as a moment: zips store the local time without a zone (as `:zip_each`
 /// writes them).
 fn zip_local_time(t: zip::DateTime) -> Option<SystemTime> {
     let d = chrono::NaiveDate::from_ymd_opt(t.year() as i32, t.month() as u32, t.day() as u32)?.and_hms_opt(t.hour() as u32, t.minute() as u32, t.second() as u32)?;

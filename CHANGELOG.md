@@ -2,7 +2,11 @@
 
 ## [Unreleased]
 
-- `:pack` and zipping a folder update the queue marks as they go: the item being packed
+- `:zip_each`: each folder into its own zip beside it, checked (was `:zip`, which always
+  trashed the folder). It asks first, as `:zip` and `:extract` do: `Enter` keeps the
+  originals, only `t` moves them to the trash. `:pack` is now `:zip`; `:unzip` is gone
+  (`:extract`, then `t`).
+- `:zip` and `:zip_each` update the queue marks as they go: the item being packed
   spins, the rows inside it show what's packed, what's being packed and what waits (they
   stayed "waiting" until the end). Folders go into a zip by name, depth first.
 - A list that scrolls shows where its selected rows (yellow) and the focused file's copies
@@ -113,8 +117,9 @@
   long ago; `Shift+1…9`, `←` and `Esc` still come back to that row.
 - The tab at the start of the path line (a bookmark or drive) ends in a shaded `/`, like
   every folder after it.
-- `:pack`: the selection, files and folders together, into one new zip (checked like `:zip`),
-  named as you say, where `C` would copy; the originals stay, `u` trashes the zip.
+- `:zip`: the selection, files and folders together, into one new zip (checked like
+  `:zip_each`), named as you say, where `C` would copy; `Enter` keeps the originals,
+  `Ctrl+T` moves them to the trash once the zip is checked. `U` undoes it.
 - The jump list no longer opens with a row for the folder you are in: no row is focused
   until you move or type (`↑` back to the top, `Esc` or `` ` `` return to that state).
 - The path line names a Windows drive by its letter alone (`C:`, not `C: Windows`); the
@@ -203,7 +208,7 @@
   (WezTerm, kitty, Ghostty, foot, iTerm2, Alacritty, recent Windows Terminal): each frame is
   shown only once it is complete. Other terminals ignore it.
 - `:` opens a command panel in the right column, also with two panels: the commands you ran
-  last, then those that fit what is focused or selected (`zip` on a folder, `extract` on an
+  last, then those that fit what is focused or selected (`zip_each` on a folder, `extract` on an
   archive, `compare` with two panels), then every command by area with its keys and what it
   does, and the keys that are no command (`esc`, the mouse, reading a file). Typing filters
   it, notes included; the chosen command says in full what it does. Rows show the F keys
@@ -295,9 +300,9 @@
 
 - `:extract` (also `:unpack`) unpacks the archive (or each selected one) beside itself:
   one folder at its top comes out as it is (`photos.zip` → `photos/`), several items go
-  into a folder named after the archive (`pack.tar.gz` → `pack/`). `:unzip` does the
-  same and then moves the archive to the trash: the way back from `:zip`. `U` undoes
-  either.
+  into a folder named after the archive (`pack.tar.gz` → `pack/`). It asks first:
+  `Enter` keeps the archive, `t` moves it to the trash (the way back from `:zip_each`).
+  `U` undoes it.
 
 - Windows: the drive letters (`C:`, `D:`, USB sticks, card readers with a card in) are
   listed under **Drives**, with their label and free space, and borrow a space number

@@ -153,10 +153,9 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `snapshot` | | | A snapshot of the selection (or the focused folder), written into the shown folder ([Snapshots](panels.md#snapshots)) |
 | `find_duplicates` | | | Files with the same content in the focused folder (or this one): groups, in the command output ([Preview](preview.md)) |
 | `journal` | | | What lazyfile did to files: every operation, each path (from → to), how it ended, the newest last, in the command output |
-| `zip` | | | Each folder into a zip beside it (checked), the folder to the trash ([Zip](../README.md#zipping-folders)) |
-| `pack` | | | The selection (files and folders) into one new zip, named as you say, where `C` would copy; the originals stay ([Zip](../README.md#zipping-folders)) |
-| `extract` | | | Unpack each archive beside it (zip, tar, tar.gz); the archive stays ([Archives](../README.md#archives)). Also `:unpack` |
-| `unzip` | | | Unpack each archive beside it, then the archive to the trash: the way back from `zip` ([Archives](../README.md#archives)) |
+| `zip` | | | The selection (files and folders) into one new zip, named as you say, where `C` would copy; `Enter` keeps the originals, `Ctrl+T` moves them to the trash ([Zip](../README.md#zipping)) |
+| `zip_each` | | | Each folder into its own zip beside it (checked); asks: `Enter` keeps the folders, `t` moves them to the trash ([Zip](../README.md#zipping)) |
+| `extract` | | | Unpack each archive beside it (zip, tar, tar.gz); asks: `Enter` keeps the archives, `t` moves them to the trash ([Archives](../README.md#archives)). Also `:unpack` |
 | `chmod` | | | Change permissions of the selection: `644`, `+x`, `g-w`, `a+rX`; `-R` everything inside ([Permissions](../README.md#permissions)) |
 
 ## Command line
@@ -168,7 +167,7 @@ commands, and after `!` shell commands.
 of the same name: `:trash`, `:hidden`, `:new_folder`. `:` opens the command panel in the
 right column (with two panels too). Before you type, it lists **recent**: the last command
 you ran, then the ones you run most, the more recent the more they count (kept between
-runs), then **here**: those that fit what is focused or selected (`zip` on a
+runs), then **here**: those that fit what is focused or selected (`zip_each` on a
 folder, `extract` on an archive, `compare` with two panels), then every command by area
 (moving, places, selection, files, archives, two panels, drives, view, reading, mouse),
 each with its keys and what it does, and the keys that are no command (`esc`, the mouse,

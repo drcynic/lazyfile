@@ -123,7 +123,7 @@ pub enum InputKind {
     /// F2 in the jump popup: a bookmark's own name (empty: the folder's again).
     BookmarkName,
     /// `:pack`: the name of the new zip, in the folder `target`.
-    Pack,
+    Zip,
 }
 
 /// `/` while reading a file: the text looked for (any case), whether it is being typed,
@@ -151,6 +151,9 @@ pub enum Mode {
     /// A copy or move of items from several folders: keep their folders (from `from` on)
     /// or all into one?
     KeepFolders { sources: Vec<PathBuf>, dest: PathBuf, moving: bool, from: PathBuf },
+    /// Zip or extract, the originals kept (Enter) or to the trash afterwards (`t`): the
+    /// question, the two requests, and how each answer reads.
+    KeepOrTrash { question: String, keep: Request, trash: Request, answers: [String; 2] },
     /// Renaming several items.
     MultiRename(Box<crate::rename::Dialog>),
     /// Searching below the shown folder.
