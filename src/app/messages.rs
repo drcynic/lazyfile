@@ -929,6 +929,7 @@ impl App {
             }
             Msg::Note(n) => self.info(n),
             Msg::Compared(g, outcome) => {
+                let mut note = None;
                 if let Mode::Compare(c) = &mut self.mode
                     && c.generation == g
                 {
@@ -937,6 +938,22 @@ impl App {
                     c.outcome = Some(outcome);
                     c.found = None;
                     c.refilter_at(at);
+                    // the chosen rows (`f`) are none, but there is something: what a sync
+                    // would do, moves too, rather than an empty list (the choice is kept)
+                    if c.view.is_empty() && c.show != crate::app::Show::ChangedNew {
+                        let was = c.show;
+                        c.show = crate::app::Show::ChangedNew;
+                        c.refilter();
+                        if c.view.is_empty() {
+                            c.show = was;
+                            c.refilter();
+                        } else {
+                            note = Some(format!("No {} rows: showing {} (f for others)", was.label(), c.show.label()));
+                        }
+                    }
+                }
+                if let Some(n) = note {
+                    self.info(n);
                 }
                 self.ask_diff();
                 self.ask_preview();

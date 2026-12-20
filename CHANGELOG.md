@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `:compare` no longer ends on an empty list while there is something to see: when the rows
+  chosen with `f` (say, only changed) are none, it shows changed and new (moves too) and says
+  so; the choice is kept for the next time.
 - Command panel: among commands that match what's typed alike, the recent ones come first
   (`:c` after `:compare` offers compare first). Before, the table's order decided.
 - `:compare` says how far it got and how long it still takes: `comparing by content… 34 %

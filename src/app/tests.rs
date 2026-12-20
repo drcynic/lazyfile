@@ -5747,3 +5747,31 @@ fn a_folder_without_files_goes_without_a_question_unless_a_hidden_file_is_in_it(
     app.on_key(key(KeyCode::Delete));
     assert!(matches!(app.mode, Mode::Confirm { .. }), "a hidden file counts");
 }
+
+#[test]
+fn an_empty_compare_view_shows_what_there_is() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(b.join("archive")).unwrap();
+    // nothing changed: one file moved into a folder, one only on the left
+    std::fs::write(a.join("track-01.mp3"), "a track ".repeat(40)).unwrap();
+    std::fs::copy(a.join("track-01.mp3"), b.join("archive/track-01.mp3")).unwrap();
+    std::fs::write(a.join("notes.txt"), "missed").unwrap();
+    app.compare_show = crate::app::Show::Changed;
+    app.go_to(&a);
+    app.open_panel(&b);
+    app.start_compare();
+    let t0 = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()) && t0.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    let Mode::Compare(c) = &app.mode else { panic!() };
+    assert_eq!(c.show, crate::app::Show::ChangedNew, "no changed rows: what a sync would do, moves too");
+    assert!(!c.view.is_empty());
+    assert_eq!(app.compare_show, crate::app::Show::Changed, "the choice is kept");
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("No changed rows")));
+}
