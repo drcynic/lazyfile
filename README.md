@@ -1111,7 +1111,8 @@ the row.
   a copy on the other side shows even if you never looked at it.
 - **Copies elsewhere:** when a file's content is in another folder too, the facts say
   so in a section "Also in" at the bottom of the preview (each copy's folder, its name on the
-  line below, five at most, then how many more), and its row in the list gets a `≡`. `:collect_copies` makes
+  line below, five at most, then how many more); copies on an external drive are left
+  out unless the file is on that drive too, and its row in the list gets a `≡`. `:collect_copies` makes
   the file and its copies the collection, to sort out which to keep. lazyfile knows the files you previewed, copied or moved: their sizes and
   hashes (xxh3) are kept in the state folder (`hashes.txt`), checked in the background
   (size first, then the first and last 64 KB, then everything), never over a network.

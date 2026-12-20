@@ -25,8 +25,13 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     let width = area.width as usize;
     // the same content elsewhere (the duplicate index): a section of its own at the bottom,
     // the whole path a row each (it comes late: the rows above don't move for it)
-    let area = match app.copies.as_ref().filter(|(p, c)| *p == e.path && !c.is_empty()) {
-        Some((_, copies)) if area.height > 8 => {
+    // (copies on an external drive left out, unless this file is on that drive too: a
+    // backup stick says nothing about where things are here)
+    let external = |p: &Path| app.drives.iter().find(|d| !d.internal && p.starts_with(&d.root)).map(|d| d.root.clone());
+    let here = external(&e.path);
+    let copies: Vec<std::path::PathBuf> = app.copies.as_ref().filter(|(p, _)| *p == e.path).map(|(_, c)| c.iter().filter(|c| external(c).is_none_or(|r| Some(r) == here)).cloned().collect()).unwrap_or_default();
+    let area = match Some(&copies).filter(|c| !c.is_empty()) {
+        Some(copies) if area.height > 8 => {
             let n = copies.len();
             // two lines each: its folder (whole, folded only when it must be), then its name
             let rows = n.min(5).min((area.height as usize - 6) / 4).max(1);
@@ -154,8 +159,21 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let preview = app.preview.clone().filter(|p| p.path == e.path);
     if let Some(p) = &preview {
+        // beside the list (not reading): the length instead of the seek bar (scrubbing is
+        // for the wide view); the same row several times once, counted (four audio tracks)
+        let mut facts: Vec<(String, String, usize)> = Vec::new();
         for (k, v) in &p.facts {
-            lines.push(kv(k, v.clone()));
+            let (k, v) = match v.rsplit_once(" / ") {
+                Some((_, d)) if k == "At" && !app.reading => ("Duration".to_string(), d.to_string()),
+                _ => (k.clone(), v.clone()),
+            };
+            match facts.last_mut() {
+                Some((lk, lv, n)) if *lk == k && *lv == v => *n += 1,
+                _ => facts.push((k, v, 1)),
+            }
+        }
+        for (k, v, n) in facts {
+            lines.push(kv(&k, if n > 1 { format!("{n} × {v}") } else { v }));
         }
     }
     // the next picture still being made: the one before stays where it was (its fact

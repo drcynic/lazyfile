@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Preview: "Also in" leaves out copies on an external drive (unless the file is on that drive
+  too). Beside the list a video shows its length instead of the seek bar (scrubbing stays
+  in the wide view); rows that repeat show once, counted (`4 × pcm_s24be`).
 - `:collect_missing` (two panels): the files below this folder whose content is nowhere
   below the other one become the collection; renamed or moved ones count as there (size
   first, then size and date, then content). Copied out of the collection, its rows become

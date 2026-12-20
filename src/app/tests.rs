@@ -5701,3 +5701,21 @@ fn collect_missing_then_copy_keeps_the_copies_at_hand() {
     settle(&mut app);
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("phone/IMG_0001.jpg")]);
 }
+
+#[test]
+fn also_in_leaves_out_copies_on_another_external_drive() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::create_dir_all(r.join("stick/backup")).unwrap();
+    std::fs::create_dir_all(r.join("sorted")).unwrap();
+    app.drives = vec![crate::drives::Drive { root: r.join("stick"), label: "STICK".into(), fs: "exfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: false }];
+    let me = r.join("alpha.txt");
+    while app.focused().is_some_and(|e| e.path != me) {
+        app.on_key(key(KeyCode::Down));
+    }
+    app.copies = Some((me.clone(), vec![r.join("sorted/alpha.txt"), r.join("stick/backup/alpha.txt")]));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("sorted/") && !screen.contains("stick/backup/"), "{screen}");
+}
