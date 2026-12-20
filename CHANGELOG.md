@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The path line names an external drive with its icon and label (`D:ESD-USB/`, the label
+  shaded); built-in disks keep their letter alone. The collection's row in the jump list
+  no longer shows where its file is kept.
+- A click on a row of the jump list goes there.
 - Folded paths end at one edge again: the columns whole folders leave over go after the `…`
   (lost when folding stopped cutting folders in two). The collection's rows fold the same way.
 - `X` takes the selection (or the focused row) out of the collection (`:uncollect`); the

@@ -5026,6 +5026,7 @@ fn the_collection_is_added_to_and_lasts_until_dropped() {
     let rows = app.jump_rows();
     assert_eq!(rows.iter().filter(|r| r.kind == JumpKind::Collection).count(), 1);
     assert!(rows.iter().find(|r| r.kind != JumpKind::Here).is_some_and(|row| row.kind == JumpKind::Collection && row.label.contains("3 paths")));
+    assert!(!screen_text(&mut app).contains(".collection"), "no storage path on its row");
     app.on_key(key(KeyCode::Esc));
     // :collection opens it: each row its folder, then its name, as the search shows them
     app.open_collection();
@@ -5446,4 +5447,35 @@ fn colon_in_the_search_opens_the_commands_and_collect_takes_its_hits() {
     app.on_key(key(KeyCode::Tab));
     type_text(&mut app, "a:b");
     assert!(matches!(&app.mode, Mode::Search(s) if s.grep.text() == "a:b"));
+}
+
+#[test]
+fn an_external_drive_shows_its_name_in_the_path_line() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let disk = |label: &str, internal| crate::drives::Drive { root: r.join("src"), label: label.into(), fs: "exfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal };
+    app.drives = vec![disk("D: ESD-USB", false)];
+    app.go_to(&r.join("src"));
+    settle(&mut app);
+    let screen = screen_text(&mut app);
+    assert!(screen.contains("D:ESD-USB/"), "{screen}");
+    // a built-in disk: its letter alone
+    app.drives = vec![disk("C: Windows", true)];
+    let screen = screen_text(&mut app);
+    assert!(screen.contains("C:/") && !screen.contains("C:Windows"), "{screen}");
+}
+
+#[test]
+fn a_click_on_a_jump_row_goes_there() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.drives = vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: false }];
+    backtick(&mut app);
+    screen_text(&mut app);
+    let i = app.jump_rows().iter().position(|row| row.kind == JumpKind::Drive).unwrap();
+    let at = app.hits.jump_rows.iter().find(|(_, k)| *k == i).expect("drawn").0;
+    app.on_mouse(ratatui::crossterm::event::MouseEvent { kind: ratatui::crossterm::event::MouseEventKind::Down(ratatui::crossterm::event::MouseButton::Left), column: at.x + 2, row: at.y, modifiers: KeyModifiers::NONE });
+    settle(&mut app);
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(app.cwd, r.join("src"));
 }

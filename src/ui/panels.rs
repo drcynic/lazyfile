@@ -235,6 +235,7 @@ fn subfolders(p: &Path, hidden: bool) -> Option<usize> {
 }
 
 pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
+    app.hits.jump_rows.clear();
     let Mode::History(h) = &app.mode else { return };
     let (cursor, filter, origin) = (h.cursor, h.filter.clone(), h.origin.clone());
     // sending (M / C): the title in the color of what it does
@@ -351,6 +352,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         // (a drive: its free space, colored as it runs low; read-only: that)
         let parent_full = if let Some(d) = drive {
             if d.read_only { "  read-only".to_string() } else { format!("  {} free", crate::listing::rough_size(d.free)) }
+        } else if r.kind == JumpKind::Collection {
+            // (where its file is kept says nothing)
+            String::new()
         } else if own {
             format!("  {}", crate::ui::tilde(&r.path))
         } else if r.kind == JumpKind::Sub {
@@ -415,6 +419,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let at_top = if at > 0 && lines[at - 1].0.is_none() { at - 1 } else { at };
     let h = h.max(1);
     let offset = at.saturating_sub(h - 1).min(at_top);
+    // (where each row is: a click goes there)
+    app.hits.jump_rows = lines.iter().skip(offset).take(h).enumerate().filter_map(|(k, (i, _))| i.map(|i| (Rect { y: area_rows.y + k as u16, height: 1, ..area_rows }, i))).collect();
     let shown: Vec<Line> = lines.into_iter().skip(offset).take(h).map(|(_, l)| l).collect();
     f.render_widget(Paragraph::new(shown), area_rows);
 }

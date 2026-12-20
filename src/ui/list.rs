@@ -482,20 +482,37 @@ fn path_parts(app: &App, dir: &Path, muted: f32) -> PathParts {
     }
     // the bookmark or drive the folder is in (the deeper one, when a bookmark is on a drive)
     let space = app.bookmarks.containing(dir).map(|i| &app.bookmarks.list[i]).map(|b| (b.root.clone(), b.name()));
-    let drive = app.drives.iter().filter(|d| dir.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len()).map(|d| (d.root.clone(), d.short_name()));
+    let drive = app.drives.iter().filter(|d| dir.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len());
     let place = match (space, drive) {
-        (Some(s), Some(d)) => Some(if d.0.as_os_str().len() > s.0.as_os_str().len() { d } else { s }),
-        (s, d) => s.or(d),
+        (Some(s), Some(d)) if d.root.as_os_str().len() <= s.0.as_os_str().len() => Some((s.0, s.1, None)),
+        (_, Some(d)) => Some((d.root.clone(), d.short_name(), Some(d))),
+        (Some(s), None) => Some((s.0, s.1, None)),
+        (None, None) => None,
     };
-    let root = place.as_ref().map(|(r, _)| r.clone());
+    let root = place.as_ref().map(|(r, _, _)| r.clone());
     let (parts, last_is_head): (Vec<String>, bool) = match place {
-        Some((root, name)) => {
+        Some((root, name, drive)) => {
             let rel: Vec<String> = dir.strip_prefix(&root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
             // the bookmark's name as a tab: dark on its color, a shaded `/` after it (as
             // after every folder in the path), with a pointed end
             let tab = blend(SURFACE1, blend(LAVENDER, BASE, 0.75), muted);
-            let name = name.trim_end_matches('/');
-            head.push(Span::styled(format!(" {name}"), Style::default().fg(BASE).bg(tab).bold()));
+            let ground = Style::default().fg(BASE).bg(tab).bold();
+            let shaded = Style::default().fg(blend(BASE, tab, 0.45)).bg(tab).bold();
+            match drive.filter(|d| !d.internal) {
+                // an external drive: its icon, its letter, then its name shaded (`D:ESD-USB`)
+                Some(d) => {
+                    let icon = icons().drive;
+                    head.push(Span::styled(if icon.is_empty() { " ".to_string() } else { format!(" {icon} ") }, ground));
+                    match d.label.split_once(' ') {
+                        Some((letter, label)) if letter.len() == 2 && letter.ends_with(':') => {
+                            head.push(Span::styled(letter[..1].to_string(), ground));
+                            head.push(Span::styled(format!(":{label}"), shaded));
+                        }
+                        _ => head.push(Span::styled(d.label.trim_end_matches('/').to_string(), ground)),
+                    }
+                }
+                None => head.push(Span::styled(format!(" {}", name.trim_end_matches('/')), ground)),
+            }
             head.push(Span::styled("/", Style::default().fg(blend(BASE, tab, 0.55)).bg(tab)));
             head.push(Span::styled(icons().point, fg(tab)));
             if !rel.is_empty() {

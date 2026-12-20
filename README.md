@@ -1084,6 +1084,7 @@ the row.
 | Ctrl+click, right click | Toggle selection |
 | Shift+click | Select a range |
 | click on the narrow list (two panels) | Switch to it; the wheel scrolls it |
+| click on a row of the jump list (`` ` ``) | Go there (as `Enter` on it) |
 
 ## Preview
 

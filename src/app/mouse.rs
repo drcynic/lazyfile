@@ -64,6 +64,18 @@ impl App {
             self.ask_preview();
             return;
         }
+        // a row of the jump list: go there (as Enter on it)
+        if matches!(self.mode, Mode::History(_))
+            && matches!(m.kind, MouseEventKind::Down(MouseButton::Left))
+            && let Some(&(_, i)) = self.hits.jump_rows.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y)
+        {
+            if let Mode::History(h) = &mut self.mode {
+                h.cursor = i;
+            }
+            self.history_follow();
+            self.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            return;
+        }
         // a help topic in the list: open it
         if matches!(self.mode, Mode::Command)
             && self.cmd_list_shown()

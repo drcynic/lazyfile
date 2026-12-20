@@ -630,6 +630,8 @@ pub struct Hits {
     pub hidden_chips: Vec<(Rect, usize)>,
     /// "· n hidden" in the search's bottom border (opens the list of what hides).
     pub hidden_count: Option<Rect>,
+    /// The jump list's shown rows: (where, which row) (a click goes there).
+    pub jump_rows: Vec<(Rect, usize)>,
     /// "ctrl-c stop" beside the progress in the footer.
     pub stop: Rect,
     /// The width of the screen at the last frame (0 before the first).
