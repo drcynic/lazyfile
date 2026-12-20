@@ -2735,7 +2735,7 @@ fn open_hidden_list(app: &mut App) -> String {
     let b = draw(app);
     let r = app.hits.hidden_count.expect("a count to click");
     let under: String = (r.x..r.x + r.width).map(|x| b[(x, r.y)].symbol().to_string()).collect();
-    assert!(under.contains("hidden") || under.contains("skipped"), "the click lands on the count: {under:?}");
+    assert!(under.contains("hidden") || under.contains("ignoring"), "the click lands on the count: {under:?}");
     app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE });
     draw(app).content().iter().map(|c| c.symbol()).collect()
 }
@@ -2763,8 +2763,8 @@ fn skipped_folders_are_never_read_and_the_search_says_so() {
     wait_search(&mut app);
     let (found, screen) = hits(&mut app);
     assert_eq!(found, ["src/c.js", "target/debug/b.js"]);
-    assert!(screen.contains("skipped ▴"), "said, not silent");
-    assert!(open_hidden_list(&mut app).contains("skipped node_modules (not read)"));
+    assert!(screen.contains("ignoring some ▴"), "said, not silent");
+    assert!(open_hidden_list(&mut app).contains("ignoring node_modules (not read)"));
     app.on_key(key(KeyCode::Esc));
     app.go_to(&r);
     // a list of one's own replaces it
@@ -2774,7 +2774,7 @@ fn skipped_folders_are_never_read_and_the_search_says_so() {
     wait_search(&mut app);
     let (found, screen) = hits(&mut app);
     assert_eq!(found, ["node_modules/lib/a.js", "src/c.js"]);
-    assert!(screen.contains("skipped target (not read)") && !screen.contains("node_modules (not read)"), "the list stays open");
+    assert!(screen.contains("ignoring target (not read)") && !screen.contains("node_modules (not read)"), "the list stays open");
 }
 
 #[test]

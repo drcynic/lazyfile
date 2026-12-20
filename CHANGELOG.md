@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Search: the folders it doesn't read (`search_skip`) are noted as "ignoring some ▴", in the
+  color of the other notes beside it (was "skipped ▴" in mauve).
 - The search (Ctrl+F) stays open through its commands: `D` asks with the hits on screen and
   the trashed rows go; `M` `C` `U` `Y` `W` act on the hit and come back to the search;
   `E` edits the hit with the search waiting; `N` `T` do nothing there. Only `Esc`, `Enter` on a folder, `G`

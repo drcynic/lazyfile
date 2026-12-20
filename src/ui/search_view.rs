@@ -43,11 +43,12 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     // the list of what hides them
     app.hits.hidden_count = None;
     if s.hidden_total() > 0 || !s.skipped().is_empty() {
-        let text = if s.hidden_total() > 0 { format!("{} hidden {}", s.hidden_total(), if s.hidden_open { "▾" } else { "▴" }) } else { format!("skipped {}", if s.hidden_open { "▾" } else { "▴" }) };
+        let text = if s.hidden_total() > 0 { format!("{} hidden {}", s.hidden_total(), if s.hidden_open { "▾" } else { "▴" }) } else { format!("ignoring some {}", if s.hidden_open { "▾" } else { "▴" }) };
         let tw = text.width() as u16;
         // right-aligned, before " ─" and the corner
         app.hits.hidden_count = Some(Rect { x: (area.x + area.width).saturating_sub(3 + tw), y: area.y + area.height - 1, width: tw, height: 1 });
-        bottom.push((text, MAUVE));
+        // (hits hidden stand out; folders not read are said as quietly as the rest)
+        bottom.push((text, if s.hidden_total() > 0 { MAUVE } else { OVERLAY0 }));
     }
     let block = panel_block(border)
         .title(Line::from(vec![
@@ -106,7 +107,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         }
         // the config's search_skip: never read, so no counts and nothing to click
         if !skipped.is_empty() {
-            section.push((Line::styled(format!("  skipped {} (not read)", skipped.join(" ")), fg(blend(OVERLAY0, BASE, 0.7))), None));
+            section.push((Line::styled(format!("  ignoring {} (not read)", skipped.join(" ")), fg(blend(OVERLAY0, BASE, 0.7))), None));
         }
     }
     let list_h = inner.height - 2;
