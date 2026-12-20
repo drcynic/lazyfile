@@ -3533,7 +3533,7 @@ fn rename_setups_come_back_with_up_and_presets_after_them() {
     assert_eq!(to(&app), "x $n");
     app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL));
     assert_eq!(to(&app), "$T", "then the presets");
-    for _ in 0..3 {
+    for _ in 0..4 {
         app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL));
     }
     assert_eq!(to(&app), "_", "the last preset: spaces to underscores");
@@ -3541,7 +3541,7 @@ fn rename_setups_come_back_with_up_and_presets_after_them() {
     assert_eq!(dlg.setup().find, " ");
     app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL));
     assert_eq!(to(&app), "_", "stays at the end");
-    for _ in 0..5 {
+    for _ in 0..6 {
         app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::CONTROL));
     }
     assert_eq!(to(&app), "$&", "back to what was typed");

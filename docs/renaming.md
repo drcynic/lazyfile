@@ -29,6 +29,7 @@ updated as you type.
 | regex | `Alt+R` | Match is a regular expression |
 | keep extension | `Alt+E` | everything applies to the name without its extension (on by default) |
 | plain letters | `Alt+A` | `Kraków` → `Krakow`, `Straße` → `Strasse` |
+| ignore case | `Alt+I` | Match ignores upper and lower case: `dsc` finds `DSC` and `dsc` (on by default) |
 
 Colours show where each part of a new name comes from. Clashes and duplicates show in
 red and block the rename.
@@ -62,6 +63,7 @@ kept. After them come presets:
 |---|---|
 | `$T` | `2026-08-27 140355.JPG` |
 | `$T $P ($1)`, regex `.*?(\d+)` | `2015-08-14 Kraków, PL (0381).JPG` |
+| `$T $3 $P ($2)`, regex `(DSC\|IMG_)_*(\d+)_*(.*)$` | `IMG_0381_beach.JPG` → `2015-08-14 beach Kraków, PL (0381).JPG` |
 | `$nnn $&` | `001 photo.jpg` |
 | space → `_` | `my_photo.jpg` |
 

@@ -139,6 +139,8 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, docked: bool, app: &m
     lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.keep_ext)), fg(LAVENDER)), Span::styled("keep extension  ", fg(SUBTEXT)), Span::styled("alt-e", fg(OVERLAY0))]));
     clickable.push((row(lines.len()), 11));
     lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.regex)), fg(LAVENDER)), Span::styled("regex  ", fg(SUBTEXT)), Span::styled("alt-r", fg(OVERLAY0))]));
+    clickable.push((row(lines.len()), 13));
+    lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.ignore_case)), fg(LAVENDER)), Span::styled("ignore case  ", fg(SUBTEXT)), Span::styled("alt-i", fg(OVERLAY0))]));
     clickable.push((row(lines.len()), 12));
     lines.push(Line::from(vec![Span::styled(format!("{} ", check(d.plain)), fg(LAVENDER)), Span::styled("plain letters (ó → o)  ", fg(SUBTEXT)), Span::styled("alt-a", fg(OVERLAY0))]));
     lines.push(Line::raw(""));

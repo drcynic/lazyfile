@@ -32,11 +32,13 @@ pub struct Setup {
     pub keep_ext: bool,
     /// Letters with accents written plain (`Kraków` → `Krakow`).
     pub plain: bool,
+    /// Match ignores upper and lower case (`dsc` matches `DSC`).
+    pub ignore_case: bool,
 }
 
 impl Default for Setup {
     fn default() -> Setup {
-        Setup { find: String::new(), to: "$&".into(), start: "1".into(), date: crate::taken::DEFAULT_FORMAT.into(), place: "city".into(), regex: false, keep_ext: true, plain: false }
+        Setup { find: String::new(), to: "$&".into(), start: "1".into(), date: crate::taken::DEFAULT_FORMAT.into(), place: "city".into(), regex: false, keep_ext: true, plain: false, ignore_case: true }
     }
 }
 
@@ -120,6 +122,8 @@ pub fn built_ins() -> Vec<Setup> {
         Setup { to: "$T".into(), ..d() },
         // the camera's number kept: names stay apart without " (2)"
         Setup { find: ".*?(\\d+)".into(), regex: true, to: "$T $P ($1)".into(), date: "YYYY-MM-DD".into(), place: "city, code".into(), ..d() },
+        // a camera's name (DSC…, IMG_…): its number in brackets, what followed it kept
+        Setup { find: "(DSC|IMG_)_*(\\d+)_*(.*)$".into(), regex: true, to: "$T $3 $P ($2)".into(), date: "YYYY-MM-DD".into(), place: "city, code".into(), ..d() },
         Setup { to: "$nnn $&".into(), ..d() },
         Setup { find: " ".into(), to: "_".into(), ..d() },
     ]
@@ -146,6 +150,8 @@ pub struct Dialog {
     pub keep_ext: bool,
     /// Letters with accents written plain.
     pub plain: bool,
+    /// Match ignores upper and lower case.
+    pub ignore_case: bool,
     /// First preview row shown.
     pub scroll: usize,
     /// The `$P` format (shown while "Rename to" uses `$P`).
@@ -189,6 +195,7 @@ impl Dialog {
             regex: false,
             keep_ext: true,
             plain: false,
+            ignore_case: true,
             scroll: 0,
             taken: None,
             places: None,
@@ -204,7 +211,7 @@ impl Dialog {
 
     /// The dialog's setup as it is now.
     pub fn setup(&self) -> Setup {
-        Setup { find: self.find.text(), to: self.to.text(), start: self.start.text(), date: self.date.text(), place: self.place.text(), regex: self.regex, keep_ext: self.keep_ext, plain: self.plain }
+        Setup { find: self.find.text(), to: self.to.text(), start: self.start.text(), date: self.date.text(), place: self.place.text(), regex: self.regex, keep_ext: self.keep_ext, plain: self.plain, ignore_case: self.ignore_case }
     }
 
     fn apply(&mut self, s: &Setup) {
@@ -216,6 +223,7 @@ impl Dialog {
         self.regex = s.regex;
         self.keep_ext = s.keep_ext;
         self.plain = s.plain;
+        self.ignore_case = s.ignore_case;
         self.want_dates();
     }
 
@@ -377,6 +385,7 @@ impl Dialog {
             start: self.start.text().trim().parse().unwrap_or(1),
             regex: self.regex,
             keep_ext: self.keep_ext,
+            ignore_case: self.ignore_case,
         }
     }
 
@@ -522,7 +531,7 @@ impl Snapshot {
         self.rule.apply_parts(&p.file_name().unwrap_or_default().to_string_lossy(), self.rank[i], self.live, &time, &place).map(|mut a| {
             a.file_date = uses_time && file_date;
             a.no_place = uses_place && no_place;
-            if a.no_place {
+            if a.no_place || a.gap {
                 a.tidy();
             }
             if self.plain {
@@ -587,6 +596,7 @@ pub struct Rule {
     pub start: i64,
     pub regex: bool,
     pub keep_ext: bool,
+    pub ignore_case: bool,
 }
 
 /// Where a piece of a new name comes from (the dialog colors them).
@@ -623,6 +633,8 @@ pub struct Applied {
     pub file_date: bool,
     /// `$P` used, but no position in the file.
     pub no_place: bool,
+    /// A regex group in "Rename to" came out empty (its spaces are tidied).
+    pub gap: bool,
 }
 
 impl Applied {
@@ -721,13 +733,23 @@ impl Rule {
         if self.find.is_empty() {
             expand_into(&mut out, &self.to, stem, up, down, &[], time, place);
         } else if self.regex {
-            let re = compiled(&self.find)?;
+            let re = compiled(&if self.ignore_case { format!("(?i){}", self.find) } else { self.find.clone() })?;
             let mut last = 0;
             for caps in re.captures_iter(stem) {
                 let m = caps.get(0).expect("group 0");
                 out.push(&stem[last..m.start()], Seg::Kept);
                 let groups: Vec<&str> = caps.iter().map(|g| g.map_or("", |g| g.as_str())).collect();
                 expand_into(&mut out, &self.to, stem, up, down, &groups, time, place);
+                out.matched.push(m.range());
+                last = m.end();
+            }
+            out.push(&stem[last..], Seg::Kept);
+        } else if self.ignore_case {
+            let re = compiled(&format!("(?i){}", regex::escape(&self.find)))?;
+            let mut last = 0;
+            for m in re.find_iter(stem) {
+                out.push(&stem[last..m.start()], Seg::Kept);
+                expand_into(&mut out, &self.to, stem, up, down, &[], time, place);
                 out.matched.push(m.range());
                 last = m.end();
             }
@@ -815,7 +837,10 @@ fn expand_into(out: &mut Applied, pattern: &str, name: &str, up: i64, down: i64,
             }
             Seg::Group => {
                 let k: usize = tok[1..].parse().unwrap_or(usize::MAX);
-                out.push(groups.get(k).copied().unwrap_or(""), Seg::Group);
+                let g = groups.get(k).copied().unwrap_or("");
+                // (a group that matched nothing leaves a gap: tidied)
+                out.gap |= g.is_empty();
+                out.push(g, Seg::Group);
             }
             _ => {}
         }
@@ -873,13 +898,52 @@ mod tests {
     }
 
     #[test]
+    fn the_camera_name_preset_keeps_what_followed_the_number_and_ignores_case() {
+        let mut dlg = Dialog::new(Vec::new());
+        dlg.recall = built_ins();
+        for _ in 0..3 {
+            dlg.step_recall(true);
+        }
+        let s = dlg.setup();
+        assert_eq!((s.find.as_str(), s.to.as_str(), s.ignore_case), ("(DSC|IMG_)_*(\\d+)_*(.*)$", "$T $3 $P ($2)", true));
+        let r = dlg.rule();
+        // what followed the number kept; nothing there: no double space (the dialog
+        // tidies the gap)
+        assert_eq!(r.apply_parts("IMG_0381_beach", 0, 1, "2015-08-14", "Krakow, PL").unwrap().name(), "2015-08-14 beach Krakow, PL (0381)");
+        let mut with_file = Dialog::new(vec![std::path::PathBuf::from("/nowhere/DSC00527.JPG")]);
+        with_file.recall = built_ins();
+        for _ in 0..3 {
+            with_file.step_recall(true);
+        }
+        let a = with_file.snapshot().name_of(0).unwrap();
+        assert!(a.gap && !a.name().contains("  "), "{:?}", a.name());
+        // lower case too (ignore case is on)
+        assert!(r.apply_parts("dsc02753", 0, 1, "2005-01-01", "").unwrap().matched.len() == 1);
+    }
+
+    #[test]
+    fn ignore_case_matches_either_case_in_text_and_in_regex() {
+        let mut r = rule("img", "x");
+        assert_eq!(r.apply("IMG_1.jpg", 0, 1).unwrap(), "IMG_1.jpg", "off: exact");
+        r.ignore_case = true;
+        assert_eq!(r.apply("IMG_1.jpg", 0, 1).unwrap(), "x_1.jpg");
+        r.find = "i.g".into();
+        assert_eq!(r.apply("IMG_1.jpg", 0, 1).unwrap(), "IMG_1.jpg", "text: the dot is a dot");
+        r.regex = true;
+        assert_eq!(r.apply("IMG_1.jpg", 0, 1).unwrap(), "x_1.jpg");
+        // old saved setups (without the field) come back with it on
+        let s: Setup = serde_json::from_str(r#"{"find":"a","to":"b"}"#).unwrap();
+        assert!(s.ignore_case);
+    }
+
+    #[test]
     fn the_presets_rename_as_they_say() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("a b c.txt");
         std::fs::write(&f, "x").unwrap();
         let mut dlg = Dialog::new(vec![f.clone()]);
         dlg.recall = built_ins();
-        for _ in 0..4 {
+        for _ in 0..5 {
             dlg.step_recall(true);
         }
         assert_eq!(dlg.preview()[0].1, "a_b_c.txt", "every space");
@@ -890,7 +954,7 @@ mod tests {
     use super::*;
 
     fn rule(find: &str, to: &str) -> Rule {
-        Rule { find: find.into(), to: to.into(), start: 1, regex: false, keep_ext: true }
+        Rule { find: find.into(), to: to.into(), start: 1, regex: false, keep_ext: true, ignore_case: false }
     }
 
     #[test]

@@ -814,6 +814,7 @@ impl App {
             KeyCode::Char('r') if alt => d.regex = !d.regex,
             KeyCode::Char('e') if alt => d.keep_ext = !d.keep_ext,
             KeyCode::Char('a') if alt => d.plain = !d.plain,
+            KeyCode::Char('i') if alt => d.ignore_case = !d.ignore_case,
             KeyCode::Char('e') if ctrl => {
                 let items = d.items.clone();
                 self.mode = Mode::Normal;

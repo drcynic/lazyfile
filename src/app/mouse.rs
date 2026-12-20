@@ -206,7 +206,8 @@ impl App {
                     }
                     10 => d.keep_ext = !d.keep_ext,
                     11 => d.regex = !d.regex,
-                    _ => d.plain = !d.plain,
+                    12 => d.plain = !d.plain,
+                    _ => d.ignore_case = !d.ignore_case,
                 }
                 return;
             }

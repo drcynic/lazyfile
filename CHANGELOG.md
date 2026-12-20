@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Rename dialog: "ignore case" (`Alt+I`, on by default): Match finds `dsc` and `DSC` alike,
+  as text and as regex. A new preset for camera names: regex `(DSC|IMG_)_*(\d+)_*(.*)$`
+  into `$T $3 $P ($2)` (`IMG_0381_beach.JPG` → `2015-08-14 beach Kraków, PL (0381).JPG`).
+  A regex group that matches nothing no longer leaves a double space in the new name.
 - The list's scrollbar can be dragged with the mouse, and a click on it jumps there; so can
   the rename dialog's. The cursor stays where it was.
 - Rename dialog (several items): every name has a checkbox, checked by default. `Tab` into
