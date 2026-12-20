@@ -13,6 +13,7 @@ their icon in the narrow list, so a selection stays in sight from the other side
 |---|---|
 | `Tab` | switch lists (each keeps its folder, cursor, filter and history) |
 | `m` `c` | move or copy the selection (or the focused item) to the other list |
+| `Ctrl+←` `Ctrl+→` | the folder goes the way the arrow points. Toward the other list: the focused folder opens there (on a file: the folder you're in). Toward your own list: it opens the other list's folder. Nothing moves, the active list stays active |
 | `Ctrl+X` | swap the sides |
 | `Ctrl+→` in the [jump list](../README.md#jump-list) | open the folder under the cursor as the other list |
 | `Esc` | back to one panel (after clearing the filter and the selection) |

@@ -478,6 +478,9 @@ you take it out.
 
 `Tab` (or `Ctrl+←` / `Ctrl+→` on a folder) opens a second list beside the one you're in:
 `Tab` switches, `m`/`c` move and copy to the other list, `Ctrl+X` swaps the sides.
+`Ctrl+←` / `Ctrl+→` send a folder the way the arrow points: toward the other list, the
+focused folder (or the one you're in) opens there; toward yours, the other list's folder
+opens here.
 
 ### Comparing folders
 

@@ -37,7 +37,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `Esc` | Clear the filter, then the selection, then back to one panel |
 | `M` `F6` | Move: the selection (else the focused item) to a folder you pick in the [jump list](../README.md#jump-list); a selection made in another folder comes here; with [two panels](panels.md#two-panels): to the other list |
 | `C` `F5` | Copy, the same way |
-| `Ctrl+←` `Ctrl+→` | On a folder: two panels, that folder the other list on that side. On a file: open two panels, or put the other list on that side. The active list stays active |
+| `Ctrl+←` `Ctrl+→` | One list: two panels, the focused folder (on a file: where they were last) the other list on that side. Two panels: the folder goes the way the arrow points: toward the other list, the focused folder (on a file: this folder) opens there; toward this list, the other list's folder opens here. The active list stays active |
 | `Tab` | [Two panels](panels.md#two-panels): the focused folder (on a file: this one) as a second list on the right, this one active on the left; with two: switch lists |
 | `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
 | `Shift+1…9` | Go to [bookmark](../README.md#jump-list) 1…9, back to where you were in it (again: to its own folder). `keyboard_layout` in the config says which characters Shift+digit makes on your keyboard |
@@ -141,8 +141,8 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `reload` | `ctrl-r` | `ctrl-r` | Reload |
 | `wrap` | `alt-z` | `w` | Long lines wrap in the preview |
 | `two_panels` | `tab` | `tab` | Two panels (the focused folder on the right); with two: switch lists |
-| `panel` | `ctrl-left` | `ctrl-left` | Two panels: the other list on the left |
-| `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels: the other list on the right (`Tab` switches lists) |
+| `panel` | `ctrl-left` | `ctrl-left` | Two panels; with two: the folder goes left (the focused one, or the other list's) |
+| `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels; with two: the folder goes right (the focused one, or the other list's) |
 | `swap_sides` | `ctrl-x` | `ctrl-x` | Two panels: swap their sides (the active list keeps its folder) |
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](../README.md#folder-sizes)) |

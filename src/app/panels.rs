@@ -36,6 +36,33 @@ impl App {
     /// on that side, move the selection (or the file) there; else open two panels where
     /// they were last (or here), or put the other list on that side.
     pub(super) fn panel_key(&mut self, left: bool) {
+        // two panels: the folder goes the way the arrow points; toward the other list:
+        // the focused folder there (on a file: this folder); toward this one: the other's
+        // folder here. The active list
+        // stays active, the cursor where it was
+        if self.panel_shown() {
+            let Some(other) = self.panel.as_ref().map(|p| p.dir.clone()) else { return };
+            let toward_other = self.active_left != left;
+            let name = |p: &Path| p.file_name().map_or_else(|| p.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+            if toward_other {
+                // the focused folder (or archive), else this folder
+                let here = self.focused().filter(|e| e.is_dir || (self.archive.is_none() && is_archive(e))).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
+                if other == here {
+                    return self.info(format!("The other list shows {} already", name(&here)));
+                }
+                self.open_panel(&here);
+                self.info(format!("The other list shows {} too", name(&here)));
+            } else {
+                if other == self.cwd {
+                    return self.info("Both lists show this folder already");
+                }
+                if !super::listable(&other) {
+                    return self.fail(format!("{} is gone", crate::ui::tilde(&other)));
+                }
+                self.go_to(&other);
+            }
+            return;
+        }
         let on_side = self.panel.is_some() && self.active_left != left;
         if let Some(d) = self.focused().filter(|e| e.is_dir || (self.archive.is_none() && is_archive(e))).map(|e| e.path.clone()) {
             self.open_panel(&d);

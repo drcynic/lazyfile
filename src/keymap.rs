@@ -92,9 +92,9 @@ pub const ACTIONS: &[Action] = &[
     a("reload", "ctrl-r", "", "Reload"),
     a("wrap", "alt-z", "w", "Long lines wrap in the preview"),
     a("two_panels", "tab", "", "Two panels (the focused folder on the right); with two: switch lists"),
-    a("panel", "ctrl-left", "", "Two panels: the other list on the left"),
+    a("panel", "ctrl-left", "", "Two panels; with two: the folder goes left (the focused one, or the other list's)"),
     // (named when it swapped the lists; kept so configs keep working)
-    a("swap_panel", "ctrl-right", "", "Two panels: the other list on the right"),
+    a("swap_panel", "ctrl-right", "", "Two panels; with two: the folder goes right (the focused one, or the other list's)"),
     a("swap_sides", "ctrl-x", "", "Two panels: swap their sides (the active list keeps its folder)"),
     a("quit", "Q", "q", "Quit"),
     // without a key: commands (`:index_drive`), which can be bound

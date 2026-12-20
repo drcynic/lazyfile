@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Two panels: `Ctrl+←` / `Ctrl+→` send a folder the way the arrow points. Toward the other
+  list, the focused folder (on a file: the folder you're in) opens there; toward your own
+  list, the other list's folder opens here. Nothing moves and the active list stays
+  active. (Before, an arrow toward your own list swapped the sides and one on a file only
+  explained `M`/`C`.)
 - Go to: long paths of bookmarks and recent folders keep their start and drop the middle
   (`Backup/…/texts/demo reviews/` instead of `…ckup/archive/texts/demo reviews/`); a folder
   on a removable drive starts with the drive's name, as in the breadcrumb.

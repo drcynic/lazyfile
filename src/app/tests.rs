@@ -3123,28 +3123,30 @@ fn target_panel_takes_moves_and_swaps() {
     assert!(app.panel.is_none());
     // without the panel, M is "here" again
     assert_eq!(app.target_dir(), r);
-    // with it on the right, Ctrl+→ on a file moves nothing (it says what does); M does
+    // with it on the right: Ctrl+→ on a file sends this folder there (nothing moves);
+    // the active list stays active
     app.open_panel(&out);
     assert!(app.active_left);
     type_text(&mut app, "beta");
     app.on_key(key(KeyCode::Esc));
     app.on_key(ctrl(KeyCode::Right));
     settle(&mut app);
-    assert!(r.join("beta.rs").exists() && app.message.as_ref().is_some_and(|m| m.0.contains("moves it")));
+    assert!(r.join("beta.rs").exists() && app.panel.as_ref().unwrap().dir == r && app.active_left && app.cwd == r);
+    app.open_panel(&out);
     app.on_key(KeyEvent::new(KeyCode::Char('M'), KeyModifiers::SHIFT));
     settle(&mut app);
     assert!(out.join("beta.rs").exists() && !r.join("beta.rs").exists());
-    // Ctrl+← on a file: the other list goes to the left, nothing moves, the active
-    // list stays active
-    type_text(&mut app, "cargo");
-    app.on_key(key(KeyCode::Esc));
+    // Ctrl+← (toward this list): the other's folder here; the other list keeps it, the
+    // sides stay
     app.on_key(ctrl(KeyCode::Left));
     settle(&mut app);
-    assert!(r.join("Cargo.toml").exists() && !app.active_left && app.cwd == r);
-    // on a folder with the panel open: the folder goes there instead (nothing moves)
+    assert!(app.cwd == out && app.panel.as_ref().unwrap().dir == out && app.active_left);
+    // on a folder, Ctrl+→: that folder goes there (nothing moves)
+    app.go_to(&r);
+    settle(&mut app);
     app.on_key(key(KeyCode::Home));
     assert!(app.focused().unwrap().is_dir);
-    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL));
+    app.on_key(ctrl(KeyCode::Right));
     assert_eq!(app.panel.as_ref().unwrap().dir, r.join("src"));
     assert!(r.join("src").is_dir());
 }
