@@ -262,7 +262,13 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     // the top rule: ⇄ in the middle, each folder against it (the left one ending there,
     // the right one starting there): one parent (dim) and the part that tells the two
     // apart (bright)
-    let (lname, rname) = telling_apart(&c.left, &c.right);
+    let (mut lname, mut rname) = telling_apart(&c.left, &c.right);
+    // a side narrowed to its selection: how many
+    for (name, only) in [(&mut lname, &c.only[0]), (&mut rname, &c.only[1])] {
+        if let Some(v) = only {
+            name.1.push_str(&format!(" ({} selected)", v.len()));
+        }
+    }
     let named = |(parent, own): (String, String), col: Color| vec![Span::styled(parent, fg(blend(col, BASE, 0.55))), Span::styled(own, fg(col).bold())];
     let top_rule = {
         let w = list_area.width.saturating_sub(2) as usize;

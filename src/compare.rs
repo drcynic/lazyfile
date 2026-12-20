@@ -81,6 +81,15 @@ pub struct Options {
     pub quick: bool,
 }
 
+/// The folders a comparison leaves out by default (the config's `compare_skip`): what
+/// the system keeps on a drive.
+pub const SKIP: [&str; 8] = [".Spotlight-V100", ".Trashes", ".Trash-*", ".fseventsd", ".TemporaryItems", ".DocumentRevisions-V100", "$RECYCLE.BIN", "System Volume Information"];
+
+/// Whether a folder's name is among those left out (`*` for anything).
+fn skipped(skip: &[String], name: &str) -> bool {
+    skip.iter().any(|p| p == name || (p.contains('*') && crate::index::glob(p, name)))
+}
+
 /// How far a comparison got, read by the screen while it runs.
 #[derive(Debug, Default)]
 pub struct Progress {
@@ -97,7 +106,7 @@ pub struct Progress {
 #[derive(Debug, Default)]
 pub struct Outcome {
     pub rows: Vec<Row>,
-    /// Folders left out by name (`search_skip`): relative paths.
+    /// Folders left out by name (`search_skip`, `compare_skip`): relative paths.
     pub skipped: Vec<String>,
     /// Folders that couldn't be read: relative paths.
     pub unreadable: Vec<String>,
@@ -178,7 +187,7 @@ fn total(dir: &Path, rel: &str, row: &Arc<str>, skip: &[String], seen: &Progress
         for (name, m) in items {
             let rel = format!("{rel}/{name}");
             if m.is_dir {
-                if !skip.contains(&name) {
+                if !skipped(skip, &name) {
                     let (f, b) = total(&dir.join(&name), &rel, row, skip, seen, loose);
                     files += f;
                     bytes += b;
@@ -323,8 +332,17 @@ fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], r
 /// progress line); `stop` set ends it early (None then). `found` gets the rows as the
 /// walk finds them, in batches (their states final; moves are linked only in the
 /// outcome, once both sides are known).
+#[cfg(test)]
 pub fn compare(left: &Path, right: &Path, opts: Options, skip: &[String], seen: &Progress, stop: &dyn Fn() -> bool, found: &mut dyn FnMut(Vec<Row>)) -> Option<Outcome> {
+    compare_only(left, right, &[None, None], opts, skip, seen, stop, found)
+}
+
+/// As [`compare`], with a side narrowed to some of its items (a selection: their names in
+/// its folder; None: all of it). The rest of that side is left out, as if not there.
+#[allow(clippy::too_many_arguments)]
+pub fn compare_only(left: &Path, right: &Path, only: &[Option<Vec<String>>; 2], opts: Options, skip: &[String], seen: &Progress, stop: &dyn Fn() -> bool, found: &mut dyn FnMut(Vec<Row>)) -> Option<Outcome> {
     let mut w = Walk {
+        only,
         // a side in a snapshot: its checksums stand in for the bytes
         virt: [!left.is_dir(), !right.is_dir()],
         opts,
@@ -349,6 +367,8 @@ const BATCH: Duration = Duration::from_millis(60);
 
 /// One comparison's walk through both trees.
 struct Walk<'a> {
+    /// The sides narrowed to some of their items, at the top (see [`compare_only`]).
+    only: &'a [Option<Vec<String>>; 2],
     virt: [bool; 2],
     opts: Options,
     skip: &'a [String],
@@ -411,10 +431,17 @@ impl Walk<'_> {
         if (self.stop)() {
             return None;
         }
-        let (Some(l), Some(r)) = (read(left), read(right)) else {
+        let (Some(mut l), Some(mut r)) = (read(left), read(right)) else {
             self.out.unreadable.push(if rel.is_empty() { ".".into() } else { rel.to_string() });
             return Some(());
         };
+        if rel.is_empty() {
+            for (items, only) in [(&mut l, &self.only[0]), (&mut r, &self.only[1])] {
+                if let Some(names) = only {
+                    items.retain(|n, _| names.contains(n));
+                }
+            }
+        }
         let mut names: Vec<&String> = l.keys().chain(r.keys()).collect();
         names.sort_by(|a, b| crate::listing::natural_cmp(a, b));
         names.dedup();
@@ -425,7 +452,7 @@ impl Walk<'_> {
         for n in names {
             let (lm, rm) = (l.get(n), r.get(n));
             let is_dir = lm.or(rm).is_some_and(|m| m.is_dir);
-            if is_dir && self.skip.contains(n) {
+            if is_dir && skipped(self.skip, n) {
                 self.out.skipped.push(join(n));
                 continue;
             }
@@ -682,6 +709,32 @@ mod tests {
         assert_eq!(st("rebuilt.dll"), Some(State::Right), "not read: the date says"); 
         // stopped: nothing
         assert!(compare(&l, &r, Options::default(), &skip, &seen, &|| true, &mut |_| {}).is_none());
+    }
+
+    #[test]
+    fn narrowed_to_a_selection_and_system_folders_skipped() {
+        let d = tempfile::tempdir().unwrap();
+        let (l, r) = (d.path().join("left"), d.path().join("right"));
+        for p in [l.join("music/a.mp3"), l.join("films/b.mkv"), l.join(".Spotlight-V100/store"), r.join("music/a.mp3"), r.join("other/c.txt"), r.join(".Trash-1000/files/x")] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "bytes").unwrap();
+        }
+        let seen = Progress::default();
+        let skip: Vec<String> = SKIP.iter().map(|s| s.to_string()).collect();
+        // (a folder on both sides has no row of its own: its files do)
+        let tops = |o: &Outcome| o.rows.iter().map(|r| r.rel.split('/').next().unwrap_or_default().to_string()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>();
+        // the system's folders: left out, and said so
+        let o = compare(&l, &r, Options::default(), &skip, &seen, &|| false, &mut |_| {}).unwrap();
+        assert_eq!(tops(&o), ["films", "music", "other"]);
+        assert_eq!(o.skipped, [".Spotlight-V100", ".Trash-1000"]);
+        // the left narrowed to music/: films/ isn't there; the right whole
+        let only = [Some(vec!["music".to_string()]), None];
+        let o = compare_only(&l, &r, &only, Options::default(), &skip, &seen, &|| false, &mut |_| {}).unwrap();
+        assert_eq!(tops(&o), ["music", "other"]);
+        // both narrowed: only what's selected on either side
+        let only = [Some(vec!["music".to_string()]), Some(vec!["music".to_string()])];
+        let o = compare_only(&l, &r, &only, Options::default(), &skip, &seen, &|| false, &mut |_| {}).unwrap();
+        assert_eq!(tops(&o), ["music"]);
     }
 
     #[test]

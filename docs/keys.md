@@ -145,7 +145,7 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](../README.md#folder-sizes)) |
 | `duplicate` | | | A copy of the focused item beside it, under a name you type |
-| `compare` | | | Two panels: compare their folders ([Comparing folders](panels.md#comparing-folders)) |
+| `compare` | | | Two panels: compare their folders, or what is selected in them ([Comparing folders](panels.md#comparing-folders)) |
 | `config` | | | Open the config file in quick edit; made with every default, commented, when there's none |
 | `config_reset` | | | The config file back to the defaults (`u` brings the old one back) |
 | `snapshot` | | | A snapshot of the selection (or the focused folder), written into the shown folder ([Snapshots](panels.md#snapshots)) |

@@ -16,6 +16,7 @@ drive_low_free = 0.15     # free space below this share is drawn peach, below a 
 index = []                # drives that get an index (names or mount points, * for anything)
 search_hide = []          # hidden in every search, counted: "obj/" (everywhere), "~/.claude/" (that place)
 search_skip = [".git", "node_modules"]  # folder names the search never reads (no counts)
+compare_skip = [".Spotlight-V100", ".Trashes", ".Trash-*", ".fseventsd", ".TemporaryItems", ".DocumentRevisions-V100", "$RECYCLE.BIN", "System Volume Information"]  # folder names :compare leaves out (with search_skip; * for anything), counted as skipped
 folder_index = true       # the jump list finds folders by name, from an index of home and the bookmarks
 folder_index_skip = ["node_modules", "target", "obj", "build", "dist", "__pycache__", "venv", "AppData", "Library"]  # never walked into (nor hidden folders)
 duplicates = true         # say when a previewed file's content is in another folder too (hashes kept in the state folder)

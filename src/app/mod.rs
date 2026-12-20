@@ -164,6 +164,8 @@ pub enum Mode {
 pub struct CompareView {
     pub left: PathBuf,
     pub right: PathBuf,
+    /// A side narrowed to the items selected in it (their names; None: all of it).
+    pub only: [Option<Vec<String>>; 2],
     pub opts: crate::compare::Options,
     /// None while comparing.
     pub outcome: Option<crate::compare::Outcome>,
@@ -268,6 +270,7 @@ impl CompareView {
     pub fn swap(&mut self) {
         use crate::compare::State;
         std::mem::swap(&mut self.left, &mut self.right);
+        self.only.swap(0, 1);
         self.dirs.values_mut().for_each(|d| *d = d.mirrored());
         let mut renamed = Vec::new();
         for r in self.outcome.iter_mut().flat_map(|o| o.rows.iter_mut()) {

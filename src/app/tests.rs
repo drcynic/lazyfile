@@ -5802,3 +5802,39 @@ fn the_selection_shows_in_the_other_list() {
     assert!(dot_in(row_of("picked.txt")), "a yellow dot before the selected one");
     assert!(!dot_in(row_of("other.txt")));
 }
+
+#[test]
+fn compare_takes_the_selection() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    for p in [a.join("mp3/x.mp3"), a.join("films/y.mkv"), a.join("notes/z.txt"), b.join("_mp3/x.mp3"), b.join("other/w.txt")] {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, "bytes").unwrap();
+    }
+    app.go_to(&a);
+    app.open_panel(&b);
+    // one folder on each side: those two compared, whatever their names
+    app.selection.extend([a.join("mp3"), b.join("_mp3")]);
+    app.start_compare();
+    let Mode::Compare(c) = &app.mode else { panic!() };
+    assert_eq!((c.left.clone(), c.right.clone(), c.only.clone()), (a.join("mp3"), b.join("_mp3"), [None, None]));
+    app.mode = Mode::Normal;
+    // several on one side: that side is only those, the other whole
+    app.selection.clear();
+    app.selection.extend([a.join("mp3"), a.join("films")]);
+    app.start_compare();
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    assert_eq!((c.left.clone(), c.right.clone()), (a.clone(), b.clone()));
+    let mut left = c.only[0].clone().unwrap();
+    left.sort();
+    assert_eq!((left, c.only[1].clone()), (vec!["films".to_string(), "mp3".to_string()], None));
+    // said in the title; Ctrl+X swaps it with the sides
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 12)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("(2 selected)"), "{screen}");
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    c.swap();
+    assert!(c.only[0].is_none() && c.only[1].is_some());
+}

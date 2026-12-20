@@ -114,12 +114,20 @@ impl App {
         }
         let Some(right) = self.panel.as_ref().map(|p| p.dir.clone()) else { return };
         let left = self.cwd.clone();
+        // the selection: one folder on each side, those two compared; else a side with
+        // items selected in it is only those
+        let picked = |dir: &Path| -> Vec<PathBuf> { self.selection.iter().filter(|p| p.parent() == Some(dir)).cloned().collect() };
+        let (ls, rs) = (picked(&left), picked(&right));
+        let one_folder = |v: &[PathBuf]| matches!(v, [p] if std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()));
+        let names = |v: &[PathBuf]| (!v.is_empty()).then(|| v.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect::<Vec<_>>());
+        let (left, right, only) = if one_folder(&ls) && one_folder(&rs) { (ls[0].clone(), rs[0].clone(), [None, None]) } else { (left, right, [names(&ls), names(&rs)]) };
         if left == right {
             return self.info("Both panels show the same folder");
         }
         self.mode = Mode::Compare(Box::new(CompareView {
             left,
             right,
+            only,
             opts: crate::compare::Options::default(),
             outcome: None,
             found: None,
@@ -148,7 +156,7 @@ impl App {
 
     /// (Re)compare in a worker; the outcome arrives as [`Msg::Compared`].
     pub(super) fn run_compare(&mut self) {
-        let skip = self.cfg.search_skip.clone();
+        let skip: Vec<String> = self.cfg.search_skip.iter().chain(&self.cfg.compare_skip).cloned().collect();
         let tx = self.tx.clone();
         // the two folders' sizes: how far along it is, and the time left
         if let Mode::Compare(c) = &self.mode {
@@ -167,13 +175,13 @@ impl App {
         c.forget_diffs();
         c.dirs.clear();
         c.chosen.clear();
-        let (l, r, opts, g, seen, stop) = (c.left.clone(), c.right.clone(), c.opts, c.generation, c.seen.clone(), c.stop.clone());
+        let (l, r, only, opts, g, seen, stop) = (c.left.clone(), c.right.clone(), c.only.clone(), c.opts, c.generation, c.seen.clone(), c.stop.clone());
         std::thread::spawn(move || {
             let found_tx = tx.clone();
             let mut found = move |rows: Vec<crate::compare::Row>| {
                 let _ = found_tx.send(Msg::CompareFound(g, rows));
             };
-            if let Some(o) = crate::compare::compare(&l, &r, opts, &skip, &seen, &|| stop.load(std::sync::atomic::Ordering::Relaxed), &mut found) {
+            if let Some(o) = crate::compare::compare_only(&l, &r, &only, opts, &skip, &seen, &|| stop.load(std::sync::atomic::Ordering::Relaxed), &mut found) {
                 let _ = tx.send(Msg::Compared(g, o));
             }
         });

@@ -28,7 +28,16 @@ The two panels step aside while reading a file or searching.
 `:compare` (with two panels) compares the two folders all the way down, in a view of
 its own. The list fills in as pairs are found; the bottom rule says how far it got (the
 share of the two folders' bytes, once their sizes are counted) and the time left at the
-rate so far, and choosing and syncing wait until it's done. By content, when that's more
+rate so far, and choosing and syncing wait until it's done.
+
+- **A selection** narrows it: one folder selected on each side compares those two
+  (whatever their names: `mp3/` against `_mp3/`); else a side with items selected in its
+  folder is only those, and the title says so (`mp3 (3 selected)`). A side without a
+  selection is compared whole.
+- **Left out:** the folders the system keeps on a drive (`.Spotlight-V100`, `.Trashes`,
+  `.Trash-*`, `$RECYCLE.BIN`, `System Volume Information`, …: `compare_skip` in the
+  [config](config.md)) and those in `search_skip`; the bottom rule counts them
+  (`skipped 3`). By content, when that's more
 than a minute, it points to `b` (by size and date: nothing read).
 
 ![Comparing two builds](screenshots/compare.png)

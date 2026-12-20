@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- `:compare` takes the selection: one folder selected on each side compares those two
+  (`mp3/` against `_mp3/`); else a side with items selected is only those (`mp3 (3
+  selected)` in the title). New `compare_skip`: the folders the system keeps on a drive
+  (`.Spotlight-V100`, `.Trashes`, `.Trash-*`, `$RECYCLE.BIN`, `System Volume Information`, …)
+  are left out by default and counted as skipped.
 - Two panels: selected items keep a yellow dot before their icon in the narrow list, so a
   selection made on one side stays in sight while the other is active.
 - `:compare`: the line joining a moved row's two halves ends in an arrow at the right half:

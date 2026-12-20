@@ -63,6 +63,9 @@ pub struct Config {
     pub search_hide: Vec<String>,
     /// Folders the search never reads (by name): fast, but nothing is known of them.
     pub search_skip: Vec<String>,
+    /// Folders `:compare` leaves out (by name, `*` for anything), besides `search_skip`:
+    /// what the system keeps on a drive (the trash, the search index).
+    pub compare_skip: Vec<String>,
     /// The jump list finds folders by name from an index of home and the bookmarks
     /// (`folders.rs`), walked in the background.
     pub folder_index: bool,
@@ -124,6 +127,7 @@ impl Default for Config {
             index: Vec::new(),
             search_hide: Vec::new(),
             search_skip: crate::search::SKIP.iter().map(|s| s.to_string()).collect(),
+            compare_skip: crate::compare::SKIP.iter().map(|s| s.to_string()).collect(),
             folder_index: true,
             folder_index_skip: crate::folders::SKIP.iter().map(|s| s.to_string()).collect(),
             duplicates: true,
