@@ -108,6 +108,8 @@ impl App {
             crate::keymap::Target::Named("index_drive") => self.index_drive(),
             crate::keymap::Target::Named("zip") => self.zip_targets(),
             crate::keymap::Target::Named("pack") => self.start_pack(),
+            crate::keymap::Target::Named("collection") => self.open_collection(),
+            crate::keymap::Target::Named("drop_collection") => self.drop_collection(),
             crate::keymap::Target::Named("unzip") => self.unzip_targets(false),
             crate::keymap::Target::Named("extract") => self.unzip_targets(true),
             // (from a key: the command line, waiting for the mode)
@@ -268,51 +270,84 @@ impl App {
         });
     }
 
-    /// `:collect`: the one temporary collection (replaced each time), opened like a folder, of the selection; else a search's
-    /// hits; else the paths in the command output shown (relative ones from its folder).
+    /// `:collect`: added to the collection: the selection; else a search's hits; else the
+    /// paths in the command output shown (relative ones from its folder). Where you are
+    /// stays (a search too): `:collection` opens it.
     pub(super) fn collect(&mut self) {
-        let Some(dir) = self.collections_dir.clone() else { return };
-        let (stem, paths) = if !self.selection.is_empty() {
-            ("selection".to_string(), self.ordered_selection())
+        let paths: Vec<PathBuf> = if !self.selection.is_empty() {
+            self.ordered_selection()
         } else if let Some(s) = self.search() {
-            (format!("search {}", s.input.text()), s.hits.iter().map(|&i| s.root.join(&s.paths[i].0)).collect())
+            s.hits.iter().map(|&i| s.root.join(&s.paths[i].0)).collect()
         } else if let Some(run) = &self.cmd.run {
-            (
-                if run.command == "find_duplicates" { format!("duplicates in {}", run.dir.file_name().unwrap_or_default().to_string_lossy()) } else { "output".to_string() },
-                run.lines.iter().filter_map(|l| output_path(l, &run.dir)).collect(),
-            )
+            run.lines.iter().filter_map(|l| output_path(l, &run.dir)).collect()
         } else {
             return self.fail("Nothing to collect: select something (space), search, or run a command that lists paths");
         };
         if paths.is_empty() {
             return self.fail("No paths to collect");
         }
-        self.make_collection(&dir, &stem, &paths);
+        self.add_to_collection(&paths, false);
     }
 
-    /// The one temporary collection, now `paths` (what it held before replaced), opened;
-    /// `what` says where they came from.
-    pub(crate) fn make_collection(&mut self, dir: &Path, what: &str, paths: &[PathBuf]) {
-        let c = crate::collection::temporary(dir);
-        match crate::collection::write(&c, paths) {
-            Ok(()) => {
-                self.selection.clear();
-                self.parked_search = None;
-                self.mode = Mode::Normal;
-                // shown already (collected from inside it): read again
+    /// `paths` added to the collection (those it has stay where they are); `open`: shown.
+    pub(crate) fn add_to_collection(&mut self, paths: &[PathBuf], open: bool) {
+        let Some(dir) = self.collections_dir.clone() else { return };
+        let c = crate::collection::the(&dir);
+        match crate::collection::add(&c, paths) {
+            Ok(n) => {
+                for p in paths {
+                    self.selection.remove(p);
+                }
+                // shown (in either list): read again
                 if self.panel.as_ref().is_some_and(|p| p.dir == c) {
                     self.refresh_panel();
                 }
-                if self.cwd == c {
-                    self.reload();
-                } else {
+                if open && self.cwd != c {
                     self.go_to(&c);
+                } else if self.cwd == c {
+                    self.reload();
                 }
-                let n = paths.len();
-                self.info(format!("Collected {n} ({}; ← goes back, uncollect takes rows out, the files stay)", what.trim()));
+                let all = crate::collection::count(&c);
+                let had = paths.len() - n;
+                self.info(match (n, had) {
+                    (0, _) => format!("All {had} are in the collection already ({all} paths; :collection shows it)"),
+                    (_, 0) => format!("Added {n} to the collection ({all} paths; :collection shows it)"),
+                    _ => format!("Added {n} to the collection, {had} were in it ({all} paths; :collection shows it)"),
+                });
             }
-            Err(e) => self.fail(format!("Can't make the collection: {e}")),
+            Err(e) => self.fail(format!("Can't change the collection: {e}")),
         }
+    }
+
+    /// `:collection`: the collection, opened like a folder (empty until something is added).
+    pub(super) fn open_collection(&mut self) {
+        let Some(dir) = self.collections_dir.clone() else { return };
+        let c = crate::collection::the(&dir);
+        if !c.exists()
+            && let Err(e) = crate::collection::write(&c, &[])
+        {
+            return self.fail(format!("Can't make the collection: {e}"));
+        }
+        if self.cwd != c {
+            self.go_to(&c);
+        }
+        if crate::collection::count(&c) == 0 {
+            self.info("The collection is empty: :collect adds the selection, a search's hits, a command's paths");
+        }
+    }
+
+    /// `:drop_collection`: the collection emptied, after a question: its file goes to the
+    /// trash (journaled: `U` brings it back). The files in it stay.
+    pub(super) fn drop_collection(&mut self) {
+        let Some(dir) = self.collections_dir.clone() else { return };
+        let c = crate::collection::the(&dir);
+        let n = crate::collection::count(&c);
+        if n == 0 {
+            return self.info("The collection is empty already");
+        }
+        let s = if n == 1 { "" } else { "s" };
+        let question = format!("Drop the collection ({n} path{s})? The files stay where they are; U brings it back.");
+        self.mode = Mode::Confirm { question, request: Request::Trash { paths: vec![c] }, dont_ask: false };
     }
 
     /// `:uncollect`: the selection (or the focused row) out of the collection shown.

@@ -7,16 +7,19 @@
 //! - Removing a row from a collection (`uncollect`) never touches the file.
 //! - A path that is gone shows dimmed ("gone") until removed: never an error.
 //! - `collect` (the selection, a search's hits, a command's output, duplicate groups,
-//!   piped paths) fills one list, [`TEMPORARY`] in the state folder, replaced each time.
-//!   Any other collection file (one copied elsewhere, older ones) opens too.
+//!   piped paths) adds to the one collection, [`THE`] in the state folder; it lasts (Esc,
+//!   leaving it, quitting keep it) until `drop_collection` trashes it. Any other collection
+//!   file (one copied elsewhere, older ones) opens too.
 use crate::listing::Entry;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 pub const EXT: &str = "collection";
 const HEADER: &str = "#lazyfile-collection 1";
-/// The one list `collect` fills (its name, without `.collection`).
-pub const TEMPORARY: &str = "collected";
+/// The one collection `collect` adds to (its name, without `.collection`).
+pub const THE: &str = "collection";
+/// Its earlier name (taken over once).
+const EARLIER: &str = "collected";
 
 /// A collection file: named `*.collection` and starting with the header.
 pub fn is_collection(p: &Path) -> bool {
@@ -70,9 +73,19 @@ pub fn write(p: &Path, paths: &[PathBuf]) -> std::io::Result<()> {
     std::fs::rename(&tmp, p)
 }
 
-/// The list `collect` fills, in `dir`.
-pub fn temporary(dir: &Path) -> PathBuf {
-    dir.join(format!("{TEMPORARY}.{EXT}"))
+/// The collection `collect` adds to, in `dir` (one of the earlier name taken over).
+pub fn the(dir: &Path) -> PathBuf {
+    let p = dir.join(format!("{THE}.{EXT}"));
+    let earlier = dir.join(format!("{EARLIER}.{EXT}"));
+    if !p.exists() && earlier.exists() {
+        let _ = std::fs::rename(&earlier, &p);
+    }
+    p
+}
+
+/// How many paths it holds (none when it isn't there).
+pub fn count(p: &Path) -> usize {
+    read(p).map_or(0, |v| v.len())
 }
 
 /// A new collection in `dir` named `stem` (with a number when the name is taken).
@@ -118,7 +131,11 @@ pub fn entries(p: &Path) -> std::io::Result<Vec<Entry>> {
 
 /// `paths` added at the end (those it has already stay where they are).
 pub fn add(p: &Path, paths: &[PathBuf]) -> std::io::Result<usize> {
-    let mut v = read(p)?;
+    let mut v = match read(p) {
+        Ok(v) => v,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
+    };
     let before = v.len();
     for q in paths {
         if !v.contains(q) {

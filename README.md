@@ -402,28 +402,36 @@ aren't unpacked. Both writing into zips and search come later (see
 
 ### Collections
 
-A collection is a list of real files and folders from anywhere, browsed like a folder:
-the same columns, filter, preview and keys, and each row says which folder it is in.
-What you do to a row you do to the real file: move, copy, rename, trash (journaled and
-undoable as always). `M` moves the real files out of their folders, and their rows out of the
-collection (undo brings both back). Moved any other way (renamed, or from a folder list),
-a file stays in every collection that has it, under its new path. One that is gone
-(deleted behind lazyfile's back, or trashed) shows as "gone" until you take it out.
+The collection is a set of real files and folders from anywhere, gathered over time: the
+selection here, a search's hits there, a command's results. There is one. It lasts:
+leaving it, `Esc` and quitting keep it, until you drop it.
 
-- **`:collect`** fills the one temporary list and opens it, replacing what it held: the
-  selection; without one, of a search's
-  hits (`F1` in the search, then `collect`); else of the paths in the command output shown
-  (`:!find . -name "*.jpg"`, or `:find_duplicates`, whose groups it collects).
-- **`:uncollect`** takes the selection (or the focused row) out of the collection. The
-  files stay where they are: removing from a collection and trashing are never the same key.
-- **In the [jump list](#jump-list)** the newest collections have a section of their own.
-  `M` / `C` onto a collection there add the files to it (nothing moves).
-- `←` (Backspace) goes back to the folder you opened the collection from, on the row
-  focused if it is there. The list stays until the next `:collect` (the jump list has it).
-- Collections are small text files (`name.collection`: a header line, then one path per
-  line). The temporary list is `collected.collection` in the state folder
-  (`collections/`); to keep one, copy it under another name. Any collection file opens
-  like a folder, wherever it is.
+It opens like a folder, with the filter, preview and keys of one. Each row shows its path
+as the search does (`~/Pictures/2024/photo-001.jpg`), with its size and date; there is no
+size bar, since the rows come from many folders. What you do to a row you do to the real
+file: copy, rename, trash (journaled and undoable as always). `M` moves the real files out
+of their folders, and their rows out of the collection (undo brings both back). Moved any
+other way (renamed, or from a folder list), a file stays in the collection under its new
+path. One that is gone (deleted behind lazyfile's back, or trashed) shows as "gone" until
+you take it out.
+
+- **`:collect`** adds to it: the selection; without one, a search's hits (`F1` in the
+  search, then `collect`); else the paths in the command output shown (`:!find . -name
+  "*.jpg"`, or `:find_duplicates`, whose groups it collects). Paths it has stay once. You
+  stay where you are, in the search too.
+- **`:collection`** opens it. So does its row at the top of the [jump list](#jump-list),
+  which says how many paths it holds; `M` / `C` onto that row add the files to it
+  (nothing moves).
+- **`:uncollect`** takes the selection (or the focused row) out of it. The files stay
+  where they are: taking out of the collection and trashing are never the same key.
+- **`:drop_collection`** empties it, after a question. Its file goes to the trash, so `U`
+  brings it back; the files in it stay.
+- `←` (Backspace) goes back to the folder you opened it from, on the row focused if it is
+  there.
+- `… | lazyfile` adds the paths piped in, and starts in the collection.
+- The collection is a small text file, `collection.collection` (a header line, then one
+  path per line) in the state folder (`collections/`); to keep a set of paths, copy it
+  under another name. Any collection file opens like a folder, wherever it is.
 
 ### Two panels
 
@@ -961,8 +969,10 @@ a file (not in the dialogs, the search or quick edit).
 | `bookmark` | `W` | `W` | Bookmark the focused folder (on a file: this folder) |
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
-| `collect` | | | The selection (or a search's hits, or the command output's paths) as one [collection](#collections), opened like a folder; replaces the last one |
-| `uncollect` | | | Take the selection (or the focused row) out of this collection: the files stay |
+| `collect` | | | Add the selection (or a search's hits, or the command output's paths) to the [collection](#collections) |
+| `collection` | | | Open the collection |
+| `uncollect` | | | Take the selection (or the focused row) out of the collection: the files stay |
+| `drop_collection` | | | Empty the collection, after a question (its file to the trash: `U` brings it back); the files stay |
 | `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `rename` | `R` | `R` | Rename |
@@ -1187,7 +1197,7 @@ contents are kept for a month in lazyfile's state folder (`saved/`).
 | `~/.local/state/lazyfile/bookmarks.json` | The bookmarks (made once from `spaces.json` of earlier versions) |
 | `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders (the last 300; several lazyfiles quitting add theirs to it), the commands run last and the command line's history (merged like the folders), what the compare view lists, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
 | `~/.local/state/lazyfile/folders.txt` | The folder index: every folder below your home and bookmarks (names and dates, to a depth of 8), for the jump list to find folders by name. Walked in the background when older than six hours, corrected by every folder lazyfile lists; `folder_index = false` turns it off |
-| `~/.local/state/lazyfile/collections/` | [Collections](#collections): `collected.collection`, the list `:collect` fills, and any you keep there |
+| `~/.local/state/lazyfile/collections/` | [The collection](#collections): `collection.collection`, and any you keep there |
 | `~/.local/state/lazyfile/hashes.txt` | The duplicate index: files you previewed, copied or moved, with their size, date and hashes, to say where the same content is too |
 | `~/.cache/lazyfile/sizes.json` | Folder sizes |
 

@@ -4,7 +4,6 @@ use super::*;
 /// The most folders the jump list shows from the folder index.
 const FOUND: usize = 10;
 /// The most collections the jump list shows.
-const COLLECTIONS: usize = 5;
 
 impl App {
     /// Alt+← / Alt+→: the folder before (or after) in the history.
@@ -72,6 +71,15 @@ impl App {
             return out.into_iter().map(|p| JumpRow::plain(p, JumpKind::Typed)).collect();
         }
         let mut rows = vec![JumpRow::plain(h.origin.clone(), JumpKind::Here)];
+        // the collection, when it holds something: first (a place of its own, kept)
+        if let Some(dir) = &self.collections_dir {
+            let c = crate::collection::the(dir);
+            let n = crate::collection::count(&c);
+            if n > 0 {
+                let s = if n == 1 { "" } else { "s" };
+                rows.push(JumpRow { label: format!("collection · {n} path{s}"), go: c.clone(), path: c, kind: JumpKind::Collection, key: None });
+            }
+        }
         for (i, b) in self.bookmarks.list.iter().enumerate() {
             rows.push(JumpRow { path: b.root.clone(), go: b.root.clone(), kind: JumpKind::Bookmark(i), key: b.key, label: b.name() });
         }
@@ -83,14 +91,6 @@ impl App {
         for p in &h.items {
             if *p != h.origin && !rows.iter().any(|r| r.path == *p) {
                 rows.push(JumpRow::plain(p.clone(), JumpKind::Recent));
-            }
-        }
-        // the newest collections
-        if let Some(dir) = &self.collections_dir {
-            for c in crate::collection::list(dir).into_iter().take(COLLECTIONS) {
-                if !rows.iter().any(|r| r.path == c) {
-                    rows.push(JumpRow { label: crate::collection::name(&c), go: c.clone(), path: c, kind: JumpKind::Collection, key: None });
-                }
             }
         }
         if !h.filter.is_empty() {

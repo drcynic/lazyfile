@@ -137,10 +137,8 @@ fn main() -> Result<()> {
     let mut app = App::new(cfg, start, app::Env::system());
     // the folder index: read, and walked in the background when stale
     app.start_folder_index();
-    if !piped.is_empty()
-        && let Some(dir) = app.collections_dir.clone()
-    {
-        app.make_collection(&dir, "piped", &piped);
+    if !piped.is_empty() {
+        app.add_to_collection(&piped, true);
     }
     // contents kept for undoing quick-edit saves: a month
     ops::Journal::at(ops::Journal::default_path()).prune_saved(30);

@@ -823,7 +823,8 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     // the size bar, when there's room for it too
     let bar_at = right_w + BAR_W + 1 + 32;
     let (bar_w, bar_k) = match ctx.max_size {
-        Some(_) if right_w > 0 && w >= bar_at => (BAR_W + 1, ramp(bar_at)),
+        // (not in a collection: its rows come from anywhere, so their sizes compare nothing)
+        Some(_) if right_w > 0 && w >= bar_at && app.collection.is_none() => (BAR_W + 1, ramp(bar_at)),
         _ => (0, 0.0),
     };
     // the git mark: two columns, in a repository
@@ -860,14 +861,10 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         None
     };
     // then what's unusual about its permissions; the ones worth a second look in peach
-    // in a collection: where each row is (rows come from anywhere)
-    // (cut at the start to the room the row has: the end of the path says most)
-    let place_room = w.saturating_sub(right_w + icon.width() + 4 + e.name.width() + 1 + 4 + 3);
-    let place = app.collection.as_ref().and_then(|_| e.path.parent()).filter(|_| place_room > 8).map(|p| format!("in {}", trunc_start(&crate::ui::tilde(p), place_room)));
+    // in a collection: where each row is, before its name (rows come from anywhere), as
+    // the search shows its hits: the folders shaded
+    let folder = app.collection.as_ref().and_then(|_| e.path.parent()).map(|p| format!("{}/", crate::ui::tilde(p).trim_end_matches('/')));
     let mut words: Vec<(&str, bool)> = what.map(|w| (w, false)).into_iter().collect();
-    if let Some(p) = &place {
-        words.insert(0, (p.as_str(), false));
-    }
     if app.cfg.permission_marks {
         words.extend(e.perm.words());
     }
@@ -885,6 +882,15 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         hint_w
     };
     let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint_w + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 } + 2 * usize::from(copied));
+    // the folder gets what the name leaves, cut at its start (its end says most)
+    let folder = folder.map(|f| {
+        let room = name_room.saturating_sub(name_w);
+        if f.width() <= room { f } else if room > 4 { trunc_start(&f, room) } else { String::new() }
+    });
+    let name_room = name_room.saturating_sub(folder.as_ref().map_or(0, |f| f.width()));
+    if let Some(f) = folder.filter(|f| !f.is_empty()) {
+        spans.push(Span::styled(f, fg(shade(blend(name_color, BASE, 0.5)))));
+    }
     let shown = trunc_middle(&name, name_room);
     let mut style = fg(name_color);
     if e.is_dir {

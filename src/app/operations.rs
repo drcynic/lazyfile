@@ -434,6 +434,13 @@ impl App {
                 self.refresh_panel();
             }
         }
+        // the collection shown was dropped (its file trashed): back where it was opened
+        if self.collection.as_ref().is_some_and(|c| !c.exists()) {
+            self.go_up();
+        }
+        if self.panel.as_ref().is_some_and(|p| p.dir.extension().is_some_and(|x| x == crate::collection::EXT)) {
+            self.refresh_panel();
+        }
         // the duplicate index follows what moved, was copied, went to the trash
         if let Some(d) = &self.dupes {
             for s in &batch.steps {

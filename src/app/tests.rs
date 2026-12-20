@@ -4813,6 +4813,7 @@ fn a_collection_of_the_selection_acts_on_the_real_files() {
     app.on_key(ch(' '));
     app.on_key(key(KeyCode::Esc));
     app.collect();
+    app.open_collection();
     let c = app.collection.clone().expect("opened");
     assert!(c.starts_with(d.path().join("side/collections")), "kept in the state folder");
     assert_eq!(app.cwd, c);
@@ -4824,7 +4825,7 @@ fn a_collection_of_the_selection_acts_on_the_real_files() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 12)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("main.rs") && screen.contains("/root/src)"), "{screen}");
+    assert!(screen.contains("/root/src/main.rs"), "{screen}");
     // moved to a folder with the picker: the row leaves with the file
     let dest = r.join("sorted");
     std::fs::create_dir(&dest).unwrap();
@@ -4863,14 +4864,15 @@ fn collections_are_in_the_jump_list_and_take_what_is_sent_to_them() {
     let (d, mut app) = fixture();
     let r = root(&d);
     let dir = d.path().join("side/collections");
-    let c = crate::collection::create(&dir, "to look at", &[r.join("beta.rs")]).unwrap();
+    let c = crate::collection::the(&dir);
+    crate::collection::write(&c, &[r.join("beta.rs")]).unwrap();
     // M on a file, Enter on the collection's row: added, the file stays
     type_text(&mut app, "alpha");
     app.on_key(key(KeyCode::Esc));
     app.on_key(ch('M'));
     let rows = app.jump_rows();
     let at = rows.iter().position(|row| row.kind == JumpKind::Collection && row.path == c).expect("listed");
-    assert_eq!(rows[at].label, "to look at");
+    assert_eq!(rows[at].label, "collection · 1 path");
     if let Mode::History(h) = &mut app.mode {
         h.cursor = at;
     }
@@ -4894,29 +4896,57 @@ fn collections_are_in_the_jump_list_and_take_what_is_sent_to_them() {
 }
 
 #[test]
-fn duplicate_groups_and_command_output_become_collections() {
+fn the_collection_is_added_to_and_lasts_until_dropped() {
     let (d, mut app) = fixture();
     let r = root(&d);
+    // a command's paths: added (only those that exist); where you are stays
     app.cmd.show_text("find_duplicates", &r, vec!["1 groups".into(), String::new(), "4 × 2".into(), format!("  {}", r.join("alpha.txt").display()), "  ./beta.rs".into(), "  nothing-here.txt".into()]);
     app.collect();
-    let c = app.collection.clone().expect("opened");
-    assert_eq!(crate::collection::name(&c), crate::collection::TEMPORARY, "the one list");
+    assert_eq!(app.cwd, r, "not opened");
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    assert_eq!(crate::collection::name(&c), crate::collection::THE);
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("alpha.txt"), r.join("beta.rs")], "only paths that exist");
-    // ← back, collected again: the same list, what it held replaced
+    // collected again: added to it, what it had stays (once)
+    app.cmd.run = None;
+    app.selection.insert(r.join("beta.rs"));
+    app.selection.insert(r.join("src/main.rs"));
+    app.collect();
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("alpha.txt"), r.join("beta.rs"), r.join("src/main.rs")]);
+    assert!(app.selection.is_empty());
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("Added 1") && m.0.contains("1 were in it")), "{:?}", app.message);
+    // in the jump list: one row, first, with how many it holds
+    backtick(&mut app);
+    let rows = app.jump_rows();
+    assert_eq!(rows.iter().filter(|r| r.kind == JumpKind::Collection).count(), 1);
+    assert!(rows.iter().find(|r| r.kind != JumpKind::Here).is_some_and(|row| row.kind == JumpKind::Collection && row.label.contains("3 paths")));
+    app.on_key(key(KeyCode::Esc));
+    // :collection opens it: each row its folder, then its name, as the search shows them
+    app.open_collection();
+    settle(&mut app);
+    assert_eq!(app.cwd, c);
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 12)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("root/src/main.rs"), "{screen}");
+    assert!(!screen.contains("(in "), "{screen}");
+    // ← back: it stays
     app.go_up();
     settle(&mut app);
     assert_eq!(app.cwd, r);
-    app.selection.insert(r.join("beta.rs"));
-    app.collect();
-    assert_eq!(app.collection.as_ref(), Some(&c));
-    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("beta.rs")]);
+    assert_eq!(crate::collection::count(&c), 3);
+    // dropped, from inside it: asks, the file to the trash, back out; U brings it back
+    app.open_collection();
     settle(&mut app);
-    // from inside it: replaced, shown at once
-    app.select_all();
-    app.collect();
-    assert_eq!(app.cwd, c);
-    assert_eq!(app.entries.len(), 1);
-    assert_eq!(crate::collection::list(&d.path().join("side/collections")).len(), 1, "nothing piles up");
+    app.drop_collection();
+    assert!(matches!(&app.mode, Mode::Confirm { question, .. } if question.contains("3 paths")));
+    app.on_key(ch('y'));
+    settle(&mut app);
+    assert!(!c.exists());
+    assert_eq!(app.cwd, r, "back where it was opened");
+    assert!(r.join("alpha.txt").exists(), "the files stay");
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert_eq!(crate::collection::count(&c), 3);
 }
 
 #[test]
