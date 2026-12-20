@@ -327,6 +327,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         if gutter > 0 && !tree && !heading {
             spans.push(match r.key {
                 Some(k) => Span::styled(format!("{k} "), fg(accent).bold()),
+            // an external drive without a number: its icon there
+                None if r.kind == JumpKind::Drive && !icons().drive.is_empty() && app.drives.iter().any(|d| d.root == r.path && !d.internal) => Span::styled(format!("{} ", icons().drive), fg(if marked { TEXT } else { SUBTEXT })),
                 None => Span::raw("  "),
             });
         }

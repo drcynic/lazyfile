@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Jump list: an external drive shows the USB icon in the number column (none when it has
+  a number).
 - Jump list: `Ctrl+E` ejects a drive (`Del`, the key of deleting, no longer does). The
   footer names only what the focused row has: `del unbookmark` on a bookmark, `ctrl-e
   eject` on a drive.

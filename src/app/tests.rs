@@ -5522,3 +5522,21 @@ fn in_the_jump_list_capitals_dont_filter_q_quits_and_its_number_again_unsets_it(
     app.on_key(ch('Q'));
     assert!(app.quit);
 }
+
+#[test]
+fn an_external_drive_has_its_icon_in_the_number_column() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let i = app.bookmarks.add(&r.join("src"));
+    app.bookmarks.set_key(i, Some(1));
+    let disk = |label: &str, root: &str, internal| crate::drives::Drive { root: r.join(root), label: label.into(), fs: "exfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal };
+    app.drives = vec![disk("C: Windows", "src", true), disk("D: ESD-USB", "out", false)];
+    std::fs::create_dir_all(r.join("out")).unwrap();
+    backtick(&mut app);
+    let screen = screen_text(&mut app);
+    let icon = crate::theme::icons().drive;
+    if !icon.is_empty() {
+        assert!(screen.contains(&format!("{icon} D: ESD-USB")), "{screen}");
+        assert!(!screen.contains(&format!("{icon} C: Windows")), "a built-in disk: none");
+    }
+}
