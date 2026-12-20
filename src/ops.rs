@@ -461,7 +461,7 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     ctx.journal.write("step", &batch.label, &detail);
     let step = match p {
         Planned::Copy(from, to) => {
-            copy_any(&from, &to, ctx)?;
+            copy_whole(&from, &to, ctx)?;
             let stamp = Stamp::of(&to).ok_or_else(|| anyhow!("copy of {} vanished", from.display()))?;
             Step::Copied { from, to, stamp }
         }
@@ -1106,6 +1106,23 @@ fn report(ctx: &mut Ctx, bytes: u64, force: bool) {
 }
 
 /// Copy a file, folder (recursively) or symlink (as a link, never followed).
+/// [`copy_any`], all or nothing: stopped or failed part way, what it made of `to` goes
+/// again (all of it new: `to` didn't exist, and the original is untouched), so nothing
+/// half-copied is left behind outside the journal. Links inside are removed, never followed.
+fn copy_whole(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
+    if exists(to) {
+        bail!("{} exists", to.display());
+    }
+    let res = copy_any(from, to, ctx);
+    if res.is_err() && exists(to) {
+        let _ = match std::fs::symlink_metadata(to) {
+            Ok(m) if m.is_dir() => std::fs::remove_dir_all(to),
+            _ => std::fs::remove_file(to),
+        };
+    }
+    res
+}
+
 fn copy_any(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
     if exists(to) {
         bail!("{} exists", to.display());
@@ -1182,7 +1199,7 @@ fn move_any(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
     match std::fs::rename(from, to) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
-            copy_any(from, to, ctx)?;
+            copy_whole(from, to, ctx)?;
             // the copy checked before the original goes
             if !same_tree(from, to) {
                 bail!("the copy of {} doesn't match it: the original stays where it is", from.display());
@@ -1340,6 +1357,29 @@ mod tests {
         root: PathBuf,
         trash: FolderTrash,
         journal: Journal,
+    }
+
+    #[test]
+    fn a_copy_stopped_part_way_leaves_nothing_half_copied() {
+        let t = setup();
+        for i in 1..=5 {
+            t.write(&format!("videos/clip-00{i}.mp4"), &"x".repeat(1000));
+        }
+        fs::create_dir(t.p("stick")).unwrap();
+        // stopped once the first file is copied
+        let cancel = AtomicBool::new(false);
+        let mut p = |x: &Progress| {
+            if x.done >= 1000 {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        };
+        let mut ctx = Ctx { trash: &t.trash, journal: &t.journal, cancel: &cancel, progress: &mut p };
+        // (a move to another drive copies the same way; on one drive it is a rename)
+        let (b, e) = run(Request::Copy { sources: vec![t.p("videos")], dest: t.p("stick"), conflict: Conflict::Skip }, &mut ctx);
+        assert!(e.is_some(), "stopped");
+        assert!(b.steps.is_empty());
+        assert!(!t.p("stick/videos").exists(), "the partial copy went");
+        assert_eq!(fs::read_dir(t.p("videos")).unwrap().count(), 5, "the original untouched");
     }
 
     fn setup() -> T {

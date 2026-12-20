@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A copy (or a move to another drive) stopped part way removes what it had copied of the
+  item; the original stays untouched. Before, the half-copied folder stayed, outside undo.
 - A move to another drive shows its progress bar and the time left, as a copy does.
 - The trash no longer asks for a folder without a single file below it (hidden files count).
 - Preview: "Also in" leaves out copies on an external drive (unless the file is on that drive
