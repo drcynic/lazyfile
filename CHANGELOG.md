@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `:compare`: a side on a read-only drive says so in the title, gets nothing proposed towards
+  it, and `<` / `>` towards it say why. `]` and `[` list only the rows going to the right or
+  to the left (again: both), said in the bottom rule.
 - `:compare` takes the selection: one folder selected on each side compares those two
   (`mp3/` against `_mp3/`); else a side with items selected is only those (`mp3 (3
   selected)` in the title). New `compare_skip`: the folders the system keeps on a drive

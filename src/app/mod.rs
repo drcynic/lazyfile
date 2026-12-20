@@ -166,6 +166,10 @@ pub struct CompareView {
     pub right: PathBuf,
     /// A side narrowed to the items selected in it (their names; None: all of it).
     pub only: [Option<Vec<String>>; 2],
+    /// A side on a drive mounted read-only: nothing goes there.
+    pub read_only: [bool; 2],
+    /// Only the rows going one way (`]` to the right, `[` to the left); None: both.
+    pub one_way: Option<crate::compare::Dir>,
     pub opts: crate::compare::Options,
     /// None while comparing.
     pub outcome: Option<crate::compare::Outcome>,
@@ -222,7 +226,7 @@ impl CompareView {
     /// may have been replaced since the view was made).
     pub fn refilter_at(&mut self, at: Option<String>) {
         self.view = match self.rows() {
-            Some(o) => (0..o.rows.len()).filter(|&i| self.show.lists(&o.rows[i])).collect(),
+            Some(o) => (0..o.rows.len()).filter(|&i| self.show.lists(&o.rows[i]) && self.one_way.is_none_or(|d| self.dir(&o.rows[i]) == d)).collect(),
             None => Vec::new(),
         };
         let rows = self.rows().map(|o| &o.rows);
@@ -271,6 +275,8 @@ impl CompareView {
         use crate::compare::State;
         std::mem::swap(&mut self.left, &mut self.right);
         self.only.swap(0, 1);
+        self.read_only.swap(0, 1);
+        self.one_way = self.one_way.map(|d| d.mirrored());
         self.dirs.values_mut().for_each(|d| *d = d.mirrored());
         let mut renamed = Vec::new();
         for r in self.outcome.iter_mut().flat_map(|o| o.rows.iter_mut()) {
@@ -302,8 +308,19 @@ impl CompareView {
     }
 
     /// Which way a row goes: as set by hand, else as proposed.
+    /// Nothing goes to a read-only side.
     pub fn dir(&self, r: &crate::compare::Row) -> crate::compare::Dir {
-        self.dirs.get(&r.rel).copied().filter(|d| r.allows(*d)).unwrap_or_else(|| r.proposed())
+        let d = self.dirs.get(&r.rel).copied().filter(|d| r.allows(*d)).unwrap_or_else(|| r.proposed());
+        if self.goes_to_read_only(d) { crate::compare::Dir::Skip } else { d }
+    }
+
+    /// Whether `d` goes to a side that is read-only.
+    pub fn goes_to_read_only(&self, d: crate::compare::Dir) -> bool {
+        match d {
+            crate::compare::Dir::ToRight => self.read_only[1],
+            crate::compare::Dir::ToLeft => self.read_only[0],
+            crate::compare::Dir::Skip => false,
+        }
     }
 
     /// The rows listed that have a direction (that can be chosen).

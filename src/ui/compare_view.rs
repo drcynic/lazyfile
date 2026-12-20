@@ -263,10 +263,17 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     // the right one starting there): one parent (dim) and the part that tells the two
     // apart (bright)
     let (mut lname, mut rname) = telling_apart(&c.left, &c.right);
-    // a side narrowed to its selection: how many
-    for (name, only) in [(&mut lname, &c.only[0]), (&mut rname, &c.only[1])] {
+    // a side narrowed to its selection: how many; on a read-only drive: that
+    for (name, only, ro) in [(&mut lname, &c.only[0], c.read_only[0]), (&mut rname, &c.only[1], c.read_only[1])] {
+        let mut notes = Vec::new();
         if let Some(v) = only {
-            name.1.push_str(&format!(" ({} selected)", v.len()));
+            notes.push(format!("{} selected", v.len()));
+        }
+        if ro {
+            notes.push("read-only".to_string());
+        }
+        if !notes.is_empty() {
+            name.1.push_str(&format!(" ({})", notes.join(", ")));
         }
     }
     let named = |(parent, own): (String, String), col: Color| vec![Span::styled(parent, fg(blend(col, BASE, 0.55))), Span::styled(own, fg(col).bold())];
@@ -351,6 +358,17 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         Span::styled(c.show.label(), shown_c),
         Span::styled(" (f) ", fg(OVERLAY0)),
     ]);
+    // one way only: said beside it
+    let options = match c.one_way {
+        Some(d) => {
+            let mut v = options.spans;
+            v.push(Span::styled("· ", rule));
+            v.push(Span::styled(if d == crate::compare::Dir::ToRight { "only ▶" } else { "only ◀" }, fg(PEACH)));
+            v.push(Span::styled(if d == crate::compare::Dir::ToRight { " (]) " } else { " ([) " }, fg(OVERLAY0)));
+            Line::from(v)
+        }
+        None => options,
+    };
     // in the middle of the bottom rule, under the arrows: what goes each way, mirrored
     // (the chosen rows, yellow; with none chosen, what could go, dim)
     let sync_line = sync_sum.filter(|([r, l], _)| r.0 + l.0 > 0).map(|([(rn, rb, _), (ln, lb, _)], any)| {
@@ -609,7 +627,9 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     if c.view.is_empty() && c.outcome.is_some() {
         let (none, others) = empty_note(c);
         let mut note = vec![Line::styled(format!(" {none}"), fg(SUBTEXT))];
-        if !others.is_empty() {
+        if c.one_way.is_some() {
+            note.push(Line::styled(format!(" {others}"), fg(OVERLAY0)));
+        } else if !others.is_empty() {
             note.push(Line::from(vec![Span::styled(" f", fg(LAVENDER).bold()), Span::styled(format!(" switches the view: {others}"), fg(OVERLAY0))]));
         }
         f.render_widget(Paragraph::new(note), list);
@@ -777,6 +797,13 @@ pub(super) fn progress_text(sizes: &crate::sizes::Sizes, c: &crate::app::Compare
 /// (`2 new · 15 moved`; empty: nothing anywhere).
 fn empty_note(c: &crate::app::CompareView) -> (&'static str, String) {
     use crate::app::Show;
+    use crate::compare::Dir;
+    // one way only: that is what hides the rest
+    match c.one_way {
+        Some(Dir::ToRight) => return ("Nothing goes to the right.", "] shows both ways".into()),
+        Some(Dir::ToLeft) => return ("Nothing goes to the left.", "[ shows both ways".into()),
+        _ => {}
+    }
     let t = c.tally();
     let none = match c.show {
         Show::Changed => "No changed files.",

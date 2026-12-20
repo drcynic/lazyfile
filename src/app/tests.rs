@@ -5838,3 +5838,50 @@ fn compare_takes_the_selection() {
     c.swap();
     assert!(c.only[0].is_none() && c.only[1].is_some());
 }
+
+#[test]
+fn compare_one_way_and_a_read_only_side() {
+    use crate::compare::Dir;
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    std::fs::write(a.join("only-left.txt"), "l").unwrap();
+    std::fs::write(b.join("only-right.txt"), "r").unwrap();
+    app.compare_show = crate::app::Show::ChangedNew;
+    app.go_to(&a);
+    app.open_panel(&b);
+    app.start_compare();
+    let t0 = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()) && t0.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    let listed = |app: &App| -> Vec<String> {
+        let Mode::Compare(c) = &app.mode else { panic!() };
+        c.view.iter().map(|&i| c.outcome.as_ref().unwrap().rows[i].rel.clone()).collect()
+    };
+    // ] only what goes to the right, [ only what goes to the left; again: both
+    app.on_key(ch(']'));
+    assert_eq!(listed(&app), ["only-left.txt"]);
+    app.on_key(ch('['));
+    assert_eq!(listed(&app), ["only-right.txt"]);
+    app.on_key(ch('['));
+    assert_eq!(listed(&app).len(), 2);
+    // the left side read-only: nothing proposed towards it, and < says why
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    c.read_only = [true, false];
+    let right_only = c.outcome.as_ref().unwrap().rows.iter().find(|r| r.rel == "only-right.txt").unwrap().clone();
+    assert_eq!(c.dir(&right_only), Dir::Skip);
+    c.cursor = c.view.iter().position(|&i| c.outcome.as_ref().unwrap().rows[i].rel == "only-right.txt").unwrap();
+    app.on_key(ch('<'));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("left side is read-only")));
+    // an empty one-way list says what hides the rest
+    app.on_key(ch('['));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 12)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("Nothing goes to the left.") && screen.contains("[ shows both ways") && screen.contains("only ◀"), "{screen}");
+}

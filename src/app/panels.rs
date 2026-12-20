@@ -125,6 +125,8 @@ impl App {
             return self.info("Both panels show the same folder");
         }
         self.mode = Mode::Compare(Box::new(CompareView {
+            read_only: [crate::drives::read_only(&left), crate::drives::read_only(&right)],
+            one_way: None,
             left,
             right,
             only,
@@ -326,6 +328,13 @@ impl App {
                 Some(v) => c.cursor = v,
                 None => self.info("Not moved: no other half to go to"),
             },
+            // only the rows going one way: ] to the right, [ to the left (again: both)
+            KeyCode::Char(ch @ (']' | '[')) => {
+                use crate::compare::Dir;
+                let d = if ch == ']' { Dir::ToRight } else { Dir::ToLeft };
+                c.one_way = if c.one_way == Some(d) { None } else { Some(d) };
+                c.refilter();
+            }
             // which rows: changed, changed + new, all
             KeyCode::Char('f') => {
                 c.show = c.show.next();
@@ -348,6 +357,9 @@ impl App {
                 use crate::compare::Dir;
                 let Some(r) = c.focused().cloned() else { return };
                 let want = if ch == '>' { Dir::ToRight } else { Dir::ToLeft };
+                if c.goes_to_read_only(want) {
+                    return self.info(format!("The {} side is read-only: nothing goes there", if want == Dir::ToLeft { "left" } else { "right" }));
+                }
                 if !r.allows(want) {
                     let why = if r.left.as_ref().zip(r.right.as_ref()).is_some_and(|(a, b)| a.is_dir || b.is_dir) { "a file and a folder of the same name: nothing is replaced" } else { "nothing on that side to copy" };
                     return self.info(format!("Can't: {why}"));

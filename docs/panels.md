@@ -76,6 +76,7 @@ than a minute, it points to `b` (by size and date: nothing read).
 | `→` | read the differences (`Shift+↑↓` the next pair, `←` back) |
 | `f` | list: changed and new, all, only changed, moved (kept; an empty list says what the others hold: `No changed files. f switches the view: 2 new · 15 moved`) |
 | `b` | by content, or by size and date |
+| `]` `[` | only the rows going to the right, or to the left (again: both); said in the bottom rule (`only ▶`) |
 | `F5` | compare again |
 | `w` | wrap long lines |
 | `Ctrl+X` | swap sides |
@@ -92,6 +93,8 @@ Choose rows, check, go:
 | `>` `<` | set the direction |
 | `c` | sync: shows the totals and asks once; `y` copies |
 
+- A side on a drive mounted read-only says so in the title (`mp3 (read-only)`): nothing is
+  proposed towards it, and `<` / `>` towards it say why.
 - The proposed direction is the newer file, or the one on one side only. Files that
   differ with neither newer have none until you set it.
 - What gets replaced goes to the trash first. Dates are kept. A file changed since the
