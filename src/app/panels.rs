@@ -286,7 +286,7 @@ impl App {
                 KeyCode::PageUp => c.diff_scroll = c.diff_scroll.saturating_sub(page as usize),
                 KeyCode::PageDown => c.diff_scroll += page as usize,
                 KeyCode::Home => c.diff_scroll = 0,
-                KeyCode::Left | KeyCode::Esc | KeyCode::Char('h') => c.reading = false,
+                KeyCode::Left | KeyCode::Esc | KeyCode::Backspace | KeyCode::Char('h') => c.reading = false,
                 _ => {}
             }
             return;
@@ -302,7 +302,8 @@ impl App {
         }
         match k.code {
             KeyCode::Right | KeyCode::Enter | KeyCode::Char('l') => c.reading = true,
-            KeyCode::Esc | KeyCode::Char('q') => {
+            // back to the two panels (← and Backspace too: back, as in the list)
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Left | KeyCode::Backspace | KeyCode::Char('h') => {
                 c.stop.store(true, std::sync::atomic::Ordering::Relaxed);
                 self.mode = Mode::Normal;
             }

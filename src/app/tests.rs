@@ -3974,6 +3974,12 @@ fn the_compare_list_grows_while_comparing() {
     let Mode::Compare(c) = &app.mode else { panic!() };
     assert_eq!((c.view.len(), c.found.is_none()), (3, true));
     assert_eq!(c.focused().map(|r| r.rel.as_str()), Some("only-left-1.txt"));
+    // reading the differences: Backspace steps back; again: back to the two panels
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Backspace));
+    assert!(matches!(&app.mode, Mode::Compare(c) if !c.reading));
+    app.on_key(key(KeyCode::Backspace));
+    assert!(matches!(app.mode, Mode::Normal), "back, as in the list");
 }
 
 #[test]

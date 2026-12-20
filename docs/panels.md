@@ -68,7 +68,7 @@ than a minute, it points to `b` (by size and date: nothing read).
 | `F5` | compare again |
 | `w` | wrap long lines |
 | `Ctrl+X` | swap sides |
-| `Esc` | back to the two panels |
+| `Esc` `←` `Backspace` | back to the two panels |
 
 ### Syncing
 

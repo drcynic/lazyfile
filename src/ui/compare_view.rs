@@ -721,6 +721,7 @@ pub(super) fn progress_text(sizes: &crate::sizes::Sizes, c: &crate::app::Compare
     if c.seen.matching.load(Relaxed) {
         return format!("comparing… moved files, {items} items");
     }
+    let mut s = format!("comparing by {}…", if c.opts.quick { "size and date" } else { "content" });
     let done = c.seen.bytes.load(Relaxed);
     let size = |p: &std::path::Path| match sizes.get(p) {
         crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => Some(b),
@@ -728,14 +729,13 @@ pub(super) fn progress_text(sizes: &crate::sizes::Sizes, c: &crate::app::Compare
     };
     let total = size(&c.left).zip(size(&c.right)).map(|(l, r)| l + r).filter(|&t| t > 0);
     let elapsed = c.started.elapsed();
-    let mut s = match total {
+    match total {
         // (folders left out by search_skip are in the sizes: never quite all of it)
-        Some(t) => format!("comparing… {} %", (done as f64 * 100.0 / t as f64).min(99.0) as u64),
-        None => format!("comparing… {items} items, {}", crate::listing::rough_size(done)),
-    };
-    let left = total.and_then(|t| crate::ui::footer::time_left(done, t, elapsed));
-    if let Some(l) = &left {
-        s.push_str(&format!(" · {l}"));
+        Some(t) => s.push_str(&format!(" {} %", (done as f64 * 100.0 / t as f64).min(99.0) as u64)),
+        None => s.push_str(&format!(" {items} items, {}", crate::listing::rough_size(done))),
+    }
+    if let Some(l) = total.and_then(|t| crate::ui::footer::time_left(done, t, elapsed)) {
+        s.push_str(&format!("  {l}"));
     }
     // reading takes a while: the quick way, said where the wait is
     let slow = match total {
@@ -743,7 +743,7 @@ pub(super) fn progress_text(sizes: &crate::sizes::Sizes, c: &crate::app::Compare
         _ => elapsed.as_secs() >= 20,
     };
     if !c.opts.quick && slow {
-        s.push_str(" · b: by size and date, quicker");
+        s.push_str("  b: by size and date, quicker");
     }
     s
 }
