@@ -270,6 +270,8 @@ impl App {
                     self.edit = Some(p);
                 }
             }
+            // N T (a new folder, a new file): nothing here, a search has no folder of its own
+            KeyCode::Char('N' | 'T') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {}
             // Q quits; G (go to a typed path) leaves for where it goes
             KeyCode::Char(c @ ('Q' | 'G')) if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 let hit = s.focused();
@@ -280,7 +282,7 @@ impl App {
                 }
                 self.on_list_key(k);
             }
-            // the other commands (M C N T U Y W …): on the hit (the list goes to it behind),
+            // the other commands (M C U Y W …): on the hit (the list goes to it behind),
             // the search kept and back once they are done (see `back_from_question`)
             KeyCode::Char(c) if !s.in_grep && c.is_ascii_uppercase() && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 let hit = s.focused();

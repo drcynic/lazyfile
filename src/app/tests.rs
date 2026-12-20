@@ -1857,6 +1857,10 @@ fn capitals_in_search_are_commands() {
         app.on_key(key(KeyCode::Esc));
     }
     assert!(matches!(app.mode, Mode::Search(_)), "back in the search");
+    // N T: nothing (a search has no folder of its own)
+    app.on_key(ch('N'));
+    app.on_key(ch('T'));
+    assert!(matches!(&app.mode, Mode::Search(s) if s.input.text() == "beta"));
     app.on_key(ch('Q'));
     assert!(app.quit);
 }
