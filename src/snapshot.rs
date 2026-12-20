@@ -51,15 +51,40 @@ fn secs(t: Option<SystemTime>) -> Option<u64> {
 /// `progress` hears the files read so far and their bytes. Links are listed, never
 /// followed; `out` itself is left out when it lies inside `root`.
 pub fn write(root: &Path, out: &Path, progress: &mut dyn FnMut(&Stats)) -> std::io::Result<Stats> {
+    write_items(root, &[], out, progress)
+}
+
+/// The folder a snapshot of `items` (a selection, maybe across folders) stands in: one
+/// folder alone is its own snapshot; several share the deepest folder holding them all.
+pub fn root_of(items: &[PathBuf]) -> Option<PathBuf> {
+    if let [one] = items
+        && std::fs::symlink_metadata(one).is_ok_and(|m| m.is_dir())
+    {
+        return Some(one.clone());
+    }
+    let mut root = items.first()?.parent()?.to_path_buf();
+    for p in &items[1..] {
+        while !p.starts_with(&root) {
+            root = root.parent()?.to_path_buf();
+        }
+    }
+    Some(root)
+}
+
+/// As [`write`], with only `items` inside `root` (and the folders leading to them); none:
+/// all of it. Each item goes in whole, a folder with everything below it.
+pub fn write_items(root: &Path, items: &[PathBuf], out: &Path, progress: &mut dyn FnMut(&Stats)) -> std::io::Result<Stats> {
     let part = PathBuf::from(format!("{}.part", out.display()));
     let mut w = BufWriter::new(std::fs::File::create(&part)?);
     let mut stats = Stats::default();
     let now = secs(Some(SystemTime::now())).unwrap_or(0);
+    let only: Vec<&Path> = items.iter().map(PathBuf::as_path).filter(|p| *p != root).collect();
     let result = (|| -> std::io::Result<()> {
         writeln!(w, "[1,2,{{\"progname\":\"lazyfile\",\"progver\":{},\"timestamp\":{now}}},", json(env!("CARGO_PKG_VERSION")))?;
         let root_name = crate::ops::real_path(root).unwrap_or_else(|_| root.to_path_buf());
         let m = std::fs::metadata(root)?;
-        folder(&mut w, root, &root_name.to_string_lossy(), &m, &[out, &part], &mut stats, progress)?;
+        let mut walk = Walk { leave_out: &[out, &part], stats: &mut stats, progress };
+        walk.folder(&mut w, root, &root_name.to_string_lossy(), &m, &only)?;
         writeln!(w, "]")?;
         w.flush()
     })();
@@ -80,62 +105,84 @@ fn json(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
 }
 
-/// A folder: `[{its info}, items…]`.
-fn folder(w: &mut impl Write, dir: &Path, name: &str, m: &std::fs::Metadata, leave_out: &[&Path], stats: &mut Stats, progress: &mut dyn FnMut(&Stats)) -> std::io::Result<()> {
-    stats.folders += 1;
-    write!(w, "[{{\"name\":{}", json(name))?;
-    if let Some(t) = secs(m.modified().ok()) {
-        write!(w, ",\"mtime\":{t}")?;
-    }
-    let items = match std::fs::read_dir(dir) {
-        Ok(rd) => {
-            let mut v: Vec<_> = rd.flatten().collect();
-            v.sort_by_key(|e| e.file_name());
-            v
-        }
-        Err(_) => {
-            write!(w, ",\"read_error\":true}}]")?;
-            return Ok(());
-        }
-    };
-    write!(w, "}}")?;
-    for e in items {
-        let path = e.path();
-        if leave_out.iter().any(|p| *p == path) {
-            continue;
-        }
-        let name = e.file_name().to_string_lossy().into_owned();
-        // the entry itself, links not followed
-        let Ok(m) = std::fs::symlink_metadata(&path) else { continue };
-        writeln!(w, ",")?;
-        if m.is_dir() {
-            folder(w, &path, &name, &m, leave_out, stats, progress)?;
-            continue;
-        }
-        write!(w, "{{\"name\":{},\"asize\":{}", json(&name), if m.is_file() { m.len() } else { 0 })?;
+/// Walking the folders: what stays out, what was found so far.
+struct Walk<'a> {
+    leave_out: &'a [&'a Path],
+    stats: &'a mut Stats,
+    progress: &'a mut dyn FnMut(&Stats),
+}
+
+impl Walk<'_> {
+    /// A folder: `[{its info}, items…]`. `only`: the paths below it to put in (with the
+    /// folders leading to them); empty: everything.
+    fn folder(&mut self, w: &mut impl Write, dir: &Path, name: &str, m: &std::fs::Metadata, only: &[&Path]) -> std::io::Result<()> {
+        let stats = &mut *self.stats;
+        stats.folders += 1;
+        write!(w, "[{{\"name\":{}", json(name))?;
         if let Some(t) = secs(m.modified().ok()) {
             write!(w, ",\"mtime\":{t}")?;
         }
-        if !m.is_file() {
-            // a link, a device, …: listed, not read
-            write!(w, ",\"notreg\":true}}")?;
-            continue;
-        }
-        stats.files += 1;
-        stats.bytes += m.len();
-        match checksum(&path) {
-            Some(h) => write!(w, ",\"xxh3\":\"{h:016x}\"}}")?,
-            None => {
-                stats.unreadable += 1;
-                write!(w, ",\"read_error\":true}}")?;
+        let items = match std::fs::read_dir(dir) {
+            Ok(rd) => {
+                let mut v: Vec<_> = rd.flatten().collect();
+                v.sort_by_key(|e| e.file_name());
+                v
+            }
+            Err(_) => {
+                write!(w, ",\"read_error\":true}}]")?;
+                return Ok(());
+            }
+        };
+        write!(w, "}}")?;
+        for e in items {
+            let path = e.path();
+            if self.leave_out.iter().any(|p| *p == path) {
+                continue;
+            }
+            // a selection: its items whole, the folders on the way to them with only those
+            let below: Vec<&Path> = if only.is_empty() || only.contains(&path.as_path()) {
+                Vec::new()
+            } else {
+                let v: Vec<&Path> = only.iter().copied().filter(|p| p.starts_with(&path)).collect();
+                if v.is_empty() {
+                    continue;
+                }
+                v
+            };
+            let name = e.file_name().to_string_lossy().into_owned();
+            // the entry itself, links not followed
+            let Ok(m) = std::fs::symlink_metadata(&path) else { continue };
+            writeln!(w, ",")?;
+            if m.is_dir() {
+                self.folder(w, &path, &name, &m, &below)?;
+                continue;
+            }
+            let stats = &mut *self.stats;
+            write!(w, "{{\"name\":{},\"asize\":{}", json(&name), if m.is_file() { m.len() } else { 0 })?;
+            if let Some(t) = secs(m.modified().ok()) {
+                write!(w, ",\"mtime\":{t}")?;
+            }
+            if !m.is_file() {
+                // a link, a device, …: listed, not read
+                write!(w, ",\"notreg\":true}}")?;
+                continue;
+            }
+            stats.files += 1;
+            stats.bytes += m.len();
+            match checksum(&path) {
+                Some(h) => write!(w, ",\"xxh3\":\"{h:016x}\"}}")?,
+                None => {
+                    stats.unreadable += 1;
+                    write!(w, ",\"read_error\":true}}")?;
+                }
+            }
+            if stats.files.is_multiple_of(64) {
+                (self.progress)(stats);
             }
         }
-        if stats.files.is_multiple_of(64) {
-            progress(stats);
-        }
+        write!(w, "]")?;
+        Ok(())
     }
-    write!(w, "]")?;
-    Ok(())
 }
 
 /// Whether a file's first bytes look like an ncdu JSON export.
@@ -208,6 +255,33 @@ fn entries(item: &serde_json::Value, prefix: &str, out: &mut Vec<crate::archive:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_selection_in_one_snapshot() {
+        let d = tempfile::tempdir().unwrap();
+        let drive = d.path().join("archive");
+        for f in ["music/jazz/a.mp3", "music/rock/b.mp3", "music/pop/c.mp3", "photos/2012/d.jpg", "photos/2013/e.jpg", "notes.txt"] {
+            std::fs::create_dir_all(drive.join(f).parent().unwrap()).unwrap();
+            std::fs::write(drive.join(f), f).unwrap();
+        }
+        let paths = |v: &[&str]| v.iter().map(|p| drive.join(p)).collect::<Vec<_>>();
+        // one folder: its own snapshot; several: the folder holding them
+        assert_eq!(root_of(&paths(&["music/jazz"])), Some(drive.join("music/jazz")));
+        assert_eq!(root_of(&paths(&["music/jazz", "music/rock"])), Some(drive.join("music")));
+        assert_eq!(root_of(&paths(&["notes.txt"])), Some(drive.clone()));
+        let picked = paths(&["music/jazz", "music/rock", "photos/2012", "notes.txt"]);
+        let root = root_of(&picked).unwrap();
+        assert_eq!(root, drive, "across folders: the deepest one holding them all");
+        let out = d.path().join(file_name(&root));
+        assert!(out.to_string_lossy().contains("archive-"), "named after that folder");
+        let stats = write_items(&root, &picked, &out, &mut |_| {}).unwrap();
+        assert_eq!(stats.files, 4);
+        let (entries, about) = read(&out).unwrap();
+        assert!(about.root.ends_with("archive"));
+        let mut names: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["music", "music/jazz", "music/jazz/a.mp3", "music/rock", "music/rock/b.mp3", "notes.txt", "photos", "photos/2012", "photos/2012/d.jpg"], "only what was selected, and the folders on the way");
+    }
 
     #[test]
     fn written_and_read_back() {

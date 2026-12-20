@@ -264,13 +264,27 @@ impl App {
         self.info("Config file reset to the defaults (u undoes); they apply at the next start");
     }
 
-    /// `:snapshot`: a snapshot of the focused folder (or, on a file, of the shown one),
-    /// written into the shown folder, in a worker. A new file: nothing is replaced.
+    /// `:snapshot`: a snapshot of the selection (one file, standing in the deepest folder
+    /// that holds it all, with only the selected items in it); without one, of the focused
+    /// folder (or, on a file, of the shown one). Written into the shown folder, in a
+    /// worker. A new file: nothing is replaced.
     pub(super) fn write_snapshot(&mut self) {
         if self.archive.is_some() {
             return self.fail("Inside an archive: nothing to take a snapshot of");
         }
-        let folder = self.focused().filter(|e| e.is_dir && !e.is_symlink).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
+        let items: Vec<PathBuf> = self.selection.iter().cloned().collect();
+        if items.iter().any(|p| ops::in_archive(p)) {
+            return self.fail("The selection is inside an archive: nothing to take a snapshot of");
+        }
+        let (folder, items) = if items.is_empty() {
+            (self.focused().filter(|e| e.is_dir && !e.is_symlink).map_or_else(|| self.cwd.clone(), |e| e.path.clone()), Vec::new())
+        } else {
+            let Some(root) = crate::snapshot::root_of(&items) else { return self.fail("No folder holds the whole selection") };
+            (root, items)
+        };
+        if crate::drives::read_only(&self.cwd) {
+            return self.fail("This folder is read-only: go to one you can write into and take the snapshot there (the selection stays)");
+        }
         let name = crate::snapshot::file_name(&folder);
         let mut out = self.cwd.join(&name);
         let mut n = 2;
@@ -278,10 +292,11 @@ impl App {
             out = self.cwd.join(name.replace(".ncdu.json", &format!("-{n}.ncdu.json")));
             n += 1;
         }
-        self.info(format!("Taking a snapshot of {}…", folder.file_name().unwrap_or_default().to_string_lossy()));
+        let what = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy().into_owned();
+        self.info(if items.is_empty() { format!("Taking a snapshot of {what}…") } else { format!("Taking a snapshot of {} selected in {what}…", items.len()) });
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let msg = match crate::snapshot::write(&folder, &out, &mut |_| {}) {
+            let msg = match crate::snapshot::write_items(&folder, &items, &out, &mut |_| {}) {
                 Ok(s) => format!(
                     "Snapshot written: {} ({} files, {}{})",
                     out.file_name().unwrap_or_default().to_string_lossy(),

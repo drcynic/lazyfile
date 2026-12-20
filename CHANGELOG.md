@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- `:snapshot` takes the selection: one snapshot of the selected items (also from other
+  folders), standing in the deepest folder holding them all and named after it. Select on
+  a read-only drive, go somewhere writable, `:snapshot`. Before, the selection was ignored.
+  In a read-only folder it says so instead of failing with the system's error.
 - A copy (or a move to another drive) stopped part way removes what it had copied of the
   item; the original stays untouched. Before, the half-copied folder stayed, outside undo.
 - A move to another drive shows its progress bar and the time left, as a copy does.

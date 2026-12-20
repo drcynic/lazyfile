@@ -278,6 +278,27 @@ pub fn space(_p: &Path) -> Option<(u64, u64)> {
     None
 }
 
+/// Whether the file system holding `p` is mounted read-only (nothing there can be
+/// written, whatever the permissions say).
+#[cfg(unix)]
+pub fn read_only(p: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return false };
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a valid C string and a zeroed struct for the call to fill
+    unsafe { libc::statvfs(c.as_ptr(), &mut st) == 0 && st.f_flag & libc::ST_RDONLY != 0 }
+}
+
+#[cfg(windows)]
+pub fn read_only(p: &Path) -> bool {
+    win::volume_root(p).and_then(|r| win::volume(&r)).is_some_and(|v| v.read_only)
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn read_only(_p: &Path) -> bool {
+    false
+}
+
 /// The drives now, with their free space.
 #[cfg(not(windows))]
 pub fn scan(roots: &[PathBuf]) -> Vec<Drive> {

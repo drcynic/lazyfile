@@ -472,7 +472,8 @@ syncs chosen rows as one undoable batch.
 ### Snapshots
 
 `:snapshot` records a folder's names, sizes, dates and checksums in one file (ncdu's
-format) that opens and compares like a folder later.
+format) that opens and compares like a folder later; with a selection, one file of the
+selected items.
 
 All keys and details: **[docs/panels.md](docs/panels.md)**.
 

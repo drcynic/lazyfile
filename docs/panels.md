@@ -99,6 +99,13 @@ see what differs between someone's installation and yours.
 
 - **Take one:** `:snapshot` on a folder writes `<folder>-<date>-<time>.ncdu.json` into the
   shown folder. From a shell: `lazyfile snapshot ~/apps/some-app` (`-o file` names it).
+- **Of a selection:** with items selected, `:snapshot` writes one snapshot of them: it
+  stands in the deepest folder holding them all and is named after it, with only the
+  selected items inside (and the folders on the way to them, when they're in different
+  folders). One selected folder is its own snapshot. The selection may be elsewhere: on a
+  read-only drive, select there, go to a folder you can write into (`~/Desktop`) and take
+  it there. Compared against the whole live folder later, what wasn't selected shows as
+  only on one side.
 - **Open one:** `→` goes into it like into a folder, read-only.
 - **Compare:** with a snapshot in one panel, `:compare` checks files by checksum.
   Syncing is off.
