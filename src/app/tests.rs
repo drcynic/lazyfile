@@ -5750,7 +5750,7 @@ fn a_folder_without_files_goes_without_a_question_unless_a_hidden_file_is_in_it(
 }
 
 #[test]
-fn an_empty_compare_view_shows_what_there_is() {
+fn an_empty_compare_view_says_why_and_what_f_shows() {
     let (d, mut app) = fixture();
     let r = root(&d);
     let (a, b) = (r.join("a"), r.join("b"));
@@ -5770,9 +5770,12 @@ fn an_empty_compare_view_shows_what_there_is() {
             app.on_msg(m);
         }
     }
+    // the view stays as chosen; the empty list says why and what the others hold
     let Mode::Compare(c) = &app.mode else { panic!() };
-    assert_eq!(c.show, crate::app::Show::ChangedNew, "no changed rows: what a sync would do, moves too");
-    assert!(!c.view.is_empty());
-    assert_eq!(app.compare_show, crate::app::Show::Changed, "the choice is kept");
-    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("No changed rows")));
+    assert_eq!((c.show, c.view.len()), (crate::app::Show::Changed, 0));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 12)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("No changed files.") && screen.contains("f switches the view: 1 new · 1 moved"), "{screen}");
+    assert!(screen.contains("none listed") && !screen.contains("no differences"), "{screen}");
 }

@@ -64,7 +64,7 @@ than a minute, it points to `b` (by size and date: nothing read).
 |---|---|
 | `↑` `↓`, wheel | move through the pairs |
 | `→` | read the differences (`Shift+↑↓` the next pair, `←` back) |
-| `f` | list: changed and new, all, only changed, moved (kept; when the one chosen has nothing but others do, changed and new shows, saying so) |
+| `f` | list: changed and new, all, only changed, moved (kept; an empty list says what the others hold: `No changed files. f switches the view: 2 new · 15 moved`) |
 | `b` | by content, or by size and date |
 | `F5` | compare again |
 | `w` | wrap long lines |

@@ -301,7 +301,14 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             // still comparing: the list grows; how far it got
             bottom.push((progress_text(&app.sizes, c), PEACH));
         }
-        bottom.push((if c.view.is_empty() { if c.outcome.is_some() { "no differences".into() } else { "none yet".into() } } else { format!("{}/{}", c.cursor + 1, c.view.len()) }, OVERLAY0));
+        let empty = if c.outcome.is_none() {
+            "none yet"
+        } else if empty_note(c).1.is_empty() {
+            "no differences"
+        } else {
+            "none listed"
+        };
+        bottom.push((if c.view.is_empty() { empty.into() } else { format!("{}/{}", c.cursor + 1, c.view.len()) }, OVERLAY0));
     }
     let t = c.tally();
     let mut sync_sum: Option<(crate::app::SyncPlan, bool)> = None;
@@ -592,6 +599,15 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         lines.push(line);
     }
     f.render_widget(Paragraph::new(lines), list);
+    // done and nothing listed: why, and what the other views (f) hold
+    if c.view.is_empty() && c.outcome.is_some() {
+        let (none, others) = empty_note(c);
+        let mut note = vec![Line::styled(format!(" {none}"), fg(SUBTEXT))];
+        if !others.is_empty() {
+            note.push(Line::from(vec![Span::styled(" f", fg(LAVENDER).bold()), Span::styled(format!(" switches the view: {others}"), fg(OVERLAY0))]));
+        }
+        f.render_widget(Paragraph::new(note), list);
+    }
     // a file on one side only (not moved): its preview, as in the list (nothing to compare)
     let alone = c.focused().is_some_and(|r| r.moved.is_none() && r.left.is_none() != r.right.is_none() && r.left.as_ref().or(r.right.as_ref()).is_some_and(|m| !m.is_dir));
     if facts_area.width > 0 && alone {
@@ -749,4 +765,20 @@ pub(super) fn progress_text(sizes: &crate::sizes::Sizes, c: &crate::app::Compare
         s.push_str("  b: by size and date, quicker");
     }
     s
+}
+
+/// An empty compare list: what the view (`f`) found none of, and what the others hold
+/// (`2 new · 15 moved`; empty: nothing anywhere).
+fn empty_note(c: &crate::app::CompareView) -> (&'static str, String) {
+    use crate::app::Show;
+    let t = c.tally();
+    let none = match c.show {
+        Show::Changed => "No changed files.",
+        Show::ChangedNew => "Nothing changed or new.",
+        Show::Moved => "Nothing moved.",
+        Show::All => "Nothing in either folder.",
+    };
+    let counts = [(t.differ, "changed"), (t.only_left + t.only_right, "new"), (t.moved, "moved"), (t.same, "same")];
+    let others: Vec<String> = counts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
+    (none, others.join(" · "))
 }
