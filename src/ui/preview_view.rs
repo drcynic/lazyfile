@@ -28,15 +28,18 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     let area = match app.copies.as_ref().filter(|(p, c)| *p == e.path && !c.is_empty()) {
         Some((_, copies)) if area.height > 8 => {
             let n = copies.len();
-            let rows = n.min(5).min((area.height as usize - 6) / 2);
+            // two lines each: its folder (whole, folded only when it must be), then its name
+            let rows = n.min(5).min((area.height as usize - 6) / 4).max(1);
             let mut also = vec![section_title("Also in", area.width, Some(n))];
             for c in copies.iter().take(rows) {
                 let name = c.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 let folder = format!("{}/", crate::ui::tilde(c.parent().unwrap_or(c)).trim_end_matches('/'));
-                let mut spans = crate::ui::folder_spans(&folder, &name, width, fg(TEAL), BASE);
-                let left = width.saturating_sub(spans.iter().map(|s| s.width()).sum());
-                spans.push(Span::styled(trunc_middle(&name, left), fg(if c.file_name() == e.path.file_name() { SUBTEXT } else { TEXT })));
-                also.push(Line::from(spans));
+                let chars: Vec<char> = folder.chars().collect();
+                let shown: String = crate::ui::fold_path(&folder, width).into_iter().map(|a| a.map_or('…', |i| chars[i])).collect();
+                also.push(Line::from(list::shade_cut(vec![Span::styled(shown, fg(TEAL))], BASE)));
+                // the same name as this one: quieter (the folder is what differs)
+                let same = c.file_name() == e.path.file_name();
+                also.push(Line::from(vec![Span::raw("  "), Span::styled(trunc_middle(&name, width.saturating_sub(2)), fg(if same { OVERLAY0 } else { TEXT }))]));
             }
             if n > rows {
                 also.push(Line::styled(format!("and {} more · :collect_copies lists them", n - rows), fg(OVERLAY0)));

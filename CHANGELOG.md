@@ -11,7 +11,7 @@
   `E` edits the hit with the search waiting; `N` `T` do nothing there. Only `Esc`, `Enter` on a folder, `G`
   and `Q` leave it. Rows brought back by an undo show again.
 - Preview: "Also in" (the copies of a file elsewhere) is a section at the bottom, each copy
-  as its whole path; the facts above no longer move when it arrives. `:collect_copies`
+  as its folder with its name on the line below; the facts above no longer move when it arrives. `:collect_copies`
   makes the file and its copies the collection.
 - `:replace_collection`: the collection becomes the selection (or a search's hits), after a
   question; `U` brings the old list back.
