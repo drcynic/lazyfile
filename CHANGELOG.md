@@ -2,8 +2,9 @@
 
 ## [Unreleased]
 
-- `:` in the search opens the command line, the search kept: `:collect` adds its hits (or the
-  selected ones) to the collection and comes back to it, as `Esc` does. In the text looked for
+- `:` in the search opens the command line, the search kept on screen (its hits and filter;
+  the commands where the preview was): `:collect` adds its hits (or the selected ones) to the
+  collection and comes back to it, as `Esc` does. In the text looked for
   inside files and in a regex, `:` is still typed.
 - DICOM (medical images) is previewed built in, without an outside program: `.dcm` files
   and any file with `DICM` at byte 128 (as scanners write them, without an extension).

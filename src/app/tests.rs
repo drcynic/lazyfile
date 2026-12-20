@@ -5409,6 +5409,13 @@ fn colon_in_the_search_opens_the_commands_and_collect_takes_its_hits() {
     app.on_key(ch(':'));
     assert!(matches!(app.mode, Mode::Command));
     assert!(matches!(&app.mode_parked, Some((m, _)) if matches!(**m, Mode::Search(_))));
+    // the search stays on screen (its hits, its filter), the commands beside it
+    app.selection.insert(r.join("beta.rs"));
+    let s = screen_text(&mut app);
+    assert!(s.contains("Search below") && s.contains("*.rs") && s.contains("main.rs"), "{s}");
+    assert!(s.contains("Commands") && !s.contains(" items "), "no selection box: {s}");
+    assert!(s.contains("esc back to the search"), "{s}");
+    app.selection.clear();
     // collect: the hits added, back in the search as it was
     type_text(&mut app, "collect");
     app.on_key(key(KeyCode::Enter));

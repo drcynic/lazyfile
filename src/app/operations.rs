@@ -597,9 +597,14 @@ impl App {
 
     /// The search, also while set aside.
     pub fn search(&self) -> Option<&crate::search::Search> {
-        match (&self.mode, &self.parked_search) {
-            (Mode::Search(s), _) => Some(s),
-            (_, Some(s)) => Some(s),
+        match (&self.mode, &self.parked_search, &self.mode_parked) {
+            (Mode::Search(s), _, _) => Some(s),
+            (_, Some(s), _) => Some(s),
+            // (behind the command line opened from it)
+            (_, _, Some((m, _))) => match &**m {
+                Mode::Search(s) => Some(s),
+                _ => None,
+            },
             _ => None,
         }
     }

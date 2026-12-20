@@ -4,9 +4,14 @@ use super::*;
 pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
     let (sort_c, matching_style) = (lit_color(app, Lit::Sort, OVERLAY0), lit_style(app, Lit::Matching, OVERLAY0));
-    let s = match (&mut app.mode, &mut app.parked_search) {
-        (Mode::Search(s), _) => s,
-        (_, Some(s)) => s,
+    let s = match (&mut app.mode, &mut app.parked_search, &mut app.mode_parked) {
+        (Mode::Search(s), _, _) => s,
+        (_, Some(s), _) => s,
+        // (behind the command line opened from it)
+        (_, _, Some((m, _))) => match &mut **m {
+            Mode::Search(s) => s,
+            _ => return,
+        },
         _ => return,
     };
     let ic = icons();

@@ -351,6 +351,9 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if let Mode::Command = app.mode {
         if app.cmd.running() {
             &[("ctrl-c", "stop"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("alt-enter", "in the terminal"), ("esc", "back to the list")]
+        } else if matches!(&app.mode_parked, Some((m, _)) if matches!(**m, Mode::Search(_))) {
+            // opened from the search: Esc goes back to it
+            &[("enter", "run"), ("tab", "complete"), ("↑↓", "choose"), ("esc", "back to the search")]
         } else if app.cmd_list_shown() && (app.cmd.listing || !app.cmd_matches().is_empty()) {
             &[("enter", "run"), ("tab", "complete"), ("↑↓", "choose"), ("!", "shell command"), ("esc", "back to the list")]
         } else if app.cmd_list_shown() {
