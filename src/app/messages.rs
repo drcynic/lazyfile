@@ -244,6 +244,15 @@ impl App {
                 self.light(Lit::Sort);
                 self.info(format!("Sorted by {label}"));
             }
+            // D: to the trash, the search kept (behind the question, when one is asked)
+            KeyCode::Char('D') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                let hit = s.focused();
+                let Mode::Search(s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+                let items = if self.selection.is_empty() { hit.into_iter().collect() } else { self.ordered_selection() };
+                self.mode_parked = Some((Box::new(Mode::Search(s)), self.cmd_shown));
+                self.trash_paths(items, false);
+                self.back_from_question();
+            }
             // R renames and comes back to the search
             KeyCode::Char('R') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 let hit = s.focused();
@@ -255,7 +264,14 @@ impl App {
                     self.unpark_search();
                 }
             }
-            KeyCode::Char(c) if !s.in_grep && c.is_ascii_uppercase() && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+            // E: the hit in quick edit; the search waits behind it
+            KeyCode::Char('E') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                if let Some(p) = s.focused().filter(|p| !p.is_dir()) {
+                    self.edit = Some(p);
+                }
+            }
+            // Q quits; G (go to a typed path) leaves for where it goes
+            KeyCode::Char(c @ ('Q' | 'G')) if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 let hit = s.focused();
                 s.cancel();
                 self.mode = Mode::Normal;
@@ -263,6 +279,20 @@ impl App {
                     self.go_to_item(&p);
                 }
                 self.on_list_key(k);
+            }
+            // the other commands (M C N T U Y W …): on the hit (the list goes to it behind),
+            // the search kept and back once they are done (see `back_from_question`)
+            KeyCode::Char(c) if !s.in_grep && c.is_ascii_uppercase() && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                let hit = s.focused();
+                let Mode::Search(s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+                self.mode_parked = Some((Box::new(Mode::Search(s)), self.cmd_shown));
+                if !matches!(c, 'U' | 'Y') && self.selection.is_empty()
+                    && let Some(p) = &hit
+                {
+                    self.go_to_item(p);
+                }
+                self.on_list_key(k);
+                self.back_from_question();
             }
             _ => {
                 s.typing().on_key(k);

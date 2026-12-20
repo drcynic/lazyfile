@@ -209,6 +209,8 @@ pub struct Search {
     seen: Vec<bool>,
     /// Entries the listing reported (to tell whether it stopped at the limit).
     walked: usize,
+    /// Items gone to the trash since listed (by index): never shown again.
+    gone: std::collections::HashSet<usize>,
 }
 
 /// How long one slice of matching may take (then keys and drawing get a turn).
@@ -255,6 +257,7 @@ impl Search {
             seen: vec![false; seed.len()],
             seed: seed.iter().enumerate().map(|(i, it)| (it.0.clone(), i)).collect(),
             walked: 0,
+            gone: Default::default(),
             paths: seed,
             done: false,
             max,
@@ -421,6 +424,28 @@ impl Search {
         self.refresh();
     }
 
+    /// An operation finished: rows gone to the trash whose item is back (undone) show
+    /// again.
+    pub fn unremoved(&mut self) {
+        let before = self.gone.len();
+        let (root, paths) = (&self.root, &self.paths);
+        self.gone.retain(|&i| paths.get(i).is_some_and(|p| !root.join(&p.0).exists()));
+        if self.gone.len() != before {
+            self.apply_filters();
+        }
+    }
+
+    /// Items went to the trash (folders: with all inside): their rows go at once.
+    pub fn removed(&mut self, gone: &[PathBuf]) {
+        for (i, item) in self.paths.iter().enumerate() {
+            let full = self.root.join(&item.0);
+            if gone.iter().any(|g| full.starts_with(g)) {
+                self.gone.insert(i);
+            }
+        }
+        self.apply_filters();
+    }
+
     pub fn refresh(&mut self) {
         let q = self.input.text();
         let key = (q.clone(), self.paths.len(), self.fuzzy, self.regex);
@@ -515,7 +540,7 @@ impl Search {
 
     fn apply_filters(&mut self) {
         // with a content query: only files whose content matched
-        let base: Vec<usize> = if self.grepping() { self.ranked.iter().copied().filter(|i| self.grep_hits.contains_key(i)).collect() } else { self.ranked.clone() };
+        let base: Vec<usize> = self.ranked.iter().copied().filter(|i| !self.gone.contains(i) && (!self.grepping() || self.grep_hits.contains_key(i))).collect();
         (self.hits, self.summary) = facet(&self.paths, &base, self.ext_filter.as_deref(), self.size_filter);
         self.sort_hits();
         self.cursor = self.cursor.min(self.hits.len().saturating_sub(1));

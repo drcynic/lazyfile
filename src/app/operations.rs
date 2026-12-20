@@ -12,6 +12,12 @@ impl App {
             let hint = if d.fs == "hfsplus" { " (Linux mounts journaled Mac drives read-only)" } else { "" };
             return self.fail(format!("{} is read-only ({}): nothing can be changed there{hint}", d.label, d.fs));
         }
+        // to the trash: a search's rows go at once (also one waiting behind a question)
+        if let Request::Trash { paths } | Request::Delete { paths } = &req
+            && let Some(s) = self.search_mut()
+        {
+            s.removed(paths);
+        }
         // moved out of the collection shown: the rows go with the files (see op_done)
         if let (Request::Move { sources, .. }, Some(c)) = (&req, &self.collection)
             && !sources.is_empty()
@@ -280,6 +286,11 @@ impl App {
 
     pub fn trash_targets(&mut self, permanent: bool) {
         let paths = self.targets();
+        self.trash_paths(paths, permanent);
+    }
+
+    /// `paths` to the trash (or deleted for good), after a question where one is due.
+    pub(super) fn trash_paths(&mut self, paths: Vec<PathBuf>, permanent: bool) {
         if paths.is_empty() {
             return;
         }
@@ -378,6 +389,10 @@ impl App {
 
     pub(super) fn op_done(&mut self, mut batch: Batch, error: Option<String>, kind: DoneKind) {
         self.pending = self.pending.saturating_sub(1);
+        // a search: rows trashed and brought back (undone) show again
+        if let Some(s) = self.search_mut() {
+            s.unremoved();
+        }
         // a sync (or an undo) done or stopped: compared again, so the list shows what's left
         if let Mode::Compare(c) = &mut self.mode
             && c.syncing
@@ -592,6 +607,30 @@ impl App {
         if let Some(s) = self.parked_search.take() {
             self.reading = false;
             self.mode = Mode::Search(s);
+        }
+    }
+
+    /// The search, also while set aside (to change it).
+    pub fn search_mut(&mut self) -> Option<&mut crate::search::Search> {
+        match (&mut self.mode, &mut self.parked_search, &mut self.mode_parked) {
+            (Mode::Search(s), _, _) => Some(s),
+            (_, Some(s), _) => Some(s),
+            (_, _, Some((m, _))) => match &mut **m {
+                Mode::Search(s) => Some(s),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// A question asked from the search answered (or none asked): back to the search.
+    pub(super) fn back_from_question(&mut self) {
+        if matches!(self.mode, Mode::Normal)
+            && matches!(&self.mode_parked, Some((m, _)) if matches!(**m, Mode::Search(_)))
+            && let Some((m, shown)) = self.mode_parked.take()
+        {
+            self.mode = *m;
+            self.cmd_shown = shown;
         }
     }
 
@@ -853,27 +892,31 @@ impl App {
                     input.on_key(k);
                 }
             },
-            Mode::Confirm { .. } => match k.code {
-                KeyCode::Char('a') if matches!(self.mode, Mode::Confirm { dont_ask: true, .. }) => {
-                    if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
-                        self.selection.clear();
-                        self.send(request);
-                    }
-                    self.dont_ask_for_folders();
-                }
-                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
-                    if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
-                        if matches!(request, Request::Trash { .. } | Request::Delete { .. } | Request::Zip { .. } | Request::Unzip { .. }) {
+            Mode::Confirm { .. } => {
+                match k.code {
+                    KeyCode::Char('a') if matches!(self.mode, Mode::Confirm { dont_ask: true, .. }) => {
+                        if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
                             self.selection.clear();
+                            self.send(request);
                         }
-                        self.send(request);
+                        self.dont_ask_for_folders();
+                    }
+                    KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                        if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
+                            if matches!(request, Request::Trash { .. } | Request::Delete { .. } | Request::Zip { .. } | Request::Unzip { .. }) {
+                                self.selection.clear();
+                            }
+                            self.send(request);
+                        }
+                    }
+                    _ => {
+                        self.mode = Mode::Normal;
+                        self.info("Cancelled");
                     }
                 }
-                _ => {
-                    self.mode = Mode::Normal;
-                    self.info("Cancelled");
-                }
-            },
+                // (asked from the search: back to it)
+                self.back_from_question();
+            }
             Mode::QuitBusy => self.on_quit_busy_key(k),
             Mode::Conflict { .. } => match k.code {
                 KeyCode::Char('s') | KeyCode::Char('S') => self.resolve_conflict(Conflict::Skip),

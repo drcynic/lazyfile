@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The search (Ctrl+F) stays open through its commands: `D` asks with the hits on screen and
+  the trashed rows go; `M` `C` `N` `T` `U` `Y` `W` act on the hit and come back to the
+  search; `E` edits the hit with the search waiting. Only `Esc`, `Enter` on a folder, `G`
+  and `Q` leave it. Rows brought back by an undo show again.
 - Preview: "Also in" (the copies of a file elsewhere) is a section at the bottom, each copy
   as its whole path; the facts above no longer move when it arrives. `:collect_copies`
   makes the file and its copies the collection.

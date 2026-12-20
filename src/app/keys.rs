@@ -89,6 +89,8 @@ impl App {
             self.on_mode_key(k);
             if matches!(self.mode, Mode::Normal) {
                 self.unpark_search();
+                // (a question or a pick made from the search: back to it)
+                self.back_from_question();
             }
             return;
         }

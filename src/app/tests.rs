@@ -1836,9 +1836,27 @@ fn capitals_in_search_are_commands() {
     wait_search(&mut app);
     app.on_key(ch('D'));
     settle(&mut app);
-    assert!(matches!(app.mode, Mode::Normal));
+    assert!(matches!(app.mode, Mode::Search(_)), "the search stays");
     assert!(!r.join("beta.rs").exists(), "D trashed the hit");
-    app.on_key(ch('/'));
+    assert!(app.search().unwrap().hits.is_empty(), "its row went");
+    // U: back, its row too; the search stays
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(matches!(app.mode, Mode::Search(_)));
+    assert!(r.join("beta.rs").exists());
+    assert_eq!(app.search().unwrap().hits.len(), 1);
+    // W: bookmarks the hit's folder; the search stays
+    app.on_key(ch('W'));
+    assert!(matches!(app.mode, Mode::Search(_)));
+    assert!(app.bookmarks.list.iter().any(|b| b.root == r));
+    // M: picks where in the jump list, the search behind it; Esc: back to the search
+    app.on_key(ch('M'));
+    assert!(matches!(app.mode, Mode::History(_)), "picks where");
+    app.on_key(key(KeyCode::Esc));
+    while !matches!(app.mode, Mode::Search(_) | Mode::Normal) {
+        app.on_key(key(KeyCode::Esc));
+    }
+    assert!(matches!(app.mode, Mode::Search(_)), "back in the search");
     app.on_key(ch('Q'));
     assert!(app.quit);
 }
@@ -5570,4 +5588,33 @@ fn the_collection_can_be_replaced_and_u_brings_the_old_list_back() {
     app.on_key(ch('U'));
     settle(&mut app);
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("alpha.txt"), r.join("beta.rs")]);
+}
+
+#[test]
+fn trashing_from_the_search_keeps_it_and_drops_the_rows() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.start_search();
+    type_text(&mut app, "*.rs");
+    wait_search(&mut app);
+    let before = app.search().unwrap().hits.len();
+    app.selection.insert(r.join("beta.rs"));
+    app.selection.insert(r.join("src/main.rs"));
+    app.on_key(ch('D'));
+    // several in other folders: a question, the search on screen behind it
+    assert!(matches!(app.mode, Mode::Confirm { .. }), "asks");
+    assert!(screen_text(&mut app).contains("*.rs"), "the search stays on screen");
+    // cancelled: back in the search, nothing gone
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Search(_)));
+    assert_eq!(app.search().unwrap().hits.len(), before);
+    // yes: back in the search, without those rows
+    app.on_key(ch('D'));
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(app.mode, Mode::Search(_)));
+    let s = app.search().unwrap();
+    assert_eq!(s.hits.len(), before - 2);
+    assert!(s.hits.iter().all(|&i| !s.paths[i].0.ends_with("beta.rs")));
+    settle(&mut app);
+    assert!(!r.join("beta.rs").exists());
 }
