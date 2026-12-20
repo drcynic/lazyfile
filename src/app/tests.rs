@@ -660,7 +660,7 @@ fn a_folder_on_a_drive_has_the_drive_as_tab_in_its_title() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 20)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let top: String = term.backend().buffer().content.iter().take(120).map(|c| c.symbol()).collect();
-    assert!(top.contains(" STICK ") && top.contains("src"), "{top}");
+    assert!(top.contains(" STICK/") && top.contains("src"), "{top}");
     assert!(!top.contains(&r.to_string_lossy().into_owned()), "not the mount path: {top}");
 }
 

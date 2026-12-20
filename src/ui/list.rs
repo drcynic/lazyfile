@@ -483,9 +483,12 @@ fn path_parts(app: &App, dir: &Path, muted: f32) -> PathParts {
     let (parts, last_is_head): (Vec<String>, bool) = match place {
         Some((root, name)) => {
             let rel: Vec<String> = dir.strip_prefix(&root).map(|r| r.iter().map(|c| c.to_string_lossy().into_owned()).collect()).unwrap_or_default();
-            // the bookmark's name as a tab: dark on its color, with a pointed end
+            // the bookmark's name as a tab: dark on its color, a shaded `/` after it (as
+            // after every folder in the path), with a pointed end
             let tab = blend(SURFACE1, blend(LAVENDER, BASE, 0.75), muted);
-            head.push(Span::styled(format!(" {name} "), Style::default().fg(BASE).bg(tab).bold()));
+            let name = name.trim_end_matches('/');
+            head.push(Span::styled(format!(" {name}"), Style::default().fg(BASE).bg(tab).bold()));
+            head.push(Span::styled("/", Style::default().fg(blend(BASE, tab, 0.55)).bg(tab)));
             head.push(Span::styled(icons().point, fg(tab)));
             if !rel.is_empty() {
                 head.push(Span::raw(" "));

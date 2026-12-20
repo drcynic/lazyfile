@@ -258,14 +258,15 @@ fn path_title_parts() {
     assert!(t.ends_with("/root/src/deep/") && (t.starts_with('/') || cfg!(windows)), "{t}");
     assert_eq!(text(path_title(&app, 13)), "…/src/deep/");
     app.bookmarks.add(&r.join("src"));
-    // a bookmark: its name as a tab (dark on its color, a pointed end), no number
+    // a bookmark: its name as a tab (dark on its color, a shaded `/`, a pointed end), no number
     let pt = icons().point;
     let sp = path_title(&app, 100);
-    assert_eq!(text(sp.clone()), format!(" src {pt} deep/"));
+    assert_eq!(text(sp.clone()), format!(" src/{pt} deep/"));
+    assert_ne!(sp[1].style.fg, sp[0].style.fg, "the slash is shaded");
     assert_eq!(sp[0].style.bg, Some(blend(LAVENDER, BASE, 0.75)));
     assert!(sp[sp.len() - 2].style.add_modifier.contains(Modifier::BOLD));
     app.go_to(&r.join("src"));
-    assert_eq!(text(path_title(&app, 100)), format!(" src {pt}"));
+    assert_eq!(text(path_title(&app, 100)), format!(" src/{pt}"));
 }
 
 #[cfg(windows)]

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The tab at the start of the path line (a bookmark or drive) ends in a shaded `/`, like
+  every folder after it.
 - `:pack`: the selection, files and folders together, into one new zip (checked like `:zip`),
   named as you say, where `C` would copy; the originals stay, `u` trashes the zip.
 - The jump list no longer opens with a row for the folder you are in: no row is focused
