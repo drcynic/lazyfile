@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Zipping onto a slow drive no longer stalls at 50%: the zip is written to the drive as it
+  goes (every 64 MB), so the bar moves at the drive's speed instead of waiting at the end
+  for the whole zip to be written out. Reading it back to check it is buffered.
 - The narrow list (two panels) shows its drive's free space, or `read-only`, at the bottom
   left of its frame, as the active list does.
 - `:zip` asks with the whole path in the field and the name selected: typing replaces the

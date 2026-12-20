@@ -52,7 +52,7 @@ pub fn zip_items(items: &[std::path::PathBuf], out: &Path, cancel: &AtomicBool, 
 }
 
 fn write(file: std::fs::File, items: &[std::path::PathBuf], cancel: &AtomicBool, progress: &mut dyn FnMut(u64), at: &mut dyn FnMut(&Path)) -> Result<Packed> {
-    let mut zip = ZipWriter::new(std::io::BufWriter::new(file));
+    let mut zip = ZipWriter::new(std::io::BufWriter::new(Synced { f: file, unsynced: 0 }));
     let mut packed = Packed::new();
     let mut buf = vec![0u8; 1 << 20];
     // the items in the order given; a folder's items by name, depth first (the order the
@@ -62,9 +62,40 @@ fn write(file: std::fs::File, items: &[std::path::PathBuf], cancel: &AtomicBool,
         walk(&mut zip, &mut packed, item, top, &mut buf, cancel, progress, at)?;
     }
     let w = zip.finish()?;
-    let f = w.into_inner().map_err(|e| e.into_error())?;
-    f.sync_all()?;
+    let s = w.into_inner().map_err(|e| e.into_error())?;
+    s.f.sync_all()?;
     Ok(packed)
+}
+
+/// Written to the disk as it goes, a part at a time: else the system keeps it all in
+/// memory, the bar (bytes read) runs ahead, and the end waits for gigabytes to reach a
+/// slow drive with nothing moving.
+struct Synced {
+    f: std::fs::File,
+    unsynced: u64,
+}
+
+const SYNC_EVERY: u64 = 64 << 20;
+
+impl Write for Synced {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.f.write(buf)?;
+        self.unsynced += n as u64;
+        if self.unsynced >= SYNC_EVERY {
+            self.f.sync_data()?;
+            self.unsynced = 0;
+        }
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.f.flush()
+    }
+}
+
+impl std::io::Seek for Synced {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.f.seek(pos)
+    }
 }
 
 /// `path` as `entry`: a folder with everything below it, by name.
@@ -143,7 +174,8 @@ fn zip_time(t: std::time::SystemTime) -> Option<zip::DateTime> {
 /// Read the zip back in full: every entry packed is there, files with their size and
 /// CRC-32 (decompressing each, so a damaged zip fails here, not when unpacking it later).
 pub fn check(zip_path: &Path, packed: &Packed, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<()> {
-    let mut z = zip::ZipArchive::new(std::fs::File::open(zip_path)?).context("reading the zip back")?;
+    // (buffered: the entries are read in small pieces)
+    let mut z = zip::ZipArchive::new(std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(zip_path)?)).context("reading the zip back")?;
     if z.len() != packed.len() {
         bail!("the zip holds {} entries, {} were packed", z.len(), packed.len());
     }
