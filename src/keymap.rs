@@ -183,6 +183,8 @@ pub enum When {
     InArchive,
     /// A file is being read.
     Reading,
+    /// The list shows a collection.
+    InCollection,
 }
 
 /// The facts [`When`] conditions are checked against.
@@ -196,6 +198,7 @@ pub struct Context {
     pub two_panels: bool,
     pub in_archive: bool,
     pub reading: bool,
+    pub in_collection: bool,
 }
 
 impl When {
@@ -209,6 +212,7 @@ impl When {
             When::TwoPanels => c.two_panels,
             When::InArchive => c.in_archive,
             When::Reading => c.reading,
+            When::InCollection => c.in_collection,
         }
     }
 }
@@ -283,6 +287,8 @@ fn when_of(name: &str) -> &'static [When] {
         "swap_sides" | "compare" => &[TwoPanels],
         "snapshot" => &[OnFolder],
         "wrap" => &[Reading],
+        "uncollect" | "drop_collection" => &[InCollection],
+        "collect" => &[Selected],
         _ => &[],
     }
 }

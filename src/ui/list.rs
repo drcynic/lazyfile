@@ -472,6 +472,14 @@ struct PathParts {
 
 fn path_parts(app: &App, dir: &Path, muted: f32) -> PathParts {
     let mut head: Vec<Span<'static>> = Vec::new();
+    // a collection: its name as a flat tab (no path: where its file is kept says nothing)
+    if dir.extension().is_some_and(|x| x == crate::collection::EXT) && !dir.is_dir() {
+        let tab = blend(SURFACE1, blend(LAVENDER, BASE, 0.75), muted);
+        let name = crate::collection::name(dir);
+        let name = if name == crate::collection::THE { "Collection".to_string() } else { name };
+        head.push(Span::styled(format!(" ≡ {name} "), Style::default().fg(BASE).bg(tab).bold()));
+        return PathParts { head, root: None, parts: Vec::new(), absolute: false, last_is_head: true };
+    }
     // the bookmark or drive the folder is in (the deeper one, when a bookmark is on a drive)
     let space = app.bookmarks.containing(dir).map(|i| &app.bookmarks.list[i]).map(|b| (b.root.clone(), b.name()));
     let drive = app.drives.iter().filter(|d| dir.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len()).map(|d| (d.root.clone(), d.short_name()));
@@ -871,7 +879,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     let hint_w = if words.is_empty() { 0 } else { 4 + words.iter().map(|(w, _)| w.width()).sum::<usize>() + 2 * (words.len() - 1) };
     let busy = app.busy(&e.path);
     // the same content is in another folder too (the duplicate index said so)
-    let copied = app.has_copies.contains(&e.path);
+    let copied = app.has_copies.contains(&e.path) && app.collection.is_none();
     // narrow: the notes go before the name gets short (at least 10 of its characters stay)
     let room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + usize::from(app.enterable.contains_key(&e.path)) + if busy.is_some() { 2 } else { 0 } + 2 * usize::from(copied));
     let name_w = e.name.width() + usize::from(e.is_dir);

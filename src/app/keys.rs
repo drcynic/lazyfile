@@ -592,6 +592,7 @@ impl App {
             two_panels: self.panel.is_some(),
             in_archive: self.archive.is_some(),
             reading: self.reading,
+            in_collection: self.collection.is_some(),
         }
     }
 

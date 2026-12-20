@@ -5036,6 +5036,12 @@ fn the_collection_is_added_to_and_lasts_until_dropped() {
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("root/src/main.rs"), "{screen}");
     assert!(!screen.contains("(in "), "{screen}");
+    // its title: a flat tab, not where its file is kept
+    assert!(screen.contains("≡ Collection") && !screen.contains("collection.collection"), "{screen}");
+    // the command panel suggests its commands here
+    let ctx = app.context();
+    let here: Vec<&str> = crate::keymap::ACTIONS.iter().filter(|a| a.fits(&ctx)).map(|a| a.name).collect();
+    assert!(here.contains(&"uncollect") && here.contains(&"drop_collection"), "{here:?}");
     // ← back: it stays
     app.go_up();
     settle(&mut app);
