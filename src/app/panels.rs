@@ -150,6 +150,11 @@ impl App {
     pub(super) fn run_compare(&mut self) {
         let skip = self.cfg.search_skip.clone();
         let tx = self.tx.clone();
+        // the two folders' sizes: how far along it is, and the time left
+        if let Mode::Compare(c) = &self.mode {
+            let dirs: Vec<PathBuf> = [&c.left, &c.right].into_iter().filter(|p| p.is_dir()).cloned().collect();
+            self.sizes.want(dirs);
+        }
         let Mode::Compare(c) = &mut self.mode else { return };
         c.stop.store(true, std::sync::atomic::Ordering::Relaxed);
         c.generation += 1;

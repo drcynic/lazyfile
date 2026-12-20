@@ -81,6 +81,18 @@ pub struct Options {
     pub quick: bool,
 }
 
+/// How far a comparison got, read by the screen while it runs.
+#[derive(Debug, Default)]
+pub struct Progress {
+    /// Items passed (files and folders, both sides).
+    pub items: AtomicU64,
+    /// Bytes of the files passed, both sides, read or not: against the two folders' sizes,
+    /// how far along it is.
+    pub bytes: AtomicU64,
+    /// The walk is done; files on one side only are being matched to moved ones.
+    pub matching: std::sync::atomic::AtomicBool,
+}
+
 /// What a comparison found.
 #[derive(Debug, Default)]
 pub struct Outcome {
@@ -160,7 +172,7 @@ struct Piece {
 
 /// Files and bytes below a folder (only on one side, listed as `row`), counting into
 /// `seen`; each file kept in `loose`.
-fn total(dir: &Path, rel: &str, row: &Arc<str>, skip: &[String], seen: &AtomicU64, loose: &mut Vec<Piece>) -> (u64, u64) {
+fn total(dir: &Path, rel: &str, row: &Arc<str>, skip: &[String], seen: &Progress, loose: &mut Vec<Piece>) -> (u64, u64) {
     let (mut files, mut bytes) = (0, 0);
     if let Some(items) = read(dir) {
         for (name, m) in items {
@@ -174,7 +186,8 @@ fn total(dir: &Path, rel: &str, row: &Arc<str>, skip: &[String], seen: &AtomicU6
             } else {
                 files += 1;
                 bytes += m.size;
-                seen.fetch_add(1, Ordering::Relaxed);
+                seen.items.fetch_add(1, Ordering::Relaxed);
+                seen.bytes.fetch_add(m.size, Ordering::Relaxed);
                 loose.push(Piece { row: row.clone(), rel, size: m.size, modified: m.modified });
             }
         }
@@ -190,7 +203,7 @@ const RENAME_MIN: u64 = 128;
 /// Link the rows on one side only whose files moved: a file only on the left matched to
 /// one only on the right, by size and then by content (by name, size and date when
 /// `quick`, or when a side can't be read for it: an archive); each link both ways.
-fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], rows: &mut Vec<Row>, seen: &AtomicU64, stop: &dyn Fn() -> bool) -> Option<()> {
+fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], rows: &mut Vec<Row>, seen: &Progress, stop: &dyn Fn() -> bool) -> Option<()> {
     use std::collections::HashMap;
     let [lp, rp] = loose;
     if lp.is_empty() || rp.is_empty() {
@@ -205,7 +218,7 @@ fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], r
     let roots = [left, right];
     let mut sum = |side: usize, i: usize, rel: &str| -> Option<u64> {
         *sums[side].entry(i).or_insert_with(|| {
-            seen.fetch_add(1, Ordering::Relaxed);
+            seen.items.fetch_add(1, Ordering::Relaxed);
             let p = path_of(roots[side], rel);
             if roots[side].is_dir() { crate::snapshot::checksum(&p) } else { stored_sum(&p) }
         })
@@ -310,7 +323,7 @@ fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], r
 /// progress line); `stop` set ends it early (None then). `found` gets the rows as the
 /// walk finds them, in batches (their states final; moves are linked only in the
 /// outcome, once both sides are known).
-pub fn compare(left: &Path, right: &Path, opts: Options, skip: &[String], seen: &AtomicU64, stop: &dyn Fn() -> bool, found: &mut dyn FnMut(Vec<Row>)) -> Option<Outcome> {
+pub fn compare(left: &Path, right: &Path, opts: Options, skip: &[String], seen: &Progress, stop: &dyn Fn() -> bool, found: &mut dyn FnMut(Vec<Row>)) -> Option<Outcome> {
     let mut w = Walk {
         // a side in a snapshot: its checksums stand in for the bytes
         virt: [!left.is_dir(), !right.is_dir()],
@@ -326,6 +339,7 @@ pub fn compare(left: &Path, right: &Path, opts: Options, skip: &[String], seen: 
     };
     w.walk(left, right, "")?;
     let Walk { mut out, loose, .. } = w;
+    seen.matching.store(true, Ordering::Relaxed);
     find_moves(left, right, opts.quick, &loose, &mut out.rows, seen, stop)?;
     Some(out)
 }
@@ -338,7 +352,7 @@ struct Walk<'a> {
     virt: [bool; 2],
     opts: Options,
     skip: &'a [String],
-    seen: &'a AtomicU64,
+    seen: &'a Progress,
     stop: &'a dyn Fn() -> bool,
     found: &'a mut dyn FnMut(Vec<Row>),
     /// Rows passed on so far, and when last.
@@ -389,7 +403,7 @@ impl Walk<'_> {
             Some(false) if r.state == State::Same => r.state = State::Differs,
             _ => {}
         }
-        self.seen.fetch_add(1, Ordering::Relaxed);
+        self.seen.items.fetch_add(1, Ordering::Relaxed);
         Some(())
     }
 
@@ -415,7 +429,7 @@ impl Walk<'_> {
                 self.out.skipped.push(join(n));
                 continue;
             }
-            self.seen.fetch_add(1, Ordering::Relaxed);
+            self.seen.items.fetch_add(1, Ordering::Relaxed);
             match (lm, rm) {
                 (Some(a), Some(b)) if a.is_dir && b.is_dir => {
                     self.pass_on(false);
@@ -424,6 +438,7 @@ impl Walk<'_> {
                 (Some(a), Some(b)) => {
                     let mut row = Row { rel: join(n), left: Some(a.clone()), right: Some(b.clone()), state: state_of(a, b), same_content: false, moved: None };
                     self.settle(&mut row, &left.join(n), &right.join(n))?;
+                    self.seen.bytes.fetch_add(a.size + b.size, Ordering::Relaxed);
                     files.push(row);
                 }
                 (Some(m), None) | (None, Some(m)) => {
@@ -435,6 +450,7 @@ impl Walk<'_> {
                     if m.is_dir {
                         (m.files, m.size) = total(&root.join(n), &rel_n, &row_id, self.skip, self.seen, &mut self.loose[side]);
                     } else {
+                        self.seen.bytes.fetch_add(m.size, Ordering::Relaxed);
                         self.loose[side].push(Piece { row: row_id, rel: rel_n.clone(), size: m.size, modified: m.modified });
                     }
                     let (l, r, state) = if side == 0 { (Some(m), None, State::Left) } else { (None, Some(m), State::Right) };
@@ -636,7 +652,7 @@ mod tests {
         // skipped by name, on both sides
         std::fs::write(l.join(".git/HEAD"), "ref").unwrap();
 
-        let seen = AtomicU64::new(0);
+        let seen = Progress::default();
         let skip = vec![".git".to_string()];
         let mut batches: Vec<Vec<Row>> = Vec::new();
         let o = compare(&l, &r, Options::default(), &skip, &seen, &|| false, &mut |b| batches.push(b)).unwrap();
@@ -655,7 +671,7 @@ mod tests {
         assert_eq!((photos.state, photos.left.as_ref().map(|m| (m.files, m.size))), (State::Left, Some((2, 8))));
         assert!(o.rows.iter().all(|x| !x.rel.starts_with("photos/")), "one row for the folder");
         assert_eq!(o.skipped, vec![".git".to_string()]);
-        assert!(seen.load(Ordering::Relaxed) > 0);
+        assert!(seen.items.load(Ordering::Relaxed) > 0 && seen.bytes.load(Ordering::Relaxed) > 0);
         assert_eq!(st("patched.bin"), Some(State::Differs), "read: other bytes");
         // quick: nothing read; size and date decide
         let o = compare(&l, &r, Options { quick: true }, &skip, &seen, &|| false, &mut |_| {}).unwrap();
@@ -704,7 +720,7 @@ mod tests {
         put(l.join("empty.log"), "");
         put(r.join("keep"), "");
 
-        let seen = AtomicU64::new(0);
+        let seen = Progress::default();
         let o = compare(&l, &r, Options::default(), &[], &seen, &|| false, &mut |_| {}).unwrap();
         let mv = |rel: &str| o.rows.iter().find(|x| x.rel == rel).unwrap_or_else(|| panic!("{rel}")).moved.clone();
         let m = mv("notes.txt").unwrap();

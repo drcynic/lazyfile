@@ -177,8 +177,8 @@ pub struct CompareView {
     pub offset: usize,
     /// Which run the arriving outcome belongs to.
     pub generation: u64,
-    /// Items looked at so far (progress), and a way to stop the run.
-    pub seen: Arc<std::sync::atomic::AtomicU64>,
+    /// How far the run got (items, bytes), and a way to stop it.
+    pub seen: Arc<crate::compare::Progress>,
     pub stop: Arc<std::sync::atomic::AtomicBool>,
     pub started: Instant,
     /// The differences of pairs worked out (by relative path): the focused one and its

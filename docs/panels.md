@@ -25,8 +25,10 @@ The two panels step aside while reading a file or searching.
 ## Comparing folders
 
 `:compare` (with two panels) compares the two folders all the way down, in a view of
-its own. The list fills in as pairs are found; the bottom rule says how far it got, and
-choosing and syncing wait until it's done.
+its own. The list fills in as pairs are found; the bottom rule says how far it got (the
+share of the two folders' bytes, once their sizes are counted) and the time left at the
+rate so far, and choosing and syncing wait until it's done. By content, when that's more
+than a minute, it points to `b` (by size and date: nothing read).
 
 ![Comparing two builds](screenshots/compare.png)
 

@@ -299,7 +299,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         }
         if c.outcome.is_none() {
             // still comparing: the list grows; how far it got
-            bottom.push((format!("comparing… {} items", c.seen.load(std::sync::atomic::Ordering::Relaxed)), PEACH));
+            bottom.push((progress_text(&app.sizes, c), PEACH));
         }
         bottom.push((if c.view.is_empty() { if c.outcome.is_some() { "no differences".into() } else { "none yet".into() } } else { format!("{}/{}", c.cursor + 1, c.view.len()) }, OVERLAY0));
     }
@@ -404,8 +404,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     let list = Rect { y: inner.y + 1, height: inner.height - 1, ..inner };
     app.hits.list = list;
     let Some(o) = c.outcome.as_ref().or(c.found.as_ref()) else {
-        let n = c.seen.load(std::sync::atomic::Ordering::Relaxed);
-        f.render_widget(Paragraph::new(Line::styled(format!(" comparing… {n} items"), fg(OVERLAY0))), list);
+        f.render_widget(Paragraph::new(Line::styled(format!(" {}", progress_text(&app.sizes, c)), fg(OVERLAY0))), list);
         return;
     };
     // scrolled so the cursor shows
@@ -711,4 +710,40 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             draw_preview(f, Rect { y: facts_area.y + used + 1, height: facts_area.height - used - 1, ..facts_area }, app);
         }
     }
+}
+
+/// How far a running comparison got: the share of the two folders' bytes passed and the
+/// time left at the rate so far (their sizes known), else the items and bytes passed. By
+/// content and slow, the way to a quick one: `b`, by size and date.
+pub(super) fn progress_text(sizes: &crate::sizes::Sizes, c: &crate::app::CompareView) -> String {
+    use std::sync::atomic::Ordering::Relaxed;
+    let items = c.seen.items.load(Relaxed);
+    if c.seen.matching.load(Relaxed) {
+        return format!("comparing… moved files, {items} items");
+    }
+    let done = c.seen.bytes.load(Relaxed);
+    let size = |p: &std::path::Path| match sizes.get(p) {
+        crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => Some(b),
+        _ => None,
+    };
+    let total = size(&c.left).zip(size(&c.right)).map(|(l, r)| l + r).filter(|&t| t > 0);
+    let elapsed = c.started.elapsed();
+    let mut s = match total {
+        // (folders left out by search_skip are in the sizes: never quite all of it)
+        Some(t) => format!("comparing… {} %", (done as f64 * 100.0 / t as f64).min(99.0) as u64),
+        None => format!("comparing… {items} items, {}", crate::listing::rough_size(done)),
+    };
+    let left = total.and_then(|t| crate::ui::footer::time_left(done, t, elapsed));
+    if let Some(l) = &left {
+        s.push_str(&format!(" · {l}"));
+    }
+    // reading takes a while: the quick way, said where the wait is
+    let slow = match total {
+        Some(t) if done > 0 && done < t => elapsed.as_secs_f64() * (t - done) as f64 / done as f64 > 60.0,
+        _ => elapsed.as_secs() >= 20,
+    };
+    if !c.opts.quick && slow {
+        s.push_str(" · b: by size and date, quicker");
+    }
+    s
 }

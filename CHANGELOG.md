@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `:compare` says how far it got and how long it still takes: `comparing… 34 % · ~25 min
+  left` (the two folders' sizes against the bytes passed), and by content, when that is
+  more than a minute, `b: by size and date, quicker`. Was only the items counted so far.
 - While the jump list has the focus, the list's cursor row is faded (a faint bar, its
   text not lifted), so the jump list's cursor is the one the eye finds.
 - A drive mounted read-only (a Mac drive on Linux) no longer marks its folders `(writable
