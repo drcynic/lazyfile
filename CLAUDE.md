@@ -53,6 +53,10 @@ Before calling a change finished, it must build without warnings and all tests m
 - **Optimistic UI.** The list updates at once; slow work (copy, scans, previews) runs in
   workers. The UI never waits on the disk.
 - **Everything undoable.** Every file operation is journaled before it runs.
+- **Explain, don't outsmart.** The UI never changes a view, filter or mode on the user's
+  behalf to hide an awkward result. When a view is empty or hides something, it says why
+  and which key shows the rest (`No changed files. f switches the view: 2 new · 15 moved`),
+  and the user decides. Less convenient, but predictable, and it teaches the UI.
 
 ## File safety
 
