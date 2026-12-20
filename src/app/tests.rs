@@ -3557,6 +3557,12 @@ fn rename_setups_come_back_with_up_and_presets_after_them() {
     assert_eq!(to(&app), "$&");
     app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
     assert_ne!(to(&app), "$&", "Shift+↑ recalls too");
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    assert_eq!(to(&app), "$&");
+    // from another field too
+    app.on_key(key(KeyCode::Down));
+    app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL));
+    assert_ne!(to(&app), "$&", "Ctrl+↑ in any field");
     app.on_key(key(KeyCode::Esc));
     // kept across sessions
     app.save_session();
