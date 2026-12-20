@@ -2565,7 +2565,7 @@ fn the_footer_shows_progress_and_how_to_stop_and_the_panel_closes_with_a_click()
     app.open_panel(&out);
     // as if a copy were running
     app.pending = 1;
-    app.progress = Some(ops::Progress { label: "Copy 3 items".into(), done: 50, total: 100, current: "photos".into(), dest: None });
+    app.progress = Some(ops::Progress { label: "Copy 3 items".into(), done: 50, total: 100, current: "photos".into(), ..Default::default() });
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
@@ -2632,7 +2632,7 @@ fn quitting_while_copying_asks_first() {
     std::fs::create_dir(&out).unwrap();
     // as if a copy were running (nothing is sent: the answers are what's tested)
     app.pending = 1;
-    app.progress = Some(ops::Progress { label: "Copy 462 items".into(), done: 39, total: 100, current: "Rock".into(), dest: None });
+    app.progress = Some(ops::Progress { label: "Copy 462 items".into(), done: 39, total: 100, current: "Rock".into(), ..Default::default() });
     app.on_key(ch('Q'));
     assert!(!app.quit && matches!(app.mode, Mode::QuitBusy), "a popup, no quitting yet");
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
@@ -3470,7 +3470,7 @@ fn items_in_a_running_copy_are_marked_until_done() {
     app.pending = 1;
     app.lane_main.push_back(Some(files.clone()));
     app.busy_changed();
-    let prog = |current: &str| ops::Progress { label: "Copy 2 items".into(), done: 1, total: 10, current: current.into(), dest: None };
+    let prog = |current: &str| ops::Progress { label: "Copy 2 items".into(), done: 1, total: 10, current: current.into(), ..Default::default() };
     app.on_msg(Msg::Ops(ops::Event::Progress(prog(&name(a)))));
     assert_eq!((app.busy(a), app.busy(b)), (Some(true), Some(false)), "the first worked on, the second waits");
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
@@ -5912,3 +5912,39 @@ fn names_the_drive_cant_hold_are_asked_about_and_can_be_collected() {
     let c = crate::collection::the(&d.path().join("side/collections"));
     assert_eq!(crate::collection::read(&c).unwrap(), [icon]);
 }
+
+#[test]
+fn inside_a_folder_being_copied_rows_are_marked_too() {
+    let (d, mut app) = fixture();
+    let v = root(&d).join("videos");
+    for f in ["a/1.mov", "b/1.mov", "b/2.mov", "c.mov"] {
+        std::fs::create_dir_all(v.join(f).parent().unwrap()).unwrap();
+        std::fs::write(v.join(f), "x").unwrap();
+    }
+    let other = root(&d).join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    // a copy of videos and other queued, now at videos/b/1.mov
+    app.pending = 1;
+    app.lane_main.push_back(Some(vec![v.clone(), other.clone()]));
+    app.busy_changed();
+    let at = |within: &str| ops::Progress { label: "Copy 2 items".into(), done: 1, total: 10, current: "videos".into(), within: within.into(), ..Default::default() };
+    app.on_msg(Msg::Ops(ops::Event::Progress(at("b/1.mov"))));
+    // done before it, worked on along its way, waiting after it
+    assert_eq!(app.busy(&v.join("a")), None);
+    assert_eq!(app.busy(&v.join("a/1.mov")), None);
+    assert_eq!(app.busy(&v.join("b")), Some(true));
+    assert_eq!(app.busy(&v.join("b/1.mov")), Some(true));
+    assert_eq!(app.busy(&v.join("b/2.mov")), Some(false));
+    assert_eq!(app.busy(&v.join("c.mov")), Some(false));
+    // the queued item not reached yet: everything in it waits; outside: nothing
+    std::fs::write(other.join("x.txt"), "x").unwrap();
+    assert_eq!(app.busy(&other.join("x.txt")), Some(false));
+    assert_eq!(app.busy(&root(&d).join("src")), None);
+    // shown inside the folder: the marks in the list
+    app.go_to(&v.join("b"));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("2.mov ·"), "{screen}");
+}
+

@@ -1009,17 +1009,37 @@ impl App {
         self.busy_paths = self.lane_main.iter().chain(self.lane_quick.iter()).flatten().flatten().cloned().collect();
     }
 
-    /// Whether an item is in a queued operation: `Some(true)` it's being worked on now,
-    /// `Some(false)` it waits; None: not (or done with already).
+    /// Whether an item is in a queued operation, itself or inside a folder that is:
+    /// `Some(true)` it's being worked on now, `Some(false)` it waits; None: not (or done
+    /// with already).
     pub fn busy(&self, path: &Path) -> Option<bool> {
-        if !self.busy_paths.contains(path) {
+        if self.busy_paths.is_empty() {
             return None;
         }
-        let name = path.file_name()?.to_string_lossy();
+        // the queued item it is, or is in (a copy's source, or its target filling up)
+        let item = path.ancestors().find(|a| self.busy_paths.contains(*a))?;
+        let name = item.file_name()?.to_string_lossy();
         if self.busy_done.contains(name.as_ref()) {
             return None;
         }
-        Some(self.progress.as_ref().is_some_and(|p| p.current == name))
+        let now = self.progress.as_ref().filter(|p| p.current == name);
+        let Ok(inside) = path.strip_prefix(item) else { return None };
+        if inside.as_os_str().is_empty() {
+            return Some(now.is_some());
+        }
+        // inside it: waiting until the copy gets there; on the way to the file being
+        // copied, worked on; before it (by name, depth first), done
+        let Some(p) = now else { return Some(false) };
+        if p.within.as_os_str().is_empty() {
+            return Some(false);
+        }
+        if p.within.starts_with(inside) {
+            Some(true)
+        } else if inside < p.within.as_path() {
+            None
+        } else {
+            Some(false)
+        }
     }
 }
 

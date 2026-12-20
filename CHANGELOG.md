@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Inside a folder being copied, the list marks what's copied (no mark), what's being copied (a
+  spinner) and what still waits (a dot), like the folder's own row. A folder's items are now
+  copied by name.
+- Copying with `_` for names the drive can't hold: `Icon\r` next to `Icon_` became `Icon_` and
+  the real `Icon_` then failed; the changed name now avoids the source's names too (`Icon_ (2)`).
 - Copying onto a FAT or exFAT drive with names it can't hold asks instead of stopping: the
   paths are listed (what can't be seen shown, `Icon\r`), `s` copies the rest, `r` copies
   them with `_`, `l` also collects them, `Esc` copies nothing. A move only offers collecting.

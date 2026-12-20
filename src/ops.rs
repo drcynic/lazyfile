@@ -323,6 +323,10 @@ pub struct Progress {
     pub done: u64,
     pub total: u64,
     pub current: String,
+    /// Inside `current` (a folder), the file being copied now, from there on (empty:
+    /// none yet, or not a folder). A folder's items are copied by name, depth first, so
+    /// what sorts before it is done (`Path`'s order) and what sorts after waits.
+    pub within: PathBuf,
     /// Where the items go (copies and moves): they show up there one by one.
     pub dest: Option<PathBuf>,
 }
@@ -705,13 +709,13 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     // (what crosses to another disk is copied: its bytes, a move's too, so the time left shows;
     // a rename on the same disk is instant and counts nothing)
     let total: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
-    let prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: Some(dest.to_path_buf()) };
+    let prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), dest: Some(dest.to_path_buf()) };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     for src in sources {
         let Some(name) = src.file_name() else { continue };
         // a name the target can't hold, asked about: left out, or with _
         let fixed;
-        let name = match target_name(&name.to_string_lossy(), dest) {
+        let name = match target_name(&name.to_string_lossy(), dest, src.parent().unwrap_or(Path::new(""))) {
             Some(n) if n == name.to_string_lossy() => name,
             Some(n) => {
                 fixed = std::ffi::OsString::from(n);
@@ -751,10 +755,12 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     Ok(())
 }
 
-/// The name an item gets in `dest` under the running copy's rule ([`Names`]): its own;
-/// with `_` for what the target can't hold (a free one); None: left out. Only names the
-/// target can't hold are touched, and only when the copy was asked to.
-fn target_name(name: &str, dest: &Path) -> Option<String> {
+/// The name an item of folder `from` gets in `dest` under the running copy's rule
+/// ([`Names`]): its own; with `_` for what the target can't hold; None: left out. Only
+/// names the target can't hold are touched, and only when the copy was asked to. A
+/// changed name is free in `dest` and in `from` (`Icon\r` beside `Icon_` becomes
+/// `Icon_ (2)`, whichever is copied first).
+fn target_name(name: &str, dest: &Path, from: &Path) -> Option<String> {
     let (rule, _) = NAMES.with(|n| n.get());
     if rule == Names::Refuse || crate::drives::fat_name_ok(name) {
         return Some(name.to_string());
@@ -764,7 +770,15 @@ fn target_name(name: &str, dest: &Path) -> Option<String> {
         Names::Skip => None,
         _ => {
             let fixed = crate::drives::fat_name(name);
-            Some(if exists(&dest.join(&fixed)) { crate::listing::free_name(dest, &fixed).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(fixed) } else { fixed })
+            let free = |n: &str| !exists(&dest.join(n)) && !exists(&from.join(n));
+            if free(&fixed) {
+                return Some(fixed);
+            }
+            let (stem, ext) = match fixed.rsplit_once('.') {
+                Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+                _ => (fixed.clone(), String::new()),
+            };
+            (2..).map(|i| format!("{stem} ({i}){ext}")).find(|n| free(n))
         }
     }
 }
@@ -847,7 +861,7 @@ fn unzip_all(archives: &[PathBuf], keep: bool, batch: &mut Batch, ctx: &mut Ctx)
         bail!("{problem}");
     }
     let total: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
-    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: None });
+    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), dest: None });
     for (from, to, a) in plan {
         start_item(ctx, &a.file_name().unwrap_or_default().to_string_lossy());
         do_step(Planned::Extract(from, to), batch, ctx)?;
@@ -873,7 +887,7 @@ fn duplicate(source: &Path, target: &Path, batch: &mut Batch, ctx: &mut Ctx) -> 
         bail!("{problem}");
     }
     let total: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
-    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: Some(dest.to_path_buf()) });
+    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), dest: Some(dest.to_path_buf()) });
     start_item(ctx, &target.file_name().unwrap_or_default().to_string_lossy());
     do_step(Planned::Copy(source.to_path_buf(), target.to_path_buf()), batch, ctx)
 }
@@ -905,7 +919,7 @@ fn sync_all(copies: &[SyncCopy], moves: &[SyncMove], batch: &mut Batch, ctx: &mu
         }
     }
     let total: u64 = by_dest.iter().flat_map(|(_, i)| i).filter(|i| !i.2).map(|i| i.1).sum();
-    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: None });
+    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), dest: None });
     for m in moves {
         if !exists(&m.from) || m.from_was.is_some_and(|was| Stamp::of(&m.from) != Some(was)) {
             bail!("{} changed since it was compared: compare again", m.from.display());
@@ -963,7 +977,7 @@ fn zip_all(folders: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> 
         bail!("not enough room for the zip beside the folder ({} free, up to {} needed)", crate::listing::human_size(free), crate::listing::human_size(bytes));
     }
     // read twice: packing, then checking
-    let prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), dest: None };
+    let prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), within: PathBuf::new(), dest: None };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     for f in folders {
         let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -996,7 +1010,7 @@ fn pack_all(sources: &[PathBuf], to: &Path, batch: &mut Batch, ctx: &mut Ctx) ->
         bail!("not enough room for the zip ({} free, up to {} needed)", crate::listing::human_size(free), crate::listing::human_size(bytes));
     }
     // read twice: packing, then checking
-    let prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), dest: None };
+    let prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), within: PathBuf::new(), dest: None };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     start_item(ctx, &to.file_name().unwrap_or_default().to_string_lossy());
     do_step(Planned::PackAll(sources.to_vec(), to.to_path_buf()), batch, ctx)
@@ -1183,6 +1197,8 @@ fn walk_items(p: &Path, out: &mut Vec<(String, u64, bool)>) {
 
 thread_local! {
     static PROGRESS: std::cell::RefCell<Progress> = Default::default();
+    /// The item [`copy_whole`] copies now (for [`Progress::within`]).
+    static COPYING: std::cell::RefCell<PathBuf> = Default::default();
     static LAST_REPORT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
     /// Links and special files an unpacking left out, in the running request.
     static SKIPPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -1198,6 +1214,7 @@ fn start_item(ctx: &mut Ctx, name: &str) {
     let p = PROGRESS.with(|p| {
         let mut p = p.borrow_mut();
         p.current = name.to_string();
+        p.within = PathBuf::new();
         p.clone()
     });
     LAST_REPORT.with(|l| l.set(Some(Instant::now())));
@@ -1227,6 +1244,7 @@ fn copy_whole(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
     if exists(to) {
         bail!("{} exists", to.display());
     }
+    COPYING.with(|c| *c.borrow_mut() = from.to_path_buf());
     let res = copy_any(from, to, ctx);
     if res.is_err() && exists(to) {
         let _ = match std::fs::symlink_metadata(to) {
@@ -1247,12 +1265,14 @@ fn copy_any(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
         make_symlink(&target, to)?;
     } else if m.is_dir() {
         std::fs::create_dir(to).with_context(|| to.display().to_string())?;
-        for e in std::fs::read_dir(from)? {
-            let e = e?;
+        // by name: the order the list can tell done from waiting by ([`Progress::within`])
+        let mut entries = std::fs::read_dir(from)?.collect::<std::io::Result<Vec<_>>>()?;
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
             if ctx.cancel.load(Ordering::Relaxed) {
                 bail!("cancelled");
             }
-            let Some(name) = target_name(&e.file_name().to_string_lossy(), to) else { continue };
+            let Some(name) = target_name(&e.file_name().to_string_lossy(), to, from) else { continue };
             let name = if name == e.file_name().to_string_lossy() { e.file_name() } else { std::ffi::OsString::from(name) };
             copy_any(&e.path(), &to.join(name), ctx)?;
         }
@@ -1264,6 +1284,9 @@ fn copy_any(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
 }
 
 fn copy_file(from: &Path, to: &Path, meta: &std::fs::Metadata, ctx: &mut Ctx) -> Result<()> {
+    // where in the item it is (sent with the next report)
+    let within = COPYING.with(|c| from.strip_prefix(&*c.borrow()).map(Path::to_path_buf).unwrap_or_default());
+    PROGRESS.with(|p| p.borrow_mut().within = within);
     let mut src = std::fs::File::open(from)?;
     let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
     let mut buf = vec![0u8; 1 << 20];
@@ -2040,5 +2063,19 @@ mod tests {
         // (a move to another drive refuses both: its copy is checked against the original
         // before that goes; one drive here, so a move is a rename and nothing to check)
         crate::drives::TEST_FS.with(|f| *f.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_folder_is_copied_by_name_and_says_where_it_is() {
+        let t = setup();
+        for f in ["v/b/2.txt", "v/a/1.txt", "v/c.txt", "v/b/1.txt"] {
+            t.write(f, "x");
+        }
+        fs::create_dir(t.p("out")).unwrap();
+        let seen = t.run_reporting(Request::Copy { sources: vec![t.p("v")], dest: t.p("out"), conflict: Conflict::Skip, names: Names::Refuse });
+        let mut within: Vec<PathBuf> = seen.iter().map(|p| p.within.clone()).filter(|w| !w.as_os_str().is_empty()).collect();
+        within.dedup();
+        // depth first, by name: what sorts before the file being copied is done
+        assert_eq!(within, ["a/1.txt", "b/1.txt", "b/2.txt", "c.txt"].map(PathBuf::from));
     }
 }
