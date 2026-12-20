@@ -216,7 +216,9 @@
   moved file or folder by moving it on one side to where the other side has it, not by
   copying; undone with the rest of the sync. A rename in the same folder is one row,
   the two names side by side with `≈` between them.
-
+- While a slow previewer makes the next picture, the one before stays in place (for at
+  most 0.6 s) instead of the panel going empty, so holding `j` through a series of pictures
+  doesn't blink.
 - `Tab` opens two panels: the focused folder (on a file: this folder) as a second list
   on the right; this one stays on the left, active. With two it switches lists, as before. The
   spaces picker moved to `Shift+Tab` (also with one list); in a config, `shift-tab` is

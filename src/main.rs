@@ -309,6 +309,27 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
     res
 }
 
+/// One frame: the text, then the pictures placed directly (kitty).
+fn draw_frame(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::Direct) -> Result<()> {
+    terminal.draw(|f| ui::draw(f, app))?;
+    if app.image_mode == app::ImageMode::Direct {
+        let font = app.picker.as_ref().map(|p| (p.font_size().width, p.font_size().height)).unwrap_or((8, 16));
+        let want = match (&app.image_slot, &app.preview) {
+            (Some((path, rect)), Some(p)) if p.path == *path => match (&p.png, &p.body) {
+                (Some(png), preview::Body::Image(img)) => Some((path, *rect, png.as_slice(), (img.width(), img.height()))),
+                _ => None,
+            },
+            _ => None,
+        };
+        // the next preview still on its way: the picture shown stays until it's there
+        // (taking it away first would leave the panel empty for a moment)
+        if want.is_some() || !app.preview_waiting {
+            direct.sync(&mut std::io::stdout(), want, font)?;
+        }
+    }
+    Ok(())
+}
+
 fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::Direct) -> Result<()> {
     loop {
         // a preview that is cached or prefetched arrives within milliseconds:
@@ -322,30 +343,12 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
                 Err(_) => break,
             }
         }
-        // one frame at a time: terminals that know synchronized output (mode 2026) hold the
-        // screen until the frame is complete, so a half-drawn one never shows; the others
-        // ignore it
-        let _ = execute!(std::io::stdout(), BeginSynchronizedUpdate);
-        let drawn = terminal.draw(|f| ui::draw(f, app)).map(|_| ());
-        let drawn = drawn.and_then(|_| {
-            if app.image_mode == app::ImageMode::Direct {
-                let font = app.picker.as_ref().map(|p| (p.font_size().width, p.font_size().height)).unwrap_or((8, 16));
-                let want = match (&app.image_slot, &app.preview) {
-                    (Some((path, rect)), Some(p)) if p.path == *path => match (&p.png, &p.body) {
-                        (Some(png), preview::Body::Image(img)) => Some((path, *rect, png.as_slice(), (img.width(), img.height()))),
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                // the next preview still on its way: the picture shown stays until it's there
-                // (taking it away first would leave the panel empty for a moment)
-                if want.is_some() || !app.preview_waiting {
-                    direct.sync(&mut std::io::stdout(), want, font)?;
-                }
-            }
-            Ok(())
-        });
-        let _ = execute!(std::io::stdout(), EndSynchronizedUpdate);
+        // the whole frame (text and pictures) shown at once: without it the terminal may
+        // show it half written, the old picture gone and the new one not there yet (a
+        // flicker); terminals that don't know it ignore it
+        execute!(std::io::stdout(), BeginSynchronizedUpdate)?;
+        let drawn = draw_frame(terminal, app, direct);
+        execute!(std::io::stdout(), EndSynchronizedUpdate)?;
         drawn?;
         let frame = if app.animating() { 16 } else { 100 };
         if event::poll(Duration::from_millis(frame))? {

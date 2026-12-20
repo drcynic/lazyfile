@@ -2012,6 +2012,42 @@ fn click_focuses_rename_fields() {
 }
 
 #[test]
+fn the_picture_before_stays_while_the_next_is_made() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let path = r.join("alpha.txt");
+    // as if the worker had answered with a picture for the file before
+    let img = image::DynamicImage::new_rgb8(4, 4);
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview {
+        path: path.clone(),
+        png: None,
+        modified: None,
+        facts: vec![("Size".into(), "4 × 4 px".into()), ("Preview".into(), "via test".into())],
+        body: crate::preview::Body::Image(img.clone()),
+        stats: None,
+        page: 0,
+        pages: None,
+        line_map: None,
+        hex: None,
+    }));
+    let picker = ratatui_image::picker::Picker::halfblocks();
+    app.images.push((path.clone(), picker.new_resize_protocol(img)));
+    app.preview_waiting = true;
+    app.preview_waiting_since = std::time::Instant::now();
+    // without images (image_protocol = "none", tests): nothing kept
+    assert_eq!(app.picture_before(), None);
+    app.image_mode = ImageMode::Protocol;
+    assert_eq!(app.picture_before(), Some((path.clone(), 2)), "the picture and its two fact rows");
+    // the next one there: nothing to keep
+    app.preview_waiting = false;
+    assert_eq!(app.picture_before(), None);
+    // taking long: it shows that it's coming instead
+    app.preview_waiting = true;
+    app.preview_waiting_since = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    assert_eq!(app.picture_before(), None);
+}
+
+#[test]
 fn scrolling_a_pdf_turns_pages() {
     let (d, mut app) = fixture();
     let r = root(&d);
@@ -5289,4 +5325,32 @@ fn a_folder_picked_in_the_jump_list_starts_at_its_top_row() {
     settle(&mut app);
     assert_eq!(app.cwd, r);
     assert_eq!(on(&app), "beta.rs");
+}
+
+#[test]
+fn colon_in_the_search_opens_the_commands_and_collect_takes_its_hits() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.start_search();
+    type_text(&mut app, "*.rs");
+    wait_search(&mut app);
+    // : is not typed into the pattern: the command line, the search kept
+    app.on_key(ch(':'));
+    assert!(matches!(app.mode, Mode::Command));
+    assert!(matches!(&app.mode_parked, Some((m, _)) if matches!(**m, Mode::Search(_))));
+    // collect: the hits added, back in the search as it was
+    type_text(&mut app, "collect");
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(&app.mode, Mode::Search(s) if s.input.text() == "*.rs"), "back in the search");
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    let got = crate::collection::read(&c).unwrap();
+    assert!(got.contains(&r.join("beta.rs")) && got.contains(&r.join("src/main.rs")), "{got:?}");
+    // Esc from the command line also comes back to the search
+    app.on_key(ch(':'));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(&app.mode, Mode::Search(s) if s.input.text() == "*.rs"));
+    // in the text looked for inside files, : is typed
+    app.on_key(key(KeyCode::Tab));
+    type_text(&mut app, "a:b");
+    assert!(matches!(&app.mode, Mode::Search(s) if s.grep.text() == "a:b"));
 }

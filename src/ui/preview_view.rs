@@ -155,6 +155,12 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             lines.push(kv(k, v.clone()));
         }
     }
+    // the next picture still being made: the one before stays where it was (its fact
+    // rows left empty, so it doesn't jump) until the new one is there
+    let before = if preview.is_none() && !e.is_dir { app.picture_before() } else { None };
+    if let Some((_, rows)) = &before {
+        lines.extend(std::iter::repeat_n(Line::raw(""), *rows));
+    }
     // a folder: what everything below it is made of (collected by the size scanner)
     if e.is_dir
         && let Some(st) = app.sizes.stats(&e.path)
@@ -195,7 +201,10 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
     let Some(p) = preview else {
-        f.render_widget(Paragraph::new(Line::styled("…", fg(OVERLAY0))), body);
+        match before.and_then(|(path, _)| app.image_for(&path)) {
+            Some(proto) => f.render_stateful_widget(ratatui_image::StatefulImage::default(), body, proto),
+            None => f.render_widget(Paragraph::new(Line::styled("…", fg(OVERLAY0))), body),
+        }
         return;
     };
     match &p.body {

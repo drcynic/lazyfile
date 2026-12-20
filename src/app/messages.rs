@@ -668,7 +668,23 @@ impl App {
         }
         self.preview_asked = Some(key);
         self.preview_waiting = true;
+        self.preview_waiting_since = Instant::now();
         let _ = self.preview_tx.send(crate::preview::Job { main, prefetch });
+    }
+
+    /// While the next preview is being made: the picture shown before (its path, and how
+    /// many fact rows it had), kept in place for a moment instead of an empty panel, so
+    /// going through pictures a slow previewer makes doesn't blink. Only for a while:
+    /// a preview that takes longer shows that it's coming.
+    pub fn picture_before(&self) -> Option<(PathBuf, usize)> {
+        const KEEP: Duration = Duration::from_millis(600);
+        let p = self.preview.as_ref()?;
+        let keep = self.preview_waiting
+            && self.preview_waiting_since.elapsed() < KEEP
+            && self.image_mode == ImageMode::Protocol
+            && matches!(p.body, crate::preview::Body::Image(_))
+            && self.images.iter().any(|(q, _)| *q == p.path);
+        keep.then(|| (p.path.clone(), p.facts.len()))
     }
 
     /// The encoded image for `path`, if one was made.
