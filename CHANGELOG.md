@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Two panels: a long folder name in the footer's move and copy hints is shortened in the
+  middle (`move → Keep_UB…videos`).
 - The path line names an external drive with its icon and label (`D:ESD-USB/`, the label
   shaded); built-in disks keep their letter alone. The collection's row in the jump list
   no longer shows where its file is kept.

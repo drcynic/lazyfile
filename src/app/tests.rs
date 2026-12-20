@@ -5479,3 +5479,16 @@ fn a_click_on_a_jump_row_goes_there() {
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.cwd, r.join("src"));
 }
+
+#[test]
+fn a_long_panel_name_is_shortened_in_the_footer() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let far = r.join("Keep_the-drive-with-holiday-videos");
+    std::fs::create_dir(&far).unwrap();
+    app.open_panel(&far);
+    settle(&mut app);
+    let screen = screen_text(&mut app);
+    let footer = screen.lines().last().unwrap_or_default().to_string();
+    assert!(!footer.contains("Keep_the-drive-with-holiday-videos") && footer.contains("move → Keep_th"), "{footer}");
+}

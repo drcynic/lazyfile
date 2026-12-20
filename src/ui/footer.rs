@@ -82,7 +82,8 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     // two panels: M and C go to the other list, Tab switches
     if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
         // (a selection made elsewhere comes here)
-        let to = if app.selection_elsewhere() { "here".to_string() } else { format!("→ {}", app.panel_name()) };
+        // (a long name shortened in the middle: the hint names where, the panel shows it whole)
+        let to = if app.selection_elsewhere() { "here".to_string() } else { format!("→ {}", trunc_middle(&app.panel_name(), 16)) };
         let (m, c) = if app.cfg.direct_keys() { ("m", "c") } else { ("M", "C") };
         hints.retain(|(k, _)| !k.eq_ignore_ascii_case("M") && !k.eq_ignore_ascii_case("C") && k != "tab");
         // (the other hints of the moment after these, as room allows)
