@@ -31,14 +31,6 @@ impl Bookmark {
         Bookmark { root: root.to_path_buf(), at: None, key: None, name: None }
     }
 
-    /// Where jumping goes: the last place if it still exists, else the root.
-    pub fn target(&self) -> PathBuf {
-        match &self.at {
-            Some(p) if p.starts_with(&self.root) && p.is_dir() => p.clone(),
-            _ => self.root.clone(),
-        }
-    }
-
     /// The shown name: your own, else the folder's.
     pub fn name(&self) -> String {
         if let Some(n) = &self.name {
@@ -238,15 +230,6 @@ impl Bookmarks {
         }
     }
 
-    /// Being at `p`: the bookmark containing it remembers the place.
-    pub fn visit(&mut self, p: &Path) {
-        if let Some(i) = self.containing(p)
-            && self.list[i].at.as_deref() != Some(p)
-        {
-            self.list[i].at = Some(p.to_path_buf());
-            self.save();
-        }
-    }
 
     /// Paths moved or renamed: follow them.
     pub fn moved(&mut self, from: &Path, to: &Path) {
@@ -356,20 +339,15 @@ mod tests {
     }
 
     #[test]
-    fn remembers_place_in_deepest_bookmark() {
+    fn the_deepest_bookmark_contains_a_place() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().join("photos");
         std::fs::create_dir_all(root.join("2024/raw")).unwrap();
         let mut b = Bookmarks::default();
         b.add(d.path());
         b.add(&root);
-        b.visit(&root.join("2024/raw"));
         let i = b.index_of(&root).unwrap();
-        assert_eq!(b.containing(&root.join("2024")), Some(i));
-        assert_eq!(b.get(i).unwrap().target(), root.join("2024/raw"));
-        assert_eq!(b.get(0).unwrap().at, None, "the outer bookmark didn't change");
-        std::fs::remove_dir(root.join("2024/raw")).unwrap();
-        assert_eq!(b.get(i).unwrap().target(), root, "a gone place falls back to the root");
+        assert_eq!(b.containing(&root.join("2024/raw")), Some(i));
     }
 
     #[test]

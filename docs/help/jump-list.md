@@ -7,7 +7,9 @@ bookmarks, the drives, and the folders you visited, newest first.
   `Enter` stays there, `Esc` goes back where you were.
 - **Found:** typing also finds folders you never visited, from an index of the folders
   below home and the bookmarks.
-- **`1`…`9`** go to that bookmark (in it already: to its own folder).
+- **`1`…`9`** go to that bookmark, always its own folder: bookmarks are starting points.
+- **A drive** goes back to where you last were on it (its row shows where); picked again
+  while on it, to its root.
 - **`→`** goes into the folder (its subfolders), `←` back out; `F7` makes a folder there.
 - **`Ctrl+→`** opens the folder as the other of two panels.
 - **A path** (starting with `.`, `~` or `/`, or holding a `/`) goes there: `Tab`

@@ -593,7 +593,7 @@ pub enum JumpKind {
 pub struct JumpRow {
     /// The folder shown (and matched by the filter).
     pub path: PathBuf,
-    /// Where going there leads (a bookmark: the place you were inside it).
+    /// Where going there leads (a drive: where you last were on it).
     pub go: PathBuf,
     pub kind: JumpKind,
     /// A bookmark's number.

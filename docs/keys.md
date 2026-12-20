@@ -40,7 +40,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `Ctrl+←` `Ctrl+→` | One list: two panels, the focused folder (on a file: where they were last) the other list on that side. Two panels: the folder goes the way the arrow points: toward the other list, the focused folder (on a file: this folder) opens there; toward this list, the other list's folder opens here. The active list stays active |
 | `Tab` | [Two panels](panels.md#two-panels): the focused folder (on a file: this one) as a second list on the right, this one active on the left; with two: switch lists |
 | `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
-| `Shift+1…9` | Go to [bookmark](../README.md#jump-list) 1…9, back to where you were in it (again: to its own folder). `keyboard_layout` in the config says which characters Shift+digit makes on your keyboard |
+| `Shift+1…9` | Go to [bookmark](../README.md#jump-list) 1…9, its own folder. `keyboard_layout` in the config says which characters Shift+digit makes on your keyboard |
 | `-` (vim) | The folder before, and again back (as `cd -`) |
 | `W` | [Bookmark](../README.md#jump-list) the focused folder (on a file: this folder), at the end, without a number |
 | `R` `F2` | Rename: the name is edited in its row (several items: the rename dialog) |

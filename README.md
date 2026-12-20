@@ -301,14 +301,17 @@ the active list. No row is focused when it opens: the list still shows where you
 
 - **Type to filter** (the name shown and the path); `↑↓` show each folder in the list at
   once, `Enter` stays there, `Esc` (or `` ` `` again) goes back where you were. A folder
-  picked here starts on its top row (`Shift+1`…`9` and `Esc` come back to the row you were on).
+  picked here starts on its top row (`Esc` comes back to the row you were on).
 - **Folders you never visited** show too, under "found": the best matches by name from the
   [folder index](#files--configuration) (folders below your home and bookmarks, walked in
   the background), ranked by how well the name matches, how near home or a bookmark the
   folder is, and whether you were there lately.
-- **`1`…`9`** go to the bookmark with that number, its own folder (as `Enter` on its row
-  does). `Shift+1`…`9` in the list are the other way: back to where you were inside it.
+- **`1`…`9`** go to the bookmark with that number, always its own folder (as `Enter` on
+  its row and `Shift+1`…`9` in the list do): bookmarks are starting points.
   Digits filter only inside a folder you went into.
+- **Drives** are places you work in: a drive's row goes back to where you last were on it,
+  on the row you were on, and says where (`Backup  → …/texts/demo reviews/`). Picked again
+  while you're on it, it goes to its root.
 - **`→` goes into** the folder under the cursor (the focused row says how many folders it
   holds): the folder becomes the heading, with the search under it and its subfolders
   hanging from it (typing filters them), the cursor on the first one, while the list beside
@@ -791,7 +794,7 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | `src/filter.rs` | The quick filter |
 | `src/search.rs` | Recursive search |
 | `src/rename.rs` | Multi-rename rules |
-| `src/bookmarks.rs` | Bookmarks: your order, your numbers, the place inside |
+| `src/bookmarks.rs` | Bookmarks: your order, your numbers, your names |
 | `src/sizes.rs` | Folder size scanner and cache |
 | `src/preview.rs` | Preview worker |
 | `src/previewers.rs` | Previewers: outside programs from the config |

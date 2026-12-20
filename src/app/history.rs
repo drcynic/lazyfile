@@ -22,7 +22,9 @@ impl App {
     /// Show `dir` without it counting as a visit. Looked at from the jump list (not where
     /// it was opened): from its top row.
     pub(super) fn look_at(&mut self, dir: &Path) {
-        self.from_top = matches!(&self.mode, Mode::History(h) if h.origin != dir);
+        // (a drive's last place: on the row you were on there)
+        let resumed = self.jump_focused().is_some_and(|r| r.kind == JumpKind::Drive && r.go != r.path && r.go == dir);
+        self.from_top = matches!(&self.mode, Mode::History(h) if h.origin != dir) && !resumed;
         self.stepping = true;
         self.go_to(dir);
         self.stepping = false;
@@ -86,7 +88,10 @@ impl App {
         }
         for d in &self.drives {
             if !rows[1..].iter().any(|r| r.path == d.root) {
-                rows.push(JumpRow { path: d.root.clone(), go: d.root.clone(), kind: JumpKind::Drive, key: None, label: d.label.clone() });
+                // a drive is a place you work in: back where you last were on it (from on
+                // it: its root)
+                let go = if h.origin.starts_with(&d.root) { d.root.clone() } else { h.items.iter().find(|p| p.starts_with(&d.root) && p.is_dir()).cloned().unwrap_or_else(|| d.root.clone()) };
+                rows.push(JumpRow { path: d.root.clone(), go, kind: JumpKind::Drive, key: None, label: d.label.clone() });
             }
         }
         for p in &h.items {
@@ -242,7 +247,8 @@ impl App {
             self.look_at(&origin);
         }
         let b = &self.bookmarks.list[i];
-        let dest = if picked || self.bookmarks.containing(&origin) == Some(i) { b.root.clone() } else { b.target() };
+        // a starting point: always its own folder (drives are where you come back to)
+        let dest = b.root.clone();
         if !dest.is_dir() {
             return self.fail(format!("{} isn't there any more", crate::ui::tilde(&dest)));
         }
@@ -706,8 +712,6 @@ impl App {
             // stay here: that is a visit, and where the list was opened is before it
             KeyCode::Enter => {
                 let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
-                let here = self.cwd.clone();
-                self.bookmarks.visit(&here);
                 if self.cwd != h.origin {
                     self.back.retain(|p| *p != h.origin);
                     self.back.push(h.origin);

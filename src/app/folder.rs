@@ -80,11 +80,6 @@ impl App {
         }
         let from_top = std::mem::take(&mut self.from_top);
         let focus = focus.map(|s| s.to_string()).or_else(|| if from_top { None } else { self.remembered.get(dir).cloned() });
-        // (a look while stepping through the jump list isn't a visit: a bookmark keeps where
-        // you were in it)
-        if !self.stepping {
-            self.bookmarks.visit(dir);
-        }
         if self.archive.is_some() || self.collection.is_some() {
             // nothing to watch inside an archive (a collection is reloaded after each change)
             self.watcher = None;

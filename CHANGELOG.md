@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Bookmarks are starting points: picking one (`1`…`9`, `Enter`, `Shift+1`…`9`) always goes
+  to its own folder, never to a place inside it you were in last. Drives are places you
+  work in: a drive picked in the jump list goes back to where you last were on it, on the
+  row you were on, and its row shows where (`→ …/texts/demo reviews/`); picked again while
+  on it, it goes to its root. Shortened paths that can't keep both their start and their
+  end now show the end.
 - Two panels: `Ctrl+←` / `Ctrl+→` send a folder the way the arrow points. Toward the other
   list, the focused folder (on a file: the folder you're in) opens there; toward your own
   list, the other list's folder opens here. Nothing moves and the active list stays

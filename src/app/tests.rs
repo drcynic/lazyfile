@@ -4065,11 +4065,9 @@ fn jump_list_bookmarks_numbers_and_digits() {
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.cwd, photos);
     assert_eq!(app.back.last(), Some(&r), "a visit: back goes where you were");
-    // Shift+3 in the list: back to where you were in it; again: its own folder
+    // Shift+3 in the list: its own folder too (a starting point, not where you were)
     app.go_to(&photos.join("2024"));
     app.go_to(&r);
-    app.on_key(ch('#'));
-    assert_eq!(app.cwd, photos.join("2024"));
     app.on_key(ch('#'));
     assert_eq!(app.cwd, photos);
     // a number no bookmark has: says so, and the list closes (the next ` opens it again)
@@ -4257,7 +4255,6 @@ fn bookmarks_remember_the_place_inside() {
     app.on_key(key(KeyCode::Esc));
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.cwd, r);
-    assert_eq!(app.bookmarks.list[0].target(), r.join("src/deep"));
     // Enter on it: the bookmark itself, not the place inside
     backtick(&mut app);
     jump_down_to(&mut app, JumpKind::Bookmark(0));
@@ -4281,9 +4278,7 @@ fn shift_digit_goes_to_a_bookmark_and_never_moves_anything() {
     type_text(&mut app, "alpha");
     app.on_key(ch(' '));
     app.on_key(ch('!'));
-    assert_eq!(app.cwd, deep, "back where you were inside it");
-    app.on_key(ch('!'));
-    assert_eq!(app.cwd, r.join("src"), "again: its own folder");
+    assert_eq!(app.cwd, r.join("src"), "a starting point: its own folder, not where you were in it");
     // Ctrl+Shift+1 sends nothing any more
     app.go_to(&r);
     app.on_key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
@@ -6239,3 +6234,41 @@ fn ctrl_arrows_send_folders_with_spaces_between_far_apart_places() {
     assert_eq!(app.cwd, b, "back where it was");
     assert_eq!(app.panel.as_ref().unwrap().dir, a);
 }
+
+#[test]
+fn a_drive_picked_in_the_jump_list_goes_back_where_you_were_on_it() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let drive = d.path().join("Backup");
+    let deep = drive.join("texts").join("demo reviews");
+    std::fs::create_dir_all(&deep).unwrap();
+    std::fs::write(deep.join("a.txt"), "a").unwrap();
+    std::fs::write(deep.join("b.txt"), "b").unwrap();
+    app.drives = vec![crate::drives::Drive { root: drive.clone(), label: "Backup".into(), fs: "exfat".into(), dev: String::new(), free: 1 << 30, total: 1 << 31, read_only: false, internal: false }];
+    // somewhere deep on it, the cursor on b.txt; then away
+    app.go_to(&deep);
+    settle(&mut app);
+    app.cursor = app.view.iter().position(|&i| app.entries[i].name == "b.txt").unwrap();
+    app.go_to(&r);
+    settle(&mut app);
+    // the drive's row says where it goes, and goes there, on the row you were on
+    backtick(&mut app);
+    jump_down_to(&mut app, JumpKind::Drive);
+    assert_eq!(app.jump_focused().unwrap().go, deep);
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let row = screen_row(&term, "G free");
+    assert!(row.contains("Backup") && row.contains("→ ") && row.contains("eviews/"), "{row}");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert_eq!(app.cwd, deep);
+    assert_eq!(app.focused().unwrap().name, "b.txt");
+    // picked again from on it: its root
+    backtick(&mut app);
+    jump_down_to(&mut app, JumpKind::Drive);
+    assert_eq!(app.jump_focused().unwrap().go, drive);
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert_eq!(app.cwd, drive);
+}
+

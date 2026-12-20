@@ -363,12 +363,18 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let drive = if r.kind == JumpKind::Drive { app.drives.iter().find(|d| d.root == r.path) } else { None };
         let own = r.label != folder || drive.is_some();
         let name = if own { r.label.clone() } else { format!("{folder}/") };
-        let here = if r.kind == JumpKind::Here || (r.path == origin && !typed) {
-            " here"
+        let here: String = if r.kind == JumpKind::Here || (r.path == origin && !typed) {
+            " here".into()
         } else if i == 0 && typed && !r.path.is_dir() {
-            " not found"
+            " not found".into()
+        } else if let (Some(d), Ok(rest)) = (drive, r.go.strip_prefix(&r.path)) {
+            // where picking it goes back to (its free space keeps its room)
+            let free = if d.read_only { 11 } else { format!("  {} free", crate::listing::rough_size(d.free)).width() };
+            let room = w.saturating_sub(name.width() + free + 4);
+            let t = if rest.as_os_str().is_empty() { String::new() } else { cut_middle(&format!("{}/", rest.display()), room) };
+            if t.is_empty() { String::new() } else { format!("  → {t}") }
         } else {
-            ""
+            String::new()
         };
         let name = trunc(&name, w.saturating_sub(here.width()));
         // where it is: the parent for a folder's name, the whole path for an own name
@@ -481,7 +487,7 @@ fn on_drive(app: &App, path: &std::path::Path) -> Option<String> {
 
 /// A parent path in `room` columns, its start kept (where it is: `~/`, a drive, `/`)
 /// and as many folders of its end as fit, `…` between: `Tom-Backup/…/texts/`. Too narrow
-/// even for that: its end only; for nothing at all: empty.
+/// for the start and one folder of the end: its end only; for nothing at all: empty.
 pub(crate) fn cut_middle(s: &str, room: usize) -> String {
     if s.width() <= room {
         return s.to_string();
@@ -512,7 +518,8 @@ pub(crate) fn cut_middle(s: &str, room: usize) -> String {
             }
             tail.insert_str(0, p);
         }
-        if head.width() + 2 <= room {
+        // (the start with nothing of the end says nothing: then the end alone)
+        if head.width() + 2 <= room && !tail.is_empty() {
             return format!("{head}…/{tail}");
         }
     }
