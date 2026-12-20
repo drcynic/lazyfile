@@ -6,6 +6,7 @@ mod compare;
 mod archive;
 mod config;
 mod dates;
+mod dicom;
 mod docs;
 mod drives;
 mod editor;

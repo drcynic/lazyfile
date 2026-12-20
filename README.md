@@ -619,19 +619,21 @@ different, also files changed in place with the same size and date.
 A previewer is a program that turns a file into a picture or text, named in the config.
 lazyfile runs it for the files it matches, before its own previews; if it fails or
 isn't installed, the preview is lazyfile's own, with a line saying why.
+A previewer comes before the built-in DICOM preview too: one you set up for DICOM
+(`dcmj2pnm`, `dcm2img`) can go, the built-in one is quicker.
 
 ```toml
 [[previewers]]
-name = "DICOM"                          # shown in the facts: "via DICOM"
-match = ["*.dcm", "magic:DICM@128"]     # names (case ignored), or bytes at an offset
-command = ["dcmj2pnm", "--write-png", "{path}", "{out}.png"]
-output = "image"                        # a picture written at {out} (an extension may be added)
-
-[[previewers]]
-name = "RAW"
-match = ["*.cr3", "*.nef", "*.arw"]
+name = "RAW"                            # shown in the facts: "via RAW"
+match = ["*.cr3", "*.nef", "*.arw"]     # names (case ignored), or bytes at an offset (magic:hex:89504e47@0)
 command = ["exiftool", "-b", "-PreviewImage", "{path}"]
 output = "image-stdout"                 # the picture's bytes on stdout
+
+[[previewers]]
+name = "3D"
+match = ["*.stl", "*.obj", "*.glb"]
+command = ["f3d", "--output", "{out}.png", "{path}"]
+output = "image"                        # a picture written at {out} (an extension may be added)
 
 [[previewers]]
 name = "media info"
@@ -1121,6 +1123,13 @@ the row.
   is built in; big ones are decoded at a reduced resolution, enough for the preview.
   The neighbors of the focused file are prepared ahead, so moving through a folder of
   pictures doesn't flash.
+- **DICOM** (medical images: `.dcm`, or any file with `DICM` at byte 128, as scanners
+  write them without an extension) is built in: the picture with the file's own window
+  (level and width), the modality and body part, study and series, the date, the bit
+  depth and the compression (uncompressed, JPEG, JPEG lossless, JPEG 2000, RLE, deflate;
+  not JPEG-LS). Patient names and IDs are never shown. A file with several frames turns
+  them like a PDF's pages. No outside program: going through a series is as quick as
+  through photos.
 - **Previewers of your own**: outside programs named in the config preview what
   lazyfile doesn't know, before its own previews (see [Previewers](#previewers)).
 - **PDFs**: a page (needs `pdftoppm`), which one of how many and the title (`pdfinfo`).
@@ -1254,12 +1263,12 @@ keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the s
 transitions = true        # folders slide in and out; panels ease into place when the layout changes
 transition_ms = 100       # how long going into a folder takes; panels take 1.5 times as long
 
-# Outside programs that preview files (before the built-in previews), e.g. DICOM:
+# Outside programs that preview files (before the built-in previews), e.g. camera RAW:
 # [[previewers]]
-# name = "DICOM"
-# match = ["*.dcm", "magic:DICM@128"]
-# command = ["dcmj2pnm", "--write-png", "{path}", "{out}.png"]
-# output = "image"
+# name = "RAW"
+# match = ["*.cr3", "*.nef", "*.arw"]
+# command = ["exiftool", "-b", "-PreviewImage", "{path}"]
+# output = "image-stdout"
 
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)
 ```

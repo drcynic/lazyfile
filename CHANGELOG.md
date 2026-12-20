@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- DICOM (medical images) is previewed built in, without an outside program: `.dcm` files
+  and any file with `DICM` at byte 128 (as scanners write them, without an extension).
+  The picture with the file's own window, the modality and body part, study and series,
+  the date, bit depth and compression; never the patient's name or ID. Uncompressed,
+  JPEG, JPEG lossless, JPEG 2000, RLE and deflate (not JPEG-LS). A file with several frames
+  turns them like a PDF's pages. A DICOM previewer in the config still comes first:
+  remove it for the quicker built-in one. Adds about 1.5 MB to the program.
 - A folder picked in the jump list starts on its top row, not on the row you were on there
   long ago; `Shift+1…9`, `←` and `Esc` still come back to that row.
 - The tab at the start of the path line (a bookmark or drive) ends in a shaded `/`, like

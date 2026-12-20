@@ -34,11 +34,11 @@ keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the s
 transitions = true        # folders slide in and out; panels ease into place when the layout changes
 transition_ms = 100       # how long going into a folder takes; panels take 1.5 times as long
 
-# Outside programs that preview files (before the built-in previews), e.g. DICOM:
+# Outside programs that preview files (before the built-in previews), e.g. camera RAW:
 # [[previewers]]
-# name = "DICOM"
-# match = ["*.dcm", "magic:DICM@128"]
-# command = ["dcmj2pnm", "--write-png", "{path}", "{out}.png"]
-# output = "image"
+# name = "RAW"
+# match = ["*.cr3", "*.nef", "*.arw"]
+# command = ["exiftool", "-b", "-PreviewImage", "{path}"]
+# output = "image-stdout"
 
 [bindings]                # keys of your own: action = "key" or ["key", …] (see Key bindings)

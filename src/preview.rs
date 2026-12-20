@@ -226,6 +226,11 @@ fn make(req: &Request) -> Preview {
             }
         }
     }
+    // DICOM (by content or name): a frame, built in
+    if crate::dicom::is_dicom(&req.path) {
+        dicom(&req.path, req.page, &mut p);
+        return finish(req, p);
+    }
     // documents (HTML, Word, OpenDocument, PowerPoint, Excel, EPUB, RTF): read as
     // Markdown, shown as Markdown is
     if let Some(doc) = crate::docs::read(&req.path, req.max_bytes) {
@@ -505,6 +510,18 @@ fn image_file(path: &Path, p: &mut Preview) {
             p.body = Body::Image(shrink(img));
         }
         Err(e) => p.facts.push(("Image".into(), format!("can't decode: {e}"))),
+    }
+}
+
+/// A DICOM file: one frame (its frames are pages, as a PDF's), what it says about it.
+fn dicom(path: &Path, frame: u32, p: &mut Preview) {
+    match crate::dicom::read(path, frame) {
+        Ok(s) => {
+            p.facts.extend(s.facts);
+            p.pages = (s.frames > 1).then_some(s.frames);
+            p.body = Body::Image(shrink(s.image));
+        }
+        Err(e) => p.facts.push(("DICOM".into(), format!("can't decode: {e}"))),
     }
 }
 
@@ -1010,6 +1027,26 @@ mod tests {
         std::fs::copy(dir.join("gradient.jp2"), d.path().join("scan.bin")).unwrap();
         assert_eq!(jpeg2000_size(&d.path().join("scan.bin")), Some((64, 48)));
         assert_eq!(jpeg2000_size_in(b"\x89PNG\r\n"), None);
+    }
+
+    #[test]
+    fn dicom_files_show_a_frame() {
+        let d = tempfile::tempdir().unwrap();
+        // no extension, as scanners write them: found by content
+        let f = d.path().join("IM0001");
+        let frame: Vec<u16> = (0..12).collect();
+        std::fs::write(&f, crate::dicom::sample(4, 3, &[frame.clone(), frame], 8, "MONOCHROME2")).unwrap();
+        let mut r = req(&f, false);
+        r.page = 1;
+        let p = make(&r);
+        assert!(matches!(p.body, Body::Image(_)), "{:?}", p.facts);
+        assert_eq!(p.pages, Some(2), "frames turn as pages");
+        assert!(p.facts.contains(&("Frame".into(), "2 / 2".into())), "{:?}", p.facts);
+        // one that can't be read says so, and shows nothing
+        let bad = d.path().join("broken.dcm");
+        std::fs::write(&bad, b"nothing").unwrap();
+        let p = make(&req(&bad, false));
+        assert!(p.facts.iter().any(|(k, v)| k == "DICOM" && v.starts_with("can't decode")), "{:?}", p.facts);
     }
 
     #[test]

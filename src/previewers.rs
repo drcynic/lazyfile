@@ -1,5 +1,5 @@
 //! Previewers: outside programs named in the config that turn a file into a picture
-//! or text for the preview (DICOM through DCMTK, camera RAW through exiftool, …). They
+//! or text for the preview (camera RAW through exiftool, 3D models through f3d, …). They
 //! come before the built-in previews; one that fails leaves the file to those.
 //! Plan: agentic/plans/previewers.md.
 use serde::Deserialize;

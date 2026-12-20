@@ -450,8 +450,10 @@ impl App {
         let shift = k.modifiers.contains(KeyModifiers::SHIFT);
         let page = (self.hits.preview.height as isize - 1).max(1);
         // an image: nothing to scroll, so ↑↓ go through the files as Shift+↑↓ do (a PDF
-        // turns pages, a video scrubs)
-        let image = self.preview_entry().is_some_and(|e| e.kind == crate::theme::Kind::Image);
+        // turns pages, a video scrubs, a DICOM file with frames turns them; a picture found
+        // by content, like a DICOM file without an extension, counts as one)
+        let shows_image = |e: &Entry| self.preview.as_ref().is_some_and(|p| p.path == e.path && matches!(p.body, crate::preview::Body::Image(_)));
+        let image = self.preview_entry().is_some_and(|e| (e.kind == crate::theme::Kind::Image || shows_image(&e)) && !self.paged(&e));
         match k.code {
             // Shift+↑↓: the next / previous file, still reading
             KeyCode::Up | KeyCode::Down if shift || image => {
@@ -604,6 +606,12 @@ impl App {
         self.focused().cloned()
     }
 
+    /// Whether `e`'s preview turns pages: a PDF, a video (positions), or a file whose
+    /// preview said it has pages (a DICOM file's frames, known once the first came).
+    pub(super) fn paged(&self, e: &Entry) -> bool {
+        matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) || self.preview.as_ref().is_some_and(|p| p.path == e.path && p.pages.is_some())
+    }
+
     pub(super) fn preview_request(&self, e: &Entry) -> crate::preview::Request {
         crate::preview::Request {
             path: e.path.clone(),
@@ -613,7 +621,7 @@ impl App {
             max_bytes: self.cfg.preview_max_bytes,
             max_px: self.preview_px,
             png: self.image_mode == ImageMode::Direct,
-            page: if matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) { self.preview_offset(&e.path) as u32 } else { 0 },
+            page: if self.paged(e) { self.preview_offset(&e.path) as u32 } else { 0 },
             previewers: self.previewers.clone(),
         }
     }
@@ -653,9 +661,9 @@ impl App {
         } else {
             Vec::new()
         };
-        // a PDF or video: the next page / position too, and the one before, so turning
+        // a PDF, video or frames: the next page / position too, and the one before, so turning
         // and scrubbing are quick both ways
-        if matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) {
+        if self.paged(&e) {
             let mut next = main.clone();
             next.page += 1;
             let at = main.page;
@@ -929,7 +937,7 @@ impl App {
             }
             Msg::Preview(p) => {
                 // the shown entry (for a PDF: the page wanted now)
-                if self.preview_entry().is_some_and(|e| e.path == p.path && (!matches!(e.kind, crate::theme::Kind::Pdf | crate::theme::Kind::Video) || self.preview_offset(&e.path) as u32 == p.page)) {
+                if self.preview_entry().is_some_and(|e| e.path == p.path && (!self.paged(&e) || self.preview_offset(&e.path) as u32 == p.page)) {
                     if let (crate::preview::Body::Image(img), Some(picker), ImageMode::Protocol) = (&p.body, &self.picker, self.image_mode) {
                         // a few encoded images are kept: moving back and forth costs nothing
                         self.images.retain(|(q, _)| *q != p.path);

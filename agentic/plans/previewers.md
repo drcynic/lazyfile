@@ -5,6 +5,11 @@ about +1.5 MB (measured, release build: 12.9 MB → 14.4 MB), too much for one n
 file type. JPEG 2000 alone was built in instead (+0.37 MB), being a general image
 format. For the rest, lazyfile should be able to use what the user has installed.
 
+**Update 2026-12-20:** DICOM is built in after all (`src/dicom.rs`, dicom-rs). A previewer
+starts a program for every file; going through a series with `j` held, that was the slow
+part (see PR #40), and the contributor who uses it asked for it. The +1.5 MB is accepted.
+Previewers stay for everything else; one configured for DICOM still comes first.
+
 ## Goal
 
 Any file type gets a preview when some program can turn it into a picture or text,
@@ -12,7 +17,6 @@ named in the config, with nothing in the binary for it. Examples:
 
 | Files | Program | Gives |
 |---|---|---|
-| DICOM (`*.dcm`, or `DICM` at byte 128) | `dcmj2pnm` (DCMTK) | picture |
 | Camera RAW (`*.cr3`, `*.nef`, `*.arw`, …) | `exiftool -b -PreviewImage` | picture (the embedded JPEG) |
 | 3D models (`*.stl`, `*.obj`, `*.glb`) | `f3d --output` | picture |
 | Audio | `ffmpeg … showwavespic` | picture (a waveform) |
