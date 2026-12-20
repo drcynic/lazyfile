@@ -95,7 +95,7 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, docked: bool, app: &m
     // clickable rows: the fields (0-3), keep extension (10), regex (11), plain letters (12)
     let mut clickable: Vec<(Rect, usize)> = Vec::new();
     let row = |n: usize| Rect { x: left.x, y: left.y + n as u16, width: left.width, height: 1 };
-    for i in d.fields() {
+    for i in d.fields().into_iter().filter(|&i| i != crate::rename::LIST) {
         let (label, inp, ph, colors) = field(i);
         clickable.push((Rect { height: 2, ..row(lines.len()) }, i));
         let focused = d.field == i;
@@ -174,7 +174,15 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, docked: bool, app: &m
     let mut out = vec![Line::from(vec![
         Span::styled(format!("{:<CHECK$}{:<half$}   ", "", "Old"), fg(OVERLAY0)),
         Span::styled("New", fg(OVERLAY0)),
-        Span::styled(if reading { "  reading dates…" } else { "" }, fg(PEACH).italic()),
+        Span::styled(
+            if reading {
+                let (n, of) = d.dates_read();
+                format!("  reading dates… {n}/{of}")
+            } else {
+                String::new()
+            },
+            fg(PEACH).italic(),
+        ),
     ])];
     for (k, (p, applied, problem)) in preview.iter().enumerate() {
         let i = d.scroll + k;

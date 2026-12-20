@@ -463,7 +463,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if let Mode::Search(_) = app.mode {
         &[("type", "search"), ("tab", "names/inside files"), ("ctrl-f", "fuzzy"), ("ctrl-r", "regex"), ("↑↓", "move"), ("enter", "open"), ("spc", "select"), ("esc", "go there"), (":", "commands"), ("bksp", "back")]
     } else if let Mode::MultiRename(_) = app.mode {
-        &[("enter", "rename"), ("tab", "field"), ("↑↓", "earlier"), ("pgup pgdn", "scroll"), ("alt-e", "extension"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
+        &[("enter", "rename"), ("tab ↑↓", "field"), ("ctrl-↑↓", "earlier"), ("spc", "leave out (in the names)"), ("pgup pgdn", "scroll"), ("alt-i", "case"), ("alt-r", "regex"), ("ctrl-e", "$EDITOR"), ("esc", "cancel")]
     } else if let Mode::Command = app.mode {
         if app.cmd.running() {
             &[("ctrl-c", "stop"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("alt-enter", "in the terminal"), ("esc", "back to the list")]

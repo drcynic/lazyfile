@@ -161,6 +161,10 @@ pub struct Dialog {
     /// Where, looked up with the dates.
     pub places: Option<Vec<Option<crate::places::Place>>>,
     taken_rx: Option<Receiver<Read>>,
+    /// While reading: each item's date and place once read (None: not yet).
+    got: Vec<Option<(Option<Taken>, Option<crate::places::Place>)>>,
+    /// The first row shown: read first.
+    want: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     /// What `↑` in "Rename to" goes through: the setups used, newest first, then the
     /// built-in ones.
     pub recall: Vec<Setup>,
@@ -200,6 +204,8 @@ impl Dialog {
             taken: None,
             places: None,
             taken_rx: None,
+            got: Vec::new(),
+            want: Default::default(),
             recall: Vec::new(),
             recall_at: None,
             typed: None,
@@ -347,10 +353,34 @@ impl Dialog {
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let items = self.items.clone();
+        let want = self.want.clone();
+        self.got = vec![None; items.len()];
+        // one at a time, each sent as read; the rows shown first (and wherever the list
+        // is scrolled to meanwhile), then the rest in order
         std::thread::spawn(move || {
-            let taken: Vec<Option<Taken>> = items.iter().map(|p| crate::taken::read(p)).collect();
-            let places = taken.iter().map(|t| t.and_then(|t| t.pos).and_then(|(la, lo)| crate::places::at(la, lo))).collect();
-            let _ = tx.send((taken, places));
+            let n = items.len();
+            let mut done = vec![false; n];
+            let mut next = 0;
+            let mut left = n;
+            while left > 0 {
+                let w = want.load(std::sync::atomic::Ordering::Relaxed);
+                let i = match (w..(w + 120).min(n)).find(|&i| !done[i]) {
+                    Some(i) => i,
+                    None => {
+                        while done[next] {
+                            next += 1;
+                        }
+                        next
+                    }
+                };
+                done[i] = true;
+                left -= 1;
+                let t = crate::taken::read(&items[i]);
+                let place = t.and_then(|t| t.pos).and_then(|(la, lo)| crate::places::at(la, lo));
+                if tx.send((i, t, place)).is_err() {
+                    return;
+                }
+            }
         });
         self.taken_rx = Some(rx);
     }
@@ -358,19 +388,35 @@ impl Dialog {
     /// Picks up the dates when read; true when they just came.
     pub fn poll(&mut self) -> bool {
         let Some(rx) = &self.taken_rx else { return false };
-        match rx.try_recv() {
-            Ok((t, p)) => {
-                self.taken = Some(t);
-                self.places = Some(p);
-                self.taken_rx = None;
-                true
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => false,
-            Err(_) => {
-                self.taken_rx = None;
-                false
+        let mut came = false;
+        loop {
+            match rx.try_recv() {
+                Ok((i, t, p)) => {
+                    if let Some(g) = self.got.get_mut(i) {
+                        *g = Some((t, p));
+                    }
+                    came = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(_) => {
+                    self.taken_rx = None;
+                    break;
+                }
             }
         }
+        // all read: the dates are final
+        if came && !self.got.is_empty() && self.got.iter().all(Option::is_some) {
+            let got = std::mem::take(&mut self.got);
+            self.taken = Some(got.iter().map(|g| g.as_ref().and_then(|(t, _)| *t)).collect());
+            self.places = Some(got.into_iter().map(|g| g.and_then(|(_, p)| p)).collect());
+            self.taken_rx = None;
+        }
+        came
+    }
+
+    /// While reading: how many dates are read, of how many.
+    pub fn dates_read(&self) -> (usize, usize) {
+        (self.got.iter().filter(|g| g.is_some()).count(), self.items.len())
     }
 
     /// The dates are still being read (and are needed).
@@ -408,6 +454,7 @@ impl Dialog {
             rule: self.rule(),
             taken: self.taken.clone(),
             places: self.places.clone(),
+            got: if self.taken.is_none() { self.got.clone() } else { Vec::new() },
             date: self.date.text(),
             place: self.place.text(),
             uses_time: self.uses_time(),
@@ -436,15 +483,20 @@ impl Dialog {
     pub fn preview_rows(&self, from: usize, n: usize) -> (Previewed, usize, bool) {
         let key = (self.setup(), self.taken.is_some());
         let total = self.items.len();
+        // (the dates being read: those for these rows first)
+        self.want.store(from, std::sync::atomic::Ordering::Relaxed);
         let rows = |v: &Previewed| v.iter().skip(from).take(n).map(|(p, a, pr)| (p.clone(), a.clone(), pr.clone())).collect::<Previewed>();
         if let Some((s, t, v)) = self.cached.borrow().as_ref()
             && (s, *t) == (&key.0, key.1)
         {
             return (rows(v), total, true);
         }
+        // while the dates come in, the shown rows are made from those read so far (the
+        // pass across all names waits for all of them)
+        let reading = self.reading_dates();
         // the background pass for this setup: started, or done
         let mut job = self.job.borrow_mut();
-        if job.as_ref().is_none_or(|(s, t, _)| (s, *t) != (&key.0, key.1)) {
+        if !reading && job.as_ref().is_none_or(|(s, t, _)| (s, *t) != (&key.0, key.1)) {
             let (tx, rx) = std::sync::mpsc::channel();
             let snap = self.snapshot();
             let present = self.present.clone();
@@ -491,6 +543,8 @@ struct Snapshot {
     rule: Rule,
     taken: Option<Vec<Option<Taken>>>,
     places: Option<Vec<Option<crate::places::Place>>>,
+    /// Before `taken`: what's read so far.
+    got: Vec<Option<(Option<Taken>, Option<crate::places::Place>)>>,
     date: String,
     place: String,
     uses_time: bool,
@@ -502,7 +556,11 @@ impl Snapshot {
     /// Item `i`'s `$P` text ("" without a position), and whether it has none.
     fn place_of(&self, i: usize) -> (String, bool) {
         match &self.places {
-            None => ("…".to_string(), false),
+            None => match self.got.get(i).and_then(Option::as_ref) {
+                None => ("…".to_string(), false),
+                Some((_, Some(p))) => (crate::places::format(p, &self.place), false),
+                Some((_, None)) => (String::new(), true),
+            },
             Some(v) => match v.get(i).cloned().flatten() {
                 Some(p) => (crate::places::format(&p, &self.place), false),
                 None => (String::new(), true),
@@ -512,7 +570,11 @@ impl Snapshot {
 
     /// Item `i`'s `$T` text, and whether it's only the file date.
     fn time_of(&self, i: usize) -> (String, bool) {
-        match self.taken.as_ref().map(|t| t.get(i).copied().flatten()) {
+        let read = match &self.taken {
+            Some(t) => Some(t.get(i).copied().flatten()),
+            None => self.got.get(i).and_then(Option::as_ref).map(|(t, _)| *t),
+        };
+        match read {
             None => ("…".to_string(), false),
             Some(None) => (String::new(), true),
             Some(Some(t)) => (crate::taken::format(&t.time, &self.date), !t.exact),
@@ -621,7 +683,8 @@ pub enum Seg {
 }
 
 /// Dates and places read in the worker, in the order of the items.
-type Read = (Vec<Option<Taken>>, Vec<Option<crate::places::Place>>);
+/// One item's date and place, as read: (its index, …).
+type Read = (usize, Option<Taken>, Option<crate::places::Place>);
 
 /// A rule applied to one name: the matched ranges of the old name (byte ranges) and
 /// the new name in pieces.
@@ -937,6 +1000,35 @@ mod tests {
     }
 
     #[test]
+    fn dates_come_one_by_one_the_rows_shown_first() {
+        let d = tempfile::tempdir().unwrap();
+        let items: Vec<PathBuf> = (0..300).map(|i| d.path().join(format!("f{i:03}.jpg"))).collect();
+        for p in &items {
+            std::fs::write(p, "x").unwrap();
+        }
+        let mut dlg = Dialog::new(items);
+        // scrolled to the end before the dates are asked for
+        let _ = dlg.preview_rows(280, 20);
+        dlg.to.set("$T");
+        dlg.want_dates();
+        let t = std::time::Instant::now();
+        // the first one read: one of the rows shown
+        let (first, ta, pl) = dlg.taken_rx.as_ref().unwrap().recv().unwrap();
+        assert!(first >= 280, "the rows shown first: {first}");
+        dlg.got[first] = Some((ta, pl));
+        // that row shows its date already, while the rest are read
+        let (rows, _, final_) = dlg.preview_rows(first, 1);
+        assert!(!final_ && !rows[0].1.name().contains('…'), "{:?}", rows[0].1.name());
+        // then all: final
+        while dlg.reading_dates() {
+            assert!(t.elapsed().as_secs() < 20);
+            dlg.poll();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(dlg.taken.as_ref().map(Vec::len), Some(300));
+    }
+
+    #[test]
     fn the_presets_rename_as_they_say() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("a b c.txt");
@@ -1049,7 +1141,9 @@ mod tests {
         assert!(dlg.reading_dates());
         // the worker finishes; then fixed dates for the test
         let t = std::time::Instant::now();
-        while !dlg.poll() && t.elapsed() < std::time::Duration::from_secs(5) {}
+        while dlg.reading_dates() && t.elapsed() < std::time::Duration::from_secs(5) {
+            dlg.poll();
+        }
         assert!(!dlg.reading_dates());
         let at = |s: &str, exact| Some(Taken { time: chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap(), exact, pos: None });
         dlg.taken = Some(vec![at("2020-01-02 10:00:00", true), at("2020-01-02 11:00:00", true), at("2020-01-02 12:00:00", true), at("2021-05-06 07:08:09", false)]);

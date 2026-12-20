@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Rename dialog: dates and places show as they are read, the rows on screen first (and
+  wherever you scroll to), instead of `…` until all are read; the header counts them
+  (`reading dates… 1200/9325`). Collisions (` (2)`) are settled once all are in. "Start
+  numbers at" no longer shows twice, and the footer's keys are up to date.
 - Rename dialog: "ignore case" (`Alt+I`, on by default): Match finds `dsc` and `DSC` alike,
   as text and as regex. A new preset for camera names: regex `(DSC|IMG_)_*(\d+)_*(.*)$`
   into `$T $3 $P ($2)` (`IMG_0381_beach.JPG` → `2015-08-14 beach Kraków, PL (0381).JPG`).

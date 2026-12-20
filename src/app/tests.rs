@@ -6378,6 +6378,8 @@ fn a_name_left_out_of_a_rename_keeps_its_name_and_takes_no_number() {
     assert!(screen_row(&term, "alpha.txt").contains("[x]"));
     let Mode::MultiRename(dlg) = &app.mode else { panic!() };
     assert_eq!(dlg.start.text(), "1");
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert_eq!(screen.matches("Start numbers at").count(), 1, "each field once");
     app.on_key(key(KeyCode::Enter));
     settle(&mut app);
     // numbers count only those renamed: 1 and 2, no gap
