@@ -68,6 +68,10 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     };
     let hints = mode_hints(app);
     let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
+    // a prompt: its keys are in its own frame; here only those that didn't fit there
+    if let Mode::Input { kind, .. } = &app.mode {
+        hints = fit_prompt_keys(*kind, prompt_room(app)).1.into_iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
+    }
     // the jump list: what the focused row has of its own (a bookmark goes, a drive ejects)
     if matches!(app.mode, Mode::History(_)) {
         let own = match app.jump_focused().map(|r| r.kind) {
@@ -238,6 +242,59 @@ fn draw_rename_in_row(f: &mut Frame, row: Rect, input: &crate::input::TextInput,
     f.render_widget(Paragraph::new(input_line(input, edit.width.saturating_sub(1) as usize)).style(ground), edit);
 }
 
+/// A prompt's keys: the key, its label, a shorter one, and how much it matters (3: it
+/// decides what happens, always shown; less: dropped first when there's no room).
+fn prompt_keys(kind: InputKind) -> &'static [(&'static str, &'static str, &'static str, u8)] {
+    match kind {
+        InputKind::Zip => &[("enter", "keep originals", "keep", 3), ("ctrl-t", "trash originals", "trash", 3), ("→", "edit path", "edit", 1), ("tab", "complete", "complete", 0), ("esc", "cancel", "cancel", 3)],
+        InputKind::Rename => &[("enter", "rename", "rename", 3), ("esc", "cancel", "cancel", 3), ("ctrl-u", "clear", "clear", 0)],
+        _ => &[("enter", "ok", "ok", 3), ("esc", "cancel", "cancel", 3), ("tab", "complete", "complete", 1), ("ctrl-u", "clear", "clear", 0)],
+    }
+}
+
+/// The room for keys in the frame of the prompt now open: it spans the list (renaming in
+/// its row: no frame, none).
+fn prompt_room(app: &App) -> usize {
+    match &app.mode {
+        Mode::Input { kind: InputKind::Rename, .. } if rename_row(app).is_some() => 0,
+        _ => (app.hits.list.width as usize + 2).saturating_sub(6),
+    }
+}
+
+/// A prompt's keys in `room` columns: the least important dropped first, then the
+/// labels shortened; those that decide what happens always stay. (Those shown, as
+/// `key label`; those left out, with their full labels, for the footer.)
+/// Key hints: the key and its label.
+type Hints = Vec<(&'static str, &'static str)>;
+
+fn fit_prompt_keys(kind: InputKind, room: usize) -> (Hints, Hints) {
+    let keys = prompt_keys(kind);
+    let width = |v: &[(&str, &str)]| v.iter().map(|(k, d)| k.width() + 1 + d.width()).sum::<usize>() + 3 * v.len().saturating_sub(1);
+    let mut on: Vec<bool> = vec![true; keys.len()];
+    let mut short = false;
+    loop {
+        let shown: Vec<(&str, &str)> = keys.iter().zip(&on).filter(|(_, o)| **o).map(|(k, _)| (k.0, if short { k.2 } else { k.1 })).collect();
+        if width(&shown) <= room || (short && !keys.iter().zip(&on).any(|(k, o)| *o && k.3 < 3)) {
+            if room == 0 {
+                break;
+            }
+            let rest = keys.iter().zip(&on).filter(|(_, o)| !**o).map(|(k, _)| (k.0, k.1)).collect();
+            return (shown, rest);
+        }
+        // the least important left (the last of them), unless only the decisive are left:
+        // then shorter labels; then (short) the rest too
+        match keys.iter().zip(&on).enumerate().filter(|(_, (k, o))| **o && k.3 < 2).min_by_key(|(i, (k, _))| (k.3, usize::MAX - i)) {
+            Some((i, _)) => on[i] = false,
+            None if !short => short = true,
+            None => match keys.iter().zip(&on).enumerate().filter(|(_, (k, o))| **o && k.3 < 3).min_by_key(|(i, (k, _))| (k.3, usize::MAX - i)) {
+                Some((i, _)) => on[i] = false,
+                None => unreachable!(),
+            },
+        }
+    }
+    (Vec::new(), keys.iter().map(|k| (k.0, k.1)).collect())
+}
+
 pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
     let Mode::Input { kind, input, target } = &app.mode else { return };
     let title = match kind {
@@ -285,7 +342,21 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
             head.push(Span::styled(format!("{note} "), fg(c)));
         }
     }
-    let block = panel_block(LAVENDER).style(Style::default().bg(MANTLE)).title(Line::from(head));
+    let mut block = panel_block(LAVENDER).style(Style::default().bg(MANTLE)).title(Line::from(head));
+    // its keys in the lower frame, as many as fit (the rest are in the footer)
+    let (keys, _) = fit_prompt_keys(*kind, prompt_room(app));
+    if !keys.is_empty() {
+        let mut spans = vec![Span::raw(" ")];
+        for (i, (k, d)) in keys.iter().enumerate() {
+            if i > 0 {
+                spans.push(Span::styled(" · ", fg(OVERLAY0)));
+            }
+            spans.push(Span::styled(k.to_string(), fg(LAVENDER).bold()));
+            spans.push(Span::styled(format!(" {d}"), fg(SUBTEXT)));
+        }
+        spans.push(Span::raw(" "));
+        block = block.title_bottom(Line::from(spans).left_aligned());
+    }
     let inner = block.inner(r);
     f.render_widget(block, r);
     f.render_widget(Paragraph::new(input_line(input, inner.width as usize)), Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner });
@@ -409,7 +480,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if let Mode::Input { kind: InputKind::Rename, .. } = app.mode {
         &[("enter", "rename"), ("esc", "cancel"), ("ctrl-u", "clear")]
     } else if let Mode::Input { kind: InputKind::Zip, .. } = app.mode {
-        &[("enter", "zip, keep them"), ("ctrl-t", "zip, move them to the trash"), ("→", "edit the path"), ("tab", "complete"), ("esc", "cancel")]
+        &[("enter", "keep originals"), ("ctrl-t", "trash originals"), ("→", "edit path"), ("tab", "complete"), ("esc", "cancel")]
     } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
     } else if let Mode::KeepOrTrash { .. } = app.mode {

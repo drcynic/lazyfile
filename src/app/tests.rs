@@ -6107,7 +6107,11 @@ fn zipping_toward_a_read_only_list_starts_here_and_says_why() {
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("archive is read-only: here instead"), "{screen}");
-    assert!(screen.contains("ctrl-t") && screen.contains("zip, move them to the trash"), "the zip keys in the footer: {screen}");
+    // its keys in its own frame (the list is narrow with two panels: what decides); the
+    // rest in the footer, nothing twice
+    let row = screen_row(&term, "ctrl-t trash originals");
+    assert!(row.contains("enter keep originals") && row.contains("esc cancel") && !row.contains("tab complete"), "{row}");
+    assert!(screen.matches("ctrl-t").count() == 1 && screen.contains("complete"), "{screen}");
     // the path edited toward it: said at once, and Enter refuses
     if let Mode::Input { input, .. } = &mut app.mode {
         input.set(&format!("{}/alpha.zip", ro.display()));
@@ -6127,5 +6131,21 @@ fn zipping_toward_a_read_only_list_starts_here_and_says_why() {
     settle(&mut app);
     assert!(r.join("src/a.zip").is_file(), "{:?}", app.message);
     crate::drives::TEST_RO.with(|t| t.borrow_mut().clear());
+}
+
+#[test]
+fn a_narrow_prompt_keeps_the_keys_that_decide_and_the_footer_gets_the_rest() {
+    let (_d, mut app) = fixture();
+    app.cursor = app.view.iter().position(|&i| app.entries[i].name == "alpha.txt").unwrap();
+    app.start_zip();
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(52, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let buf = term.backend().buffer();
+    let rows: Vec<String> = buf.content().chunks(52).map(|r| r.iter().map(|c| c.symbol()).collect()).collect();
+    let frame = rows.iter().find(|r| r.contains("ctrl-t")).expect("the keys in the frame").clone();
+    assert!(frame.contains("enter keep") && frame.contains("ctrl-t trash") && frame.contains("esc cancel"), "{frame}");
+    assert!(!frame.contains("tab complete"), "tab left out first: {frame}");
+    let footer = rows.last().unwrap();
+    assert!(footer.contains("tab") && !footer.contains("ctrl-t"), "what didn't fit, in the footer: {footer}");
 }
 

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Prompts (new folder, go to, zip, …) show their keys in their own lower frame, next to the
+  field. A narrow prompt leaves out the least important first, then shortens the labels;
+  `Enter`, `Esc` and what decides what happens always stay. What doesn't fit goes to the
+  footer. The narrow list's free space and `read-only` are in its frame's quiet color.
 - Zipping onto a slow drive no longer stalls at 50%: the zip is written to the drive as it
   goes (every 64 MB), so the bar moves at the drive's speed instead of waiting at the end
   for the whole zip to be written out. Reading it back to check it is buffered.
