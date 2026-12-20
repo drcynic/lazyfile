@@ -831,7 +831,9 @@ pub(super) fn ext_in(name: &str, shown: &str) -> Option<usize> {
 /// middle to `room` columns, the cut shaded.
 pub(super) fn name_spans(name: &str, is_dir: bool, room: usize, style: Style, bg: Color) -> Vec<Span<'static>> {
     let shown = trunc_middle(name, room);
-    let mut spans = match (!is_dir).then(|| ext_in(name, &shown)).flatten() {
+    // (a folder's `/` as quiet as an extension)
+    let tail = if is_dir { shown.ends_with('/').then(|| shown.chars().count() - 1) } else { ext_in(name, &shown) };
+    let mut spans = match tail {
         Some(at) => {
             let cut = shown.char_indices().nth(at).map_or(shown.len(), |(b, _)| b);
             let ext_fg = style.fg.map_or(SUBTEXT, |c| blend(c, BASE, 0.8));
@@ -1002,7 +1004,8 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     // the extension (with its dot) at 80 %; the filter's matched characters underlined
     // (only when the name wasn't cut)
     let ext_style = style.fg(blend(name_color, BASE, 0.8));
-    let ext_at = if e.is_dir { None } else { ext_in(&name, &shown) };
+    // (a folder's `/` as quiet as an extension)
+    let ext_at = if e.is_dir { shown.ends_with('/').then(|| shown.chars().count() - 1) } else { ext_in(&name, &shown) };
     let ranges: &[(usize, usize)] = match app.matches.get(r).and_then(|m| m.as_ref()) {
         Some(rg) if shown == name => rg,
         _ => &[],

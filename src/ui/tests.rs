@@ -35,7 +35,10 @@ fn extensions_shaded_also_in_cut_names() {
     assert_eq!(last.style.fg, Some(blend(SUBTEXT, BASE, 0.8)));
     assert_eq!(spans.iter().map(|s| s.content.as_ref()).collect::<String>().chars().count(), 12);
     // folders: no extension
-    assert_eq!(name_spans("v1.2/", true, 20, fg(SUBTEXT), BASE).len(), 1);
+    // a folder: no extension (its dot is part of the name), only its `/` shaded
+    let f = name_spans("v1.2/", true, 20, fg(SUBTEXT), BASE);
+    assert_eq!((f.len(), f[0].content.as_ref(), f[1].content.as_ref()), (2, "v1.2", "/"));
+    assert_ne!(f[1].style.fg, f[0].style.fg);
 }
 
 #[test]

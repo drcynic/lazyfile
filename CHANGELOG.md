@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The `/` after folder names is shaded like a file's extension.
 - Sorting by name puts names starting with punctuation (`_`, `!`, `-`, …) before those
   starting with digits, and digits before letters, as Finder and Explorer do. Before, `_`
   came after the digits (by its character code), so `_important/` landed between
