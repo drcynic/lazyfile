@@ -651,7 +651,9 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     {
         bail!("{problem}");
     }
-    let total: u64 = if moving { 0 } else { items.iter().filter(|i| !i.2).map(|i| i.1).sum() };
+    // (what crosses to another disk is copied: its bytes, a move's too, so the time left shows;
+    // a rename on the same disk is instant and counts nothing)
+    let total: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
     let prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), dest: Some(dest.to_path_buf()) };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     for src in sources {
