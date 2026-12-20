@@ -389,7 +389,7 @@ impl App {
 
     pub(super) fn op_done(&mut self, mut batch: Batch, error: Option<String>, kind: DoneKind) {
         self.pending = self.pending.saturating_sub(1);
-        // two panels: compared by content again
+        // two panels: what changed made known to the duplicate index again
         self.across_asked = None;
         // a search: rows trashed and brought back (undone) show again
         if let Some(s) = self.search_mut() {

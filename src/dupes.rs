@@ -308,8 +308,6 @@ impl HashIndex {
 
 /// The most files `:find_duplicates` looks at.
 pub const FIND_MAX: usize = 200_000;
-/// Files looked at below each of two panels' folders (more: those after are left out).
-pub const ACROSS_MAX: usize = 20_000;
 
 /// The files below `folder` (not into folders named in `skip`, never through a link),
 /// `max` at most.
@@ -350,9 +348,6 @@ pub enum Job {
     /// `:find_duplicates`: every file below `folder` (not into `skip`, nor through links),
     /// grouped by content; `reply` gets how many were checked and the groups.
     Find { folder: PathBuf, skip: Vec<String>, reply: Box<dyn FnOnce(usize, Vec<Vec<PathBuf>>) + Send> },
-    /// Two panels: the files below `a` with the same content as files below `b`; `reply`
-    /// gets the groups that have files on both sides.
-    Across { a: PathBuf, b: PathBuf, skip: Vec<String>, reply: Box<dyn FnOnce(Vec<Vec<PathBuf>>) + Send> },
 }
 
 impl HashIndex {
@@ -410,17 +405,6 @@ pub fn spawn(file: Option<PathBuf>, out: impl Fn(PathBuf, Vec<PathBuf>) + Send +
                             let files = files_below(&folder, &skip, FIND_MAX);
                             let groups = ix.groups(&files);
                             reply(files.len(), groups);
-                        }
-                        Job::Across { a, b, skip, reply } => {
-                            // (a folder inside the other: nothing to compare)
-                            let groups = if a.starts_with(&b) || b.starts_with(&a) {
-                                Vec::new()
-                            } else {
-                                let mut files = files_below(&a, &skip, ACROSS_MAX);
-                                files.extend(files_below(&b, &skip, ACROSS_MAX));
-                                ix.groups(&files).into_iter().filter(|g| g.iter().any(|p| p.starts_with(&a)) && g.iter().any(|p| p.starts_with(&b))).collect()
-                            };
-                            reply(groups);
                         }
                         Job::Save(done) => {
                             if let Some(f) = &file

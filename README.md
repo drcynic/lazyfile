@@ -1094,10 +1094,10 @@ the row.
 
 ## Preview
 
-- **On the other side too:** with two panels, a file whose content is somewhere below the
-  other panel's folder gets a green dot after its icon, and so does a folder holding such a
-  file: what a merge would bring twice. (From the duplicate index, in the background:
-  files of the same size are read, others never.)
+- **Where the focused file is too:** every row that holds its content gets a green dot
+  after its icon, in both lists: its copies, and the folders they are in. With two panels
+  the files of both folders are made known to the duplicate index (in the background), so
+  a copy on the other side shows even if you never looked at it.
 - **Copies elsewhere:** when a file's content is in another folder too, the facts say
   so in a section "Also in" at the bottom of the preview (each copy's folder, its name on the
   line below, five at most, then how many more), and its row in the list gets a `≡`. `:collect_copies` makes

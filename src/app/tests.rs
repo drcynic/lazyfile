@@ -5624,34 +5624,43 @@ fn trashing_from_the_search_keeps_it_and_drops_the_rows() {
 }
 
 #[test]
-fn two_panels_mark_what_is_on_the_other_side_too() {
+fn the_copies_of_the_focused_file_get_a_dot_in_both_panels() {
     let (d, mut app) = fixture();
     let r = root(&d);
     for dir in ["left", "right/practice"] {
         std::fs::create_dir_all(r.join(dir)).unwrap();
     }
     std::fs::write(r.join("left/clip-001.mp4"), "same bytes 1").unwrap();
-    std::fs::write(r.join("left/clip-002.mp4"), "same bytes 2").unwrap();
-    std::fs::write(r.join("left/clip-003.mp4"), "only here 33").unwrap();
+    std::fs::write(r.join("left/clip-002.mp4"), "other bytes!").unwrap();
     std::fs::write(r.join("right/2026-06-16.mp4"), "same bytes 1").unwrap();
-    std::fs::write(r.join("right/practice/take.mp4"), "same bytes 2").unwrap();
+    std::fs::write(r.join("right/practice/take.mp4"), "same bytes 1").unwrap();
+    std::fs::write(r.join("right/other.mp4"), "other bytes!").unwrap();
+    // the subfolder's file known from earlier (previewed once)
+    app.go_to(&r.join("right/practice"));
+    settle(&mut app);
+    app.ask_preview();
     app.go_to(&r.join("left"));
     settle(&mut app);
     app.open_panel(&r.join("right"));
     settle(&mut app);
-    app.tick();
+    let me = r.join("left/clip-001.mp4");
+    while app.focused().is_some_and(|e| e.path != me) {
+        app.on_key(key(KeyCode::Down));
+    }
     let t = Instant::now();
-    while app.across.is_empty() && t.elapsed() < Duration::from_secs(5) {
+    while app.copies.as_ref().is_none_or(|(p, c)| *p != me || c.len() < 2) && t.elapsed() < Duration::from_secs(5) {
+        app.tick();
         if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
             app.on_msg(m);
         }
     }
-    // the copies on both sides, and the folder holding one; not what is only here
-    for p in ["left/clip-001.mp4", "left/clip-002.mp4", "right/2026-06-16.mp4", "right/practice/take.mp4", "right/practice"] {
-        assert!(app.across.contains(&r.join(p)), "{p}: {:?}", app.across);
+    // its copies, and the folder holding one; not the other files, nor itself
+    for p in ["right/2026-06-16.mp4", "right/practice/take.mp4", "right/practice"] {
+        assert!(app.twin(&r.join(p)), "{p}: {:?}", app.copies);
     }
-    assert!(!app.across.contains(&r.join("left/clip-003.mp4")));
-    assert!(!app.across.contains(&r.join("left")) && !app.across.contains(&r.join("right")), "not the panels' own folders");
+    for p in ["left/clip-001.mp4", "left/clip-002.mp4", "right/other.mp4"] {
+        assert!(!app.twin(&r.join(p)), "{p}");
+    }
     let screen = screen_text(&mut app);
-    assert!(screen.contains("•clip-001.mp4") && screen.contains(" clip-003.mp4"), "{screen}");
+    assert!(screen.contains("•2026-06-16.mp4") && screen.contains(" other.mp4") && screen.contains(" clip-002.mp4"), "{screen}");
 }

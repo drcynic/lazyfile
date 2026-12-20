@@ -29,8 +29,6 @@ pub enum Msg {
     Copies(PathBuf, Vec<PathBuf>),
     /// `:find_duplicates` done: the folder, how many files were checked, the groups.
     Duplicates(PathBuf, usize, Vec<Vec<PathBuf>>),
-    /// Two panels compared by content: (left folder, right folder), the groups across.
-    Across(PathBuf, PathBuf, Vec<Vec<PathBuf>>),
     /// The folder index, read from its file (false) or walked (true).
     Folders(crate::folders::FolderIndex, bool),
     /// From the file operation worker.
@@ -1034,10 +1032,9 @@ pub struct App {
     pub copies: Option<(PathBuf, Vec<PathBuf>)>,
     /// Files the duplicate index found a copy of (marked in the list).
     pub has_copies: std::collections::HashSet<PathBuf>,
-    /// Two panels: files with the same content on the other side, and the folders holding
-    /// them (a green dot); for which pair of folders it was asked.
-    pub across: std::collections::HashSet<PathBuf>,
-    pub across_asked: Option<(PathBuf, PathBuf)>,
+    /// Two panels: for which folders (and how many rows each) their files were made known
+    /// to the duplicate index.
+    pub across_asked: Option<(PathBuf, PathBuf, usize, usize)>,
     /// The jump list while F7 asks for a new folder's name.
     pub(crate) jump_parked: Option<Box<History>>,
     /// F1 in a mode: the mode (and whether the command row showed) while the command panel
@@ -1133,7 +1130,6 @@ impl App {
             }),
             copies: None,
             has_copies: Default::default(),
-            across: Default::default(),
             across_asked: None,
             mode_parked: None,
             mode_help: None,

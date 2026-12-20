@@ -817,49 +817,40 @@ impl App {
         }
     }
 
-    /// Two panels: which files (and folders) have their content on the other side too,
-    /// asked of the duplicate index once per pair of folders (again after an operation).
+    /// Two panels: the files of both folders made known to the duplicate index (once per
+    /// pair as listed), so the copies of the focused file are found on either side.
     pub(super) fn ask_across(&mut self) {
-        let Some(other) = self.panel.as_ref().map(|p| p.dir.clone()) else {
-            if self.across_asked.take().is_some() {
-                self.across.clear();
-            }
+        let Some(p) = self.panel.as_ref() else {
+            self.across_asked = None;
             return;
         };
-        // (in a fixed order: switching sides asks nothing new)
-        let (a, b) = if self.cwd <= other { (self.cwd.clone(), other) } else { (other, self.cwd.clone()) };
-        let pair = (a.clone(), b.clone());
-        if self.across_asked.as_ref() == Some(&pair) || self.archive.is_some() || self.collection.is_some() {
+        let key = (self.cwd.clone(), p.dir.clone(), self.entries.len(), p.entries.len());
+        if self.across_asked.as_ref() == Some(&key) || self.archive.is_some() || self.collection.is_some() || crate::sizes::is_remote(&p.dir) {
             return;
         }
         let Some(d) = &self.dupes else { return };
-        self.across_asked = Some(pair);
-        let tx = self.tx.clone();
-        let (ra, rb) = (a.clone(), b.clone());
-        let reply = Box::new(move |groups| {
-            let _ = tx.send(Msg::Across(ra, rb, groups));
-        });
-        let _ = d.send(crate::dupes::Job::Across { a, b, skip: self.cfg.search_skip.clone(), reply });
+        self.across_asked = Some(key);
+        let files: Vec<PathBuf> = self.entries.iter().chain(p.entries.iter()).filter(|e| !e.is_dir && !e.is_symlink).map(|e| e.path.clone()).collect();
+        if files.is_empty() {
+            return;
+        }
+        let _ = d.send(crate::dupes::Job::Seen(files));
+        // (the focused file looked at again: its copies now with what was just recorded)
+        if let Some(e) = self.focused().filter(|e| !e.is_dir) {
+            let _ = d.send(crate::dupes::Job::Look(e.path.clone()));
+        }
+    }
+
+    /// The focused file has its content in `path` too (a folder: somewhere inside it): a
+    /// green dot on its row.
+    pub fn twin(&self, path: &Path) -> bool {
+        let Some((of, copies)) = &self.copies else { return false };
+        self.focused().is_some_and(|e| e.path == *of) && copies.iter().any(|c| c.starts_with(path))
     }
 
     pub fn on_msg(&mut self, m: Msg) {
         match m {
             Msg::Duplicates(folder, checked, groups) => self.show_duplicates(folder, checked, groups),
-            Msg::Across(a, b, groups) => {
-                // (only for the pair still shown)
-                if self.across_asked.as_ref() == Some(&(a.clone(), b.clone())) {
-                    self.across.clear();
-                    for p in groups.into_iter().flatten() {
-                        let root = if p.starts_with(&a) { &a } else { &b };
-                        let mut q = p.as_path();
-                        while q != root.as_path() && q.starts_with(root) {
-                            self.across.insert(q.to_path_buf());
-                            let Some(up) = q.parent() else { break };
-                            q = up;
-                        }
-                    }
-                }
-            }
             Msg::Copies(p, c) => {
                 if c.is_empty() {
                     self.has_copies.remove(&p);

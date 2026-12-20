@@ -860,9 +860,9 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     let mut spans = vec![
         row_mark(selected, cursor),
         Span::styled(icon.to_string(), fg(shade(if ignored_here { blend(icon_color, BASE, 0.75) } else { icon_color }))),
-        // two panels: its content is on the other side too (a folder: some of what is in
-        // it): a green dot in the gap after the icon
-        if app.across.contains(&e.path) { Span::styled("•", fg(shade(GREEN))) } else { Span::raw(" ") },
+        // the focused file's content is here too (a folder: somewhere inside): a green dot
+        // in the gap after the icon
+        if app.twin(&e.path) { Span::styled("•", fg(shade(GREEN))) } else { Span::raw(" ") },
     ];
     let mut name = e.name.clone();
     if e.is_dir {
