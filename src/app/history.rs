@@ -403,18 +403,29 @@ impl App {
                             },
                         };
                         // (a command runs on the list: a parked mode is left)
-                        // (but `collect` from a search collects its hits)
+                        // (but `collect` from a search collects its hits, and the search comes back)
+                        let mut back_to_search = None;
                         if action.name == "collect"
-                            && let Some((m, _)) = self.mode_parked.take()
+                            && let Some((m, shown)) = self.mode_parked.take()
                             && let Mode::Search(s) = *m
                         {
                             self.parked_search = Some(s);
+                            back_to_search = Some(shown);
                         }
                         self.mode_parked = None;
                         self.mode_help = None;
                         self.mode = Mode::Normal;
                         match self.run_named(action, &args) {
                             Ok(()) => {
+                                if let Some(shown) = back_to_search
+                                    && let Some(s) = self.parked_search.take()
+                                {
+                                    self.mode = Mode::Search(s);
+                                    self.cmd_shown = shown;
+                                    self.cmd.used(action.name);
+                                    self.cmd.input.set("");
+                                    return;
+                                }
                                 self.cmd.used(action.name);
                                 self.cmd.remember(text.trim());
                                 self.cmd.input.set("");

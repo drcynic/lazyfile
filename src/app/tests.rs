@@ -5397,3 +5397,31 @@ fn a_folder_picked_in_the_jump_list_starts_at_its_top_row() {
     assert_eq!(app.cwd, r);
     assert_eq!(on(&app), "beta.rs");
 }
+
+#[test]
+fn colon_in_the_search_opens_the_commands_and_collect_takes_its_hits() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.start_search();
+    type_text(&mut app, "*.rs");
+    wait_search(&mut app);
+    // : is not typed into the pattern: the command line, the search kept
+    app.on_key(ch(':'));
+    assert!(matches!(app.mode, Mode::Command));
+    assert!(matches!(&app.mode_parked, Some((m, _)) if matches!(**m, Mode::Search(_))));
+    // collect: the hits added, back in the search as it was
+    type_text(&mut app, "collect");
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(&app.mode, Mode::Search(s) if s.input.text() == "*.rs"), "back in the search");
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    let got = crate::collection::read(&c).unwrap();
+    assert!(got.contains(&r.join("beta.rs")) && got.contains(&r.join("src/main.rs")), "{got:?}");
+    // Esc from the command line also comes back to the search
+    app.on_key(ch(':'));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(&app.mode, Mode::Search(s) if s.input.text() == "*.rs"));
+    // in the text looked for inside files, : is typed
+    app.on_key(key(KeyCode::Tab));
+    type_text(&mut app, "a:b");
+    assert!(matches!(&app.mode, Mode::Search(s) if s.grep.text() == "a:b"));
+}

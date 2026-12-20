@@ -107,6 +107,19 @@ impl App {
         if self.reading && self.on_reading_key(k) {
             return;
         }
+        // `:` in the name field: the command line, the search kept (`:collect` takes its hits,
+        // Esc comes back). Typed in the text looked for inside files, and in a regex (`(?:`)
+        if k.code == KeyCode::Char(':')
+            && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            && matches!(&self.mode, Mode::Search(s) if !s.in_grep && !s.regex)
+        {
+            let shown = self.cmd_shown;
+            let m = std::mem::replace(&mut self.mode, Mode::Normal);
+            self.open_command();
+            self.cmd.input.set("");
+            self.mode_parked = Some((Box::new(m), shown));
+            return;
+        }
         let Mode::Search(s) = &mut self.mode else { return };
         let page = self.hits.list.height.max(2) as usize - 1;
         match k.code {

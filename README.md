@@ -419,10 +419,10 @@ other way (renamed, or from a folder list), a file stays in the collection under
 path. One that is gone (deleted behind lazyfile's back, or trashed) shows as "gone" until
 you take it out.
 
-- **`:collect`** adds to it: the selection; without one, a search's hits (`F1` in the
-  search, then `collect`); else the paths in the command output shown (`:!find . -name
+- **`:collect`** adds to it: the selection; without one, a search's hits (`:collect` in the
+  search, which you stay in); else the paths in the command output shown (`:!find . -name
   "*.jpg"`, or `:find_duplicates`, whose groups it collects). Paths it has stay once. You
-  stay where you are, in the search too.
+  stay where you are.
 - **`:collection`** opens it. So does its row at the top of the [jump list](#jump-list),
   which says how many paths it holds; `M` / `C` onto that row add the files to it
   (nothing moves).
