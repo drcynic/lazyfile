@@ -32,14 +32,16 @@ are built in (not JPEG-LS), so going through a series is as quick as through pho
 
 ## Copies of the focused file
 
-- **Where it is too:** every row that holds its content gets a green dot after its icon,
-  in both lists: its copies, and the folders they are in. With two panels the files of
+- **Where it is too:** every row that holds its content gets a teal dot after its icon,
+  in both lists: its copies, and the folders they are in. A list that scrolls also shows
+  them as teal dots left of its frame, at their place in the whole list, so a copy out
+  of sight can be found (the selection the same way, in yellow). With two panels the files of
   both folders are made known to the duplicate index (in the background), so a copy on
   the other side shows even if you never looked at it.
 - **Also in:** when its content is in another folder too, a section at the bottom of the
   preview lists each copy's folder and name (five at most, then how many more). Copies on
   an external drive are left out unless the file is on that drive too; its row in the
-  list gets a `≡`. `:collect_copies` makes the file and its copies the collection, to
+  list gets a `≡` while it is focused (only then: after a backup every file has one). `:collect_copies` makes the file and its copies the collection, to
   sort out which to keep.
 - lazyfile knows the files you previewed, copied or moved: their sizes and hashes (xxh3)
   are kept in the state folder (`hashes.txt`), checked in the background (size first,

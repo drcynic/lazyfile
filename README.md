@@ -245,7 +245,7 @@ time (0: off). It works the same in both key schemes.
 
 `Space` (or `Insert`) selects. The selection is a set of paths and **stays when you
 change folders**: select a few files here, a few there, then act on all of them. Folders
-that hold selected items get a yellow dot in the list; the bottom of the list says "N selected in M folders". `Esc` clears the filter first, then
+that hold selected items get a yellow dot in the list; the bottom of the list says "N selected in M folders". When a list scrolls, yellow dots left of its frame show where its selected rows are in the whole list. `Esc` clears the filter first, then
 the selection. Actions use the selection, or the focused item when nothing is selected.
 
 While something selected is **out of sight** (in a folder no list on screen shows), the

@@ -262,6 +262,9 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
             f.render_widget(Paragraph::new(lines), list);
         }
     }
+    // where the selection and the focused file's copies are in the whole list
+    let marks = list_marks(app, (0..app.view.len()).filter_map(|r| app.row(r)).map(|e| e.path.as_path()));
+    scroll_ticks(f, list.x + list.width.saturating_sub(1), list, app.view.len(), &marks);
 }
 
 /// Into or out of a folder, `t` of the way (0…1): the old rows fade out where they
@@ -333,6 +336,58 @@ pub(super) fn draw_turn(f: &mut Frame, list: Rect, app: &App, lines: Vec<Line<'s
                 fade_in(&mut c, shown);
             }
             out[(x, y)] = c;
+        }
+    }
+}
+
+/// Where the rows worth finding are in a whole list (by index): selected ones (yellow),
+/// copies of the focused file or folders holding one (teal), for [`scroll_ticks`].
+pub(super) fn list_marks<'a>(app: &App, paths: impl Iterator<Item = &'a Path>) -> Vec<(usize, Color)> {
+    if app.selection.is_empty() && app.copies.as_ref().is_none_or(|(_, c)| c.is_empty()) {
+        return Vec::new();
+    }
+    paths
+        .enumerate()
+        .filter_map(|(i, p)| {
+            if app.twin(p) {
+                Some((i, TEAL))
+            } else if app.selection.contains(p) {
+                Some((i, YELLOW))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Where marked rows are in a list that scrolls: braille dots in column `x` (the blank
+/// one left of the frame), four to a row of the screen (`⠈ ⠐ ⠠ ⢀`), at each row's place in
+/// the whole list. A cell with several takes the color of the first teal one (copies are
+/// few, a selection may be many), else yellow. Nothing when the list fits; a cell that
+/// isn't blank is left alone.
+pub(super) fn scroll_ticks(f: &mut Frame, x: u16, rows: Rect, total: usize, marks: &[(usize, Color)]) {
+    let h = rows.height as usize;
+    if total <= h || h == 0 || marks.is_empty() {
+        return;
+    }
+    const DOTS: [u32; 4] = [0x08, 0x10, 0x20, 0x80];
+    let mut cells: Vec<(u32, Option<Color>)> = vec![(0, None); h];
+    for &(i, c) in marks {
+        let at = (i * h * 4 / total).min(h * 4 - 1);
+        let cell = &mut cells[at / 4];
+        cell.0 |= DOTS[at % 4];
+        if cell.1 != Some(TEAL) {
+            cell.1 = Some(c);
+        }
+    }
+    let buf = f.buffer_mut();
+    for (y, (bits, c)) in cells.into_iter().enumerate() {
+        let Some(c) = c else { continue };
+        if let Some(cell) = buf.cell_mut((x, rows.y + y as u16))
+            && cell.symbol() == " "
+            && let Some(ch) = char::from_u32(0x2800 + bits)
+        {
+            cell.set_char(ch).set_fg(c);
         }
     }
 }
@@ -878,7 +933,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         Span::styled(icon.to_string(), fg(shade(if ignored_here { blend(icon_color, BASE, 0.75) } else { icon_color }))),
         // the focused file's content is here too (a folder: somewhere inside): a green dot
         // in the gap after the icon
-        if app.twin(&e.path) { Span::styled("•", fg(shade(GREEN))) } else { Span::raw(" ") },
+        if app.twin(&e.path) { Span::styled("•", fg(shade(TEAL))) } else { Span::raw(" ") },
     ];
     let mut name = e.name.clone();
     if e.is_dir {
@@ -914,7 +969,9 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     }
     let hint_w = if words.is_empty() { 0 } else { 4 + words.iter().map(|(w, _)| w.width()).sum::<usize>() + 2 * (words.len() - 1) };
     // the same content is in another folder too (the duplicate index said so)
-    let copied = app.has_copies.contains(&e.path) && app.collection.is_none();
+    // (the focused row only: after a backup every file has one, and a mark on each says
+    // nothing; where they are shows as teal dots and ticks in the lists)
+    let copied = cursor && app.has_copies.contains(&e.path) && app.collection.is_none();
     // narrow: the notes go before the name gets short (at least 10 of its characters stay)
     let room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + usize::from(app.enterable.contains_key(&e.path)) + 2 * usize::from(copied));
     let name_w = e.name.width() + usize::from(e.is_dir);

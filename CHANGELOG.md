@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- A list that scrolls shows where its selected rows (yellow) and the focused file's copies
+  (teal) are, as braille dots in the column left of its frame (four to a row of the
+  screen), in both lists. Nothing shows when the list fits.
+- `≡` (the content is elsewhere too) shows on the focused row only; the copy dot after
+  the icon is teal (was green: green is the left side in compare).
 - `:invert_selection`: the rows shown (the filter's matches) swap, selected ones unselected and
   the others selected; what's selected in other folders stays. No key by default: bind one
   in the config (`[bindings] invert_selection = "alt-i"`).

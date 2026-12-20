@@ -82,7 +82,7 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 bg = blend(GREEN, BASE, 0.45 * k.max(0.0));
             }
             let lead = |room: usize| {
-                let mut v = vec![Span::raw(" "), Span::styled(icon.to_string(), fg(dim(crate::theme::file_color(&e.name, e.kind)))), if app.twin(&e.path) { Span::styled("•", fg(GREEN)) } else { Span::raw(" ") }];
+                let mut v = vec![Span::raw(" "), Span::styled(icon.to_string(), fg(dim(crate::theme::file_color(&e.name, e.kind)))), if app.twin(&e.path) { Span::styled("•", fg(TEAL)) } else { Span::raw(" ") }];
                 let names = name_spans(&label, e.is_dir, room, style, bg);
                 let used: usize = names.iter().map(|s| s.width()).sum();
                 v.extend(names);
@@ -116,6 +116,8 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         .collect();
     f.render_widget(Paragraph::new(lines), rows);
     scrollbar(f, Rect { y: rows.y, height: rows.height, ..area }, shown.len(), h, offset, line_c);
+    let marks = list_marks(app, shown.iter().map(|e| e.path.as_path()));
+    scroll_ticks(f, rows.x + rows.width.saturating_sub(1), rows, shown.len(), &marks);
 }
 
 /// The narrowest the names get while the size and date still show in a leaving row.

@@ -6015,3 +6015,47 @@ fn inverting_the_selection_swaps_the_rows_here_and_keeps_the_rest() {
     assert!(app.selection.contains(&rows[0]));
 }
 
+
+#[test]
+fn a_scrolled_list_ticks_where_the_selection_and_the_copies_are() {
+    let (d, mut app) = fixture();
+    let dir = root(&d).join("many");
+    std::fs::create_dir(&dir).unwrap();
+    for i in 0..80 {
+        std::fs::write(dir.join(format!("file-{i:03}.txt")), "x").unwrap();
+    }
+    app.go_to(&dir);
+    settle(&mut app);
+    let far = dir.join("file-070.txt");
+    let near = dir.join("file-001.txt");
+    // the last row selected (out of sight); the focused file's copy near the end
+    app.selection.insert(dir.join("file-079.txt"));
+    app.copies = Some((app.focused().unwrap().path.clone(), vec![far.clone()]));
+    app.has_copies.insert(app.focused().unwrap().path.clone());
+    app.has_copies.insert(near.clone());
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let list = app.hits.list;
+    let col = list.x + list.width - 1;
+    let buf = term.backend().buffer();
+    let ticks: Vec<(u16, String, ratatui::style::Color)> = (list.y..list.y + list.height)
+        .filter_map(|y| {
+            let c = &buf[(col, y)];
+            c.symbol().chars().next().is_some_and(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch)).then(|| (y - list.y, c.symbol().to_string(), c.fg))
+        })
+        .collect();
+    let teal = ticks.iter().find(|t| t.2 == crate::theme::TEAL).expect("a teal tick for the copy");
+    let yellow = ticks.iter().find(|t| t.2 == crate::theme::YELLOW).expect("a yellow tick for the selection");
+    assert!(teal.0 > list.height / 2 && yellow.0 >= teal.0, "near the end, the selection last: {ticks:?}");
+    // ≡: the focused row only
+    let screen: String = buf.content().iter().map(|c| c.symbol()).collect();
+    assert_eq!(screen.matches('≡').count(), 1, "{screen}");
+    // a list that fits: no ticks
+    app.go_to(&root(&d));
+    settle(&mut app);
+    app.selection.insert(root(&d).join("alpha.txt"));
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let list = app.hits.list;
+    let buf = term.backend().buffer();
+    assert!((list.y..list.y + list.height).all(|y| !buf[(list.x + list.width - 1, y)].symbol().chars().any(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch))));
+}
