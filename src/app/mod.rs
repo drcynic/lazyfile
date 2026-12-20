@@ -639,6 +639,22 @@ impl Panel {
     }
 }
 
+/// What a scrollbar scrolls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scrolls {
+    List,
+    RenameNames,
+}
+
+/// A scrollbar as drawn: its column, what it scrolls, rows in all and rows shown.
+#[derive(Clone, Copy, Debug)]
+pub struct ScrollBar {
+    pub at: Rect,
+    pub scrolls: Scrolls,
+    pub total: usize,
+    pub view: usize,
+}
+
 /// Screen areas of the last frame, for the mouse.
 #[derive(Default)]
 pub struct Hits {
@@ -677,6 +693,9 @@ pub struct Hits {
     pub rename_preview: Rect,
     /// Clickable rows of the rename dialog: fields 0-2, keep extension 3, regex 4.
     pub rename_fields: Vec<(Rect, usize)>,
+    /// The scrollbars drawn this frame: their column, what they scroll, how many rows
+    /// there are and how many show.
+    pub scrollbars: Vec<ScrollBar>,
     /// (row rect, folder) in the path panel.
     /// Folder rows of the selection panel.
     pub folders: Vec<(Rect, PathBuf)>,
@@ -897,6 +916,8 @@ pub struct App {
     pub rx: Receiver<Msg>,
     /// Last left click (time, row), for double clicks.
     last_click: Option<(Instant, usize)>,
+    /// A scrollbar being dragged.
+    pub(crate) dragging: Option<ScrollBar>,
     /// Shift+digit characters on this keyboard layout.
     shift_digits: Vec<char>,
     pub mode: Mode,
@@ -1269,6 +1290,7 @@ impl App {
             tx,
             rx,
             last_click: None,
+            dragging: None,
         };
         app.restore_session();
         // the unpinned spaces, read once into the bookmarks, go into the history (oldest end)

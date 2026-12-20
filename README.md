@@ -733,7 +733,10 @@ runs shell commands in the shown folder. See [docs/keys.md](docs/keys.md#command
 ## Mouse
 
 Wheel scrolls, click focuses, double click opens, Ctrl+click or right click selects,
-Shift+click selects a range; a click on the narrow list of two panels switches to it.
+Shift+click selects a range (where the terminal passes it on: most keep Shift+click for
+selecting text); a click on the narrow list of two panels switches to it. The list's
+scrollbar (and the rename dialog's) can be dragged; a click on it jumps there. The cursor
+stays where it was.
 
 ## Preview
 

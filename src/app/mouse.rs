@@ -31,6 +31,18 @@ impl App {
 
     pub fn on_mouse(&mut self, m: MouseEvent) {
         let (x, y) = (m.column, m.row);
+        // a scrollbar: pressed, it jumps there; dragged, it follows; let go, done
+        match m.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                if let Some(b) = self.hits.scrollbars.iter().find(|b| x == b.at.x && y >= b.at.y && y < b.at.bottom()).copied() {
+                    self.dragging = Some(b);
+                    return self.drag_bar(b, y);
+                }
+            }
+            MouseEventKind::Drag(MouseButton::Left) if let Some(b) = self.dragging => return self.drag_bar(b, y),
+            MouseEventKind::Up(_) if self.dragging.take().is_some() => return,
+            _ => {}
+        }
         // compare: the wheel moves through the pairs, or over the differences scrolls them;
         // a click focuses a pair
         if matches!(self.mode, Mode::Compare(_)) {
@@ -335,6 +347,25 @@ impl App {
                     }
                 }
             _ => {}
+        }
+    }
+
+    /// A scrollbar held at row `y`: what it scrolls shows the part there (the top of the
+    /// bar: the start; its bottom: the end). The cursor stays where it is.
+    fn drag_bar(&mut self, b: crate::app::ScrollBar, y: u16) {
+        let span = b.at.height.saturating_sub(1).max(1) as f32;
+        let k = (y.saturating_sub(b.at.y) as f32 / span).clamp(0.0, 1.0);
+        let offset = (k * b.total.saturating_sub(b.view) as f32).round() as usize;
+        match b.scrolls {
+            crate::app::Scrolls::List => {
+                self.follow = false;
+                self.offset = offset;
+            }
+            crate::app::Scrolls::RenameNames => {
+                if let Mode::MultiRename(d) = &mut self.mode {
+                    d.scroll = offset;
+                }
+            }
         }
     }
 

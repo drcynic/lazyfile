@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The list's scrollbar can be dragged with the mouse, and a click on it jumps there; so can
+  the rename dialog's. The cursor stays where it was.
 - Rename dialog (several items): every name has a checkbox, checked by default. `Tab` into
   the names, then `Space` (or a click on the row) leaves one out: it keeps its name, and
   `$n` counts only the names that are renamed.

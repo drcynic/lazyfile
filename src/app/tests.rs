@@ -6385,3 +6385,37 @@ fn a_name_left_out_of_a_rename_keeps_its_name_and_takes_no_number() {
     assert!(r.join("beta.rs").exists());
     assert!(r.join("file-2.toml").exists());
 }
+
+#[test]
+fn the_scrollbar_can_be_dragged() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dir = r.join("many");
+    std::fs::create_dir(&dir).unwrap();
+    for i in 1..=100 {
+        std::fs::write(dir.join(format!("f{i:03}.txt")), "x").unwrap();
+    }
+    app.go_to(&dir);
+    settle(&mut app);
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = *app.hits.scrollbars.iter().find(|b| b.scrolls == crate::app::Scrolls::List).expect("the list's bar");
+    let mouse = |kind, y| MouseEvent { kind, column: b.at.x, row: y, modifiers: KeyModifiers::NONE };
+    let max = 100 - b.view;
+    // pressed at its bottom: the end; dragged to the middle, then the top: there
+    app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), b.at.bottom() - 1));
+    assert_eq!(app.offset, max);
+    app.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), b.at.y + b.at.height / 2));
+    assert!(app.offset > max / 3 && app.offset < max * 2 / 3, "{}", app.offset);
+    app.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 0));
+    assert_eq!(app.offset, 0);
+    app.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 0));
+    assert!(app.dragging.is_none());
+    // the cursor stayed; drawn, the list stays where it was dragged
+    assert_eq!(app.cursor, 0);
+    app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), b.at.bottom() - 1));
+    app.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), b.at.bottom() - 1));
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    assert_eq!(app.offset, max);
+    assert!(screen_row(&term, "f100.txt").contains("f100"));
+}

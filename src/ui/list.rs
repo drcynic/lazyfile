@@ -230,6 +230,7 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     app.offset = app.offset.min(app.view.len().saturating_sub(h));
     app.hits.list_offset = app.offset;
     scrollbar(f, Rect { y: list.y, height: list.height, ..area }, app.view.len(), h, app.offset, border);
+    grab_bar(app, Rect { y: list.y, height: list.height, ..area }, crate::app::Scrolls::List, app.view.len(), h);
 
     // sizes in bytes, shaded by size relative to the biggest item in this folder
     let size_of = |e: &crate::listing::Entry| -> Option<u64> {
@@ -399,6 +400,15 @@ pub(super) fn scroll_ticks(f: &mut Frame, x: u16, rows: Rect, total: usize, mark
 }
 
 /// A scrollbar on the right border of `area`, only when `total` rows overflow `view`.
+/// A scrollbar drawn at the right edge of `area` can be dragged: where it is, for the
+/// mouse (none when nothing scrolls).
+pub(super) fn grab_bar(app: &mut App, area: Rect, scrolls: crate::app::Scrolls, total: usize, view: usize) {
+    if total > view && area.width > 0 {
+        let at = Rect { x: area.right() - 1, width: 1, ..area };
+        app.hits.scrollbars.push(crate::app::ScrollBar { at, scrolls, total, view });
+    }
+}
+
 pub(super) fn scrollbar(f: &mut Frame, area: Rect, total: usize, view: usize, offset: usize, border: Color) {
     if total <= view {
         return;

@@ -224,6 +224,7 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, docked: bool, app: &m
     let body = Rect { y: right.y + 1, height: right.height.saturating_sub(1), ..right };
     scrollbar(f, Rect { y: body.y, height: body.height, ..r }, total, rows, d.scroll, LAVENDER);
     app.hits.rename_preview = body;
+    grab_bar(app, Rect { y: body.y, height: body.height, ..r }, crate::app::Scrolls::RenameNames, total, rows);
     app.hits.rename_fields = clickable;
 }
 
