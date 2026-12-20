@@ -6201,3 +6201,27 @@ fn the_frame_says_how_much_the_selection_is() {
     let row = screen_row(&term, "2 selected");
     assert!(row.contains(&format!("2 selected · {}", crate::listing::human_size(5000))), "{row}");
 }
+
+#[test]
+fn ctrl_arrows_send_folders_with_spaces_between_far_apart_places() {
+    let (d, mut app) = fixture();
+    let a = d.path().join("one drive").join("demo reviews (1999 - 2005)");
+    let b = d.path().join("other drive").join("_backup Tom");
+    std::fs::create_dir_all(a.join("inner folder")).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    app.go_to(&a);
+    settle(&mut app);
+    app.active_left = false;
+    app.open_panel(&b);
+    let ctrl = |c| KeyEvent::new(c, KeyModifiers::CONTROL);
+    // active on the right, on a folder: Ctrl+← sends it left
+    app.on_key(ctrl(KeyCode::Left));
+    settle(&mut app);
+    assert_eq!(app.panel.as_ref().unwrap().dir, a.join("inner folder"));
+    // Ctrl+→: the left list's folder here
+    app.open_panel(&b);
+    app.on_key(ctrl(KeyCode::Right));
+    settle(&mut app);
+    assert_eq!(app.cwd, b);
+    assert!(!app.active_left, "the right list stays active");
+}
