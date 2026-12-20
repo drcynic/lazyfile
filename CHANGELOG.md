@@ -15,8 +15,8 @@
   shaded); built-in disks keep their letter alone. The collection's row in the jump list
   no longer shows where its file is kept.
 - A click on a row of the jump list goes there.
-- Folded paths end at one edge again: the columns whole folders leave over go after the `…`
-  (lost when folding stopped cutting folders in two). The collection's rows fold the same way.
+- Folded paths end at one edge again: after the `…` the path fills the row (its folder there
+  cut at its start), with no gap (lost when folding stopped cutting folders in two). The collection's rows fold the same way.
 - `X` takes the selection (or the focused row) out of the collection (`:uncollect`); the
   footer says so there.
 - `:` in the search opens the command line, the search kept on screen (its hits and filter;

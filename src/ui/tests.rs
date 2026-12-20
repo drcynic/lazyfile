@@ -173,16 +173,17 @@ fn without_the_focus_everything_is_dimmed_and_says_so() {
 }
 
 #[test]
-fn paths_fold_between_whole_folders() {
+fn paths_fold_after_whole_folders_and_fill_the_room() {
     let p = "project/build/output/linux-x64/release/package/share/doc/licenses/EULA.pdf";
-    assert_eq!(folded(p, 38), "project/build/…/doc/licenses/EULA.pdf");
+    assert_eq!(folded(p, 38), "project/build/…e/doc/licenses/EULA.pdf");
     for max in 20..p.len() {
         let f = folded(p, max);
         let (head, tail) = f.split_once('…').unwrap();
         assert!(f.chars().count() <= max, "{max}: {f}");
-        // the start ends after a `/`, the end starts with one: no folder cut in two
+        // the start ends after a `/` (whole folders); the end fills the rest: no gap
         assert!(head.is_empty() || (head.ends_with('/') && p.starts_with(head)), "{max}: {f}");
-        assert!(tail.starts_with('/') && p.ends_with(tail), "{max}: {f}");
+        assert!(p.ends_with(tail), "{max}: {f}");
+        assert_eq!(f.chars().count(), max, "{f}");
     }
 }
 

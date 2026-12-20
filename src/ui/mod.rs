@@ -79,11 +79,16 @@ pub fn fold_path(path: &str, max: usize) -> Vec<Option<usize>> {
             break;
         }
     }
+    // the room whole folders leave: more of the end, its folder cut at its start
+    // ("…/Wake/" → "…ojects/Wake/"), so every folded name ends at the edge without a gap
+    while start > end && fits(end, start - 1) {
+        start -= 1;
+    }
     (0..end).map(Some).chain(std::iter::once(None)).chain((start..chars.len()).map(Some)).collect()
 }
 
 /// How many blank columns go after the `…` of a folded path, so the name ends at the edge of
-/// `room` as in every other folded row (whole folders leave a few columns over).
+/// `room` (a safety net: [`fold_path`] fills the room itself, so this is mostly 0).
 pub fn fold_pad(path: &str, fold: &[Option<usize>], room: usize) -> usize {
     if fold.first().is_none_or(|a| a.is_none()) || !fold.contains(&None) {
         return 0;
