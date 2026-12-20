@@ -293,6 +293,11 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let mut lines: Vec<(Option<usize>, Line)> = Vec::new();
     let mut last: Option<&str> = None;
     for (i, r) in rows.iter().enumerate() {
+        // where you are, with nothing typed: no row (the list shows it already; the cursor
+        // there means no row is focused)
+        if r.kind == JumpKind::Here && filter.is_empty() {
+            continue;
+        }
         if let Some(s) = section(r.kind)
             && last != Some(s)
         {

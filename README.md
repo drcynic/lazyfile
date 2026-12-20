@@ -272,9 +272,9 @@ overwrite (the old files go to the trash) or skip.
 `` ` `` (the key above `Tab`, left of `1`) opens the **jump list** in a column on the left;
 the lists move right, one or both of two panels, and the preview stays while there is room (on other layouts the key above `Tab`: `^` with `keyboard_layout = "de"`, `§` with
 `"ch"`, `²` with `"fr"`; on US-International, where `` ` `` is a dead key, press it twice or
-`` ` `` then Space: the doubled one counts once): where you are, then your **bookmarks**
+`` ` `` then Space: the doubled one counts once): your **bookmarks**
 (in your order), the **drives**, and the **recent** folders (the history, newest first; folders you just made lead). It acts on
-the active list.
+the active list. No row is focused when it opens: the list still shows where you are.
 
 - **Type to filter** (the name shown and the path); `↑↓` show each folder in the list at
   once, `Enter` stays there, `Esc` (or `` ` `` again) goes back where you were.
