@@ -2,17 +2,9 @@
 
 ## [Unreleased]
 
-- `←` in a collection goes back to the folder it was opened from (not to the folder the
-  collections are kept in), on the focused row if it is there.
-- `M` in a collection takes the moved rows out of it along with the files (undo brings both
-  back). Moved any other way, a file stays in every collection that has it, at its new path:
-  not only the one in the active list.
 - `:journal`: what lazyfile did to files, read from its journal: each operation with its time,
   every path (from → to; undos say what came back from the trash), and how it ended, a
   failed step and why included.
-- In a collection, what you select counts as here (its rows come from many folders): `M` / `C`
-  go to the other list or ask where, as in a folder, instead of "move here"; the Selection
-  box no longer repeats the rows; selected elsewhere, the hint says `C` adds to the collection.
 - A new folder named like `TestFolder/B` makes only the folders missing on the way (it said
   "TestFolder exists" before); they are one step for undo. `F7` in the jump list takes such
   a path too.
@@ -40,10 +32,13 @@
   list's frame fades while the panel has the focus.
 - `… | lazyfile` (with `-0` for NUL-separated paths) starts in a collection of the paths
   piped in.
-- Collections: `:collect` makes a list of the selection (or a search's hits, or the paths in
-  the command output, like `:find_duplicates`'s groups) that you browse like a folder, acting
-  on the real files. `:uncollect` takes rows out without touching the files. The newest show
-  in the jump list, where `M` / `C` add files to one.
+- Collections: `:collect` puts the selection (or a search's hits, or the paths in the
+  command output, like `:find_duplicates`'s groups) into one temporary list, replaced by the
+  next `:collect`, that you browse like a folder, acting on the real files. `←` goes back to
+  the folder it was opened from. `M` / `C` go to the other list (or ask where); `M` takes the
+  moved rows out (undo brings them back), while files moved any other way stay listed at
+  their new paths. `:uncollect` takes rows out without touching the files. Collections show
+  in the jump list, where `M` / `C` add files to one; any `.collection` file opens like a folder.
 - `:find_duplicates` lists the groups of files with the same content in a folder, checked in
   the background.
 - Copies elsewhere: when a previewed file's content is in another folder too, the preview

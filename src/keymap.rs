@@ -56,7 +56,7 @@ pub const ACTIONS: &[Action] = &[
     a("bookmark", "W", "W", "Bookmark the focused folder (on a file: this one)"),
     a("select", "space", "", "Toggle select and move down"),
     a("select_all", "A", "a", "Select all matches (again: none)"),
-    a("collect", "", "", "A collection of the selection (or a search's hits, or the command output's paths), opened like a folder"),
+    a("collect", "", "", "The selection (or a search's hits, or the command output's paths) as one list, opened like a folder; replaces the last one"),
     a("uncollect", "", "", "Take the selection (or the focused row) out of this collection: the files stay"),
     a("move", "M", "", "Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere)"),
     a("copy", "C", "", "Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere)"),

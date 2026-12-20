@@ -6,16 +6,17 @@
 //!   real files, so moving, copying, renaming and trashing them act on the files.
 //! - Removing a row from a collection (`uncollect`) never touches the file.
 //! - A path that is gone shows dimmed ("gone") until removed: never an error.
-//! - Made by `collect` (the selection, a search's hits, a command's output, duplicate
-//!   groups); kept in the state folder, the newest [`KEPT`].
+//! - `collect` (the selection, a search's hits, a command's output, duplicate groups,
+//!   piped paths) fills one list, [`TEMPORARY`] in the state folder, replaced each time.
+//!   Any other collection file (one copied elsewhere, older ones) opens too.
 use crate::listing::Entry;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 pub const EXT: &str = "collection";
 const HEADER: &str = "#lazyfile-collection 1";
-/// How many collections the state folder keeps (the oldest go).
-pub const KEPT: usize = 30;
+/// The one list `collect` fills (its name, without `.collection`).
+pub const TEMPORARY: &str = "collected";
 
 /// A collection file: named `*.collection` and starting with the header.
 pub fn is_collection(p: &Path) -> bool {
@@ -69,8 +70,13 @@ pub fn write(p: &Path, paths: &[PathBuf]) -> std::io::Result<()> {
     std::fs::rename(&tmp, p)
 }
 
-/// A new collection in `dir` named `stem` (with a number when the name is taken), the
-/// oldest beyond [`KEPT`] removed.
+/// The list `collect` fills, in `dir`.
+pub fn temporary(dir: &Path) -> PathBuf {
+    dir.join(format!("{TEMPORARY}.{EXT}"))
+}
+
+/// A new collection in `dir` named `stem` (with a number when the name is taken).
+#[cfg(test)]
 pub fn create(dir: &Path, stem: &str, paths: &[PathBuf]) -> std::io::Result<PathBuf> {
     let stem: String = stem.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '_' }).collect();
     let mut p = dir.join(format!("{stem}.{EXT}"));
@@ -80,7 +86,6 @@ pub fn create(dir: &Path, stem: &str, paths: &[PathBuf]) -> std::io::Result<Path
         n += 1;
     }
     write(&p, paths)?;
-    prune(dir, KEPT);
     Ok(p)
 }
 
@@ -95,13 +100,6 @@ pub fn list(dir: &Path) -> Vec<PathBuf> {
         .collect();
     v.sort_by(|a, b| b.cmp(a));
     v.into_iter().map(|(_, p)| p).collect()
-}
-
-/// At most `keep` collections in `dir`: the oldest removed.
-fn prune(dir: &Path, keep: usize) {
-    for p in list(dir).into_iter().skip(keep) {
-        let _ = std::fs::remove_file(p);
-    }
 }
 
 /// Its rows: an entry per path, as in a folder (a gone one: dimmed, "gone").
@@ -191,12 +189,4 @@ mod tests {
         assert!(!is_collection(&fake));
     }
 
-    #[test]
-    fn only_the_newest_are_kept() {
-        let d = tempfile::tempdir().unwrap();
-        for i in 0..KEPT + 3 {
-            create(d.path(), &format!("c{i}"), &[]).unwrap();
-        }
-        assert_eq!(list(d.path()).len(), KEPT);
-    }
 }

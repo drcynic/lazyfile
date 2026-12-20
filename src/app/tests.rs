@@ -4876,8 +4876,23 @@ fn duplicate_groups_and_command_output_become_collections() {
     app.cmd.show_text("find_duplicates", &r, vec!["1 groups".into(), String::new(), "4 × 2".into(), format!("  {}", r.join("alpha.txt").display()), "  ./beta.rs".into(), "  nothing-here.txt".into()]);
     app.collect();
     let c = app.collection.clone().expect("opened");
-    assert!(crate::collection::name(&c).starts_with("duplicates in root"));
+    assert_eq!(crate::collection::name(&c), crate::collection::TEMPORARY, "the one list");
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("alpha.txt"), r.join("beta.rs")], "only paths that exist");
+    // ← back, collected again: the same list, what it held replaced
+    app.go_up();
+    settle(&mut app);
+    assert_eq!(app.cwd, r);
+    app.selection.insert(r.join("beta.rs"));
+    app.collect();
+    assert_eq!(app.collection.as_ref(), Some(&c));
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("beta.rs")]);
+    settle(&mut app);
+    // from inside it: replaced, shown at once
+    app.select_all();
+    app.collect();
+    assert_eq!(app.cwd, c);
+    assert_eq!(app.entries.len(), 1);
+    assert_eq!(crate::collection::list(&d.path().join("side/collections")).len(), 1, "nothing piles up");
 }
 
 #[test]

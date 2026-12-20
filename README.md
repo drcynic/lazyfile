@@ -409,7 +409,8 @@ collection (undo brings both back). Moved any other way (renamed, or from a fold
 a file stays in every collection that has it, under its new path. One that is gone
 (deleted behind lazyfile's back, or trashed) shows as "gone" until you take it out.
 
-- **`:collect`** makes one and opens it: of the selection; without one, of a search's
+- **`:collect`** fills the one temporary list and opens it, replacing what it held: the
+  selection; without one, of a search's
   hits (`F1` in the search, then `collect`); else of the paths in the command output shown
   (`:!find . -name "*.jpg"`, or `:find_duplicates`, whose groups it collects).
 - **`:uncollect`** takes the selection (or the focused row) out of the collection. The
@@ -417,9 +418,11 @@ a file stays in every collection that has it, under its new path. One that is go
 - **In the [jump list](#jump-list)** the newest collections have a section of their own.
   `M` / `C` onto a collection there add the files to it (nothing moves).
 - `←` (Backspace) goes back to the folder you opened the collection from, on the row
-  focused if it is there. The collection stays saved: the jump list has it. Collections
-  are small text files (`name.collection`: a header line, then one path per line) in the
-  state folder (`collections/`, the newest 30); one copied elsewhere opens there too.
+  focused if it is there. The list stays until the next `:collect` (the jump list has it).
+- Collections are small text files (`name.collection`: a header line, then one path per
+  line). The temporary list is `collected.collection` in the state folder
+  (`collections/`); to keep one, copy it under another name. Any collection file opens
+  like a folder, wherever it is.
 
 ### Two panels
 
@@ -950,7 +953,7 @@ a file (not in the dialogs, the search or quick edit).
 | `bookmark` | `W` | `W` | Bookmark the focused folder (on a file: this folder) |
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
-| `collect` | | | A [collection](#collections) of the selection (or a search's hits, or the command output's paths), opened like a folder |
+| `collect` | | | The selection (or a search's hits, or the command output's paths) as one [collection](#collections), opened like a folder; replaces the last one |
 | `uncollect` | | | Take the selection (or the focused row) out of this collection: the files stay |
 | `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
@@ -1175,7 +1178,7 @@ contents are kept for a month in lazyfile's state folder (`saved/`).
 | `~/.local/state/lazyfile/bookmarks.json` | The bookmarks (made once from `spaces.json` of earlier versions) |
 | `~/.local/state/lazyfile/session.json` | The session, written on quit: hidden files shown, the sort, line wrap, the history of visited folders (the last 300; several lazyfiles quitting add theirs to it), the commands run last and the command line's history (merged like the folders), what the compare view lists, two panels (the other list's folder, filter and history, which side is active), the search's hidden list open |
 | `~/.local/state/lazyfile/folders.txt` | The folder index: every folder below your home and bookmarks (names and dates, to a depth of 8), for the jump list to find folders by name. Walked in the background when older than six hours, corrected by every folder lazyfile lists; `folder_index = false` turns it off |
-| `~/.local/state/lazyfile/collections/` | [Collections](#collections), one `name.collection` file each (the newest 30) |
+| `~/.local/state/lazyfile/collections/` | [Collections](#collections): `collected.collection`, the list `:collect` fills, and any you keep there |
 | `~/.local/state/lazyfile/hashes.txt` | The duplicate index: files you previewed, copied or moved, with their size, date and hashes, to say where the same content is too |
 | `~/.cache/lazyfile/sizes.json` | Folder sizes |
 

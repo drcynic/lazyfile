@@ -267,7 +267,7 @@ impl App {
         });
     }
 
-    /// `:collect`: a new collection, opened like a folder, of the selection; else a search's
+    /// `:collect`: the one temporary collection (replaced each time), opened like a folder, of the selection; else a search's
     /// hits; else the paths in the command output shown (relative ones from its folder).
     pub(super) fn collect(&mut self) {
         let Some(dir) = self.collections_dir.clone() else { return };
@@ -289,16 +289,26 @@ impl App {
         self.make_collection(&dir, &stem, &paths);
     }
 
-    /// A collection of `paths` named `stem` and the time, opened.
-    pub(crate) fn make_collection(&mut self, dir: &Path, stem: &str, paths: &[PathBuf]) {
-        let stem = format!("{} {}", stem.trim(), chrono::Local::now().format("%Y-%m-%d %H%M"));
-        match crate::collection::create(dir, &stem, paths) {
-            Ok(c) => {
+    /// The one temporary collection, now `paths` (what it held before replaced), opened;
+    /// `what` says where they came from.
+    pub(crate) fn make_collection(&mut self, dir: &Path, what: &str, paths: &[PathBuf]) {
+        let c = crate::collection::temporary(dir);
+        match crate::collection::write(&c, paths) {
+            Ok(()) => {
                 self.selection.clear();
                 self.parked_search = None;
                 self.mode = Mode::Normal;
-                self.go_to(&c);
-                self.info(format!("Collected {} into {} (uncollect takes rows out; the files stay where they are)", paths.len(), crate::collection::name(&c)));
+                // shown already (collected from inside it): read again
+                if self.panel.as_ref().is_some_and(|p| p.dir == c) {
+                    self.refresh_panel();
+                }
+                if self.cwd == c {
+                    self.reload();
+                } else {
+                    self.go_to(&c);
+                }
+                let n = paths.len();
+                self.info(format!("Collected {n} ({}; ← goes back, uncollect takes rows out, the files stay)", what.trim()));
             }
             Err(e) => self.fail(format!("Can't make the collection: {e}")),
         }
