@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The list's frame shows how much the selection is: `103 selected · 812.4M` (`≥` while
+  folders are still being counted). Items inside a selected folder are counted once.
 - A folder selected and something inside it too: the rows inside a selected folder get a
   faint yellow dot before their icon, the frame says `inside selected <folder>/`, and
   selecting there says that actions take the whole folder. Trash asks first ("all of

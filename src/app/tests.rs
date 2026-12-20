@@ -6183,3 +6183,19 @@ fn something_selected_inside_a_selected_folder_is_said_marked_and_asked_about() 
     assert!(!src.exists(), "{:?}", app.message);
     assert!(app.message.as_ref().is_none_or(|m| !m.1), "{:?}", app.message);
 }
+
+#[test]
+fn the_frame_says_how_much_the_selection_is() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::write(r.join("a.bin"), vec![0u8; 3000]).unwrap();
+    std::fs::write(r.join("b.bin"), vec![0u8; 2000]).unwrap();
+    app.reload();
+    settle(&mut app);
+    app.selection.insert(r.join("a.bin"));
+    app.selection.insert(r.join("b.bin"));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let row = screen_row(&term, "2 selected");
+    assert!(row.contains(&format!("2 selected · {}", crate::listing::human_size(5000))), "{row}");
+}

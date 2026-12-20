@@ -152,6 +152,8 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     if selecting {
         let dirs = app.selection_dirs().len();
         let s = if dirs > 1 { format!("{} selected in {dirs} folders", app.selection.len()) } else { format!("{} selected", app.selection.len()) };
+        // and how much that is (≥ while folders are still being counted)
+        let s = format!("{s} · {}", super::sidebar::size_text(app));
         bottom.push((s, YELLOW, 3));
         // this folder is selected, or inside one that is: all shown here goes with it
         if let Some(outer) = app.selection.get(&app.cwd).map(std::path::PathBuf::as_path).or_else(|| app.selected_through(&app.cwd)) {

@@ -4,11 +4,24 @@ use super::*;
 use std::path::PathBuf;
 
 /// The total size of the selection, and whether it is known in full (folders count only
-/// when the size scanner knows them; past 2000 items it isn't added up).
+/// when the size scanner knows them; past 2000 items it isn't added up). Rows of the
+/// folder shown come from its listing (no disk read, drawn every frame); what's inside
+/// another selected folder is in that one's size already.
 fn selection_size(app: &App) -> (u64, bool) {
     let mut bytes = 0u64;
     let mut known = app.selection.len() <= 2000;
+    let here: std::collections::HashMap<&std::path::Path, &crate::listing::Entry> =
+        if app.selection.iter().any(|p| p.parent() == Some(app.cwd.as_path())) { app.entries.iter().map(|e| (e.path.as_path(), e)).collect() } else { Default::default() };
     for p in app.selection.iter().take(2000) {
+        if app.selected_through(p).is_some() {
+            continue;
+        }
+        if let Some(e) = here.get(p.as_path())
+            && !e.is_dir
+        {
+            bytes += e.size;
+            continue;
+        }
         match std::fs::symlink_metadata(p) {
             Ok(m) if m.is_dir() => match app.sizes.get(p) {
                 crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => bytes += b,
@@ -21,7 +34,7 @@ fn selection_size(app: &App) -> (u64, bool) {
     (bytes, known)
 }
 
-fn size_text(app: &App) -> String {
+pub(super) fn size_text(app: &App) -> String {
     let (bytes, known) = selection_size(app);
     format!("{}{}", if known { "" } else { "≥" }, human_size(bytes))
 }
