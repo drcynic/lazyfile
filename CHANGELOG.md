@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `:compare`: the line joining a moved row's two halves ends in an arrow at the right half:
+  `→` when it became that row (renamed, or moved whole), `⇥` when it went inside it.
 - `:compare` no longer ends on an empty list while there is something to see: when the rows
   chosen with `f` (say, only changed) are none, it shows changed and new (moves too) and says
   so; the choice is kept for the next time.

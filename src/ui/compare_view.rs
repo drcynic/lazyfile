@@ -546,17 +546,20 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             && (c.cursor.min(vj)..=c.cursor.max(vj)).contains(&row)
         {
             if row == c.cursor || row == vj {
-                // an end: the line leaves its half (left: towards the middle; right: from it)
+                // an end: the line leaves its half (left: towards the middle; right: from
+                // it, into the right half's name with an arrow: → it became that row
+                // (renamed, or moved whole), ⇥ it went inside it (into a folder there)
                 let on_left = if row == c.cursor { cur_left } else { !cur_left };
                 let top = row == c.cursor.min(vj);
+                let left_row = c.view.get(if cur_left { c.cursor } else { vj }).map(|&k| &o.rows[k]);
+                let inside = left_row.and_then(|r| r.moved.as_ref()).is_some_and(|m| !m.path.is_empty() && m.path != m.row);
+                let head = if inside { '⇥' } else { '→' };
                 cells = match (on_left, top) {
-                    (true, true) => "─╮  ",
-                    (true, false) => "─╯  ",
-                    (false, true) => " ╭──",
-                    (false, false) => " ╰──",
-                }
-                .chars()
-                .collect();
+                    (true, true) => "─╮  ".chars().collect(),
+                    (true, false) => "─╯  ".chars().collect(),
+                    (false, true) => vec![' ', '╭', '─', head],
+                    (false, false) => vec![' ', '╰', '─', head],
+                };
             } else {
                 // between: down the middle; at the list's edge, where it goes on
                 let last = c.offset + h - 1;
@@ -576,7 +579,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                 '▶' | '◀' | '▸' | '◂' => fg(blend(arrow_c, BASE, arrow_k)).bold(),
                 // moved, all of it and by content: full; else fainter
                 '↗' | '↘' | '↖' | '↙' => fg(blend(TEAL, BASE, if r.moved.as_ref().is_some_and(|m| m.whole() && m.sure) { 1.0 } else { 0.6 })).bold(),
-                '─' | '│' | '╮' | '╯' | '╭' | '╰' | '↑' | '↓' => fg(TEAL).bold(),
+                '─' | '│' | '╮' | '╯' | '╭' | '╰' | '↑' | '↓' | '→' | '⇥' => fg(TEAL).bold(),
                 _ => fg(blend(state_color(State::Same), BASE, tone)),
             };
             spans.push(Span::styled(ch.to_string(), st));

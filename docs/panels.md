@@ -51,7 +51,8 @@ than a minute, it points to `b` (by size and date: nothing read).
   when its size is on the other side too); another name counts only from 128 bytes on,
   and only when few files have that size. By size and date, only the same name, size
   and date count, as a probable move. A teal line joins the two halves through the
-  middle, the facts say where the other is ("moved: on the right as docs/report.txt"),
+  middle, ending in an arrow at the right half: `→` it became that row (renamed, or moved
+  whole), `⇥` it went inside it (into a folder there); the facts say where the other is ("moved: on the right as docs/report.txt"),
   and `Tab` jumps there and back. A folder that moved is one link to where most of its
   files went ("all 412 files on the right in archive/photos/", or "partly moved: 312 of
   412"). The bottom rule counts them (`↘ 3 moved`).

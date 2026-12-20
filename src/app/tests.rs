@@ -3810,8 +3810,9 @@ fn compare_links_what_moved() {
     c.cursor = 1;
     let screen = draw(&mut app);
     assert!(screen.contains("moved: on the right as") && screen.contains("docs/report.txt") && screen.contains("the same contents"), "{screen}");
-    // the focus link: a line from this half (left, below) up to the other (right, above)
-    assert!(screen.contains("─╯") && screen.contains("╭──") && screen.contains("tab: the other half, 1 row up"), "{screen}");
+    // the focus link: a line from this half (left, below) up to the other (right, above),
+    // ending in ⇥: it went inside docs/ (→ when it became that row)
+    assert!(screen.contains("─╯") && screen.contains("╭─⇥") && screen.contains("tab: the other half, 1 row up"), "{screen}");
     // the same bytes: no differences to show; the file's preview instead
     let Mode::Compare(c) = &app.mode else { panic!() };
     assert_eq!(c.diff_paths(c.focused().unwrap()), None);
