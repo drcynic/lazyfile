@@ -397,7 +397,9 @@ pub fn empty_folders(entries: &[Entry], wanted: impl Fn() -> bool) -> Vec<PathBu
         .collect()
 }
 
-/// Natural, case-insensitive comparison: "file2" before "file10".
+/// Natural, case-insensitive comparison: "file2" before "file10"; punctuation and symbols
+/// (`_`, `!`, `-`, …) before digits, digits before letters (as Finder and Explorer do; the
+/// code points would put `_` after the digits).
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     let (mut ai, mut bi) = (a.chars().peekable(), b.chars().peekable());
@@ -426,7 +428,8 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
             (Some(x), Some(y)) => {
                 let (lx, ly) = (x.to_lowercase().next().unwrap_or(x), y.to_lowercase().next().unwrap_or(y));
                 if lx != ly {
-                    return lx.cmp(&ly);
+                    let class = |c: char| if c.is_alphanumeric() { if c.is_ascii_digit() { 1 } else { 2 } } else { 0 };
+                    return class(lx).cmp(&class(ly)).then(lx.cmp(&ly));
                 }
                 ai.next();
                 bi.next();
@@ -609,6 +612,10 @@ mod tests {
         let mut v = vec!["file10", "file2", "File1", "a", "B"];
         v.sort_by(|a, b| natural_cmp(a, b));
         assert_eq!(v, vec!["a", "B", "File1", "file2", "file10"]);
+        // punctuation, then digits, then letters
+        let mut v = vec!["Aardbei", "3Pixels", "_img", "!Show", "__analyze", "10x", "b_c", "b1"];
+        v.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(v, vec!["!Show", "__analyze", "_img", "3Pixels", "10x", "Aardbei", "b_c", "b1"]);
     }
 
     #[test]

@@ -56,7 +56,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `Ctrl+C` | Copy the files to the clipboard (paste into any app); while copying: cancel |
 | `Ctrl+V` | Paste files from the clipboard here |
 | `Ctrl+G` | Drag the files into other apps from a small window (ripdrag / dragon-drop; on Windows built in) |
-| `S` `I` | Sort by name / date / size / type; invert |
+| `S` `I` | Sort by name / date / size / type; invert. By name: folders first, `file2` before `file10`, and names starting with `_` `!` `-` (punctuation) before digits, digits before letters |
 | `H` | Show / hide hidden files |
 | `Ctrl+R` | Reload |
 | `Q` `Ctrl+Q` `F10` | Quit |

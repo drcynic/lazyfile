@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Sorting by name puts names starting with punctuation (`_`, `!`, `-`, …) before those
+  starting with digits, and digits before letters, as Finder and Explorer do. Before, `_`
+  came after the digits (by its character code), so `_important/` landed between
+  `3d/` and `Aardbei/`.
 - Bookmarks are starting points: picking one (`1`…`9`, `Enter`, `Shift+1`…`9`) always goes
   to its own folder, never to a place inside it you were in last. Drives are places you
   work in: a drive picked in the jump list goes back to where you last were on it, on the
