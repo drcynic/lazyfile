@@ -129,8 +129,13 @@
   folders), standing in the deepest folder holding them all and named after it. Select on
   a read-only drive, go somewhere writable, `:snapshot`. Before, the selection was ignored.
   In a read-only folder it says so instead of failing with the system's error.
-- A copy (or a move to another drive) stopped part way removes what it had copied of the
-  item; the original stays untouched. Before, the half-copied folder stayed, outside undo.
+- A copy stopped part way (`Ctrl+C`, or an error) keeps what it copied whole; only the
+  file being written goes. It says how much (`Stopped: 31200 files (148.2G) copied so far
+  are in …`) and asks: `Enter` keeps it, `t` moves it to the trash; undo removes it too.
+  A move to another drive stopped part way removes its partial copy (the originals stay
+  untouched). Before, the half-copied folder stayed outside undo.
+- A list whose folder disappears (removed, or its drive unplugged) moves up to the nearest
+  folder still there, on the row it came from, and says so; `Tab` to it always works.
 - A move to another drive shows its progress bar and the time left, as a copy does.
 - The trash no longer asks for a folder without a single file below it (hidden files count).
 - Preview: "Also in" leaves out copies on an external drive (unless the file is on that drive

@@ -267,6 +267,18 @@ impl App {
 
     /// Re-read the current folder, keeping the focused entry.
     pub fn reload(&mut self) {
+        // the folder shown is gone: up to the nearest one still there, said
+        if self.archive.is_none()
+            && self.collection.is_none()
+            && !super::listable(&self.cwd)
+            && let Some((up, child)) = super::panels::nearest_existing(&self.cwd)
+        {
+            let gone = self.cwd.clone();
+            self.load_dir(&up, child.as_deref());
+            self.info(format!("{} is gone: up to {}", crate::ui::tilde(&gone), crate::ui::tilde(&up)));
+            self.refresh_panel();
+            return;
+        }
         let focus = self.focused().map(|e| e.name.clone());
         let cwd = self.cwd.clone();
         self.load_dir(&cwd, focus.as_deref());

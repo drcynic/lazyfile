@@ -6445,3 +6445,56 @@ fn the_search_results_scrollbar_can_be_dragged() {
     assert_eq!(app.search().unwrap().offset, b.total - b.view, "stays there when drawn");
     assert!(matches!(app.mode, Mode::Search(_)));
 }
+
+#[test]
+fn a_list_whose_folder_is_gone_climbs_to_the_nearest_one_left() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let deep = d.path().join("drive").join("backup").join("fotos");
+    std::fs::create_dir_all(deep.join("2002")).unwrap();
+    app.open_panel(&deep.join("2002"));
+    // the copy it showed is removed: two levels go
+    std::fs::remove_dir_all(d.path().join("drive").join("backup")).unwrap();
+    app.refresh_panel();
+    assert_eq!(app.panel.as_ref().unwrap().dir, d.path().join("drive"));
+    assert_eq!(app.panel.as_ref().unwrap().focus.as_deref(), Some("backup"), "on the row it came from");
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("is gone: the other list shows")), "{:?}", app.message);
+    // Tab works (it never refuses), and lands there
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.cwd, d.path().join("drive"));
+    assert_eq!(app.panel.as_ref().unwrap().dir, r);
+    // the active list's folder gone: up as well
+    std::fs::create_dir_all(d.path().join("drive/x/y")).unwrap();
+    app.go_to(&d.path().join("drive/x/y"));
+    settle(&mut app);
+    std::fs::remove_dir_all(d.path().join("drive/x")).unwrap();
+    app.reload();
+    assert_eq!(app.cwd, d.path().join("drive"));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("is gone: up to")), "{:?}", app.message);
+}
+
+#[test]
+fn a_copy_stopped_part_way_asks_whether_to_keep_what_it_copied() {
+    let (d, mut app) = fixture();
+    let part = d.path().join("stick").join("videos");
+    std::fs::create_dir_all(&part).unwrap();
+    std::fs::write(part.join("clip-001.mp4"), "x").unwrap();
+    let ask = |app: &mut App| {
+        app.mode = Mode::KeepOrTrash {
+            question: "Stopped: 1 file copied so far".into(),
+            keep: None,
+            trash: crate::ops::Request::Trash { paths: vec![part.clone()] },
+            answers: ["keep what's copied".into(), "move what's copied to the trash".into()],
+        };
+    };
+    // Enter: kept, nothing sent
+    ask(&mut app);
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(matches!(app.mode, Mode::Normal) && part.exists());
+    // t: to the trash
+    ask(&mut app);
+    app.on_key(ch('t'));
+    settle(&mut app);
+    assert!(!part.exists());
+}

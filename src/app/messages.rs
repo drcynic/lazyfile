@@ -1032,8 +1032,18 @@ impl App {
                 self.lane_main.pop_front();
                 self.busy_done.clear();
                 self.busy_changed();
-                self.op_done(batch, error, kind);
+                let partial = ops::partial_copy(&batch, error.as_deref());
+                self.op_done(batch, error.clone(), kind);
                 self.ask_names(names);
+                // a copy stopped part way: what it copied stays until you say otherwise
+                if let (Some(to), Some(e), Mode::Normal) = (partial, error, &self.mode) {
+                    self.mode = Mode::KeepOrTrash {
+                        question: e,
+                        keep: None,
+                        trash: ops::Request::Trash { paths: vec![to] },
+                        answers: ["keep what's copied".into(), "move what's copied to the trash".into()],
+                    };
+                }
             }
             // the quick lane's progress isn't shown: it's over at once
             Msg::QuickOps(ops::Event::Progress(_)) => {}

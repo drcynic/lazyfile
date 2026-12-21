@@ -1033,8 +1033,13 @@ impl App {
             Mode::KeepOrTrash { .. } => match k.code {
                 KeyCode::Enter | KeyCode::Char('k' | 'K' | 't' | 'T') => {
                     let Mode::KeepOrTrash { keep, trash, .. } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
-                    self.selection.clear();
-                    self.send(if matches!(k.code, KeyCode::Char('t' | 'T')) { trash } else { keep });
+                    if matches!(k.code, KeyCode::Char('t' | 'T')) {
+                        self.selection.clear();
+                        self.send(trash);
+                    } else if let Some(keep) = keep {
+                        self.selection.clear();
+                        self.send(keep);
+                    }
                 }
                 KeyCode::Esc | KeyCode::Char('c' | 'C' | 'q') => {
                     self.mode = Mode::Normal;

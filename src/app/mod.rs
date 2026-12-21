@@ -153,7 +153,8 @@ pub enum Mode {
     KeepFolders { sources: Vec<PathBuf>, dest: PathBuf, moving: bool, from: PathBuf },
     /// Zip or extract, the originals kept (Enter) or to the trash afterwards (`t`): the
     /// question, the two requests, and how each answer reads.
-    KeepOrTrash { question: String, keep: Request, trash: Request, answers: [String; 2] },
+    /// (`keep`: None: keeping does nothing, as for a copy stopped part way.)
+    KeepOrTrash { question: String, keep: Option<Request>, trash: Request, answers: [String; 2] },
     /// Renaming several items.
     MultiRename(Box<crate::rename::Dialog>),
     /// Searching below the shown folder.

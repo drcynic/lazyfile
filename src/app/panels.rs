@@ -512,13 +512,11 @@ impl App {
     }
 
     pub fn swap_panel(&mut self) {
-        let Some(p) = self.panel.take() else { return };
-        // (an archive or snapshot shown as a folder is a file: still there)
-        if !super::listable(&p.dir) {
-            self.fail(format!("{} is gone", crate::ui::tilde(&p.dir)));
-            self.panel = Some(p);
-            return;
+        // (its folder gone: it climbs to the nearest one still there first; never stuck)
+        if self.panel.as_ref().is_some_and(|p| !super::listable(&p.dir)) {
+            self.refresh_panel();
         }
+        let Some(p) = self.panel.take() else { return };
         let focus = self.focused().map(|e| e.name.clone());
         // (its scroll position too: it shows the same rows once it is the other list)
         let mine = Panel { filter: std::mem::take(&mut self.filter), back: std::mem::take(&mut self.back), forward: std::mem::take(&mut self.forward), focus, offset: self.offset, ..Panel::at(&self.cwd) };
@@ -570,6 +568,19 @@ impl App {
     pub fn refresh_panel(&mut self) {
         let show_hidden = self.show_hidden;
         let sort = self.sort;
+        // its folder gone (a copy stopped and removed, a drive unplugged): up to the
+        // nearest one still there, on the row it came from, and said
+        if let Some(gone) = self.panel.as_ref().map(|p| p.dir.clone()).filter(|d| !super::listable(d))
+            && let Some((up, child)) = nearest_existing(&gone)
+        {
+            if let Some(p) = self.panel.as_mut() {
+                p.dir = up.clone();
+                p.focus = child;
+                p.offset = 0;
+                p.filter.clear();
+            }
+            self.info(format!("{} is gone: the other list shows {}", crate::ui::tilde(&gone), crate::ui::tilde(&up)));
+        }
         let Some(p) = self.panel.as_mut() else { return };
         match listing::read_dir(&p.dir) {
             Ok(mut entries) => {
@@ -618,3 +629,17 @@ impl App {
         self.info(format!("Bookmarked {} ({k} lists it; there, ⇧1-9 gives it a number)", self.bookmarks.list[i].name()));
     }
 }
+
+/// The nearest folder above `gone` that is still there, and the name of the one below it
+/// on the way (to put the cursor on, if it's there after all).
+pub(super) fn nearest_existing(gone: &Path) -> Option<(PathBuf, Option<String>)> {
+    let mut child = gone.file_name().map(|n| n.to_string_lossy().into_owned());
+    for a in gone.ancestors().skip(1) {
+        if a.is_dir() {
+            return Some((a.to_path_buf(), child));
+        }
+        child = a.file_name().map(|n| n.to_string_lossy().into_owned());
+    }
+    None
+}
+

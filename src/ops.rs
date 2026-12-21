@@ -498,7 +498,28 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     ctx.journal.write("step", &batch.label, &detail);
     let step = match p {
         Planned::Copy(from, to) => {
-            copy_whole(&from, &to, ctx)?;
+            // (where in it the copy is, for the marks: relative to this item)
+            COPYING.with(|c| *c.borrow_mut() = from.clone());
+            if let Err(e) = copy_any(&from, &to, ctx) {
+                // a folder stopped (or failed) part way: what's copied whole stays (hours
+                // of copying aren't thrown away; the file being written went), as a step
+                // of its own, so undo removes it; and the message says how much it is
+                let folder = std::fs::symlink_metadata(&to).is_ok_and(|m| m.is_dir());
+                if let Some(stamp) = Stamp::of(&to).filter(|_| folder) {
+                    let mut got = Vec::new();
+                    walk_items(&to, &mut got, &mut |_| true);
+                    let files = got.iter().filter(|i| !i.2).count();
+                    let bytes: u64 = got.iter().map(|i| i.1).sum();
+                    let step = Step::Copied { from: from.clone(), to: to.clone(), stamp };
+                    ctx.journal.write("ok", &batch.label, &serde_json::to_value(&step).unwrap_or_default());
+                    batch.steps.push(step);
+                    let why = if ctx.cancel.load(Ordering::Relaxed) { "Stopped".to_string() } else { format!("{e:#}") };
+                    let s = if files == 1 { "" } else { "s" };
+                    bail!("{why}: {files} file{s} ({}) copied so far are in {}{PARTIAL}", crate::listing::human_size(bytes), crate::ui::tilde(&to));
+                }
+                // (a file: nothing half-written stays)
+                return Err(e);
+            }
             let stamp = Stamp::of(&to).ok_or_else(|| anyhow!("copy of {} vanished", from.display()))?;
             Step::Copied { from, to, stamp }
         }
@@ -663,6 +684,21 @@ pub fn clashes(sources: &[PathBuf], dest: &Path, under: Option<&Path>) -> Vec<Pa
             (t != *s && exists(&t)).then_some(t)
         })
         .collect()
+}
+
+/// The end of the message of a copy stopped part way (what's copied stays, a step).
+const PARTIAL: &str = " (kept until you say otherwise)";
+
+/// A copy stopped part way: the folder holding what it copied (asked about: keep it, or
+/// to the trash).
+pub fn partial_copy(batch: &Batch, error: Option<&str>) -> Option<PathBuf> {
+    if !error?.ends_with(PARTIAL) {
+        return None;
+    }
+    match batch.steps.last()? {
+        Step::Copied { to, .. } => Some(to.clone()),
+        _ => None,
+    }
 }
 
 /// `paths` without those inside another of them.
@@ -1639,26 +1675,36 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_stopped_part_way_leaves_nothing_half_copied() {
+    fn a_copy_stopped_part_way_keeps_what_it_copied_and_says_how_much() {
         let t = setup();
         for i in 1..=5 {
             t.write(&format!("videos/clip-00{i}.mp4"), &"x".repeat(1000));
         }
         fs::create_dir(t.p("stick")).unwrap();
-        // stopped once the first file is copied
+        // stopped once the second file is under way
         let cancel = AtomicBool::new(false);
         let mut p = |x: &Progress| {
-            if x.done >= 1000 {
+            if x.done >= 1500 {
                 cancel.store(true, Ordering::Relaxed);
             }
         };
         let mut ctx = Ctx { trash: &t.trash, journal: &t.journal, cancel: &cancel, progress: &mut p };
-        // (a move to another drive copies the same way; on one drive it is a rename)
         let (b, e) = run(Request::Copy { sources: vec![t.p("videos")], dest: t.p("stick"), conflict: Conflict::Skip, names: Names::Refuse, under: None }, &mut ctx);
-        assert!(e.is_some(), "stopped");
-        assert!(b.steps.is_empty());
-        assert!(!t.p("stick/videos").exists(), "the partial copy went");
+        let e = e.expect("stopped");
+        // the files copied whole stay; the one being written went
+        let kept: Vec<_> = fs::read_dir(t.p("stick/videos")).unwrap().flatten().map(|e| fs::metadata(e.path()).unwrap().len()).collect();
+        assert!(!kept.is_empty() && kept.len() < 5 && kept.iter().all(|&n| n == 1000), "{kept:?}");
+        let n = kept.len();
+        assert!(e.starts_with("Stopped: ") && e.contains(&format!("{n} file")) && partial_copy(&b, Some(&e)) == Some(t.p("stick/videos")), "{e}");
         assert_eq!(fs::read_dir(t.p("videos")).unwrap().count(), 5, "the original untouched");
+        // a step of its own: undo removes what was copied
+        assert_eq!(b.steps.len(), 1);
+        let cancel = AtomicBool::new(false);
+        let mut p = |_: &Progress| {};
+        let mut ctx = Ctx { trash: &t.trash, journal: &t.journal, cancel: &cancel, progress: &mut p };
+        let (_, e) = run(Request::Undo(b), &mut ctx);
+        assert!(e.is_none(), "{e:?}");
+        assert!(!t.p("stick/videos").exists());
     }
 
     fn setup() -> T {

@@ -565,7 +565,7 @@ impl App {
         };
         self.mode = Mode::KeepOrTrash {
             question,
-            keep: Request::Zip { folders: paths.clone(), keep: true },
+            keep: Some(Request::Zip { folders: paths.clone(), keep: true }),
             trash: Request::Zip { folders: paths, keep: false },
             answers: [format!("zip, keep {what}"), format!("zip, move {what} to the trash")],
         };
@@ -652,7 +652,7 @@ impl App {
         };
         self.mode = Mode::KeepOrTrash {
             question,
-            keep: Request::Unzip { archives: paths.clone(), keep: true },
+            keep: Some(Request::Unzip { archives: paths.clone(), keep: true }),
             trash: Request::Unzip { archives: paths, keep: false },
             answers: [format!("extract, keep {what}"), format!("extract, move {what} to the trash")],
         };
