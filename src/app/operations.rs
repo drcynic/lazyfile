@@ -1080,6 +1080,8 @@ impl App {
             Mode::Conflict { .. } => match k.code {
                 KeyCode::Char('s') | KeyCode::Char('S') => self.resolve_conflict(Conflict::Skip),
                 KeyCode::Char('o') | KeyCode::Char('O') => self.resolve_conflict(Conflict::Overwrite),
+                // (a copy only: a move has nothing to go on with)
+                KeyCode::Char('r') | KeyCode::Char('R') if matches!(&self.mode, Mode::Conflict { request: Request::Copy { .. }, .. }) => self.resolve_conflict(Conflict::Resume),
                 KeyCode::Char('k') | KeyCode::Char('K') | KeyCode::Enter => self.resolve_conflict(Conflict::KeepBoth),
                 KeyCode::Esc | KeyCode::Char('c') => {
                     self.mode = Mode::Normal;

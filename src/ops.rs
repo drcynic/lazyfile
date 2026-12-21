@@ -132,6 +132,10 @@ pub enum Conflict {
     Overwrite,
     /// "name (2).ext".
     KeepBoth,
+    /// A copy goes on where an earlier one stopped: into the folder there, only what's
+    /// missing; a file there of the same size and date stays, another goes to the trash
+    /// and is copied again. (A move: as Skip.)
+    Resume,
 }
 
 /// What a copy does with names the target's file system can't hold (FAT, exFAT: no
@@ -754,7 +758,10 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     let label = batch.label.clone();
     let cancel = ctx.cancel;
     let mut counted = 0usize;
+    let resuming = conflict == Conflict::Resume && !moving;
     for s in &crossing {
+        // resuming: only what's missing there counts (for the space, the time left)
+        let there = resuming.then(|| target_of(s, dest, under)).filter(|t| exists(t));
         let mut tick = |v: &[Item]| {
             if v.len() >= counted + 500 {
                 counted = v.len();
@@ -765,7 +772,11 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
             }
             !cancel.load(Ordering::Relaxed)
         };
-        if !items_of(s, &mut items, &mut tick) {
+        let walked = match &there {
+            Some(t) => walk_missing(s, t, &mut items, &mut tick),
+            None => items_of(s, &mut items, &mut tick),
+        };
+        if !walked {
             bail!("cancelled");
         }
     }
@@ -875,6 +886,12 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
         } else if exists(&target) {
             match conflict {
                 Conflict::Skip => continue,
+                Conflict::Resume if moving || in_archive(src) => continue,
+                Conflict::Resume => {
+                    start_item(ctx, &name.to_string_lossy());
+                    fill(src, &target, batch, ctx)?;
+                    continue;
+                }
                 Conflict::KeepBoth => target = crate::listing::free_name(dest, &name.to_string_lossy()),
                 Conflict::Overwrite => do_step(Planned::Trash(target.clone()), batch, ctx)?,
             }
@@ -889,6 +906,78 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
         }
     }
     Ok(())
+}
+
+/// Where `src` lands in `dest` (its folders from `under` on kept, as named).
+fn target_of(src: &Path, dest: &Path, under: Option<&Path>) -> PathBuf {
+    let name = src.file_name().unwrap_or_default();
+    match under.and_then(|u| src.parent()?.strip_prefix(u).ok()) {
+        Some(rel) => dest.join(rel).join(name),
+        None => dest.join(name),
+    }
+}
+
+/// Copied already: the same kind, and for a file the same size and date (to 2 s: FAT
+/// keeps no finer).
+fn copied_already(src: &std::fs::Metadata, there: &std::fs::Metadata) -> bool {
+    if src.is_dir() || there.is_dir() || src.file_type().is_symlink() || there.file_type().is_symlink() {
+        return src.file_type() == there.file_type();
+    }
+    let near = match (src.modified(), there.modified()) {
+        (Ok(a), Ok(b)) => a.duration_since(b).or_else(|_| b.duration_since(a)).is_ok_and(|d| d <= Duration::from_secs(2)),
+        _ => false,
+    };
+    src.len() == there.len() && near
+}
+
+/// [`walk_items`], only what a resumed copy of `src` to `there` still has to copy.
+fn walk_missing(src: &Path, there: &Path, out: &mut Vec<Item>, tick: &mut dyn FnMut(&[Item]) -> bool) -> bool {
+    let (Ok(m), Ok(t)) = (std::fs::symlink_metadata(src), std::fs::symlink_metadata(there)) else {
+        return walk_items(src, out, tick);
+    };
+    if !(m.is_dir() && t.is_dir()) {
+        return if copied_already(&m, &t) { true } else { walk_items(src, out, tick) };
+    }
+    if !tick(out) {
+        return false;
+    }
+    let Ok(rd) = std::fs::read_dir(src) else { return true };
+    for e in rd.flatten() {
+        if !walk_missing(&e.path(), &there.join(e.file_name()), out, tick) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A copy resumed: `src` into `there`, which exists. Folders on both sides: gone through;
+/// what's missing: copied (a folder as one step); a file copied already: stays; another
+/// in its place goes to the trash first (an older or half copy) and is copied again. A
+/// file where a folder goes (or the other way): refused, nothing guessed.
+fn fill(src: &Path, there: &Path, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    if ctx.cancel.load(Ordering::Relaxed) {
+        bail!("cancelled");
+    }
+    let m = std::fs::symlink_metadata(src).with_context(|| src.display().to_string())?;
+    let Ok(t) = std::fs::symlink_metadata(there) else {
+        return do_step(Planned::Copy(src.to_path_buf(), there.to_path_buf()), batch, ctx);
+    };
+    if m.is_dir() && t.is_dir() {
+        let mut names: Vec<_> = std::fs::read_dir(src).with_context(|| src.display().to_string())?.flatten().map(|e| e.file_name()).collect();
+        names.sort();
+        for n in names {
+            fill(&src.join(&n), &there.join(&n), batch, ctx)?;
+        }
+        return Ok(());
+    }
+    if copied_already(&m, &t) {
+        return Ok(());
+    }
+    if m.is_dir() != t.is_dir() {
+        bail!("{} is in the way: a {} where a {} goes", there.display(), if t.is_dir() { "folder" } else { "file" }, if m.is_dir() { "folder" } else { "file" });
+    }
+    do_step(Planned::Trash(there.to_path_buf()), batch, ctx)?;
+    do_step(Planned::Copy(src.to_path_buf(), there.to_path_buf()), batch, ctx)
 }
 
 /// The name an item of folder `from` gets in `dest` under the running copy's rule
@@ -1748,6 +1837,49 @@ mod tests {
         fn read(&self, rel: &str) -> String {
             fs::read_to_string(self.p(rel)).unwrap()
         }
+    }
+
+    #[test]
+    fn a_resumed_copy_adds_only_whats_missing_and_undoes() {
+        let t = setup();
+        for i in 1..=4 {
+            t.write(&format!("videos/clip-00{i}.mp4"), &format!("clip {i} ").repeat(100));
+        }
+        t.write("videos/2024/a.mov", "a");
+        // an earlier copy stopped: clip-001 copied whole (its date kept), clip-002 an older
+        // copy of another size, the rest (and the folder 2024) missing
+        let same = t.p("stick/videos/clip-001.mp4");
+        fs::create_dir_all(same.parent().unwrap()).unwrap();
+        fs::copy(t.p("videos/clip-001.mp4"), &same).unwrap();
+        let when = fs::metadata(t.p("videos/clip-001.mp4")).unwrap().modified().unwrap();
+        fs::File::options().write(true).open(&same).unwrap().set_modified(when).unwrap();
+        t.write("stick/videos/clip-002.mp4", "half");
+        let copy = Request::Copy { sources: vec![t.p("videos")], dest: t.p("stick"), conflict: Conflict::Resume, names: Names::Refuse, under: None };
+        // only what's missing counts: clips 2-4 and a.mov
+        let seen = t.run_reporting(copy.clone());
+        assert_eq!(seen.last().unwrap().total, 3 * 700 + 1, "{:?}", seen.last());
+        for i in 1..=4 {
+            assert_eq!(t.read(&format!("stick/videos/clip-00{i}.mp4")), t.read(&format!("videos/clip-00{i}.mp4")));
+        }
+        assert_eq!(t.read("stick/videos/2024/a.mov"), "a");
+        // again, the same way, to see its steps (all there now: nothing to do)
+        let b = t.ok(copy);
+        assert!(b.steps.is_empty(), "{:?}", b.steps);
+        // undone: back to what the earlier copy left (the older clip-002 from the trash)
+        fs::remove_dir_all(t.p("stick")).unwrap();
+        fs::create_dir_all(same.parent().unwrap()).unwrap();
+        fs::copy(t.p("videos/clip-001.mp4"), &same).unwrap();
+        fs::File::options().write(true).open(&same).unwrap().set_modified(when).unwrap();
+        t.write("stick/videos/clip-002.mp4", "half");
+        let b = t.ok(Request::Copy { sources: vec![t.p("videos")], dest: t.p("stick"), conflict: Conflict::Resume, names: Names::Refuse, under: None });
+        assert!(!b.steps.iter().any(|s| matches!(s, Step::Copied { to, .. } if *to == same)), "clip-001 stayed");
+        assert_eq!(b.steps.iter().filter(|s| matches!(s, Step::Trashed { .. })).count(), 1);
+        let (_, e) = t.run(Request::Undo(b));
+        assert!(e.is_none(), "{e:?}");
+        let mut left: Vec<_> = fs::read_dir(t.p("stick/videos")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["clip-001.mp4", "clip-002.mp4"]);
+        assert_eq!(t.read("stick/videos/clip-002.mp4"), "half");
     }
 
     #[test]

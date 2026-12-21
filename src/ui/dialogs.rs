@@ -262,7 +262,12 @@ pub(super) fn draw_conflict(f: &mut Frame, list: Rect, main: Rect, app: &App) {
         lines.push(Line::styled(format!("   … and {} more", clashes.len() - 8), fg(OVERLAY0)));
     }
     lines.push(Line::raw(""));
-    for (k, d) in [("k enter", "keep both: \"name (2).ext\""), ("o", "overwrite: the old ones go to the trash"), ("s", "skip these"), ("esc", "cancel")] {
+    let mut keys = vec![("k enter", "keep both: \"name (2).ext\""), ("o", "overwrite: the old ones go to the trash")];
+    if verb == "Copy" {
+        keys.push(("r", "resume: add only what's missing (same size and date stays)"));
+    }
+    keys.extend([("s", "skip these"), ("esc", "cancel")]);
+    for (k, d) in keys {
         lines.push(Line::from(vec![Span::styled(format!("   {k:<9}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))]));
     }
     let w = lines.iter().map(|l| l.width()).max().unwrap_or(40) as u16 + 4;

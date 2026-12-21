@@ -288,7 +288,13 @@ other list, and `M` or `C` there. Copying into the folder the files are in makes
 duplicates (`name (2).ext`); `:duplicate` makes one under a name you type (it starts
 from the item's own name, as rename does; bind it to a key in `[bindings]` if you use it
 often). When names exist already a dialog asks: keep both,
-overwrite (the old files go to the trash) or skip.
+overwrite (the old files go to the trash) or skip. A copy can also **resume** (`r`):
+where an earlier copy stopped, it adds only what's missing to the folder there. Files of
+the same size and date stay; another file in their place (an older or half copy) goes to
+the trash and is copied again.
+
+A copy stopped part way (`Ctrl+C`, or an error) keeps what it copied whole and asks
+whether to keep it (`Enter`) or move it to the trash (`t`); copy again with `r` to go on.
 
 ### Jump list
 

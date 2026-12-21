@@ -1302,6 +1302,29 @@ fn copy_conflict_asks() {
 }
 
 #[test]
+fn a_copy_into_a_folder_there_already_can_resume() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    // an earlier copy of src stopped part way in out/
+    std::fs::create_dir_all(r.join("out/src")).unwrap();
+    app.go_to(&r);
+    settle(&mut app);
+    app.open_panel(&r.join("out"));
+    type_text(&mut app, "src");
+    app.on_key(ch('C'));
+    assert!(matches!(app.mode, Mode::Conflict { .. }));
+    app.on_key(ch('r'));
+    settle(&mut app);
+    let names = |p: &std::path::Path| {
+        let mut v: Vec<_> = std::fs::read_dir(p).unwrap().flatten().map(|e| e.file_name()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(names(&r.join("out/src")), names(&r.join("src")));
+    assert!(!r.join("out/src (2)").exists());
+}
+
+#[test]
 fn rename_inline() {
     let (d, mut app) = fixture();
     type_text(&mut app, "alpha");

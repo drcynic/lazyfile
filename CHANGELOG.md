@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- A copy can **resume** (`r` in the "names taken" dialog): into a folder an earlier copy
+  left there, it adds only what's missing. Files of the same size and date stay; another
+  file in their place goes to the trash and is copied again. The free space and the time
+  left count only what's missing; undo takes back what it added.
 - `:compare`: while it looks for moved files, the frame says how far it got and the time
   left (`comparing… moved files 40 %  ~12 min left`), as during the walk.
 - Copying or moving into a folder you can't write in (a drive mounted read-only, or a new
