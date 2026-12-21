@@ -63,6 +63,7 @@ are built in (not JPEG-LS), so going through a series is as quick as through pho
 | `Shift+↑` `Shift+↓` | the previous / next file, still reading |
 | `/` | find in the text as you type, from the top line shown; `↓` `↑` next / previous, `Enter` done, then `n` `N` (`F3` `Shift+F3`) step, `Esc` closes; each match is a tick in the scrollbar |
 | `→` | edit it (quick edit) |
+| `Ctrl+G` `Ctrl+C` `P` `O` `E` | drag it, onto the clipboard, its path, its app, the editor: still reading |
 | `←` `Esc` | back to the list |
 
 Any other key leaves reading and does what it does in the list.

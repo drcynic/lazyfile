@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Reading a file wide: `Ctrl+G` (drag), `Ctrl+C`, `P`, `O` and `E` hand it out and keep
+  you reading, instead of dropping back to the list first.
 - Jump list: while you filter, the folder you're in is listed once. When it's also a
   bookmark or a drive, it shows only in that section (marked `here`), not again on top.
 - `Ctrl+E` (eject) keeps the jump list open; the list behind it steps off the drive.

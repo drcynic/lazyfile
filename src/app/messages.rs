@@ -522,6 +522,10 @@ impl App {
                 self.info(if self.wrap { "Long lines wrap" } else { "Long lines run on (scroll sideways in quick edit)" });
             }
             KeyCode::Left | KeyCode::Esc => self.reading = false,
+            // what only hands the file out (drag, the clipboard, its paths, its app, the
+            // editor): done as in the list, still reading
+            KeyCode::Char('g' | 'c') if k.modifiers == KeyModifiers::CONTROL => return false,
+            KeyCode::Char('P' | 'O' | 'E') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) && matches!(self.mode, Mode::Normal) => return false,
             _ => {
                 self.reading = false;
                 return false;

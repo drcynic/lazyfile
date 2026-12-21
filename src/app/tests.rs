@@ -1184,6 +1184,23 @@ fn editor_external_opens_the_editor_instead_of_quick_edit() {
 }
 
 #[test]
+fn handing_out_the_file_being_read_keeps_reading() {
+    let (_d, mut app) = fixture();
+    app.on_key(key(KeyCode::Down)); // alpha.txt
+    app.on_key(key(KeyCode::Right)); // read it
+    assert!(app.reading);
+    // drag, the clipboard, the paths: done, still reading
+    app.on_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("Drag: alpha.txt")), "{:?}", app.message);
+    app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    app.on_key(ch('P'));
+    assert!(app.reading, "still reading");
+    // another key: back to the list
+    app.on_key(key(KeyCode::Left));
+    assert!(!app.reading);
+}
+
+#[test]
 fn folders_first_hidden_hidden() {
     let (_d, app) = fixture();
     assert_eq!(names(&app), vec!["src", "alpha.txt", "beta.rs", "Cargo.toml"]);
