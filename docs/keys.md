@@ -44,7 +44,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `-` (vim) | The folder before, and again back (as `cd -`) |
 | `W` | [Bookmark](../README.md#jump-list) the focused folder (on a file: this folder), at the end, without a number |
 | `R` `F2` | Rename: the name is edited in its row (several items: the rename dialog) |
-| `N` `F7` | New folder (`a/b/c` makes nested folders) |
+| `N` `F7` | New folder (`a/b/c` makes nested folders). With a selection: a folder here, the selected items moved into it (named as their names begin; one undo) |
 | `T` | New file |
 | `D` `Del` `F8` | To the trash; the next item in the direction you were moving gets the focus (the one above after moving up), as in a photo app |
 | `Shift+Del` | Delete for good (asks) |

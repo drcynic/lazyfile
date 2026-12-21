@@ -162,6 +162,9 @@ pub enum Request {
     Delete { paths: Vec<PathBuf> },
     Rename { pairs: Vec<(PathBuf, PathBuf)> },
     Create { path: PathBuf, dir: bool },
+    /// A new folder (an existing one: as it is), the items moved into it: one batch, one
+    /// undo.
+    Group { dir: PathBuf, sources: Vec<PathBuf> },
     /// A copy of one item under another name (beside it, or anywhere).
     Duplicate { source: PathBuf, target: PathBuf },
     /// Replace a file's content (a quick edit saved). `expect`: the file as it was when
@@ -202,6 +205,7 @@ impl Request {
             Request::Trash { paths } | Request::Delete { paths } | Request::Chmod { paths, .. } => paths.clone(),
             Request::Rename { pairs } => pairs.iter().flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path.clone()],
+            Request::Group { dir, sources } => [dir.clone()].into_iter().chain(into(sources, dir, None)).collect(),
             Request::Duplicate { source, target } => vec![source.clone(), target.clone()],
             Request::Sync { copies, moves } => copies.iter().map(|c| (&c.from, &c.to)).chain(moves.iter().map(|m| (&m.from, &m.to))).flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
             Request::Pack { sources, to, .. } => sources.iter().cloned().chain([to.clone()]).collect(),
@@ -218,6 +222,8 @@ impl Request {
             Request::Create { .. } | Request::Rename { .. } => true,
             Request::Chmod { recursive, .. } => !recursive,
             Request::Move { sources, dest, .. } => sources.iter().all(|s| same_device(s, dest)),
+            // (the folder is new: beside them, on their drive if they're on the one shown)
+            Request::Group { dir, sources } => dir.parent().is_some_and(|p| sources.iter().all(|s| same_device(s, p))),
             _ => false,
         }
     }
@@ -235,6 +241,7 @@ impl Request {
                 format!("New {} {}", if *dir { "folder" } else { "file" }, path.file_name().unwrap_or_default().to_string_lossy())
             }
             Request::Write { path, .. } => format!("Save {}", path.file_name().unwrap_or_default().to_string_lossy()),
+            Request::Group { dir, sources } => format!("Group {} into {}", n(sources.len()), dir.file_name().unwrap_or_default().to_string_lossy()),
             Request::Pack { sources, to, .. } => format!("Zip {} into {}", if sources.len() == 1 { sources[0].file_name().unwrap_or_default().to_string_lossy().into_owned() } else { n(sources.len()) }, to.file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders, .. } if folders.len() == 1 => format!("Zip {}", folders[0].file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders, .. } => format!("Zip each of {}", n(folders.len())),
@@ -427,6 +434,15 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
             }
         }
         Request::Create { path, dir } => do_step(Planned::Create(path, dir), &mut batch, ctx),
+        // the folder (and those missing on the way), then the moves into it
+        Request::Group { dir, sources } => {
+            let mut missing: Vec<PathBuf> = dir.ancestors().take_while(|p| !exists(p)).map(Path::to_path_buf).collect();
+            missing.reverse();
+            missing
+                .into_iter()
+                .try_for_each(|p| do_step(Planned::Create(p, true), &mut batch, ctx))
+                .and_then(|()| transfer(&sources, &dir, Conflict::Skip, true, None, &mut batch, ctx))
+        }
         Request::Write { path, content, expect } => {
             // the new content goes to a file first: the journal and the step name files only
             let staged = ctx.journal.backup_path(&path, "new");

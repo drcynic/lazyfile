@@ -6567,3 +6567,49 @@ fn a_copy_stopped_part_way_asks_whether_to_keep_what_it_copied() {
     settle(&mut app);
     assert!(!part.exists());
 }
+
+#[test]
+fn the_selection_can_be_grouped_into_a_new_folder() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for f in ["2016-11-13 Berlin (8883).JPG", "2016-11-13 Berlin (8886).JPG"] {
+        std::fs::write(r.join(f), "x").unwrap();
+    }
+    app.reload();
+    for f in ["2016-11-13 Berlin (8883).JPG", "2016-11-13 Berlin (8886).JPG"] {
+        app.selection.insert(r.join(f));
+    }
+    app.on_key(ch('N'));
+    // named as the names begin, all of it selected: typing replaces it
+    let Mode::Input { kind: InputKind::GroupFolder, input, .. } = &app.mode else { panic!("not the group prompt") };
+    assert_eq!(input.text(), "2016-11-13 Berlin");
+    let screen = screen_text(&mut app);
+    assert!(screen.contains("New folder for the 2 items selected"), "{screen}");
+    app.on_key(key(KeyCode::End));
+    type_text(&mut app, " Walk");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    let dir = r.join("2016-11-13 Berlin Walk");
+    assert!(dir.join("2016-11-13 Berlin (8883).JPG").exists() && dir.join("2016-11-13 Berlin (8886).JPG").exists());
+    assert!(!r.join("2016-11-13 Berlin (8883).JPG").exists());
+    assert!(app.selection.is_empty());
+    assert_eq!(app.focused().map(|e| e.path.clone()), Some(dir.clone()));
+    // one undo: the files back, the folder gone
+    app.on_key(KeyEvent::new(KeyCode::Char('U'), KeyModifiers::SHIFT));
+    settle(&mut app);
+    assert!(r.join("2016-11-13 Berlin (8883).JPG").exists() && !dir.exists());
+    // no selection: N is a plain new folder
+    app.on_key(ch('N'));
+    assert!(matches!(app.mode, Mode::Input { kind: InputKind::NewFolder, .. }));
+}
+
+#[test]
+fn a_group_folder_is_named_as_the_names_begin() {
+    let s = |v: &[&str]| super::operations::shared_start(&v.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+    assert_eq!(s(&["2016-11-13 Berlin (8883).JPG", "2016-11-13 Berlin (8886).JPG"]), "2016-11-13 Berlin");
+    assert_eq!(s(&["holiday-001.jpg", "holiday-002.jpg"]), "holiday");
+    assert_eq!(s(&["photo-001.jpg"]), "photo-001");
+    assert_eq!(s(&["Berlin.jpg", "Bern.jpg"]), "", "a word cut in half goes");
+    assert_eq!(s(&["notes.txt", "notes.md"]), "notes");
+    assert_eq!(s(&["a.txt", "zebra.txt"]), "");
+}

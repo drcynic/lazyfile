@@ -299,6 +299,10 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
     let Mode::Input { kind, input, target } = &app.mode else { return };
     let title = match kind {
         InputKind::NewFolder => "New folder (a/b makes nested folders)".to_string(),
+        InputKind::GroupFolder => {
+            let n = app.selection.len();
+            format!("New folder for the {} selected, moved into it (no selection: an empty one)", if n == 1 { "1 item".to_string() } else { format!("{n} items") })
+        }
         InputKind::JumpFolder => format!("New folder in {}", target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
         InputKind::NewFile => "New file".to_string(),
         InputKind::Rename => format!("Rename {}", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),

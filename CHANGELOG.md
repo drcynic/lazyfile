@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- `N` (new folder) with a selection makes the folder here and moves the selected items
+  into it, one undo for all of it. The name starts as the selected names begin
+  (`2016-11-13 Berlin`), selected, so typing replaces it. An existing folder's name moves
+  them into that one. Two items of one name, or a name taken there, are refused before
+  anything moves.
 - Reading a file wide: `Ctrl+G` (drag), `Ctrl+C`, `P`, `O` and `E` hand it out and keep
   you reading, instead of dropping back to the list first.
 - Jump list: while you filter, the folder you're in is listed once. When it's also a

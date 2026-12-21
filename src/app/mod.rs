@@ -112,6 +112,8 @@ impl Env {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputKind {
     NewFolder,
+    /// `N` with a selection: a folder here, the selected items moved into it.
+    GroupFolder,
     NewFile,
     Rename,
     GoTo,

@@ -79,6 +79,7 @@ impl App {
             Request::Rename { pairs } => pairs.iter().map(|(a, _)| a.as_path()).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
             Request::Duplicate { target, .. } => vec![target],
+            Request::Group { dir, sources } => sources.iter().map(PathBuf::as_path).chain([dir.as_path()]).collect(),
             Request::Pack { to, .. } => vec![to],
             Request::Zip { folders, .. } => folders.iter().map(PathBuf::as_path).collect(),
             Request::Unzip { archives, .. } => archives.iter().map(PathBuf::as_path).collect(),
@@ -864,6 +865,14 @@ impl App {
                 Some(e) if e.name != ".." => (TextInput::for_rename(&e.name), Some(e.path.clone())),
                 _ => return,
             },
+            // a selection: the folder to group it in, named as the names begin
+            InputKind::NewFolder if !self.selection.is_empty() && self.collection.is_none() && self.archive.is_none() => {
+                let names: Vec<String> = self.selection.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+                let start = shared_start(&names);
+                let n = start.chars().count();
+                self.mode = Mode::Input { kind: InputKind::GroupFolder, input: TextInput::with_selected(&start, 0, n), target: None };
+                return;
+            }
             _ => (TextInput::default(), None),
         };
         self.mode = Mode::Input { kind, input, target };
@@ -884,6 +893,36 @@ impl App {
             return;
         }
         match kind {
+            InputKind::GroupFolder => {
+                let dir = self.cwd.join(text.trim_matches('/'));
+                if ops::exists(&dir) && !dir.is_dir() {
+                    return self.fail(format!("{} is a file", text.trim_matches('/')));
+                }
+                let mut sources: Vec<PathBuf> = self.selection.iter().cloned().collect();
+                sources.sort();
+                if let Some((inner, outer)) = App::nested(&sources) {
+                    return self.fail(nested_note(inner, outer));
+                }
+                if let Some(s) = sources.iter().find(|s| dir.starts_with(s)) {
+                    return self.fail(format!("{} can't go into itself", s.file_name().unwrap_or_default().to_string_lossy()));
+                }
+                // two of one name (from different folders), or one there already: which
+                // stays is yours, nothing is skipped quietly
+                let mut seen = std::collections::HashSet::new();
+                for s in &sources {
+                    let name = s.file_name().unwrap_or_default();
+                    if !seen.insert(name.to_os_string()) {
+                        return self.fail(format!("Two selected items are called {}: rename one first", name.to_string_lossy()));
+                    }
+                    if s.parent() != Some(dir.as_path()) && ops::exists(&dir.join(name)) {
+                        return self.fail(format!("{} has a {} already", text.trim_matches('/'), name.to_string_lossy()));
+                    }
+                }
+                let first = text.split('/').find(|s| !s.is_empty()).unwrap_or(text);
+                self.focus_after = Some(self.cwd.join(first));
+                self.selection.clear();
+                self.send(Request::Group { dir, sources });
+            }
             InputKind::NewFolder | InputKind::NewFile => {
                 if self.collection.is_some() {
                     return self.fail("A collection holds no files of its own: make it in a folder");
@@ -1161,3 +1200,29 @@ fn has_files_below(dir: &Path) -> bool {
     }
     false
 }
+
+/// The start the names share, as a folder name: cut back to a whole word, without the
+/// separators it ends in (`2016-11-13 Berlin (8883).JPG`, `2016-11-13 Berlin (8886).JPG`:
+/// `2016-11-13 Berlin`). Empty when they share none.
+pub(super) fn shared_start(names: &[String]) -> String {
+    let Some(first) = names.first() else { return String::new() };
+    let mut n = first.chars().count();
+    for other in &names[1..] {
+        n = n.min(first.chars().zip(other.chars()).take_while(|(a, b)| a == b).count());
+    }
+    let mut start: String = first.chars().take(n).collect();
+    // one name: without its extension
+    if names.len() == 1
+        && let Some((stem, _)) = start.rsplit_once('.').filter(|(s, _)| !s.is_empty())
+    {
+        start = stem.to_string();
+    }
+    // a word cut in half: back to its beginning (unless it's all there is)
+    let whole = names.iter().all(|x| x.chars().nth(n).is_none_or(|c| !c.is_alphanumeric()));
+    if !whole {
+        let i = start.rfind(|c: char| !c.is_alphanumeric()).map_or(0, |i| i + 1);
+        start.truncate(i);
+    }
+    start.trim_end_matches(|c: char| c.is_whitespace() || "-_.,(".contains(c)).to_string()
+}
+

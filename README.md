@@ -697,7 +697,7 @@ as long.
 | `R` `F2` | `R` | rename (several: the rename dialog) |
 | `D` `F8` | `D` | to the trash |
 | `U` `Y` | `u` `y` | undo, redo |
-| `N` `T` `F7` | `N` `T` | new folder, new file |
+| `N` `T` `F7` | `N` `T` | new folder (with a selection: the items moved into it), new file |
 | `` ` `` | `` ` `` | the jump list: bookmarks, drives, recent folders |
 | `Shift+1`…`9` | `Shift+1`…`9` | go to a bookmark |
 | `Tab` | `Tab` | two panels; with two: switch lists |
