@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `:compare`: while it looks for moved files, the frame says how far it got and the time
+  left (`comparing… moved files 40 %  ~12 min left`), as during the walk.
 - Copying or moving into a folder you can't write in (a drive mounted read-only, or a new
   drive whose top folder belongs to root) is refused at once, saying why and how to fix
   it, instead of failing at the first file after counting everything. `:zip` and

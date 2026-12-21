@@ -766,7 +766,16 @@ pub(super) fn progress_text(sizes: &crate::sizes::Sizes, c: &crate::app::Compare
     use std::sync::atomic::Ordering::Relaxed;
     let items = c.seen.items.load(Relaxed);
     if c.seen.matching.load(Relaxed) {
-        return format!("comparing… moved files, {items} items");
+        let (done, total) = (c.seen.match_done.load(Relaxed), c.seen.match_total.load(Relaxed));
+        let mut s = format!("comparing… moved files, {items} items");
+        if total > 0 {
+            s = format!("comparing… moved files {} %", (done as f64 * 100.0 / total as f64).min(99.0) as u64);
+            let since = c.seen.match_started.lock().ok().and_then(|s| *s).map(|t| t.elapsed());
+            if let Some(l) = since.and_then(|e| crate::ui::footer::time_left(done, total, e)) {
+                s.push_str(&format!("  {l}"));
+            }
+        }
+        return s;
     }
     let mut s = format!("comparing by {}…", if c.opts.quick { "size and date" } else { "content" });
     let done = c.seen.bytes.load(Relaxed);

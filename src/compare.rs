@@ -100,6 +100,11 @@ pub struct Progress {
     pub bytes: AtomicU64,
     /// The walk is done; files on one side only are being matched to moved ones.
     pub matching: std::sync::atomic::AtomicBool,
+    /// While matching: bytes of the one-side files that have a candidate of their size,
+    /// done and in all (what gets read: a time left from it), and since when.
+    pub match_done: AtomicU64,
+    pub match_total: AtomicU64,
+    pub match_started: std::sync::Mutex<Option<std::time::Instant>>,
 }
 
 /// What a comparison found.
@@ -234,6 +239,12 @@ fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], r
     };
     let name = |rel: &str| rel.rsplit('/').next().unwrap_or(rel).to_string();
     let mut used = vec![false; rp.len()];
+    // how far along: by the bytes of the files that have someone to be compared with
+    let weight = |a: &Piece| if by_size.contains_key(&a.size) { a.size.max(1) } else { 0 };
+    seen.match_total.store(lp.iter().map(weight).sum(), Ordering::Relaxed);
+    if let Ok(mut s) = seen.match_started.lock() {
+        *s = Some(std::time::Instant::now());
+    }
     // (left piece, right piece, by content)
     let mut pairs: Vec<(usize, usize, bool)> = Vec::new();
     for (i, a) in lp.iter().enumerate() {
@@ -241,6 +252,7 @@ fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], r
             return None;
         }
         let Some(cands) = by_size.get(&a.size) else { continue };
+        seen.match_done.fetch_add(weight(a), Ordering::Relaxed);
         let an = name(&a.rel);
         // the same name first; others only when few have the size (and never for empty
         // or small files: they are alike by chance)
@@ -775,6 +787,10 @@ mod tests {
 
         let seen = Progress::default();
         let o = compare(&l, &r, Options::default(), &[], &seen, &|| false, &mut |_| {}).unwrap();
+        // how far the matching got, for the time left: all of it, at the end
+        let total = seen.match_total.load(Ordering::Relaxed);
+        assert!(total > 0 && seen.match_done.load(Ordering::Relaxed) == total);
+        assert!(seen.match_started.lock().unwrap().is_some());
         let mv = |rel: &str| o.rows.iter().find(|x| x.rel == rel).unwrap_or_else(|| panic!("{rel}")).moved.clone();
         let m = mv("notes.txt").unwrap();
         assert_eq!((m.row.as_str(), m.path.as_str(), m.sure), ("docs", "docs/notes.txt", true));
