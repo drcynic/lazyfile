@@ -7,6 +7,12 @@
   (`2016-11-13 Berlin`), selected, so typing replaces it. An existing folder's name moves
   them into that one. Two items of one name, or a name taken there, are refused before
   anything moves.
+- **Fixed: photos and videos copied from an iPhone could be damaged** (shifted bands,
+  grey areas), without an error. The cause is a bug in `ifuse` 1.2 when it reads in
+  parallel; lazyfile now mounts phones with `ifuse -s`, which avoids it. The originals on
+  the phone are fine: copy again what you copied before this version.
+- A file that ends before its full size while it's copied stops the copy with an error,
+  instead of leaving a shortened copy that counts as done.
 - Reading a file wide: `Ctrl+G` (drag), `Ctrl+C`, `P`, `O` and `E` hand it out and keep
   you reading, instead of dropping back to the list first.
 - Jump list: while you filter, the folder you're in is listed once. When it's also a

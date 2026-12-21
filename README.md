@@ -399,6 +399,9 @@ until it's plugged in again. A phone that isn't trusted yet says so: unlock it, 
 "Trust", and it comes up a few seconds later. Phones mounted with `ifuse` by hand are
 listed too. Its folders get sizes like a stick's (counting goes slower over the phone's
 link). `mount_phones = false` turns this off; without the tools nothing happens.
+Mounting a phone by hand, use `ifuse -s`: without `-s`, ifuse 1.2 can hand out damaged
+files without an error ([ifuse#107](https://github.com/libimobiledevice/ifuse/issues/107)).
+lazyfile's own mounts use it.
 
 A drive mounted read-only says `read-only` instead of its free space (at the bottom left
 of either list's frame, the narrow one too), and lazyfile

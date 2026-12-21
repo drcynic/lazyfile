@@ -1566,6 +1566,7 @@ fn copy_file(from: &Path, to: &Path, meta: &std::fs::Metadata, ctx: &mut Ctx) ->
     let mut src = std::fs::File::open(from)?;
     let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
     let mut buf = vec![0u8; 1 << 20];
+    let mut copied = 0u64;
     let res = (|| -> Result<()> {
         loop {
             if ctx.cancel.load(Ordering::Relaxed) {
@@ -1576,9 +1577,14 @@ fn copy_file(from: &Path, to: &Path, meta: &std::fs::Metadata, ctx: &mut Ctx) ->
                 break;
             }
             dst.write_all(&buf[..n])?;
+            copied += n as u64;
             report(ctx, n as u64, false);
         }
         dst.flush()?;
+        // a source that ends early without an error (phones, network drives) is no copy
+        if copied < meta.len() {
+            bail!("only {copied} of {} bytes could be read: not copied", meta.len());
+        }
         Ok(())
     })();
     if let Err(e) = res {
@@ -2055,6 +2061,20 @@ mod tests {
         fs::write(t.p("d/a/sub/f.txt"), "abc").unwrap();
         fs::remove_file(t.p("d/a/g.txt")).unwrap();
         assert!(!same_tree(&t.p("a"), &t.p("d/a")));
+    }
+
+    #[test]
+    fn a_source_that_ends_early_is_no_copy() {
+        let t = setup();
+        t.write("short.jpg", "abc");
+        t.write("full.jpg", "abcdef");
+        let full = fs::metadata(t.p("full.jpg")).unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut p = |_: &Progress| {};
+        let mut ctx = Ctx { trash: &t.trash, journal: &t.journal, cancel: &cancel, progress: &mut p };
+        let e = copy_file(&t.p("short.jpg"), &t.p("copy.jpg"), &full, &mut ctx).unwrap_err();
+        assert!(e.to_string().contains("only 3 of 6 bytes"), "{e}");
+        assert!(!t.p("copy.jpg").exists());
     }
 
     #[test]

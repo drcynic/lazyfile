@@ -117,7 +117,10 @@ pub fn tend(mounted: &[PathBuf], failed: &mut Vec<(String, std::time::Instant)>)
         if std::fs::create_dir_all(&dir).is_err() || std::fs::read_dir(&dir).map_or(true, |mut d| d.next().is_some()) {
             continue;
         }
-        match Command::new("ifuse").arg("-u").arg(&udid).arg(&dir).output() {
+        // -s: one request at a time. ifuse seeks and reads in two steps, so the kernel's
+        // parallel read-ahead gets blocks from the wrong place: damaged copies, no error
+        // (libimobiledevice/ifuse#107, in 1.2.1 too)
+        match Command::new("ifuse").arg("-s").arg("-u").arg(&udid).arg(&dir).output() {
             Ok(o) if o.status.success() => {
                 if let Ok(mut m) = MOUNTED.lock() {
                     m.push((udid, dir));
