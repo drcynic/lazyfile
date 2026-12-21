@@ -702,14 +702,36 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     if !dest.is_dir() {
         bail!("{} is not a folder", dest.display());
     }
+    // nothing to write there: said at once, before the sources are walked (that takes
+    // minutes for a big tree on a slow drive)
+    if let Some(why) = crate::drives::cant_write(dest) {
+        bail!("{why}");
+    }
     // what leaves this disk (a copy, or a move to another one) must fit there
     let crossing: Vec<&PathBuf> = sources.iter().filter(|s| !moving || !crate::drives::same_fs(s, dest)).collect();
     if moving && let Some(s) = sources.iter().find(|s| in_archive(s)) {
         bail!("{} is inside an archive: moving out comes later, copy it out instead", s.display());
     }
+    // counted first (the free space, the time left): on a slow drive a big tree takes a
+    // while, so it says how far it is, and Ctrl+C stops it
     let mut items = Vec::new();
+    let label = batch.label.clone();
+    let cancel = ctx.cancel;
+    let mut counted = 0usize;
     for s in &crossing {
-        items_of(s, &mut items);
+        let mut tick = |v: &[Item]| {
+            if v.len() >= counted + 500 {
+                counted = v.len();
+                let bytes: u64 = v.iter().map(|i| i.1).sum();
+                let p = Progress { label: format!("{label}: counting… {} items, {}", v.len(), crate::listing::human_size(bytes)), ..Default::default() };
+                PROGRESS.with(|q| *q.borrow_mut() = p);
+                report(ctx, 0, false);
+            }
+            !cancel.load(Ordering::Relaxed)
+        };
+        if !items_of(s, &mut items, &mut tick) {
+            bail!("cancelled");
+        }
     }
     // names the target can't hold: none copied, the paths reported to ask what to do;
     // asked already: left out or with _, and the rest must fit
@@ -897,11 +919,13 @@ pub fn in_archive(p: &Path) -> bool {
 }
 
 /// [`walk_items`], also for items inside an archive (from its index).
-fn items_of(p: &Path, out: &mut Vec<Item>) {
+/// Every item below `p` (and it). `tick` hears how far it got; false: stop (then false).
+fn items_of(p: &Path, out: &mut Vec<Item>, tick: &mut dyn FnMut(&[Item]) -> bool) -> bool {
     if in_archive(p) {
         out.extend(crate::archive::items_below(p).unwrap_or_default());
+        true
     } else {
-        walk_items(p, out);
+        walk_items(p, out, tick)
     }
 }
 
@@ -960,7 +984,7 @@ fn duplicate(source: &Path, target: &Path, batch: &mut Batch, ctx: &mut Ctx) -> 
     }
     let dest = target.parent().context("no folder to put it in")?;
     let mut items = Vec::new();
-    walk_items(source, &mut items);
+    walk_items(source, &mut items, &mut |_| true);
     if let Some(problem) = crate::drives::check_fit(&items, &crate::drives::fs_type(dest).unwrap_or_default(), crate::drives::space(dest).map(|(free, _)| free), &dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()) {
         bail!("{problem}");
     }
@@ -989,7 +1013,7 @@ fn sync_all(copies: &[SyncCopy], moves: &[SyncMove], batch: &mut Batch, ctx: &mu
                 by_dest.len() - 1
             }
         };
-        walk_items(&c.from, &mut by_dest[at].1);
+        walk_items(&c.from, &mut by_dest[at].1, &mut |_| true);
     }
     for (dest, items) in &by_dest {
         if let Some(problem) = crate::drives::check_fit(items, &crate::drives::fs_type(dest).unwrap_or_default(), crate::drives::space(dest).map(|(free, _)| free), &dest.display().to_string()) {
@@ -1038,13 +1062,16 @@ fn sync_all(copies: &[SyncCopy], moves: &[SyncMove], batch: &mut Batch, ctx: &mu
 
 /// Zip each folder beside itself (checked), then trash it. Stops at the first error.
 fn zip_all(folders: &[PathBuf], keep: bool, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    if let Some(why) = folders.iter().filter_map(|f| f.parent()).find_map(crate::drives::cant_write) {
+        bail!("{why}");
+    }
     let mut items = Vec::new();
     for f in folders {
         let m = std::fs::symlink_metadata(f).with_context(|| f.display().to_string())?;
         if !m.is_dir() {
             bail!("{} isn't a folder: only folders are zipped", f.display());
         }
-        walk_items(f, &mut items);
+        walk_items(f, &mut items, &mut |_| true);
     }
     let bytes: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
     // the zip is written beside the folder before the folder goes: room for it all
@@ -1079,10 +1106,13 @@ fn pack_all(sources: &[PathBuf], to: &Path, keep: bool, batch: &mut Batch, ctx: 
     if exists(to) {
         bail!("{} exists", to.display());
     }
+    if let Some(why) = to.parent().and_then(crate::drives::cant_write) {
+        bail!("{why}");
+    }
     let mut items = Vec::new();
     for s in sources {
         std::fs::symlink_metadata(s).with_context(|| s.display().to_string())?;
-        walk_items(s, &mut items);
+        walk_items(s, &mut items, &mut |_| true);
     }
     let bytes: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
     if let Some(parent) = to.parent()
@@ -1255,8 +1285,8 @@ fn replace_content(path: &Path, source: &Path) -> Result<()> {
 /// against its original).
 fn same_tree(a: &Path, b: &Path) -> bool {
     let (mut x, mut y) = (Vec::new(), Vec::new());
-    walk_items(a, &mut x);
-    walk_items(b, &mut y);
+    walk_items(a, &mut x, &mut |_| true);
+    walk_items(b, &mut y, &mut |_| true);
     // (the top's own name may differ: a copy under another name)
     for v in [&mut x, &mut y] {
         if let Some(top) = v.first_mut() {
@@ -1269,17 +1299,23 @@ fn same_tree(a: &Path, b: &Path) -> bool {
 }
 
 /// Every item below `p` (and `p`): name, size, is folder; symlinks not followed.
-fn walk_items(p: &Path, out: &mut Vec<(String, u64, bool)>) {
-    let Ok(m) = std::fs::symlink_metadata(p) else { return };
+fn walk_items(p: &Path, out: &mut Vec<(String, u64, bool)>, tick: &mut dyn FnMut(&[Item]) -> bool) -> bool {
+    let Ok(m) = std::fs::symlink_metadata(p) else { return true };
     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     out.push((name, if m.is_dir() { 0 } else { m.len() }, m.is_dir()));
+    if !tick(out) {
+        return false;
+    }
     if m.is_dir()
         && let Ok(rd) = std::fs::read_dir(p)
     {
         for e in rd.flatten() {
-            walk_items(&e.path(), out);
+            if !walk_items(&e.path(), out, tick) {
+                return false;
+            }
         }
     }
+    true
 }
 
 thread_local! {
@@ -2176,6 +2212,35 @@ mod tests {
         within.dedup();
         // depth first, by name: what sorts before the file being copied is done
         assert_eq!(within, ["a/1.txt", "b/1.txt", "b/2.txt", "c.txt"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn a_big_copy_says_how_far_its_counting_got() {
+        let t = setup();
+        for i in 0..1200 {
+            t.write(&format!("big/f{i:04}.txt"), "x");
+        }
+        fs::create_dir(t.p("out")).unwrap();
+        let seen = t.run_reporting(Request::Copy { sources: vec![t.p("big")], dest: t.p("out"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
+        assert!(seen.iter().any(|p| p.label.contains("counting… 1000 items")), "{:?}", seen.iter().map(|p| &p.label).take(3).collect::<Vec<_>>());
+        assert!(t.p("out/big/f1199.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cant_be_written_is_refused_before_anything_is_counted() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = setup();
+        t.write("src/a.txt", "x");
+        fs::create_dir(t.p("locked")).unwrap();
+        fs::set_permissions(t.p("locked"), fs::Permissions::from_mode(0o555)).unwrap();
+        // (root may write anywhere: nothing to see then)
+        if crate::drives::cant_write(&t.p("locked")).is_some() {
+            let (_, err) = t.run(Request::Copy { sources: vec![t.p("src")], dest: t.p("locked"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
+            assert!(err.as_deref().is_some_and(|e| e.contains("no permission to write")), "{err:?}");
+        }
+        fs::set_permissions(t.p("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(crate::drives::cant_write(&t.p("locked")).is_none());
     }
 
     #[test]

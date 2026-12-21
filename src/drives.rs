@@ -333,6 +333,31 @@ pub fn read_only(p: &Path) -> bool {
     unsafe { libc::statvfs(c.as_ptr(), &mut st) == 0 && st.f_flag & libc::ST_RDONLY != 0 }
 }
 
+/// Why nothing can be written in the folder `p`, if so: a drive mounted read-only, or a
+/// folder that isn't yours to write in (a new drive's top folder often belongs to root).
+/// Asked before anything is walked or copied.
+pub fn cant_write(p: &Path) -> Option<String> {
+    let name = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
+    if read_only(p) {
+        return Some(format!("{name} is on a drive mounted read-only"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::MetadataExt;
+        let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
+        // SAFETY: a valid C string
+        if unsafe { libc::access(c.as_ptr(), libc::W_OK) } != 0 {
+            let owner = std::fs::metadata(p).map(|m| m.uid()).ok();
+            return Some(match owner {
+                Some(0) => format!("{name} belongs to root: you can't write in it (once: sudo chown $USER \"{}\")", p.display()),
+                _ => format!("{name}: no permission to write in it"),
+            });
+        }
+    }
+    None
+}
+
 #[cfg(windows)]
 pub fn read_only(p: &Path) -> bool {
     win::volume_root(p).and_then(|r| win::volume(&r)).is_some_and(|v| v.read_only)

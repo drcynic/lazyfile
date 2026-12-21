@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Copying or moving into a folder you can't write in (a drive mounted read-only, or a new
+  drive whose top folder belongs to root) is refused at once, saying why and how to fix
+  it, instead of failing at the first file after counting everything. `:zip` and
+  `:zip_each` check the same. Before a big copy, the footer says how far the counting got
+  (`counting… 12500 items, 3.4G`), and `Ctrl+C` stops it there too.
 - Rename dialog: dates and places show as they are read, the rows on screen first (and
   wherever you scroll to), instead of `…` until all are read; the header counts them
   (`reading dates… 1200/9325`). Collisions (` (2)`) are settled once all are in. "Start
