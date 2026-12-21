@@ -962,6 +962,11 @@ impl App {
             Msg::Ejected(label, root, res) => match res {
                 Ok(off) => {
                     self.drives.retain(|d| d.root != root);
+                    // the jump list open: its drive row went
+                    let n = self.jump_rows().len();
+                    if let Mode::History(h) = &mut self.mode {
+                        h.cursor = h.cursor.min(n.saturating_sub(1));
+                    }
                     self.info(if off { format!("{label} is off: pull it out") } else { format!("{label} unmounted: safe to pull out") });
                 }
                 Err(e) => self.fail(format!("Couldn't eject {label}: {e}")),

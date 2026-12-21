@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- `Ctrl+E` (eject) keeps the jump list open; the list behind it steps off the drive.
+- A drive that can't be ejected because it's in use says by which program (`in use by
+  doublecmd: close it there, then eject again`). Otherwise the message is udisks' own
+  reason, no longer a fallback's (on btrfs: `Error finding object for block device 0:68`).
 - A copy can **resume** (`r` in the "names taken" dialog): into a folder an earlier copy
   left there, it adds only what's missing. Files of the same size and date stay; another
   file in their place goes to the trash and is copied again. The free space and the time

@@ -562,10 +562,20 @@ impl App {
         let jump = KeyCode::Char(self.jump_key);
         // Ctrl+E on a drive: eject it (elsewhere: the end of the typed text)
         if k.code == KeyCode::Char('e') && k.modifiers.contains(KeyModifiers::CONTROL) && let Some(JumpRow { kind: JumpKind::Drive, path, .. }) = self.jump_focused() {
-            // back where the list was opened: the drive may be left
-            let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
-            if self.cwd != h.origin {
-                self.look_at(&h.origin);
+            // the list stays open; the list behind it steps off the drive (back where
+            // the list was opened, or home if that's on the drive too)
+            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+            if let Mode::History(h) = &mut self.mode
+                && h.origin.starts_with(&path)
+            {
+                h.origin = home.clone();
+            }
+            if self.cwd.starts_with(&path) {
+                let origin = match &self.mode {
+                    Mode::History(h) => h.origin.clone(),
+                    _ => home,
+                };
+                self.look_at(&origin);
             }
             self.eject_drive(&path);
             return;

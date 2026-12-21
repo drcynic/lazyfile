@@ -2261,14 +2261,18 @@ fn eject_waits_for_running_copies() {
     assert!(app.eject_after.is_none() && matches!(app.mode, Mode::History(_)));
     let screen = screen_text(&mut app);
     assert!(screen.contains("ctrl-e eject") && !screen.contains("remove"), "{screen}");
-    // Ctrl+E ejects it; the list closes
+    // Ctrl+E ejects it; the list stays open, the list behind it off the drive
+    assert_eq!(app.cwd, stick, "shown while on its row");
     app.on_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL));
     assert_eq!(app.eject_after.as_deref(), Some(stick.as_path()));
     assert!(app.message.as_ref().is_some_and(|m| m.0.contains("when the copying is done")));
-    assert!(matches!(app.mode, Mode::Normal));
-    // ejected: gone from the list at once
+    assert!(matches!(app.mode, Mode::History(_)));
+    assert!(!app.cwd.starts_with(&stick));
+    // ejected: gone from the list at once, the cursor on a row still there
     app.on_msg(Msg::Ejected("STICK".into(), stick.clone(), Ok(true)));
     assert!(app.drives.is_empty());
+    let Mode::History(h) = &app.mode else { panic!() };
+    assert!(h.cursor < app.jump_rows().len());
 }
 
 

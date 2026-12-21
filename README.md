@@ -376,7 +376,9 @@ move only offers collecting (its originals would go): copy instead.
 **Eject:** `Ctrl+E` on the drive in the [jump list](#jump-list). lazyfile waits until running copies are
 done, leaves the drive if you're on it, unmounts it (which writes out what's still
 cached) and powers the stick off, through `udisksctl` when installed (else `gio` or
-`umount`). The message tells you when it's safe to pull out.
+`umount`). The message tells you when it's safe to pull out. The jump list stays open.
+If another program still has a folder or file open on the drive, the message names it
+(`in use by doublecmd: close it there, then eject again`).
 
 lazyfile looks for disks mounted below `/run/media/$USER`, `/media/$USER`, `/media` and
 `/mnt` (set `drive_roots` to change that). Network mounts aren't drives.

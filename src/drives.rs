@@ -279,7 +279,9 @@ pub fn eject(d: &Drive) -> Result<bool, String> {
         crate::phones::ejected(&d.root);
     }
     let have = |t: &str| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(t).is_file()));
-    let mut last = String::from("no way to unmount");
+    // the first way's error says most (udisks: "target is busy"); the fallbacks' are
+    // about themselves (gio on btrfs: "Error finding object for block device 0:68")
+    let mut first: Option<String> = None;
     for cmd in eject_commands(d, have) {
         match std::process::Command::new(&cmd[0]).args(&cmd[1..]).output() {
             Ok(o) if o.status.success() => {
@@ -287,11 +289,46 @@ pub fn eject(d: &Drive) -> Result<bool, String> {
                     && std::process::Command::new("udisksctl").args(["power-off", "--no-user-interaction", "-b", &d.dev]).output().is_ok_and(|o| o.status.success());
                 return Ok(off);
             }
-            Ok(o) => last = String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("failed").to_string(),
-            Err(e) => last = e.to_string(),
+            Ok(o) => {
+                let e = String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("failed").to_string();
+                first.get_or_insert(e);
+            }
+            Err(e) => {
+                first.get_or_insert(e.to_string());
+            }
         }
     }
-    Err(last)
+    let why = first.unwrap_or_else(|| "no way to unmount".into());
+    // in use: by whom (a program with a folder open there, or a file)
+    let users = users_of(&d.root);
+    if !users.is_empty() {
+        return Err(format!("in use by {}: close it there, then eject again", users.join(", ")));
+    }
+    Err(why)
+}
+
+/// The programs (their names) with a folder or file open below `root`; not lazyfile
+/// itself. Linux only (from /proc); elsewhere none.
+pub fn users_of(root: &Path) -> Vec<String> {
+    let me = std::process::id().to_string();
+    let mut out: Vec<String> = Vec::new();
+    let Ok(rd) = std::fs::read_dir("/proc") else { return out };
+    for e in rd.flatten() {
+        let pid = e.file_name().to_string_lossy().into_owned();
+        if !pid.bytes().all(|b| b.is_ascii_digit()) || pid == me {
+            continue;
+        }
+        let p = e.path();
+        let below = |l: &Path| std::fs::read_link(l).is_ok_and(|t| t.starts_with(root));
+        let holds = below(&p.join("cwd")) || std::fs::read_dir(p.join("fd")).is_ok_and(|fds| fds.flatten().any(|f| below(&f.path())));
+        if holds && let Ok(name) = std::fs::read_to_string(p.join("comm")) {
+            let name = name.trim().to_string();
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+    out
 }
 
 /// Free and total bytes of the file system holding `p`.
@@ -617,4 +654,25 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
         let (free, total) = space(d.path()).expect("free space");
         assert!(total > 0 && free <= total);
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_with_a_folder_open_on_a_drive_is_named() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(users_of(d.path()).is_empty());
+        let Ok(mut child) = std::process::Command::new("sleep").arg("5").current_dir(d.path()).spawn() else { return };
+        // (until the child has become sleep: before, it has the test's name)
+        let mut users = Vec::new();
+        for _ in 0..50 {
+            users = users_of(d.path());
+            if users == ["sleep"] {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(users, ["sleep"]);
+    }
+
 }
