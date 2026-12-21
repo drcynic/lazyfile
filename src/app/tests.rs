@@ -4125,6 +4125,31 @@ fn jump_list_bookmarks_numbers_and_digits() {
 }
 
 #[test]
+fn jump_list_filtered_lists_a_bookmarked_here_once() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let a = d.path().join("alpha");
+    std::fs::create_dir_all(&a).unwrap();
+    app.bookmarks.add(&a);
+    app.go_to(&a);
+    backtick(&mut app);
+    type_text(&mut app, "alp");
+    let rows = app.jump_rows();
+    assert_eq!(rows.iter().filter(|row| row.path == a).count(), 1, "once: {rows:?}");
+    assert_eq!(rows[0].kind, JumpKind::Bookmark(0));
+    assert!(screen_text(&mut app).contains("alpha/ here"), "its row says here");
+    // Enter on it: stays
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(app.cwd, a);
+    // not bookmarked: the here row stays
+    app.go_to(&r);
+    backtick(&mut app);
+    type_text(&mut app, &r.file_name().unwrap().to_string_lossy());
+    assert_eq!(app.jump_rows()[0].kind, JumpKind::Here);
+}
+
+#[test]
 fn jump_list_reorder_remove_and_name() {
     let (d, mut app) = fixture();
     let r = root(&d);

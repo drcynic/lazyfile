@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Jump list: while you filter, the folder you're in is listed once. When it's also a
+  bookmark or a drive, it shows only in that section (marked `here`), not again on top.
 - `Ctrl+E` (eject) keeps the jump list open; the list behind it steps off the drive.
 - A drive that can't be ejected because it's in use says by which program (`in use by
   doublecmd: close it there, then eject again`). Otherwise the message is udisks' own

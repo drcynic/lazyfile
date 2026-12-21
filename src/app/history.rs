@@ -109,6 +109,10 @@ impl App {
                     rows.push(JumpRow::plain(p, JumpKind::Found));
                 }
             }
+            // where you are, also a bookmark or a drive: once, there (that row says `here`)
+            if rows.first().is_some_and(|r| r.kind == JumpKind::Here) && rows[1..].iter().any(|r| r.path == h.origin) {
+                rows.remove(0);
+            }
         }
         rows
     }
